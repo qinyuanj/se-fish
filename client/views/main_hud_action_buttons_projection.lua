@@ -36,20 +36,24 @@ local function selected_entry(item_bar)
   return item_bar.slots[slot], slot
 end
 
--- 选中格 + 定义表里的数值字段：食物认 EatPercent、鱼竿认 Level，两者只差字段名。
-local function selected_with(field)
-  return function(item_bar)
-    local entry, slot = selected_entry(item_bar)
-    local def = entry and GameCfg.Items.Definitions[entry.itemId] or nil
-    if def ~= nil and type(def[field]) == "number" then
-      return entry, slot, def
-    end
-    return nil, nil, nil
+-- 选中格 + 定义表判定：食物与属性药水走消耗入口，鱼竿认 Level。
+local function selected_food(item_bar)
+  local entry, slot = selected_entry(item_bar)
+  local def = entry and GameCfg.Items.Definitions[entry.itemId] or nil
+  if def ~= nil and (type(def.EatPercent) == "number" or def.Type == "属性道具") then
+    return entry, slot, def
   end
+  return nil, nil, nil
 end
 
-local selected_food = selected_with("EatPercent")
-local selected_rod = selected_with("Level")
+local function selected_rod(item_bar)
+  local entry, slot = selected_entry(item_bar)
+  local def = entry and GameCfg.Items.Definitions[entry.itemId] or nil
+  if def ~= nil and type(def.Level) == "number" then
+    return entry, slot, def
+  end
+  return nil, nil, nil
+end
 
 local function line_still_out(phase)
   return phase == "cast" or phase == "unhooked"
@@ -241,7 +245,8 @@ function ProjectionBehavior.action_view_state(self, item_bar, mode, special_effe
   end
   if mode == "food" then
     local _, food_slot, def = selected_food(item_bar)
-    return true, true, (held_slot(item_bar) == food_slot and "吃" or "手持") .. def.Name
+    local verb = def.Type == "属性道具" and "使用" or "吃"
+    return true, true, (held_slot(item_bar) == food_slot and verb or "手持") .. def.Name
   end
   if mode == "rod" then
     return true, true, "抛竿"
@@ -375,16 +380,23 @@ function ProjectionBehavior.on_touch_ended(self)
   end
 end
 
---- 特殊道具失败提示：只认 SpecialItemResult 的 ok == false。
+local ITEM_BAR_HINTS = {
+  ["potion-capped"] = "该药水已达使用上限，可丢弃给其他玩家",
+}
+
+--- 服务端回执失败提示：处理 SpecialItemResult 与 ItemBarResult 的上限/拒绝原因。
 ---@param self MainHudActionButtonsHandle
 ---@param event any
 function ProjectionBehavior.on_special_item_result(self, event)
-  if type(event) ~= "table" or event.channel ~= "SpecialItemResult" then return end
+  if type(event) ~= "table" then return end
   local result = event.payload
   if type(result) ~= "table" or result.ok ~= false then return end
   local notify = self.ctx.services and self.ctx.services.notify
-  if type(notify) == "function" then
+  if type(notify) ~= "function" then return end
+  if event.channel == "SpecialItemResult" then
     notify(SPECIAL_ITEM_HINTS[result.reason] or ("操作失败 " .. tostring(result.reason)))
+  elseif event.channel == "ItemBarResult" and ITEM_BAR_HINTS[result.reason] ~= nil then
+    notify(ITEM_BAR_HINTS[result.reason])
   end
 end
 

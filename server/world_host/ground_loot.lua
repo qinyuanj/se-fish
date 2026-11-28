@@ -5,6 +5,8 @@ local BodyScale = require("common.body_scale")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 
 local GroundLoot = {}
+local ITEMS_CFG = GameCfg.Items
+local CONTAINER_IDS = ITEMS_CFG.ContainerId
 
 local function copy_row(row)
   local out = {}
@@ -45,9 +47,9 @@ local function zone_of(zones, zone_id)
 end
 
 local function item_kind(item_id)
-  local definition = type(item_id) == "string" and GameCfg.Items.Definitions[item_id]
+  local definition = type(item_id) == "string" and ITEMS_CFG.Definitions[item_id]
   if type(definition) ~= "table" then return nil end
-  if definition.Container == GameCfg.Items.ContainerId.Bait then return "bait" end
+  if definition.Container == CONTAINER_IDS.Bait then return "bait" end
   if definition.Type == "近战武器" or definition.Type == "远程武器" then return "weapon" end
   return "item"
 end
@@ -70,10 +72,8 @@ local function capacities(tree)
   local level = tree.states.upgrade_level and tree.states.upgrade_level:now() or 0
   if not Number.is_finite_number(level) or level < 0 then level = 0 end
   level = math.floor(level)
-  local bar = GameCfg.Items.InitialItemBarSlots + level
-  if bar > GameCfg.Items.ItemBarSlots then bar = GameCfg.Items.ItemBarSlots end
-  local pack = GameCfg.Items.InitialBackpackSlots + level * GameCfg.Items.BackpackSlotsPerUpgrade
-  if pack > GameCfg.Items.MaxBackpackSlots then pack = GameCfg.Items.MaxBackpackSlots end
+  local bar = math.min(ITEMS_CFG.ItemBarSlots, ITEMS_CFG.InitialItemBarSlots + level)
+  local pack = math.min(ITEMS_CFG.MaxBackpackSlots, ITEMS_CFG.InitialBackpackSlots + level * ITEMS_CFG.BackpackSlotsPerUpgrade)
   return bar, pack
 end
 
@@ -128,7 +128,7 @@ local function grant(tree, spec)
   local entry = {
     itemId = spec.itemId,
     count = 1,
-    containerId = GameCfg.Items.ContainerId.ItemBar,
+    containerId = CONTAINER_IDS.ItemBar,
     mult = spec.mult,
     cooked = spec.cooked,
   }
@@ -137,7 +137,7 @@ local function grant(tree, spec)
     tree:set_item_bar(bar)
     return true
   end
-  entry.containerId = GameCfg.Items.ContainerId.Backpack
+  entry.containerId = CONTAINER_IDS.Backpack
   local pack, ok_pack = put_into(tree.states.backpack:now() or {}, pack_cap, entry)
   if ok_pack then
     tree:set_backpack(pack)
@@ -147,9 +147,8 @@ local function grant(tree, spec)
 end
 
 local function take_slot(tree, container, index)
-  local source = container == GameCfg.Items.ContainerId.Backpack
-    and (tree.states.backpack:now() or {})
-    or (tree.states.item_bar:now() or {})
+  local is_pack = container == CONTAINER_IDS.Backpack
+  local source = (is_pack and tree.states.backpack or tree.states.item_bar):now() or {}
   local entry = source[index]
   if type(entry) ~= "table" or (entry.count or 0) <= 0 or type(entry.itemId) ~= "string" then
     return nil
@@ -158,10 +157,15 @@ local function take_slot(tree, container, index)
   for slot, value in pairs(source) do
     if slot ~= index then next_items[slot] = value end
   end
-  if container == GameCfg.Items.ContainerId.Backpack then
+  if is_pack then
     tree:set_backpack(next_items)
   else
     tree:set_item_bar(next_items)
+    if tree.states.selected_slot:now() == index then tree:set_selected_slot(nil) end
+    local held = tree.states.held:now()
+    if type(held) == "table" and held.kind == "slot" and held.slot == index then
+      tree:set_held(nil)
+    end
   end
   return {
     itemId = entry.itemId,
@@ -448,7 +452,7 @@ function GroundLootBehavior.allow_remote(self, player, channel, skip_cd)
   if not env.remote_active or env.world:is_disposed() or not tree or tree:is_disposed() then return false end
   local remote = env.opts.remote
   if not skip_cd and type(remote) == "table" and type(remote.check_recd) == "function"
-      and remote:check_recd(player, channel, GameCfg.Items.ActionCooldownSec) then
+      and remote:check_recd(player, channel, ITEMS_CFG.ActionCooldownSec) then
     return false
   end
   return true
@@ -609,10 +613,9 @@ function GroundLootHost.try_drop(self, player, container, index)
   if self:is_disposed() then return false, "disposed" end
   local tree = lookup_tree(env, player)
   if not player_can_act(tree) then return false, "cannot-act" end
+  if container ~= CONTAINER_IDS.ItemBar and container ~= CONTAINER_IDS.Backpack then return false, "bad" end
   if not Number.is_finite_number(index) or index ~= math.floor(index) or index < 1 then return false, "bad" end
-  local source = container == GameCfg.Items.ContainerId.Backpack
-    and (tree.states.backpack:now() or {})
-    or (tree.states.item_bar:now() or {})
+  local source = (container == CONTAINER_IDS.Backpack and tree.states.backpack or tree.states.item_bar):now() or {}
   local entry = source[index]
   if type(entry) ~= "table" or (entry.count or 0) <= 0 then return false, "empty" end
   local ok_pos, pos = EngineRead.read_player_position(player, { context = "GroundLoot.try_drop", logger = env.opts.logger })

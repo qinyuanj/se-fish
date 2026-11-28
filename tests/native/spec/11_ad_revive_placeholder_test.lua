@@ -1,10 +1,10 @@
--- 条款 11 广告满血复活（占位广告位与濒死路径）：docs/acceptance/11-downed-death-revive.md
+-- 条款 11 广告与 5 金豆满血复活（占位通道与濒死/死亡双相位路径）：docs/acceptance/11-downed-death-revive.md
 -- 方法（PlatformRevive / FullRevive / update 的暂停分支）；客户端入口走 ScreenSurvival 的 SurvivalState
--- 广播渲染（EUI 替身）。复活动作只有 FullRevive 一个落点，广告不另造复活路径。
+-- 广播渲染（EUI 替身）。复活动作只有 FullRevive 一个落点，广告与金豆共用同一套满血复活与暂停恢复状态机。
 -- 失败方式（先列后写）：
 --   1. 广告位未交付时广告复活直接回 unavailable，占位路径没接上（11-38）；
---   2. 濒死界面没有广告入口，只能等 15 秒死亡后才出现（11-19）；
---   3. 广告流程在飞时倒计时照走，玩家在看广告的途中被判死亡（11-28）；
+--   2. 濒死或死亡界面缺少看广告或花费 5 金豆满血复活入口（11-19、11-20）；
+--   3. 广告或金豆支付流程在飞时倒计时照走，玩家在操作途中被判死亡或提前结算（11-28）；
 --   4. 取消 / 失败 / 超时后倒计时没平移，复活被提前或玩家卡在界面上（11-29）；
 --   5. 广告成功与免费倒计时各结算一次，一轮死亡复活两次（11-30）；
 --   6. 取消 / 失败扣了金豆或发了权益（11-31）；
@@ -383,13 +383,68 @@ describe('条款 11 广告满血复活（占位广告位）', function()
     assert.same('dead', env.s:phase(deadPlayer), '广告播放期间免费复活倒计时没暂停')
     assert.same(1, ctrl(deadPlayer).Health, '暂停期间不得虚弱复活')
 
-    -- 金豆支付同一条契约（同一处暂停分支）
-    local paidPlayer = join(7112)
+    -- 金豆支付同一条契约（濒死与死亡相位均暂停倒计时）
+    local downedPaidPlayer = join(7112)
+    down(downedPaidPlayer)
+    goodsRequest(downedPaidPlayer, 1)
+    advance(GameCfg.Survival.DownedSec + 5)
+    assert.same('downed', env.s:phase(downedPaidPlayer), '金豆支付期间濒死倒计时没暂停')
+    assert.same(1, ctrl(downedPaidPlayer).Health)
+
+    local paidPlayer = join(7113)
     down(paidPlayer)
     advance(GameCfg.Survival.DownedSec)
     goodsRequest(paidPlayer, 1)
     advance(GameCfg.Survival.DeadSec + 10)
     assert.same('dead', env.s:phase(paidPlayer))
+  end)
+
+  -- 11-20：濒死与死亡相位均受理花费 5 金豆满血复活（reviveFull），成功后原地满血、饥饿至少 10%、不带虚弱，
+  -- 且濒死金豆支付取消 / 失败 / 超时后同样按暂停时长平移恢复濒死倒计时。
+  it('11-20 濒死与死亡相位均支持 5 金豆满血复活，濒死支付取消失败或超时后平移恢复倒计时', function()
+    assert.same(5, GameCfg.Platform.Goods.reviveFull.beans)
+    for idx, entry in ipairs({ 'downed', 'dead' }) do
+      local player = join(7115 + idx)
+      down(player)
+      if entry == 'dead' then advance(GameCfg.Survival.DownedSec) end
+      assert.same(entry, env.s:phase(player))
+      assert.is_true(env.v:set_hunger(player, 0))
+      goodsRequest(player, 1)
+      local opened = flowOpen()
+      assert.is_not_nil(opened, entry .. ' 入口没有拉起 5 金豆支付流程')
+      assert.same(GameCfg.Platform.Placeholder.Goods.reviveFull, opened.goodsId)
+      confirm(player, 'success')
+      assert.same('alive', env.s:phase(player), entry .. ' 入口 5 金豆支付成功没有复活')
+      assert.same(GameCfg.Vitals.MaxHealth, ctrl(player).Health)
+      assert.is_true(hunger(player) >= minHunger())
+      assert.is_nil(lastPayload('SurvivalState').weakUntil)
+      assert.same(10, ctrl(player).WalkSpeed)
+      local result = lastPayload('SurvivalResult')
+      assert.is_true(result.ok)
+      assert.same('FullRevive', result.action)
+      assert.same('goods', result.mode)
+    end
+
+    for i, outcome in ipairs({ 'cancel', 'fail', 'timeout' }) do
+      local p = join(7160 + i)
+      down(p)
+      goodsRequest(p, 1)
+      if outcome == 'timeout' then
+        env.lifeHost:advance(GameCfg.Platform.FlowTimeoutSec)
+        env.now = env.lifeHost.clock.now()
+        env.platform:update()
+        drain()
+      else
+        env.lifeHost:advance(7)
+        env.now = env.lifeHost.clock.now()
+        platform_action(p, { action = 'PlaceholderOutcome', outcome = outcome })
+      end
+      assert.same('downed', env.s:phase(p))
+      advance(GameCfg.Survival.DownedSec - 1)
+      assert.same('downed', env.s:phase(p), outcome .. '：濒死金豆支付恢复后倒计时没有平移')
+      advance(1.1)
+      assert.same('dead', env.s:phase(p), outcome .. '：濒死金豆支付恢复后倒计时没有继续')
+    end
   end)
 
   -- 广告流程的三种非成功结局：取消 / 失败直接结算，超时由适配层兜底
@@ -486,7 +541,9 @@ describe('条款 11 广告满血复活（占位广告位）', function()
       adRequest(player, #outcome)
       confirm(player, outcome)
     end
-    advance(GameCfg.Survival.DownedSec) -- 金豆满血复活仍只在死亡相位：先走到死亡
+    goodsRequest(player, 3)
+    confirm(player, 'cancel')
+    advance(GameCfg.Survival.DownedSec)
     assert.same('dead', env.s:phase(player))
     goodsRequest(player, 9)
     confirm(player, 'cancel')
@@ -656,12 +713,13 @@ describe('条款 11 广告复活入口（客户端）', function()
     ctx = nil
   end)
 
-  -- 11-19：濒死与死亡界面都显示「看广告满血复活」入口；金豆入口仍只在死亡相位（11-20 不归本单）。
-  it('11-19 濒死与死亡界面都显示广告满血复活入口', function()
+  -- 11-19 / 11-20：濒死与死亡界面均同时显示「看广告满血复活」与「5金豆满血复活」两种入口。
+  it('11-19/11-20 濒死与死亡界面均显示广告与 5 金豆满血复活双入口', function()
     ctx.events.SurvivalState.OnClientEvent:Fire({ phase = 'downed', endsAt = 1015 })
     assert.is_true(ctx.nodes['SurvivalAdRevive'].Visible, '濒死界面缺少广告满血复活入口')
+    assert.is_true(ctx.nodes['SurvivalPaidRevive'].Visible, '濒死界面缺少 5 金豆满血复活入口')
     assert.same(GameCfg.Survival.AdReviveText, ctx.nodes['SurvivalAdReviveText'].Text)
-    assert.is_false(ctx.nodes['SurvivalPaidRevive'].Visible)
+    assert.same(GameCfg.Survival.PaidReviveText, ctx.nodes['SurvivalPaidReviveText'].Text)
     ctx.events.SurvivalState.OnClientEvent:Fire({ phase = 'dead', endsAt = 1040 })
     assert.is_true(ctx.nodes['SurvivalAdRevive'].Visible)
     assert.is_true(ctx.nodes['SurvivalPaidRevive'].Visible)
@@ -670,16 +728,25 @@ describe('条款 11 广告复活入口（客户端）', function()
     assert.is_true(ctx.nodes['SurvivalPaidRevive'].Destroyed, '活着时金豆入口必须拆掉')
   end)
 
-  -- 11-19 / 11-28：广告入口上行仍是既有的 SurvivalAction{action='FullRevive'}，播放期间按钮收起并显示等待文案。
-  it('11-19 广告入口复用 FullRevive 上行，播放期间收起并暂停提示', function()
+  -- 11-19 / 11-20 / 11-28：濒死界面广告与 5 金豆入口均上行 FullRevive，播放或支付期间收起并显示等待文案。
+  it('11-19/11-20 广告与 5 金豆入口复用 FullRevive 上行，流程期间收起并暂停提示', function()
     ctx.events.SurvivalState.OnClientEvent:Fire({ phase = 'downed', endsAt = 1015 })
     assert.is_true(ctx.nodes['SurvivalAdRevive'].Visible)
+    assert.is_true(ctx.nodes['SurvivalPaidRevive'].Visible)
     ctx.nodes['SurvivalAdRevive'].OnClicked:Fire()
     assert.same({ action = 'FullRevive', mode = 'ad', seq = 1 }, ctx.requests[1])
     ctx.events.SurvivalState.OnClientEvent:Fire({ phase = 'downed', endsAt = 1015, platformPending = 'ad' })
     assert.is_false(ctx.nodes['SurvivalAdRevive'].Visible, '广告播放期间入口必须收起')
+    assert.is_false(ctx.nodes['SurvivalPaidRevive'].Visible, '广告播放期间金豆入口必须同步收起')
     assert.same(GameCfg.Survival.PlatformWaitText, ctx.nodes['SurvivalTitle'].Text)
     ctx.events.SurvivalState.OnClientEvent:Fire({ phase = 'downed', endsAt = 1022 })
     assert.is_true(ctx.nodes['SurvivalAdRevive'].Visible)
+    assert.is_true(ctx.nodes['SurvivalPaidRevive'].Visible)
+    ctx.nodes['SurvivalPaidRevive'].OnClicked:Fire()
+    assert.same({ action = 'FullRevive', mode = 'goods', seq = 2 }, ctx.requests[2])
+    ctx.events.SurvivalState.OnClientEvent:Fire({ phase = 'downed', endsAt = 1022, platformPending = 'goods' })
+    assert.is_false(ctx.nodes['SurvivalAdRevive'].Visible, '金豆支付期间广告入口必须收起')
+    assert.is_false(ctx.nodes['SurvivalPaidRevive'].Visible, '金豆支付期间金豆入口必须收起')
+    assert.same(GameCfg.Survival.PlatformWaitText, ctx.nodes['SurvivalTitle'].Text)
   end)
 end)

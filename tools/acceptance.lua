@@ -35,7 +35,6 @@ M.SESSION_MARK = '✅'
 -- keepEvidence 表示这条例外仍然记下证据路径（部分取证），不带则连路径也不记。
 M.INFER_EXCEPTIONS = {
   ['9-05'] = { reason = 'spec 只断言抢救一段，伤害与队伍变更两段未取证', keepEvidence = true },
-  ['11-20'] = { reason = 'spec 只在注释里写明「金豆入口不归本单」，没有断言' },
 }
 
 -- 禁用措辞（TEMPLATE 6.1）：这些词把「判不了」伪装成断言。

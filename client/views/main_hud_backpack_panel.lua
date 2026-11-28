@@ -25,7 +25,7 @@ local SLOT_COLUMNS = 8
 local SLOT_W, SLOT_H = 92, 88
 local SLOT_GAP_X, SLOT_GAP_Y = 8, 8
 local SLOT_LABEL_H = 76
-local MOVE_BTN_W, MOVE_BTN_H, MOVE_BTN_BOTTOM = 320, 64, 32
+local MOVE_BTN_W, MOVE_BTN_H, MOVE_BTN_BOTTOM, MOVE_BTN_GAP = 280, 64, 32, 32
 
 local COLORS = {
   WHITE = Tokens.COLOR.WHITE,
@@ -92,10 +92,22 @@ local function header_rects(p_rect)
   local close_local = Layout.from_top_right(p_rect.w, p_rect.h, PANEL_PAD, HEADER_TOP, CLOSE_W, CLOSE_H)
   local title_w = Layout.snap4(p_rect.w - PANEL_PAD * 2 - CLOSE_W - Tokens.SPACE.LG, 160)
   local title_local = Layout.from_top_left(p_rect.h, PANEL_PAD, HEADER_TOP, title_w, HEADER_H)
-  local move_local = Layout.bottom_center(p_rect.w, MOVE_BTN_BOTTOM, MOVE_BTN_W, MOVE_BTN_H)
+  local bottom_slots = Layout.centered_row(
+    p_rect.w,
+    MOVE_BTN_BOTTOM + MOVE_BTN_H / 2,
+    2,
+    MOVE_BTN_W,
+    MOVE_BTN_H,
+    MOVE_BTN_GAP
+  )
+  local move_local = bottom_slots[1]
+  local drop_local = bottom_slots[2]
+  ---@cast move_local { x: number, y: number, w: number, h: number }
+  ---@cast drop_local { x: number, y: number, w: number, h: number }
   return to_screen_rect(p_rect, title_local),
     to_screen_rect(p_rect, close_local),
-    to_screen_rect(p_rect, move_local)
+    to_screen_rect(p_rect, move_local),
+    to_screen_rect(p_rect, drop_local)
 end
 
 local function slot_rect(p_rect, index)
@@ -157,13 +169,13 @@ function PanelBehavior.create_nodes(self)
   self.panel.Color = make_color(COLORS.PANEL_BG)
   Primitives.tween_fade_in(self.panel, Tokens.OPACITY.SOLID, Tokens.ANIM.NORMAL)
 
-  local title_r, close_r, move_r = header_rects(panel_rect)
+  local title_r, close_r, move_r, drop_r = header_rects(panel_rect)
 
   self.title = Primitives.label(ps, ctx, {
     name = "BackpackTitle",
     parent = ctx.root_node,
     rect = title_r,
-    text = "选择背包物品，再转入道具栏",
+    text = "选择背包物品，可转入道具栏或丢弃到地面",
     font_size = Tokens.FONT_SIZE.BUTTON,
     bold = true,
     color = COLORS.TEXT_DARK,
@@ -203,6 +215,25 @@ function PanelBehavior.create_nodes(self)
     self.label_move.Visible = false
   end
 
+  self.btn_drop, self.label_drop = Controls.button(ps, ctx, {
+    name = "BtnBackpackDrop",
+    parent = ctx.root_node,
+    rect = drop_r,
+    text = "丢弃到地面",
+    variant = "blue",
+    font_size = Tokens.FONT_SIZE.BUTTON,
+    z_order = Tokens.Z.BACKPACK_CONTENT,
+    visible = false,
+    touch = false,
+    label_name = "LabelBackpackDrop",
+    on_click = function()
+      self:on_drop_clicked()
+    end,
+  })
+  if self.label_drop ~= nil then
+    self.label_drop.Visible = false
+  end
+
   self.slot_dock = ps:dock("BackpackSlots")
 end
 
@@ -222,6 +253,22 @@ function PanelBehavior.on_move_clicked(self)
   view.send_action("MoveToItemBar", idx)
 end
 
+--- 丢弃背包选中格到地面：无需道具栏空位即可直接生成地面掉落物。
+---@param self MainHudBackpackPanelHandle
+function PanelBehavior.on_drop_clicked(self)
+  local view = self.view
+  local idx = view.selected_slot:now()
+  local state = view.ctx.store.item_bar:now()
+  if idx == nil or type(state) ~= "table" then
+    return
+  end
+  local entry = type(state.backpack) == "table" and state.backpack[idx] or nil
+  if item_display_name(entry) == nil then
+    return
+  end
+  view.send_action("Drop", { container = GameCfg.Items.ContainerId.Backpack, index = idx })
+end
+
 --- 面板卸载：清空格位、命中矩形与拖拽 / 选中态。
 ---@param self MainHudBackpackPanelHandle
 function PanelBehavior.release(self)
@@ -236,11 +283,12 @@ end
 ---@param self MainHudBackpackPanelHandle
 ---@param p_rect table
 function PanelBehavior.place_nodes(self, p_rect)
-  local title_r, close_r, move_r = header_rects(p_rect)
+  local title_r, close_r, move_r, drop_r = header_rects(p_rect)
   Layout.apply(self.panel, p_rect)
   Layout.apply(self.title, title_r)
   Layout.apply(self.btn_close, close_r)
   Layout.apply(self.btn_move, move_r)
+  Layout.apply(self.btn_drop, drop_r)
 end
 
 --- 若当前选中格已越界或变空，自动复位选中状态。
@@ -451,6 +499,11 @@ function PanelBehavior.apply_move_projection(self, cur_selected, state)
   if self.label_move ~= nil then
     self.label_move.Visible = has_selected
   end
+  self.btn_drop.Visible = has_selected
+  if self.label_drop ~= nil then
+    self.label_drop.Visible = has_selected
+  end
+  Controls.set_button_enabled(self.btn_drop, has_selected, "blue")
   if not has_selected then
     self.btn_move.TouchEnabled = false
     if self.label_move ~= nil then

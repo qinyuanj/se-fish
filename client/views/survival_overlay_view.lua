@@ -11,11 +11,11 @@ local State = Spoke.State
 
 local SurvivalOverlayView = {}
 
-local PANEL_W = 832
+local PANEL_W = 1088
 local PANEL_H = 240
-local BTN_W = 340
+local BTN_W = 312
 local BTN_H = 68
-local BTN_GAP = 32
+local BTN_GAP = 24
 local BTN_Y = 72
 
 local function services_of(ctx)
@@ -74,16 +74,23 @@ local function mount_banner(scope, ctx, survival, seq, noticed_dead, clock_now)
     title.TextHorizontalAlignment = 1
   end) -- 兼容离线测试替身无对齐字段
 
-  local slots = Layout.centered_row(PANEL_W, BTN_Y, 2, BTN_W, BTN_H, BTN_GAP)
-  local left_slot = slots[1]
-  local right_slot = slots[2]
-  ---@cast left_slot { x: number, y: number, w: number, h: number }
-  ---@cast right_slot { x: number, y: number, w: number, h: number }
+  local downed_slots = Layout.centered_row(PANEL_W, BTN_Y, 3, BTN_W, BTN_H, BTN_GAP)
+  local dead_slots = Layout.centered_row(PANEL_W, BTN_Y, 2, BTN_W, BTN_H, BTN_GAP)
+  local downed_left = downed_slots[1]
+  local downed_mid = downed_slots[2]
+  local downed_right = downed_slots[3]
+  local dead_left = dead_slots[1]
+  local dead_right = dead_slots[2]
+  ---@cast downed_left { x: number, y: number, w: number, h: number }
+  ---@cast downed_mid { x: number, y: number, w: number, h: number }
+  ---@cast downed_right { x: number, y: number, w: number, h: number }
+  ---@cast dead_left { x: number, y: number, w: number, h: number }
+  ---@cast dead_right { x: number, y: number, w: number, h: number }
 
   local adrenaline = Controls.button(scope, ctx, {
     name = "SurvivalAdrenaline",
     parent = panel,
-    rect = left_slot,
+    rect = downed_left,
     text = GameCfg.Survival.AdrenalineText,
     variant = "gold",
     font_size = Tokens.FONT_SIZE.BUTTON,
@@ -99,7 +106,7 @@ local function mount_banner(scope, ctx, survival, seq, noticed_dead, clock_now)
     name = "SurvivalAdRevive",
     label_name = "SurvivalAdReviveText",
     parent = panel,
-    rect = right_slot,
+    rect = downed_mid,
     text = GameCfg.Survival.AdReviveText,
     variant = "blue",
     font_size = Tokens.FONT_SIZE.BUTTON,
@@ -115,7 +122,7 @@ local function mount_banner(scope, ctx, survival, seq, noticed_dead, clock_now)
     name = "SurvivalPaidRevive",
     label_name = "SurvivalPaidReviveText",
     parent = panel,
-    rect = right_slot,
+    rect = downed_right,
     text = GameCfg.Survival.PaidReviveText,
     variant = "gold",
     font_size = Tokens.FONT_SIZE.BUTTON,
@@ -130,7 +137,7 @@ local function mount_banner(scope, ctx, survival, seq, noticed_dead, clock_now)
   local function refresh()
     local state = survival:now() or {}
     local phase = state.phase
-    local pending = state.platformPending == true
+    local pending = state.platformPending == true or type(state.platformPending) == "string"
     if pending then
       title.Text = GameCfg.Survival.PlatformWaitText
       title.TextColor = ViewUtil.color(Tokens.COLOR.TEXT_DARK)
@@ -146,14 +153,14 @@ local function mount_banner(scope, ctx, survival, seq, noticed_dead, clock_now)
     end
 
     local show_adrenaline = phase == "downed" and not pending
-    local show_ad = (phase == "downed" or phase == "dead") and not pending
-    local show_paid = phase == "dead" and not pending
+    local show_full = (phase == "downed" or phase == "dead") and not pending
 
     adrenaline.Visible = show_adrenaline
-    ad.Visible = show_ad
-    paid.Visible = show_paid
-    Layout.apply(ad, phase == "downed" and right_slot or left_slot)
-    Layout.apply(paid, right_slot)
+    ad.Visible = show_full
+    paid.Visible = show_full
+    Layout.apply(adrenaline, downed_left)
+    Layout.apply(ad, phase == "downed" and downed_mid or dead_left)
+    Layout.apply(paid, phase == "downed" and downed_right or dead_right)
 
     if phase == "dead" and not noticed_dead:now() then
       noticed_dead:set(true)

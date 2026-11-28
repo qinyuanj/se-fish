@@ -86,7 +86,7 @@ describe("客户端生存蒙版宿主入口（#298）", function()
     assert.is_true(title.Visible)
     assert.is_true(adrenaline.Visible)
     assert.is_true(ad.Visible)
-    assert.is_false(paid.Visible)
+    assert.is_true(paid.Visible)
     assert.is_false(weak.Visible)
     assert.equals(GameCfg.Survival.DownedTitle .. "（" .. "15" .. " 秒）", title.Text)
     local backdrop = child(root, "SurvivalBanner_backdrop")
@@ -96,25 +96,32 @@ describe("客户端生存蒙版宿主入口（#298）", function()
     assert.equals(540, backdrop.Position.y)
     assert.equals("", adrenaline.ButtonText)
     assert.equals("", ad.ButtonText)
-    assert.is_false(Layout.overlaps(
-      Layout.rect(adrenaline.Position.x, adrenaline.Position.y, adrenaline.Size.x, adrenaline.Size.y),
-      Layout.rect(ad.Position.x, ad.Position.y, ad.Size.x, ad.Size.y)
-    ))
-    assert.is_true(ad.Position.x > adrenaline.Position.x)
+    assert.equals("", paid.ButtonText)
+    local rect_adr = Layout.rect(adrenaline.Position.x, adrenaline.Position.y, adrenaline.Size.x, adrenaline.Size.y)
+    local rect_ad = Layout.rect(ad.Position.x, ad.Position.y, ad.Size.x, ad.Size.y)
+    local rect_paid = Layout.rect(paid.Position.x, paid.Position.y, paid.Size.x, paid.Size.y)
+    assert.is_false(Layout.overlaps(rect_adr, rect_ad))
+    assert.is_false(Layout.overlaps(rect_ad, rect_paid))
+    assert.is_false(Layout.overlaps(rect_adr, rect_paid))
+    assert.is_true(adrenaline.Position.x < ad.Position.x)
+    assert.is_true(ad.Position.x < paid.Position.x)
 
     assert.is_true(Eui.click(adrenaline))
     assert.same({ action = "UseAdrenaline", seq = 1 }, sent[#sent])
     assert.is_true(Eui.click(ad))
     assert.same({ action = "FullRevive", mode = "ad", seq = 2 }, sent[#sent])
+    assert.is_true(Eui.click(paid))
+    assert.same({ action = "FullRevive", mode = "goods", seq = 3 }, sent[#sent])
 
     writer:ingest_event("SurvivalState", {
       phase = "downed",
       endsAt = 115,
-      platformPending = "ad",
+      platformPending = "goods",
     })
     assert.equals(GameCfg.Survival.PlatformWaitText, title.Text)
     assert.is_false(adrenaline.Visible)
     assert.is_false(ad.Visible)
+    assert.is_false(paid.Visible)
 
     writer:ingest_event("SurvivalState", { phase = "dead", endsAt = 130 })
     assert.is_true(paid.Visible)
@@ -128,7 +135,7 @@ describe("客户端生存蒙版宿主入口（#298）", function()
     assert.equals(GameCfg.Survival.DeadTitle .. "（" .. "30" .. " 秒）", title.Text)
     assert.equals(GameCfg.Survival.CallHelpText, sent[#sent].notice)
     assert.is_true(Eui.click(paid))
-    assert.same({ action = "FullRevive", mode = "goods", seq = 3 }, sent[#sent])
+    assert.same({ action = "FullRevive", mode = "goods", seq = 4 }, sent[#sent])
 
     writer:step_clock(1)
     assert.equals(GameCfg.Survival.DeadTitle .. "（" .. "29" .. " 秒）", title.Text)

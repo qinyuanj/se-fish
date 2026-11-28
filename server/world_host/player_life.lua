@@ -857,7 +857,6 @@ function LifeBehavior.full_revive_mode(self, payload, seq, fail)
   if mode ~= "ad" and mode ~= "goods" then return fail("invalid") end
   local phase = env.states.life_phase:now()
   if phase ~= "downed" and phase ~= "dead" then return fail("not-revivable") end
-  if phase == "downed" and mode ~= "ad" then return fail("not-dead") end
   if env.recovering:now() then return fail("recovering") end
   if env.platform:now() then return fail("busy") end
   if not env.platform_api then return fail("unavailable") end

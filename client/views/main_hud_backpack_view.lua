@@ -59,6 +59,14 @@ BackpackBehavior.slot_at_position = ViewUtil.slot_at_position
 ---@param action string
 ---@param value any
 local function emit_action(action, value)
+  if action == "Drop" and type(value) == "table" then
+    ViewUtil.fire_re("ItemBarAction", {
+      action = "Drop",
+      container = value.container,
+      index = value.index,
+    }, "[MainHudBackpackView]")
+    return
+  end
   ViewUtil.fire_re("ItemBarAction", { action = action, value = value }, "[MainHudBackpackView]")
 end
 

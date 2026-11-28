@@ -157,7 +157,16 @@ local function prepare_operation(ctx)
     return true
 end
 
--- 操作前置：攻击只校验武器，其它操作要求格位有货，吃还要求 Vitals 允许。
+-- 操作前置：攻击只校验武器，其它操作要求格位有货，吃区分属性道具（校验可行动）与普通食物（校验 Vitals:can_eat）。
+local function can_consume_item(vitals, player, item_id)
+    if not vitals then return true end
+    local def = GameCfg.Items.Definitions[item_id]
+    if def and def.Type == '属性道具' and type(vitals.can_act) == 'function' then
+        return vitals:can_act(player)
+    end
+    return vitals:can_eat(player, item_id)
+end
+
 local function precheck(ctx)
     if ctx.op == 'attack' then return true end
     local entry = ctx.entry
@@ -165,7 +174,7 @@ local function precheck(ctx)
         deny(ctx, 'empty')
         return false
     end
-    if ctx.op == 'eat' and ctx.host.Vitals and not ctx.host.Vitals:can_eat(ctx.player, entry.itemId) then
+    if ctx.op == 'eat' and not can_consume_item(ctx.host.Vitals, ctx.player, entry.itemId) then
         deny(ctx, 'cannot-eat')
         return false
     end
@@ -184,7 +193,7 @@ local function commit_drop(ctx)
     return ok
 end
 
--- 副作用：吃东西结算饥饿/熟度，属性道具应用成长。
+-- 副作用：吃东西结算饥饿/熟度，属性道具应用成长，并同步 PlayerTree 与存档镜像。
 local function settle_effects(ctx, result)
     local host, player = ctx.host, ctx.player
     if ctx.op == 'eat' and result.itemId and result.action ~= 'potion' and host.Vitals then
@@ -196,6 +205,14 @@ local function settle_effects(ctx, result)
         if not ok or not applied.Ok then
             print('[PlayerDataHost] 成长应用失败', player.UserId, tostring(applied))
         end
+    end
+    if result.action == 'potion' and host.Vitals and type(host.Vitals.sync_growth) == 'function' then
+        host.Vitals:sync_growth(player)
+    end
+    host:sync_player_tree(player)
+    if ctx.op == 'discard' and ctx.will_drop and host.Save and type(host.Save.Save) == 'function' then
+        local latest = host:get_data_inst(player)
+        if latest then host.Save:Save(player.UserId, latest:Serialize(), 'discard:drop') end
     end
 end
 
