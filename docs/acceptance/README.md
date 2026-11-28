@@ -41,7 +41,7 @@
 | 节 | 标题 | 条款数 | evidenced | blocked | unverified | 缺口密度 |
 | --- | --- | --- | --- | --- | --- | --- |
 | [1](01-overview-and-scope.md) | 概述与范围 | 19 | 3 | 5 | 11 | 84% |
-| [2](02-player-attributes.md) | 玩家属性 | 18 | 0 | 1 | 17 | 100% |
+| [2](02-player-attributes.md) | 玩家属性 | 18 | 2 | 1 | 15 | 89% |
 | [3](03-inventory-and-controls.md) | 持有与操作 | 25 | 1 | 2 | 22 | 96% |
 | [4](04-fishing-system.md) | 钓鱼系统 | 31 | 3 | 3 | 25 | 90% |
 | [5](05-zone-fish-data.md) | 七区鱼种完整数据 | 18 | 2 | 0 | 16 | 89% |
@@ -50,7 +50,7 @@
 | [8](08-npc-exchange-ferry.md) | NPC、兑换与摆渡 | 41 | 0 | 7 | 34 | 100% |
 | [9](09-multiplayer-rules.md) | 多人规则 | 25 | 20 | 3 | 2 | 20% |
 | [10](10-grilling.md) | 烧烤 | 28 | 11 | 2 | 15 | 61% |
-| [11](11-downed-death-revive.md) | 濒死、死亡与复活 | 42 | 16 | 3 | 23 | 62% |
+| [11](11-downed-death-revive.md) | 濒死、死亡与复活 | 42 | 17 | 3 | 22 | 60% |
 | [12](12-elite-boss-behavior.md) | 精英与首领行为 | 55 | 37 | 7 | 11 | 33% |
 | [13](13-compendium-achievements.md) | 图鉴与成就 | 18 | 9 | 1 | 8 | 50% |
 | [14](14-lottery.md) | 抽奖机 | 28 | 8 | 5 | 15 | 71% |
@@ -59,7 +59,7 @@
 | [17](17-tutorial-story-platform.md) | 新手任务、剧情与平台边界 | 22 | 2 | 0 | 20 | 91% |
 | [18](18-save-and-recovery.md) | 存档与恢复契约 | 32 | 23 | 0 | 9 | 28% |
 | [19](19-acceptance-criteria.md) | 验收口径 | 20 | 2 | 6 | 12 | 90% |
-| 合计 | — | 525 | 156 | 52 | 317 | 70% |
+| 合计 | — | 525 | 159 | 52 | 314 | 70% |
 
-已取证 156 / 525；缺口密度 70% =（unverified + blocked）÷ 条款数。
+已取证 159 / 525；缺口密度 70% =（unverified + blocked）÷ 条款数。
 <!-- END GENERATED: acceptance-counts -->
