@@ -55,12 +55,49 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 进入 Z1 鱼塘后，未装备武器时点击右侧「攻击」键即可空手出拳（2 米命中范围、0.5 秒间隔、5 点伤害）。钓起精英或首领并点击「放下」后，活鱼进入战斗状态，命中时弹出统一伤害跳字。
+2. 走到钓场老板摊位打开钓场商店：在「武器」分页购买近战武器（指虎 2 米 / 匕首 3 米 / 斧头 4 米）或远程武器（冲锋枪、自动步枪、连发火箭筒支持长按连发，其余按次击发；霰弹枪单次打出 5 发独立弹丸；普通子弹无限备弹，空匣自动换弹与点击换弹键手动换弹均耗时 2 秒）；在「提升」分页逐级购买近战升级（7 级，每级 `+10%` 基础值）、远程升级（5 级，每级 `+10%` 基础值）、爆炸物升级（3 级，每级 `+20%` 基础值）与弹容量升级（3 级，每级 `+50%` 向上取整）。
+3. 购买爆炸物并在道具栏选中切换至手持后：单击「道具 / 攻击」向前方 20 米直接抛出，长按则显示落点指示器、松开投出；落地对 5 米范围结算爆炸伤害，若落入可钓水域则先随机炸出 3～5 条本钓鱼区 1 级竿可钓活鱼（不含首领饵强制行）再结算爆炸伤害。
+4. 在抽奖机抽中三同图案可获得 15 件独立武器大奖之一（编号 152～166，含淬毒匕首、炽焰战斧、霜之新星、雷霆之力、连发火箭筒等），装备后按所属近战/远程类别享受武器升级加成并触发对应中毒、灼烧、霜冻或麻痹效果。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑战斗、爆炸炸鱼、AI 仇恨选目标与武器升级的条款断言：
+
+```bash
+# 1. 跑本节霰弹弹丸、炸水出鱼、官方 AI 目标接管、武器/PK 结算与活鱼战斗树 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/06_shotgun_pellets_test.lua tests/native/spec/06_blast_fish_test.lua tests/native/spec/06_ai_target_test.lua tests/native/spec/server_weapon_pk_300_test.lua tests/native/spec/client_attack_view_300_test.lua tests/native/spec/server_fish_tree_309_test.lua tests/native/spec/client_fish_combat_309_test.lua
+
+# 2. 校验验收矩阵与反推计数
+lua tools/cli.lua acceptance --check
+```
+
+编辑器试玩与运行时探针取证（验证 `6-35`～`6-37` 近战距离、长按投掷落点指示与武器出手动作对齐）：
+
+```bash
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 驱动武器大奖成长探针与全武器出手动作探针
+editor-cli exec --platform server --file tests/probes/prize_growth_runtime.lua
+editor-cli exec --platform server --file tests/probes/zone172_attack_anim_runtime.lua
+editor-cli exec --platform client --file tests/probes/zone172_attack_anim_client.lua
+editor-cli log grep --keyword "ATK_ANIM" --limit 50
+
+# 连拍两帧抓屏留证
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/06-combat-a.png
+lua tools/cli.lua screenshot --out tmp/06-combat-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- 普通商店武器的基础数值以商店商品表为准（`6-06`），而 15 件武器大奖（编号 152～166）的数值以物品表为准，与旧设计正文冲突时一律取物品表（`6-07`、`6-21`）。
+- 火箭筒的直击伤害与 5 米范围爆炸伤害分开结算，但**两段都只吃远程武器升级加成**，不受爆炸物升级影响，且同一目标不会因同一段伤害重复扣血（`6-09`、`6-18`）。
+- 武器大奖按近战/远程归属享受对应武器升级，而特殊道具（风神之翼、哥斯拉）不自动套用武器升级加成（`6-19`、`6-20`）。
+- 爆炸物落水必须**先生成 3～5 条本钓鱼区 1 级竿普通池活鱼，再结算当次爆炸伤害**，且生成候选必须排除首领饵强制召唤行（`6-13`）。
+- 淬毒匕首（中毒每秒 1 点、3 秒、叠 5 层）与炽焰战斧（灼烧每秒 4 点、3 秒、叠 5 层）可叠层，而霜之新星（减速 30%、3 秒）与雷霆之力（麻痹 0.5 秒）**不叠加**（`6-24`～`6-27`）。
+- 濒死、死亡、离线或离开战斗范围的玩家既不能被官方 AI 选为追击目标，也不能再产生新的伤害结算（`6-30`、`6-34`、`6-38`）。

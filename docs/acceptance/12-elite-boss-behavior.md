@@ -68,12 +68,46 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 在 Z1 鱼塘至 Z7 火山岛各钓鱼区，用满足竿级的鱼竿与对应普通鱼饵钓起本区精英（电鳗、虾霸、帝王蟹、剑鱼、海象、白头鹰、沧龙）；击败精英拾取未烤制精英信物，找当地钓鱼佬 1:1 兑换首领饵，挂上首领饵抛竿钓起本区首领（鳄雀鳝、小白龙、蟹老板、三头鲨、虎鲸、风神翼龙、哥斯拉）。
+2. 收线到 100% 上岸举鱼后点击右侧「放下」，精英或首领立即进入战斗态，界面顶部展示活鱼血条与逃脱倒计时条（精英 180 秒、首领 300 秒）。
+3. 在战斗中根据招式地面/身位预警单人走位规避并输出：例如电鳗放电 5 秒后进入 10 秒可受击睡眠，鳄雀鳝绕至后身即可避开头部追咬，虾霸与帝王蟹周期活动后自身眩晕 5 秒，哥斯拉（25000 血）在正前方 10 米释放秒杀级原子吐息、血量低于 `60%` 入水切换沧龙式巡航咬击（1000 伤害）、低于 `20%` 重新上岸进入狂暴（伤害 `+50%`、吐息缩短至每 10 秒）。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑逐招配置、近战/范围/远程俯冲调度与哥斯拉三阶段切换的条款断言：
+
+```bash
+# 1. 跑本节逐招表契约、近战与范围招式、远程与俯冲招式、阶段抢占及战斗树 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/12_boss_moves_test.lua tests/native/spec/12_boss_moves_melee_aoe_test.lua tests/native/spec/12_boss_moves_ranged_dive_test.lua tests/native/spec/12_boss_moves_phase_test.lua tests/native/spec/server_fish_tree_309_test.lua tests/native/spec/client_fish_combat_309_test.lua
+
+# 2. 校验验收矩阵与反推计数
+lua tools/cli.lua acceptance --check
+```
+
+编辑器试玩与运行时探针取证（验证 `12-49`～`12-55` 放电/朝向/吐息预警可读性、跳跃俯冲弹道与沧龙连续绕游）：
+
+```bash
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 按钓鱼区注入精英/首领战斗探针（虾池、蟹湖、礁石岛空战与绕岛等）并抓屏核对预警表现
+editor-cli exec --platform server --file tests/probes/shrimp_combat_runtime.lua
+editor-cli exec --platform server --file tests/probes/crab_combat_runtime.lua
+editor-cli exec --platform server --file tests/probes/reef_runtime.lua
+editor-cli exec --platform client --file tests/probes/reef_client_runtime.lua
+
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/12-telegraph-a.png
+lua tools/cli.lua screenshot --out tmp/12-telegraph-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- 招式数值裁决优先级（`12-01`～`12-05`、`12-46`）：同一招式正文与表冲突时取表内数值（如虾霸活动 15 秒眩晕 5 秒、哥斯拉原子吐息正前方 10 米秒杀）；但鱼种表的「基础攻击」列只管普攻，绝不能把风神翼龙投掷（100）与俯冲（260）等独立招式伤害静默抹平为 35（`12-34`）；同时严禁凭正文末尾孤立的「追踪攻击 260」凭空编造新招式。
+- 虎鲸的 10 秒周期甩尾（后方 4 米 160 伤害）在冷却到期但无有效目标时**不空放**，而是保留就绪态直到下次存在有效目标且不与其他招式冲突时起手（`12-29`）。
+- 沧龙咬中伤害（300）与过程接触伤害（150）分属两个独立判定段，不能合并成单次 450 扣血（`12-38`）。
+- 哥斯拉低于 `60%` 下水与低于 `20%` 重返陆地的阶段切换**优先于普通招式循环**，血量跨过阈值时须立即切阶段而非等整套旧招式播完（`12-43`～`12-45`）。
+- 若高额招式或逃脱时限导致正常金币武器路线卡关，只允许回调招式/数值并复验，严禁把付费物品或稀有武器大奖设成隐性前置（`12-47`、`12-48`）；`12-49`～`12-55` 七条预警与弹道表现必须经编辑器试玩观察签收。

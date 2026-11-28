@@ -39,12 +39,49 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 在同一存档槽中正常游玩并制造多维状态变更：获取金币、保留带个体倍率与烤制状态的鱼获、装备远程武器打掉几发子弹、购买升级并饮用药水、推进图鉴最大重量与新手任务/已读对话、乘摆渡抵达高阶钓鱼区或抽取盲盒累积保底计数。
+2. 退出当前试玩会话后再次进入世界：角色恢复到退出时所在钓鱼区的合法位置（若原落点非法则归位到同一钓鱼区安全落点），金币、库存及个体倍率/烤制状态、弹匣余量与技能冷却、升级与药水次数、生命/饥饿/虚弱剩余时间、图鉴与成就进度全部原样恢复；换弹、施法等临时动作不续播，而共享世界的活鱼与地面物品不随个人存档带入。
+3. 若在抽奖机已扣物、钓鱼佬兑换已扣信物或烧烤点会话占用鱼获期间发生断线重进，上线后自动恢复唯一结算结果或按烧烤退出规则结清归属，既不丢件也不产生双倍奖励。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑会话结算恢复契约、状态同步及存档迁移/围栏单测：
+
+```bash
+# 1. 跑本节未决操作恢复、重试幂等、烧烤退出结算与玩家状态同步 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/18_session_settlement_contract_test.lua tests/native/spec/player_tree_state_sync_test.lua
+
+# 2. 跑 fast 车道中的存档地基、v1 升级迁移、版本校验与离场重进回归
+lua tools/cli.lua test fast -- tests/native/save_foundation_test.lua tests/native/save_test.lua tests/native/player_leave_rejoin_test.lua
+
+# 3. 校验验收矩阵与反推计数
+lua tools/cli.lua acceptance --check
+lua tools/cli.lua acceptance --infer
+```
+
+编辑器同槽退出重进取证（注意整个重进流程只在最开始建一次 QA 存档槽）：
+
+```bash
+# 1. 会话开始创建独立 QA 存档槽并部署（后续重进严禁再跑 qa-slot new）
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+
+# 2. 第一段会话：进入试玩产生金币/库存/跨区变更并抓屏记录重进前基线
+editor-cli play start --wait-ready
+lua tools/cli.lua screenshot --out tmp/18-before-rejoin.png
+editor-cli play stop
+
+# 3. 第二段会话：不改槽位直接重开试玩，核对落点、财产与冷却连续性
+editor-cli play start --wait-ready
+lua tools/cli.lua screenshot --out tmp/18-after-rejoin.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- **测重进严禁中途重跑 `qa-slot new`**：`qa-slot new` 会生成全新 QA 存档槽，导致第二次进图变成新档而非读档恢复；会话收尾切回正式存档配置用 `lua tools/cli.lua qa-slot off`（只切配置，不删任何存档）。
+- 角色进入世界后，在**存档加载就绪前必须拦截一切可变操作**（`18-19`），防止空状态写坏原档。
+- 异步写档围栏（`18-20`～`18-22`）：每次写档都必须校验当前会话标识与版本号，不能单凭引擎 `UpdateAsync` 返回快照就判成功，严防旧会话迟到回调倒灌覆盖新会话进度。
+- `v1` 旧档加载时须保留原有财产并按明确默认值补齐新字段；遇到未知高版本或读取异常时**必须保留原档拒绝覆盖**，绝不能用空档把玩家老档冲掉（`18-16`～`18-18`）。
+- 弹药消耗与技能冷却不能靠断线重连绕过刷新（`18-15`）；平台支付回调在缺少平台唯一凭证时，不得单方面宣称跨会话幂等已成立，须以[生产开关台账](production-switches.md)的平台侧实测结论为准（`18-26`）。

@@ -31,12 +31,54 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 进入《钓鱼怎么这么危险啊喂！》后，角色出生在 Z1 鱼塘（`fishPond`）陆地安全落点；无需切换模式，当前世界即为多人常驻共享世界，其他玩家随时加入或离开都不会重置场上已有的活鱼、地面物品与设施状态。
+2. 在 Z1 鱼塘徒步从出生点走到水边抛竿位、钓场老板摊位、钓鱼佬、烧烤点与摆渡船停靠位，确认地面连通无缺口、水下与顶部空气墙闭合且不会掉出地块。
+3. 单人按「钓鱼 → 放下击杀或喂食钓鱼佬 → 赚取金币在钓场商店买高阶鱼竿与武器/升级 → 击败本钓鱼区精英与首领换取船票 → 乘摆渡船前往下一钓鱼区」推进，依次走通 Z1 鱼塘、Z2 虾池、Z3 蟹湖、Z4 树林岛、Z5 沙滩岛、Z6 礁石岛、Z7 火山岛，最终击败哥斯拉并向火山岛钓鱼佬交付「哥斯拉头」。
+4. 点开右上角「菜单」进入「地图商店」或「盲盒」，或在濒死/死亡界面点击广告/金豆入口：编辑器试玩下均经平台适配层返回明确的占位结算或失败提示，不会白屏卡死或发放真实付费权益。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出执行离线断言与多连接容量探针：
+
+```bash
+# 1. 跑本节条款断言：8 人以上容量夹具、平台适配层失败路径、占位资源可视守卫与三端主干
+lua tools/cli.lua test spec -- tests/native/spec/01_capacity_local_link_test.lua tests/native/spec/01_platform_adapter_failure_test.lua tests/native/spec/01_placeholder_asset_visual_test.lua tests/native/spec/server_world_backbone_test.lua tests/native/spec/client_spoke_backbone_test.lua
+
+# 2. 直接运行本地多连接运行时探针，验证多玩家并发加入/离开与共享世界状态隔离
+lua tests/probes/local_link_runtime.lua
+
+# 3. 核对验收矩阵与反推状态
+lua tools/cli.lua acceptance --check
+lua tools/cli.lua acceptance --infer
+```
+
+编辑器试玩取证（验证 `1-15`～`1-19` 场景连通性、占位活鱼三态动作与七个钓鱼区边界）：
+
+```bash
+# 1. 切换独立 QA 存档槽并部署三端代码到宿主目录
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+
+# 2. 打开地图并启动编辑器试玩
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 3. 校验出生点与 Z1 安全落点对齐，再跑鱼塘闭环探针观察活鱼生成与战斗
+editor-cli exec --platform server --file tests/probes/spawn_align_z1safe.lua
+editor-cli exec --platform server --file tests/probes/pond_loop_runtime.lua
+editor-cli log grep --keyword "PONDLOOP" --limit 50
+
+# 4. 抓屏留证（连拍两帧核对尺寸与哈希）
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/01-overview-a.png
+lua tools/cli.lua screenshot --out tmp/01-overview-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- 工程名固定为《钓鱼怎么这么危险啊喂！》，设计资料名固定为《渔力全开》（`1-01`）；玩家可见界面与仓库文档不引入第三种游戏名称。
+- 本地连接夹具与 `local_link_runtime.lua` 只证明 8 人以上连续进出的服务端代码路径不丢状态（`1-04`），不能替代真实平台容量结论；真实容量、支付、激励广告、全服纪录与正式美术资产交付统一归入[生产开关台账](production-switches.md)。
+- 「单人可完成」指不依赖付费物品、他人抢救或稀有武器大奖即可在共享世界里通关（`1-05`），绝不允许拆出另一套独立单人分支逻辑（`1-10`）。
+- 占位资源阶段允许替换显示模型，但不得改动碰撞、挂点、抓举或战斗判定参数，且活鱼必须具备静止、移动、攻击三态可辨动作而非静态方块（`1-14`、`1-17`）。
+- `1-15`～`1-19` 均为 C 级试玩条款，必须经编辑器试玩逐区核验并写入 `evidence/<日期>-<会话号>/session.md` 标 `✅`，不能用 A/B 级离线断言替代。

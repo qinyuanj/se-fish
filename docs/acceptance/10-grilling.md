@@ -40,12 +40,46 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 乘摆渡船前往 Z3 蟹湖或更高钓鱼区（烧烤点从 Z3 蟹湖起设置，涵盖 Z3～Z5 篝火/烤炉、Z6 礁石岛烧烤棚与 Z7 火山口烧烤点；Z1 鱼塘与 Z2 虾池不设烧烤点）。
+2. 走到烧烤点 2 米范围内触发交互，在道具栏选中一份**未烤制**的鱼获放入烧烤点（若选中的是未烤制信物，界面会先提示烤制后将失去信物兑换与抽奖资格，确认后方可投入）。
+3. 投入后开启个人独立烧烤会话，界面以两位小数实时刷新当前烤制倍率：`0～2.0` 秒从 `1.00` 线性升至 `1.50`，`2.0～2.5` 秒稳定保持 `1.50` 峰值，`2.5～4.5` 秒从 `1.50` 线性降至 `0.00`。
+4. 在 `4.5` 秒前点击取出：烤鱼按服务端取出瞬间的倍率同步放大售价与食用恢复量，放回可用格位并保持选中状态；若到 `4.5` 秒仍未取出，鱼获「烤糊」损毁消失，向操作者提示「烤糊」，并对烧烤点周围 3 米内的所有玩家各造成 30 点爆炸伤害。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑烤制倍率曲线、服务端会话结算与客户端面板的条款断言：
+
+```bash
+# 1. 跑本节烤制倍率分段曲线、服务端独立会话/离线死亡退回/防复制与客户端面板 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/10_grill_curve_test.lua tests/native/spec/server_grill_310_test.lua tests/native/spec/client_grill_310_test.lua
+
+# 2. 校验验收矩阵与反推计数
+lua tools/cli.lua acceptance --check
+```
+
+编辑器试玩与运行时探针取证（验证 `10-26`～`10-28` 交互站位、倍率读数遮挡以及 Z6 烧烤棚 / Z7 火山口路线）：
+
+```bash
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 注入服务端烧烤运行时探针核对曲线结算与烤糊爆炸日志
+editor-cli exec --platform server --file tests/probes/grill_runtime.lua
+editor-cli log grep --keyword "GRILL" --limit 50
+
+# 前往 Z3、Z6 烧烤棚与 Z7 火山口烧烤点实测站位并连拍两帧留证
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/10-grill-a.png
+lua tools/cli.lua screenshot --out tmp/10-grill-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- **Z1 鱼塘与 Z2 虾池没有烧烤点**（`10-01`）：试玩必须从 Z3 蟹湖起找烧烤设施，不要在前两个钓鱼区误报缺设施。
+- 烤制售价按「物品基础价 × 个体倍率 × 烤制倍率」**全部乘完后再一次性向下取整**（`4-22`、`10-10`），严禁先对未烤售价取整再乘烤制倍率导致精度损失。
+- 已烤制的鱼获不可二次放入烧烤点、不可投入抽奖机，已烤制的信物也不可再找钓鱼佬做 1:1 兑换（`10-15`～`10-17`）。
+- 烧烤点会话按玩家隔离，他人看不到也拿不走你的烤鱼（`10-19`、`10-20`）；但 **4.5 秒烤糊爆炸是 3 米范围共享伤害**（30 点，`10-12`），站在旁边的其他玩家也会按所在钓鱼区规则受波及。
+- 单一位置不变量（`10-21`～`10-25`）：当玩家道具栏与背包全满时点击取出必须拒绝并将烤鱼留在会话中，断线重连、离线或角色死亡时也只能结算入库或原样退回一份，任何路径都不得复制出双份鱼获。

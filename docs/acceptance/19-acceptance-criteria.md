@@ -32,12 +32,52 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 在关闭一切调试发放、不使用任何 GM 跳关或刷钱指令的前提下，以全新 QA 存档槽进入 Z1 鱼塘出生点，跑完开场对话与新手引导起步。
+2. 完全依靠正常钓鱼、向钓鱼佬喂食赚取金币、在钓场商店购买各阶鱼竿/普通武器/常规升级（不依赖抽奖机稀有武器大奖，也不依赖金豆付费物品或盲盒），按 Z1 鱼塘 → Z2 虾池 → Z3 蟹湖 → Z4 树林岛 → Z5 沙滩岛 → Z6 礁石岛 → Z7 火山岛的顺序逐区钓起并击败当地精英换首领饵、击败当地首领换下一钓鱼区船票。
+3. 旅途中实走全部六组相邻航线的船票去程与按人付金币返程，并在推进中途至少执行一次主动退出再重进同一存档槽，确认钓鱼区落点、库存、金币与任务成就进度无缝衔接。
+4. 在 Z7 火山岛用首领饵钓起并击败哥斯拉，拾取未烤制的「哥斯拉头」喂给火山岛钓鱼佬，现场触发最终通关成就达成提示。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑发布构建占位闸门、六大源表基数核对、多连接夹具与全量测试车道：
+
+```bash
+# 1. 跑发布构建占位通道拦截守卫（19-13，生产开关台账第 8、9 项硬性门禁）
+lua tools/cli.lua test spec -- --filter='19%-13'
+
+# 2. 跑本节多连接路径、平台边界与六组配置表基数核对 spec 用例（98 鱼 / 172 物品 / 50 商品 / 7 图案 / 42 盲盒）
+lua tools/cli.lua test spec -- tests/native/spec/19_multiplayer_local_link_test.lua tests/native/spec/17_platform_boundary_placeholder_test.lua tests/native/spec/11_ad_revive_placeholder_test.lua tests/native/spec/05_zone_fish_data_test.lua tests/native/spec/16_item_base_data_test.lua tests/native/spec/07_shop_purchase_limit_test.lua tests/native/spec/14_lottery_rules_test.lua tests/native/spec/15_blindbox_placeholder_settlement_test.lua
+
+# 3. 跑本地多连接运行时探针，再执行验收矩阵门禁与收尾全量车道
+lua tests/probes/local_link_runtime.lua
+lua tools/cli.lua acceptance --check
+lua tools/cli.lua test full --jobs 8
+```
+
+编辑器新档全程通关试玩取证（验证 `19-15`～`19-20`）：
+
+```bash
+# 1. 开启全新 QA 存档槽并部署三端代码（全程保持同一槽位以验证 19-18 退出重进）
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 2. 在各钓鱼区首领击杀、六组航线往返、中途退出重进及最终哥斯拉头交付节点分别连拍两帧留证
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/19-full-clear-a.png
+lua tools/cli.lua screenshot --out tmp/19-full-clear-b.png
+editor-cli play stop
+
+# 3. 将观察结论与截图清单写入 evidence/<日期>-<会话号>/session.md 并标 ✅ 后，校验并抬升棘轮基线
+lua tools/cli.lua acceptance --check
+lua tools/cli.lua acceptance --update-baseline
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- **专项探针证据与正常通关证据严格分账**（`19-08`、`19-09`）：低概率抽取或首领单招允许用 `tests/probes/*.lua` 专项触发验证，但 `19-15`～`19-20` 必须在零调试发放、零 GM 跳关、不靠稀有武器大奖的正常新档旅程中完成，严禁拿探针跳关日志冒充通关签收。
+- 六项源表硬基数不可增减（`19-01`～`19-06`）：鱼种表 `98` 条、物品表 `172` 条、有效商店行 `50` 行、抽奖机图案 `7` 个、盲盒奖池 `42` 条、双向航线 `6` 组（每组兼具去程与返程）。
+- **发布构建占位通道红线**（`19-13`）：发布构建在未显式设置 `GameCfg.Platform.Placeholder.AllowInPublish = true` 时，占位支付、金币页、广告、分享与广告复活入口必须一律拒绝且不发放任何权益；对外提审前 `lua tools/cli.lua test spec -- --filter='19%-13'` 必须全绿。
+- 失败恢复（濒死虚弱复活、越界回拉、断线恢复等）不得强制消耗金豆或付费物品（`19-07`）。
+- 仓库门禁与 `test full` 全绿只证明代码路径完整，**不等于具备对外发布条件**（`19-12`、`19-14`）：对外开放前必须逐项核销并签署[生产开关台账](production-switches.md)中的全部 13 项真实平台、容量、联机与正式资产检查项。

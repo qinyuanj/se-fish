@@ -37,12 +37,43 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 进入 Z1 鱼塘后直接观察主界面四块常驻布局：左上角显示生命与饥饿的当前值/上限；右上角显示「菜单」按钮（`BtnMenuEntry`，点击展开「图鉴 / 盲盒 / 地图商店」浮层入口，未开放的分享任务不渲染无效按钮）；底部居中依次排列武器栏、道具栏（初始 2 格）、鱼饵栏与「背包」按钮（展开初始 5 格面板）；右侧排列攻击、道具、跳跃、滚动、丢弃五个操作键。
+2. 在钓场商店购买远程武器并从武器栏装备后，右侧额外出现换弹按钮与当前弹量读数；切回近战武器后换弹按钮与弹量立即隐藏。
+3. 在钓场商店「提升」分页购买道具栏升级（6 次升满至 8 格）与背包升级（依次为 5、10、15、20、25、30、40 格）。在地面拾取物品时先填满道具栏空位再进背包，每件物品独占一格不堆叠；打开背包面板可在道具栏与背包间双向拖放或同栏换位。
+4. 体验「选中与手持分离」：当手中拿的不是目标物品时，点一下道具栏格子（或首次点右侧「攻击 / 道具」键）只把该物品切换到手持状态，再点第二次才真正挥砍或使用；但选中「风神之翼」会直接背到身上、选中「哥斯拉」会直接变身，无需二次确认。
+5. 选中任意物品、武器或普通鱼饵后点击右侧「丢弃」键，面前地面会生成共享世界可拾取物品（保留原鱼获个体倍率与烤制状态），自己与其他玩家靠近 2 米内均可重新拾取。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑主界面、库存流转、地面掉落与特殊道具的条款断言：
+
+```bash
+# 1. 跑本节 HUD 布局、道具栏/背包、操作键、地面拾取丢弃与特殊道具 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/client_hud_menu_test.lua tests/native/spec/client_main_hud_vitals_test.lua tests/native/spec/client_main_hud_item_bar_test.lua tests/native/spec/client_main_hud_backpack_test.lua tests/native/spec/client_main_hud_popups_test.lua tests/native/spec/client_main_hud_action_buttons_test.lua tests/native/spec/server_ground_loot_301_test.lua tests/native/spec/client_ground_loot_301_test.lua tests/native/spec/server_special_item_299_test.lua tests/native/spec/client_special_item_299_test.lua
+
+# 2. 校验验收矩阵与反推状态
+lua tools/cli.lua acceptance --check
+```
+
+编辑器试玩取证（验证 `3-23`～`3-25` 四区互不遮挡、远程换弹键排布与 8+40 满格拖放可读性）：
+
+```bash
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 分别在默认 HUD、装备远程武器、展开右上菜单及升满 8 格道具栏 + 40 格背包时抓屏比对
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/03-hud-layout-a.png
+lua tools/cli.lua screenshot --out tmp/03-hud-layout-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- **选中与手持分离**是本节最易误判的交互（`3-17`）：手持不匹配时第一次按「攻击」或「道具」只切手持、不触发动作，自动化脚本或人工试玩必须按第二次才会出手或消耗；唯有风神之翼与哥斯拉是选中即生效（`3-18`）。
+- 背包内物品必须先移入道具栏才能使用或挂饵（`3-09`、`3-15` 首领饵在背包时只能看见但不能直接挂上）；**唯一例外**是濒死自救时可直接检索并消耗背包里的肾上腺素（`3-16`）。
+- 普通鱼饵走独立计数、不占物品格，但食用鱼饵回饥饿与抛竿钓鱼扣的是**同一份库存**（`3-12`、`3-14`）；首领饵、信物、船票、药水等则一格一件占物品格（`3-08`、`3-13`）。
+- 丢弃操作必须在世界中生成保留个体倍率与烤制状态的实体掉落物，不能直接从库存抹除（`3-19`～`3-21`）。
+- 右上角图鉴、盲盒、地图商店入口收纳在 `BtnMenuEntry`「菜单」展开浮层中；试玩验收 `3-23`～`3-25` 时须兼顾菜单展开态、远程换弹态与 40 格背包展开态，确认不遮挡操作热区。

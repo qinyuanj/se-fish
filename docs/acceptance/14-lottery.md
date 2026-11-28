@@ -40,12 +40,46 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 在任一钓鱼区找到本区抽奖机并走入交互范围打开面板，选择投入 1 件**未烤制的极品食物**（极品鱼获或未烤制信物）。
+2. 投入后三轴独立旋转，3 秒后按**左轴 → 右轴 → 中轴**的顺序依次停下：三轴全异则无奖励；恰好两同直接向账户发放「投入物已确定整数售价 × 图案两同倍数」的金币；三同则优先发放对应大奖（匕首组五选一、斧头组五选一、枪械组五选一直接进入独立武器库存；加速药水、变大药水、风神之翼、哥斯拉占物品格时优先填回投入物刚腾出的格位）。结算后无需关窗即可继续选择下一件极品食物连抽。
+3. 抽中「风神之翼」后在道具栏点选即背负上身：长按飞行键持续上升并可控制水平方向，松开后缓降，飞行高度上限固定为 20 米且受本钓鱼区空气墙阻挡。
+4. 抽中「哥斯拉」特殊道具后在道具栏点选即刻变身：点击技能释放持续 3 秒、正前方 30 米范围总计 1000 点伤害的原子吐息，冷却 20 秒。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑三轴概率权重、两同取整结算、断线补推以及风神之翼/哥斯拉特殊道具的条款断言：
+
+```bash
+# 1. 跑本节三轴规则与期望校验、服务端持久化结算/重放幂等、客户端抽奖面板及特殊道具 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/14_lottery_rules_test.lua tests/native/spec/server_economy_312_test.lua tests/native/spec/client_economy_312_test.lua tests/native/spec/server_special_item_299_test.lua tests/native/spec/client_special_item_299_test.lua
+
+# 2. 校验验收矩阵与反推计数
+lua tools/cli.lua acceptance --check
+```
+
+编辑器试玩与运行时探针取证（验证 `14-24`～`14-28` 左—右—中停轴节奏、回填格位动画、风神之翼 20 米控高与哥斯拉变身吐息提示）：
+
+```bash
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 注入抽奖机与大奖成长运行时探针核对结算日志，再试玩观察停轴与飞行高度边界
+editor-cli exec --platform server --file tests/probes/lottery_runtime.lua
+editor-cli exec --platform server --file tests/probes/prize_growth_runtime.lua
+editor-cli log grep --keyword "LOTTERY" --limit 50
+
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/14-lottery-a.png
+lua tools/cli.lua screenshot --out tmp/14-lottery-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- 投入物严格限定为**未烤制的极品鱼获或未烤制信物**（`14-02`）：普通鱼获与任何经过烧烤的鱼获/信物一律不可投入抽奖机（`10-16`）。
+- 两同奖金必须用投入物**已确定的整数售价**乘以图案两同倍数（`4-23`、`14-10`），不得拿取整前的原始小数重乘；七种图案的权重与倍数（两同期望 `2.119671` 倍）按表锁死，不得私自调平（`14-07`、`14-08`）。
+- 停轴顺序是 **左 → 右 → 中**（不是左 → 中 → 右，`14-11`）；且奖项在服务端扣物瞬间就已落盘确定，客户端转轴只做表现——动画中途关窗、死亡或断线重进时只补推唯一已结算结果，绝不二次抽样或重复发奖（`14-12`、`14-17`～`14-19`）。
+- 三同武器大奖进独立武器库存（不占道具栏或背包格），而占格大奖优先落回本次投入物腾出的原格位（`14-14`、`14-15`）。
+- 玩家持有的「哥斯拉」特殊道具（30 米、总伤 1000、冷却 20 秒）与 Z7 首领哥斯拉的原子吐息（10 米秒杀）必须使用**两套独立配置**，改一端不得污染另一端（`14-22`、`14-23`）。

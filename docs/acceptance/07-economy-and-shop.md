@@ -39,12 +39,43 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 在任一钓鱼区找到钓场老板摊位，走入 2 米交互范围点击提示按钮打开钓场商店；首先通过向钓鱼佬喂食鱼获或参与抽奖机赢得金币（金币账本在主界面与商店顶部同步展示）。
+2. 在钓场商店顶部切换「钓具 / 武器 / 提升 / 金币」四个分页：每个钓鱼区摊位按自身摊位等级向下兼容售卖全部已解锁商品，本钓鱼区新解锁商品在列表顶部突出显示，多次开关面板排序保持稳定。
+3. 点击购买鱼竿、普通鱼饵、武器或升级：每人上限为 `1` 的升级或装备买过一次后变为已达上限，上限为 `0` 的消耗品可重复购买；购买背包升级后道具栏 `+1`、背包 `+5` 当场生效，无需重进；当金币不足时弹出提示并提供前往「地图商店」的快捷入口。
+4. 切到第 4 个「金币」分页点击金币档位：编辑器试玩下通过平台适配层按共享配置的占位商品 ID 与占位汇率走通购买加金币；即使关闭占位通道导致金币页不可用，商店右上关闭按钮仍可正常退出面板。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑限购、原子结算、金币页占位通道与商店交互的条款断言：
+
+```bash
+# 1. 跑本节限购、扣费发奖原子性、金币页占位结算、商店交互与经济账本 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/07_shop_purchase_limit_test.lua tests/native/spec/07_shop_settlement_atomic_test.lua tests/native/spec/07_coin_page_placeholder_test.lua tests/native/spec/server_shop_feed_311_test.lua tests/native/spec/client_shop_interaction_311_test.lua tests/native/spec/server_economy_312_test.lua tests/native/spec/client_economy_312_test.lua
+
+# 2. 校验验收矩阵与反推计数
+lua tools/cli.lua acceptance --check
+```
+
+编辑器试玩取证（验证 `7-26` 新品突出显示与 `7-27` 手机分辨率下四分页切换无遮挡）：
+
+```bash
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 走到钓场老板摊位打开面板，依次切换四个分页并前往高阶钓鱼区比对新品高亮后抓屏
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/07-shop-tabs-a.png
+lua tools/cli.lua screenshot --out tmp/07-shop-tabs-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- **钓场商店只卖不买**（`7-05`、`7-06`）：玩家不能在钓场商店出售任何物品，鱼获、多余鱼竿与武器一律到钓鱼佬处通过喂食回收换取金币。
+- **首领饵绝不在钓场商店上架**（`7-12`），只能拿本钓鱼区精英信物找钓鱼佬 1:1 兑换。
+- 商品表在剔除已作废的编号 27（背包升级 7）后固定为 **50 条**（`7-10`）；核对商品总数时不要按 51 条算。
+- 金币、金豆、乐园币三者互不通用：金币仅来自喂食与抽奖机、仅用于钓场商店购买与返程摆渡，地图盲盒不消耗金币（`7-01`～`7-04`）。
+- 一次购买必须在同一服务端事务内完成扣费与入库：当道具栏与背包全满或金币不足时必须整体失败，既不扣金币也不吞件（`7-17`）。
+- 金币页的真实平台商品 ID、真实汇率与真实支付通道属于[生产开关台账](production-switches.md)第 1、4、9 项；在编辑器试玩中走通占位通道不等同于真实支付签收。
