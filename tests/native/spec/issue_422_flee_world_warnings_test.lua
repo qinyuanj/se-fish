@@ -526,4 +526,77 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
     client.view:dispose()
     runtime:shutdown()
   end)
+
+  it("4-31 / 12-51 生命周期回归：鱼从 lifted 无逃跑条切入 combat 时补建逃跑条，同一鱼从 cone 直接切 line 动态扩容边缘点池", function()
+    local client = mount_client(500)
+
+    -- 1. 刚钓起处于 lifted 阶段（尚无 flee_at 与睡眠标签）
+    assert.is_true(client.writer:ingest_event("FishCombatState", {
+      list = {
+        { id = 11, fishId = "eel", name = "电鳗", health = 300, max_health = 300, grounded = false },
+      },
+      warnings = {},
+    }))
+    assert.is_not_nil(find_node(client.created, "FishBar_11"))
+    assert.is_nil(find_node(client.created, "FishFleeBar_11"))
+
+    -- 2. 放下进入 combat 阶段（附带 flee_at=680, flee_sec=180）
+    assert.is_true(client.writer:ingest_event("FishCombatState", {
+      list = {
+        {
+          id = 11, fishId = "eel", name = "电鳗", health = 300, max_health = 300,
+          grounded = true, flee_at = 680, flee_sec = 180,
+        },
+      },
+      warnings = {},
+    }))
+    local flee_bar = find_node(client.created, "FishFleeBar_11")
+    local flee_text = find_node(client.created, "FishFleeText_11")
+    assert.is_not_nil(flee_bar)
+    assert.is_not_nil(flee_text)
+    assert.is_true(flee_bar.Visible)
+    assert.matches("逃跑 180秒", flee_text.Text, 1, true)
+
+    -- 3. 随后进入电鳗放电后睡眠（附带 wake_at=510），懒建 FishTag_11
+    assert.is_true(client.writer:ingest_event("FishCombatState", {
+      list = {
+        {
+          id = 11, fishId = "eel", name = "电鳗", health = 260, max_health = 300,
+          grounded = true, flee_at = 680, flee_sec = 180, state = "sleeping", wake_at = 510, label = "睡眠中",
+        },
+      },
+      warnings = {},
+    }))
+    local sleep_tag = find_node(client.created, "FishTag_11")
+    assert.is_not_nil(sleep_tag)
+    assert.is_true(sleep_tag.Visible)
+    assert.matches("睡眠 10秒", sleep_tag.Text, 1, true)
+
+    -- 4. 同一条鱼不经 clear 从 7 点 cone 直接切换为长距离 line 走廊（>7 点），池自动扩容不截断远端
+    assert.is_true(client.writer:ingest_event("GarBiteNotice", {
+      kind = "lock", fishId = 21, shape = "cone", move = "bite",
+      position = { x = 0, y = 0, z = 0 }, yaw = 0, range = 6, halfAngleDeg = 45, duration = 2,
+    }))
+    local cone_visible = 0
+    for _, dot in ipairs(alive_nodes(client.created, "WarnEdge_21_")) do
+      if dot.Visible then cone_visible = cone_visible + 1 end
+    end
+    assert.equals(7, cone_visible)
+
+    assert.is_true(client.writer:ingest_event("GarBiteNotice", {
+      kind = "lock", fishId = 21, shape = "line", move = "charge",
+      position = { x = 0, y = 0, z = 0 }, yaw = 0, range = 25, width = 3, halfAngleDeg = 90, duration = 2,
+    }))
+    local line_visible, max_z = 0, -math.huge
+    for _, dot in ipairs(alive_nodes(client.created, "WarnEdge_21_")) do
+      if dot.Visible then
+        line_visible = line_visible + 1
+        max_z = math.max(max_z, dot.WorldPosition.z)
+      end
+    end
+    assert.is_true(line_visible >= 12)
+    assert.near(25, max_z, 0.05)
+
+    client.view:dispose()
+  end)
 end)
