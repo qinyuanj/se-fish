@@ -18,13 +18,14 @@ local DRAG_THRESHOLD_PX = 10
 local PANEL_PAD = Tokens.SPACE.PANEL_PAD
 local HEADER_TOP = 20
 local HEADER_H = 48
-local CLOSE_W, CLOSE_H = 64, 52
-local GRID_ORIGIN_LEFT = 36
+local CLOSE_W, CLOSE_H = 60, 48
+local GRID_ORIGIN_LEFT = 52
 local GRID_ORIGIN_TOP = 88
 local SLOT_COLUMNS = 8
-local SLOT_W, SLOT_H = 92, 88
+local SLOT_W, SLOT_H = 88, 88
 local SLOT_GAP_X, SLOT_GAP_Y = 8, 8
-local SLOT_LABEL_H = 76
+local SLOT_LABEL_PAD = 8
+local SLOT_LABEL_H = SLOT_H - SLOT_LABEL_PAD * 2
 local MOVE_BTN_W, MOVE_BTN_H, MOVE_BTN_BOTTOM = 320, 64, 32
 
 local COLORS = {
@@ -415,7 +416,7 @@ function PanelBehavior.mount_slot_node(self, cs, dock_key, item_state)
     name = "BackpackLabel" .. tostring(init.index),
     x = init.x,
     y = init.y,
-    w = SLOT_W - Tokens.SPACE.SM,
+    w = SLOT_W - SLOT_LABEL_PAD * 2,
     h = SLOT_LABEL_H,
     text = init.text,
     font_size = Tokens.FONT_SIZE.CAPTION,

@@ -149,18 +149,16 @@ function HudMenuView.mount(s, ctx, options)
       end,
     })
 
-    local drawer = Primitives.image(ps, ctx, {
+    local drawer = Primitives.hud_panel(ps, ctx, {
       name = "MenuDrawerPanel",
       parent = ctx.root_node,
       rect = drawer_rect,
-      image = Tokens.ASSET.MODAL_COMPACT,
-      color = Tokens.COLOR.MODAL_BG,
-      opacity = Tokens.OPACITY.SOLID,
+      opacity = Tokens.OPACITY.HUD_SURFACE,
       z_order = Tokens.Z.HUD_POPUP_BG,
       touch = true,
       swallow = true,
     })
-    Primitives.tween_fade_in(drawer, Tokens.OPACITY.SOLID, Tokens.ANIM.FAST)
+    Primitives.tween_fade_in(drawer, Tokens.OPACITY.HUD_SURFACE, Tokens.ANIM.FAST)
 
     for index, item in ipairs(items) do
       local item_rect = item_rects[index]

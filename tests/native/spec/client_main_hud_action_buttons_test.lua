@@ -113,10 +113,11 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
     local btn_action = env.nodes.ItemAction2
     local lbl_action = env.nodes.BtnItemActionLabel
 
+    local Layout = require("client.ui.layout")
     assert_at(btn_discard, layout.rects.discard, "ItemDiscard")
-    assert_at(lbl_discard, layout.rects.discard, "BtnDiscardLabel")
+    assert_at(lbl_discard, Layout.inset(layout.rects.discard, Tokens.SPACE.LG, 8, 0), "BtnDiscardLabel")
     assert_at(btn_action, layout.rects.item_action, "ItemAction2")
-    assert_at(lbl_action, layout.rects.item_action, "BtnItemActionLabel")
+    assert_at(lbl_action, Layout.inset(layout.rects.item_action, Tokens.SPACE.LG, 8, 2), "BtnItemActionLabel")
 
     -- EUIButton 严禁写 Color；层级走 Tokens.Z 且字号对齐 4px 栅格
     assert.is_nil(btn_discard.Color)
@@ -295,8 +296,8 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
     -- 超过高亮时长后恢复常态颜色并退出闪烁 Phase，同样不触发 ActionButtonsProjection 重跑
     writer:step_clock(GameCfg.HookAlert.DurationSec + 0.5, 100 + GameCfg.HookAlert.DurationSec + 1)
     assert.equals(writes_before_frames, discard_visible_writes)
-    assert.same(Tokens.COLOR.HUD_SLOT, btn_action.ButtonNormalColor)
-    assert.same(Tokens.COLOR.HUD_SLOT_PRESS, btn_action.ButtonPressColor)
+    assert.same(Tokens.COLOR.TINT_WHITE, btn_action.ButtonNormalColor)
+    assert.same(Tokens.COLOR.GOLD_PRESS, btn_action.ButtonPressColor)
     assert.equals(0, layout_reads)
 
     view:dispose()

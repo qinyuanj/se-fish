@@ -9,6 +9,7 @@ local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local MainHudLayout = require("client.main_hud_layout")
 local Tokens = require("client.ui.tokens")
+local Layout = require("client.ui.layout")
 local ViewUtil = require("client.views.view_util")
 local HudWidgets = require("client.views.hud_widgets")
 local MainHudBackpackPanel = require("client.views.main_hud_backpack_panel")
@@ -87,28 +88,35 @@ function BackpackBehavior.release(self)
   end
 end
 
---- 建常驻背包入口按钮与同级圆体描边文案（严禁写 ButtonText，层级走 Tokens.Z）。
+local LABEL_INSET_X = 12
+local LABEL_INSET_Y = 8
+
+--- 建常驻背包入口按钮与同级圆体描边文案（蓝色胶囊 10047，严禁写 ButtonText，层级走 Tokens.Z）。
 ---@param self MainHudBackpackHandle
 function BackpackBehavior.create_entry_nodes(self)
   local ctx, s = self.ctx, self.s
   local entry_rect = self.initial_layout.rects.backpack_button
+  local label_rect = Layout.inset(entry_rect, LABEL_INSET_X, LABEL_INSET_Y, 2)
   self.btn_backpack = HudWidgets.button(ctx, s, {
     name = "BtnBackpack",
     x = entry_rect.x,
     y = entry_rect.y,
     w = entry_rect.w,
     h = entry_rect.h,
-    normal = COLORS.NORMAL,
-    press = COLORS.PRESS,
+    image = Tokens.ASSET.BTN_PILL_BLUE,
+    press_image = Tokens.ASSET.BTN_PILL_BLUE_PRESS,
+    disable_image = Tokens.ASSET.BTN_DISABLED,
+    normal = Tokens.COLOR.TINT_WHITE,
+    press = Tokens.COLOR.BLUE_PRESS,
     disabled = COLORS.DISABLED,
     z_order = Tokens.Z.HUD_CONTENT,
   })
   self.label_backpack = HudWidgets.label(ctx, s, {
     name = "LabelBackpack",
-    x = entry_rect.x,
-    y = entry_rect.y,
-    w = entry_rect.w,
-    h = entry_rect.h,
+    x = label_rect.x,
+    y = label_rect.y,
+    w = label_rect.w,
+    h = label_rect.h,
     text = "背包",
     font_size = Tokens.FONT_SIZE.CAPTION,
     bold = true,
@@ -140,13 +148,13 @@ function BackpackBehavior.project_entry(self, es)
   local is_open = es:d(self.backpack_open) == true
 
   HudWidgets.place(self.btn_backpack, layout.rects.backpack_button)
-  HudWidgets.place(self.label_backpack, layout.rects.backpack_button)
+  HudWidgets.place(self.label_backpack, Layout.inset(layout.rects.backpack_button, LABEL_INSET_X, LABEL_INSET_Y, 2))
   self.btn_backpack.Visible = hud_visible
   self.btn_backpack.TouchEnabled = hud_visible
   self.label_backpack.Visible = hud_visible
   self.btn_backpack.LocalZOrder = (hud_visible and is_open) and Tokens.Z.BACKPACK_CONTENT or Tokens.Z.HUD_CONTENT
   self.label_backpack.LocalZOrder = (hud_visible and is_open) and Tokens.Z.BACKPACK_LABEL or Tokens.Z.HUD_ACCENT
-  self.btn_backpack.ButtonNormalColor = make_color((hud_visible and is_open) and COLORS.SELECTED or COLORS.NORMAL)
+  self.btn_backpack.ButtonNormalColor = make_color((hud_visible and is_open) and COLORS.SELECTED or Tokens.COLOR.TINT_WHITE)
 
   self.label_backpack.Text = backpack_entry_text(state)
 end

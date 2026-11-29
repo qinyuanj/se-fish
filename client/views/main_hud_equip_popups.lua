@@ -6,6 +6,7 @@
 local Spoke = require("common.packages.spoke.api")
 local MainHudLayout = require("client.main_hud_layout")
 local Tokens = require("client.ui.tokens")
+local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local ViewUtil = require("client.views.view_util")
 local HudWidgets = require("client.views.hud_widgets")
@@ -17,6 +18,7 @@ local State = Spoke.State
 local MainHudEquipPopups = {}
 
 local CELL_FONT = Tokens.FONT_SIZE.MICRO
+local CELL_PAD = 8
 
 local COLORS = {
   WHITE = Tokens.COLOR.WHITE,
@@ -28,8 +30,13 @@ local COLORS = {
 
 local make_color = ViewUtil.color
 
+local function cell_label_rect(rect)
+  return Layout.inset(rect, CELL_PAD, CELL_PAD, 0)
+end
+
 local function cell_text(name, count, width)
-  local cols = math.max(1, math.floor(width / CELL_FONT))
+  local usable_w = math.max(CELL_FONT, width - CELL_PAD * 2)
+  local cols = math.max(1, math.floor(usable_w / CELL_FONT))
   local text = ViewUtil.wrap_text(name, cols)
   return count ~= nil and (text .. "\n×" .. tostring(count)) or text
 end
@@ -47,7 +54,7 @@ local function render_cell(btn, lbl, rs, item_state)
   local data = rs:d(item_state)
   if data.rect ~= nil then
     HudWidgets.place(btn, data.rect)
-    HudWidgets.place(lbl, data.rect)
+    HudWidgets.place(lbl, cell_label_rect(data.rect))
     lbl.Text = cell_text(data.name, data.count, data.rect.w)
   end
   btn.Visible = true
@@ -130,12 +137,13 @@ function PopupBehavior.create_equip_bars(self)
       disabled = COLORS.DISABLED,
       z_order = Tokens.Z.HUD_CONTENT,
     })
+    local lr = cell_label_rect(r)
     local label = HudWidgets.label(ctx, s, {
       name = bar_kind .. "BarLabel",
-      x = r.x,
-      y = r.y,
-      w = r.w,
-      h = r.h,
+      x = lr.x,
+      y = lr.y,
+      w = lr.w,
+      h = lr.h,
       text = "",
       font_size = CELL_FONT,
       text_color = make_color(COLORS.WHITE),
@@ -216,9 +224,9 @@ function PopupBehavior.project_bars(self, es)
   local weapon_bar = self.equip_bars.Weapon
   local bait_bar = self.equip_bars.Bait
   HudWidgets.place(weapon_bar.button, layout.rects.WeaponBar)
-  HudWidgets.place(weapon_bar.label, layout.rects.WeaponBar)
+  HudWidgets.place(weapon_bar.label, cell_label_rect(layout.rects.WeaponBar))
   HudWidgets.place(bait_bar.button, layout.rects.BaitBar)
-  HudWidgets.place(bait_bar.label, layout.rects.BaitBar)
+  HudWidgets.place(bait_bar.label, cell_label_rect(layout.rects.BaitBar))
 
   weapon_bar.label.Text = weapon_label_text(state, layout.rects.WeaponBar)
   bait_bar.label.Text = bait_label_text(state, layout.rects.BaitBar)
@@ -393,8 +401,8 @@ function PopupBehavior.mount_cell(self, cs, dock_key, item_state)
     name = init_data.kind .. "PopupLabel_" .. tostring(init_data.key),
     x = 0,
     y = 0,
-    w = 80,
-    h = 80,
+    w = 80 - CELL_PAD * 2,
+    h = 80 - CELL_PAD * 2,
     text = "",
     font_size = CELL_FONT,
     text_color = make_color(COLORS.WHITE),

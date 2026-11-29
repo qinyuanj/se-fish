@@ -1,6 +1,8 @@
--- 统一 UI 复合交互控件（归属 L3 client.ui，方案 A 蛋仔原生质感风）：
--- 封装官方双态按钮（零 ButtonText 双字重影）、官方立体弹窗框架（31003 / 16347 + 10011 图标关闭键 + 15014 装饰线）
--- 与官方血条/进度条原语（30008 底槽 + 30007 填充 + 可选左侧图标）。
+-- 统一 UI 复合交互控件（归属 L3 client.ui，暖光海岛 · 蛋仔原生质感体系）：
+--   1. 所有按钮变体 100% 使用官方已核验存在资产，配 Primitives.safe_stretch 安全九宫格，杜绝变形爆裂；
+--   2. 按钮内部子标签自动预留安全呼吸内边距与光学居中微调，字号自动夹紧防顶边，零 ButtonText 双字重影；
+--   3. 严格区分「立体 CTA 按钮（gold/blue/hud/hud_gold）」、「极简平铺页签（tab/tab_active）」与
+--      「单层扁平列表行（card/surface/selected/danger）」，根治圆角矩形嵌套与文字挤压。
 
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
@@ -11,171 +13,73 @@ local Controls = {}
 local BUTTON_LABEL_NAME = "LabelButtonText"
 Controls.BUTTON_LABEL_NAME = BUTTON_LABEL_NAME
 
--- 方案 A 按钮外观变体表：全部采用官方质感双态贴图，彻底弃用素面 11081
-local BUTTON_VARIANTS = {
-  gold = {
-    image = Tokens.ASSET.BTN_GOLD,
-    press_image = Tokens.ASSET.BTN_GOLD,
-    disable_image = Tokens.ASSET.BTN_MOD_DISABLED,
-    normal = Tokens.COLOR.WHITE,
-    press = Tokens.COLOR.GOLD_PRESS,
-    disabled = Tokens.COLOR.DISABLED,
-    text_color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_GOLD,
-    bold = true,
-  },
-  blue = {
-    image = Tokens.ASSET.BTN_BLUE,
-    press_image = Tokens.ASSET.BTN_BLUE,
-    disable_image = Tokens.ASSET.BTN_MOD_DISABLED,
-    normal = Tokens.COLOR.WHITE,
-    press = Tokens.COLOR.BLUE_PRESS,
-    disabled = Tokens.COLOR.DISABLED,
-    text_color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_BLUE,
-    bold = true,
-  },
-  primary = {
-    image = Tokens.ASSET.BTN_SM_GOLD,
-    press_image = Tokens.ASSET.BTN_SM_GOLD_PRESS,
-    disable_image = Tokens.ASSET.BTN_SM_DISABLED,
-    large_image = Tokens.ASSET.BTN_MOD_GOLD,
-    large_press_image = Tokens.ASSET.BTN_MOD_GOLD_PRESS,
-    large_disable_image = Tokens.ASSET.BTN_MOD_DISABLED,
-    normal = Tokens.COLOR.WHITE,
-    press = Tokens.COLOR.WHITE,
-    disabled = Tokens.COLOR.WHITE,
-    text_color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_GOLD,
-    bold = true,
-  },
-  secondary = {
-    image = Tokens.ASSET.BTN_SM_BLUE,
-    press_image = Tokens.ASSET.BTN_SM_BLUE_PRESS,
-    disable_image = Tokens.ASSET.BTN_SM_DISABLED,
-    large_image = Tokens.ASSET.BTN_MOD_BLUE,
-    large_press_image = Tokens.ASSET.BTN_MOD_BLUE_PRESS,
-    large_disable_image = Tokens.ASSET.BTN_MOD_DISABLED,
-    normal = Tokens.COLOR.WHITE,
-    press = Tokens.COLOR.WHITE,
-    disabled = Tokens.COLOR.WHITE,
-    text_color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_BLUE,
-    bold = true,
-  },
-  selected = {
-    image = Tokens.ASSET.BTN_PILL_GOLD,
-    press_image = Tokens.ASSET.BTN_PILL_GOLD_PRESS,
-    disable_image = Tokens.ASSET.BTN_SM_DISABLED,
-    normal = Tokens.COLOR.WHITE,
-    press = Tokens.COLOR.WHITE,
-    disabled = Tokens.COLOR.WHITE,
-    text_color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_GOLD,
-    bold = true,
-  },
-  danger = {
-    image = Tokens.ASSET.CARD_RED,
-    press_image = Tokens.ASSET.CARD_RED,
-    disable_image = Tokens.ASSET.BTN_SM_DISABLED,
-    stretch = { 24, 24, 24, 24 },
-    normal = Tokens.COLOR.WHITE,
-    press = { 220, 196, 196, 255 },
-    disabled = Tokens.COLOR.DISABLED,
-    text_color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_DARK,
-    bold = true,
-  },
-  surface = {
-    image = Tokens.ASSET.CARD_GRAY,
-    press_image = Tokens.ASSET.CARD_WHITE,
-    disable_image = Tokens.ASSET.BTN_SM_DISABLED,
-    stretch = { 24, 24, 24, 24 },
-    normal = Tokens.COLOR.SURFACE_BTN,
-    press = Tokens.COLOR.SURFACE_BTN_PRESS,
-    disabled = Tokens.COLOR.DISABLED,
-    text_color = Tokens.COLOR.TEXT_DARK,
-    outline = false,
-    bold = false,
-  },
-  card = {
-    image = Tokens.ASSET.CARD_WHITE,
-    press_image = Tokens.ASSET.CARD_ORANGE,
-    disable_image = Tokens.ASSET.CARD_GRAY,
-    stretch = { 24, 24, 24, 24 },
-    normal = Tokens.COLOR.MODAL_CARD,
-    press = Tokens.COLOR.MODAL_CARD_ACTIVE,
-    disabled = Tokens.COLOR.DISABLED,
-    text_color = Tokens.COLOR.TEXT_DARK,
-    outline = false,
-    bold = false,
-  },
-  hud = {
-    image = Tokens.ASSET.BTN_PILL_BLUE,
-    press_image = Tokens.ASSET.BTN_PILL_BLUE_PRESS,
-    disable_image = Tokens.ASSET.BTN_SM_DISABLED,
-    normal = Tokens.COLOR.WHITE,
-    press = Tokens.COLOR.WHITE,
-    disabled = Tokens.COLOR.DISABLED,
-    text_color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_BLUE,
-    bold = true,
-  },
-  circle_gold = {
-    image = Tokens.ASSET.BTN_CIRCLE_GOLD,
-    press_image = Tokens.ASSET.BTN_CIRCLE_GOLD_PRESS,
-    disable_image = Tokens.ASSET.BTN_CIRCLE_DISABLED,
-    normal = Tokens.COLOR.WHITE,
-    press = Tokens.COLOR.WHITE,
-    disabled = Tokens.COLOR.WHITE,
-    text_color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_GOLD,
-    bold = true,
-  },
-  circle_blue = {
-    image = Tokens.ASSET.BTN_CIRCLE_BLUE,
-    press_image = Tokens.ASSET.BTN_CIRCLE_BLUE_PRESS,
-    disable_image = Tokens.ASSET.BTN_CIRCLE_DISABLED,
-    normal = Tokens.COLOR.WHITE,
-    press = Tokens.COLOR.WHITE,
-    disabled = Tokens.COLOR.WHITE,
-    text_color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_BLUE,
-    bold = true,
-  },
-  close = {
-    image = Tokens.ASSET.BTN_CLOSE,
-    press_image = Tokens.ASSET.BTN_CLOSE_PRESS,
-    disable_image = Tokens.ASSET.BTN_CLOSE,
-    icon_only = true,
-    normal = Tokens.COLOR.WHITE,
-    press = Tokens.COLOR.WHITE,
-    disabled = Tokens.COLOR.DISABLED,
-    text_color = Tokens.COLOR.WHITE,
-    outline = false,
-    bold = true,
-  },
-  disabled = {
-    image = Tokens.ASSET.BTN_SM_DISABLED,
-    press_image = Tokens.ASSET.BTN_SM_DISABLED,
-    disable_image = Tokens.ASSET.BTN_SM_DISABLED,
-    normal = Tokens.COLOR.WHITE,
-    press = Tokens.COLOR.WHITE,
-    disabled = Tokens.COLOR.WHITE,
-    text_color = Tokens.COLOR.WHITE,
-    outline = false,
-    bold = false,
-  },
-}
+-- 统一按钮外观变体表（全部资产均经官方预设表验证，零臆造 ID）
+---@type table<string, table<string, any>>
+local BUTTON_VARIANTS
+do
+  local A, C = Tokens.ASSET, Tokens.COLOR
+
+  local function pill(img, press_img, outline_col, ix, iy, extra)
+    local s = {
+      image = img, press_image = press_img, disable_image = A.BTN_DISABLED,
+      normal = C.TINT_WHITE, press = C.TINT_WHITE, disabled = C.TINT_WHITE,
+      text_color = C.WHITE, outline = true, outline_color = outline_col,
+      bold = true, inset_x = ix or 16, inset_y = iy or 6, label_dy = 2,
+    }
+    for k, v in pairs(extra or {}) do s[k] = v end
+    return s
+  end
+
+  local function flat(normal, press, text_col, ix, iy, extra)
+    local s = {
+      image = A.BLOCK, press_image = A.BLOCK, disable_image = A.BLOCK,
+      normal = normal, press = press, disabled = C.DISABLED,
+      text_color = text_col, outline = false, bold = false,
+      inset_x = ix or 12, inset_y = iy or 4, label_dy = 0,
+    }
+    for k, v in pairs(extra or {}) do s[k] = v end
+    return s
+  end
+
+  BUTTON_VARIANTS = {
+    gold = pill(A.BTN_PILL_GOLD, A.BTN_PILL_GOLD_PRESS, C.OUTLINE_GOLD, 20, 8, {
+      large_image = A.BTN_GOLD, large_press_image = A.BTN_GOLD, press = C.GOLD_PRESS,
+    }),
+    blue = pill(A.BTN_PILL_BLUE, A.BTN_PILL_BLUE_PRESS, C.OUTLINE_BLUE, 20, 8, {
+      large_image = A.BTN_BLUE, large_press_image = A.BTN_BLUE, press = C.BLUE_PRESS,
+    }),
+    primary = pill(A.BTN_PILL_GOLD, A.BTN_PILL_GOLD_PRESS, C.OUTLINE_GOLD, 16, 6, {
+      compact_image = A.BTN_SM_GOLD, compact_press_image = A.BTN_SM_GOLD_PRESS,
+    }),
+    secondary = pill(A.BTN_PILL_BLUE, A.BTN_PILL_BLUE_PRESS, C.OUTLINE_BLUE, 16, 6, {
+      compact_image = A.BTN_SM_BLUE, compact_press_image = A.BTN_SM_BLUE_PRESS,
+    }),
+    hud = pill(A.BTN_PILL_BLUE, A.BTN_PILL_BLUE_PRESS, C.OUTLINE_BLUE, 16, 6, { disabled = C.DISABLED }),
+    hud_gold = pill(A.BTN_PILL_GOLD, A.BTN_PILL_GOLD_PRESS, C.OUTLINE_GOLD, 16, 6, { disabled = C.DISABLED }),
+    circle_gold = pill(A.BTN_CIRCLE_GOLD, A.BTN_CIRCLE_GOLD_PRESS, C.OUTLINE_GOLD, 24, 24, {
+      disable_image = A.BTN_CIRCLE_BLUE, disabled = C.DISABLED,
+    }),
+    circle_blue = pill(A.BTN_CIRCLE_BLUE, A.BTN_CIRCLE_BLUE_PRESS, C.OUTLINE_BLUE, 24, 24, {
+      disable_image = A.BTN_CIRCLE_BLUE, disabled = C.DISABLED,
+    }),
+    tab = flat(C.MODAL_CARD_MUTED, C.SURFACE_BTN_PRESS, C.TEXT_MUTED, 12, 4),
+    tab_active = flat(C.MODAL_CARD_ACTIVE, C.MODAL_CARD_PRESS, C.TEXT_GOLD_DARK, 12, 4, { bold = true }),
+    selected = flat(C.MODAL_CARD_ACTIVE, C.MODAL_CARD_PRESS, C.TEXT_GOLD_DARK, 16, 6, { bold = true }),
+    danger = flat(C.DANGER, C.DANGER_PRESS, C.WHITE, 12, 4, {
+      outline = true, outline_color = C.OUTLINE_DARK, bold = true,
+    }),
+    surface = flat(C.MODAL_CARD_MUTED, C.SURFACE_BTN_PRESS, C.TEXT_DARK, 12, 6),
+    card = flat(C.MODAL_CARD, C.MODAL_CARD_ACTIVE, C.TEXT_DARK, 16, 6, { disabled = C.MODAL_CARD_MUTED }),
+    close = {
+      image = A.BTN_CLOSE, press_image = A.BTN_CLOSE_PRESS, disable_image = A.BTN_CLOSE,
+      icon_only = true, normal = C.TINT_WHITE, press = C.TINT_WHITE, disabled = C.DISABLED,
+      text_color = C.WHITE, outline = false, bold = true,
+    },
+    disabled = pill(A.BTN_DISABLED, A.BTN_DISABLED, C.OUTLINE_DARK, 16, 6, {
+      text_color = C.TEXT_SOFT_WHITE, outline = false, bold = false,
+    }),
+  }
+end
 
 local safe_write = Primitives.safe_write
 
@@ -187,15 +91,44 @@ local function find_button_label(button)
 end
 
 local function resolve_images(style, w, h)
-  local is_large = (type(w) == "number" and w >= 220) and (type(h) == "number" and h >= 60)
+  local is_large = (type(w) == "number" and w >= 180) and (type(h) == "number" and h >= 60)
   if is_large and style.large_image ~= nil then
     return style.large_image, style.large_press_image or style.large_image,
       style.large_disable_image or style.disable_image or style.large_image
   end
+  local is_compact = (type(w) == "number" and w <= 132) and (type(h) == "number" and h >= 44)
+  if is_compact and style.compact_image ~= nil then
+    return style.compact_image, style.compact_press_image or style.compact_image,
+      style.disable_image or style.compact_image
+  end
   return style.image, style.press_image or style.image, style.disable_image or style.image
 end
 
---- 套用按钮外观变体（支持运行期切换选中态/禁用态/主辅态）。
+local function compute_insets(style, w, h)
+  local ix = style.inset_x or 12
+  local iy = style.inset_y or 6
+  if type(w) == "number" and w > 0 then
+    ix = math.min(ix, math.max(8, math.floor(w * 0.22)))
+  end
+  if type(h) == "number" and h > 0 then
+    iy = math.min(iy, math.max(4, math.floor(h * 0.22)))
+  end
+  return ix, iy, style.label_dy or 0
+end
+
+local function fit_font_size(requested, label_h)
+  local base = Layout.snap4(requested or Tokens.FONT_SIZE.BUTTON, Tokens.FONT_SIZE.MICRO)
+  if type(label_h) ~= "number" or label_h <= 0 then
+    return base
+  end
+  local max_fit = math.floor(label_h / 4) * 4
+  if max_fit < Tokens.FONT_SIZE.MICRO then
+    max_fit = Tokens.FONT_SIZE.MICRO
+  end
+  return math.min(base, max_fit)
+end
+
+--- 套用按钮外观变体（支持运行期切换选中态/禁用态/页签态，自动更新安全九宫格与子标签留白）。
 ---@param button any
 ---@param variant_name string
 function Controls.set_button_style(button, variant_name)
@@ -203,9 +136,12 @@ function Controls.set_button_style(button, variant_name)
     return
   end
   local style = BUTTON_VARIANTS[variant_name] or BUTTON_VARIANTS.secondary
-  local ok_sz, sz = pcall(function() return button.Size end)
-  local w = ok_sz and type(sz) == "table" and (sz.x or sz.X) or nil
-  local h = ok_sz and type(sz) == "table" and (sz.y or sz.Y) or nil
+  local ok_sz, raw_sz = pcall(function() return button.Size end)
+  ---@type any
+  local sz = raw_sz
+  local has_sz = ok_sz and sz ~= nil and (type(sz) == "table" or type(sz) == "userdata")
+  local w = has_sz and (sz.x or sz.X) or nil
+  local h = has_sz and (sz.y or sz.Y) or nil
   local img_n, img_p, img_d = resolve_images(style, w, h)
   button.NormalImage = img_n
   button.PressImage = img_p
@@ -213,14 +149,21 @@ function Controls.set_button_style(button, variant_name)
   button.ButtonNormalColor = Tokens.color(style.normal)
   button.ButtonPressColor = Tokens.color(style.press)
   button.ButtonDisableColor = Tokens.color(style.disabled)
-  if style.stretch ~= nil then
-    local st = style.stretch
-    safe_write(button, "StretchArea", Tokens.vec4(st[1], st[2], st[3], st[4]))
+  local st = Primitives.safe_stretch(img_n, w, h, style.stretch)
+  if st ~= nil then
+    safe_write(button, "StretchArea", st)
   end
+  local ix, iy, dy = compute_insets(style, w, h)
+  Layout.set_button_label_metrics(button, ix, iy, dy)
   local sub = find_button_label(button)
   if sub ~= nil then
     sub.TextColor = Tokens.color(style.text_color)
     safe_write(sub, "Font", Tokens.font(style.bold == true))
+    if type(w) == "number" and type(h) == "number" and w > 0 and h > 0 then
+      local sub_rect = Layout.button_label_rect(w, h, ix, iy, dy)
+      sub.Position = Tokens.vec2(sub_rect.x, sub_rect.y)
+      sub.Size = Tokens.vec2(sub_rect.w, sub_rect.h)
+    end
     if style.outline then
       safe_write(sub, "OutlineEnabled", true)
       safe_write(sub, "OutlineWidth", 2)
@@ -264,7 +207,7 @@ function Controls.set_button_enabled(button, enabled, active_variant)
   end
 end
 
---- 规范化按钮（强制 ButtonText="" + 单源居中子 EUITextLabel，杜绝双字重叠）。
+--- 规范化按钮（强制 ButtonText="" + 带安全内边距与光学居中的单源子 EUITextLabel）。
 ---@param scope table
 ---@param ctx table
 ---@param opts table { name, parent?, rect, text?, variant?, font_size?, bold?, text_color?, outline?, z_order?, visible?, touch?, on_click?, label_name?, icon_only? }
@@ -298,22 +241,24 @@ function Controls.button(scope, ctx, opts)
   btn.ButtonNormalColor = Tokens.color(style.normal)
   btn.ButtonPressColor = Tokens.color(style.press)
   btn.ButtonDisableColor = Tokens.color(style.disabled)
-  if style.stretch ~= nil then
-    local st = style.stretch
-    safe_write(btn, "StretchArea", Tokens.vec4(st[1], st[2], st[3], st[4]))
+  local st = Primitives.safe_stretch(img_n, r.w, r.h, style.stretch)
+  if st ~= nil then
+    safe_write(btn, "StretchArea", st)
   end
+
+  local ix, iy, dy = compute_insets(style, r.w, r.h)
+  Layout.set_button_label_metrics(btn, ix, iy, dy)
 
   local sub_label = nil
   if opts.icon_only ~= true and style.icon_only ~= true then
-    local pad_x = r.w >= 48 and 8 or 4
-    local pad_y = r.h >= 32 and 4 or 0
-    local sub_rect = Layout.rect(r.w / 2, r.h / 2, math.max(4, r.w - pad_x * 2), math.max(4, r.h - pad_y * 2))
+    local sub_rect = Layout.button_label_rect(r.w, r.h, ix, iy, dy)
+    local fs = fit_font_size(opts.font_size or Tokens.FONT_SIZE.BUTTON, sub_rect.h)
     sub_label = Primitives.label(scope, ctx, {
       name = opts.label_name or BUTTON_LABEL_NAME,
       parent = btn,
       rect = sub_rect,
       text = opts.text or "",
-      font_size = opts.font_size or Tokens.FONT_SIZE.BUTTON,
+      font_size = fs,
       bold = opts.bold ~= nil and opts.bold or style.bold,
       color = opts.text_color or style.text_color,
       outline = opts.outline ~= nil and opts.outline or style.outline,
@@ -331,7 +276,7 @@ function Controls.button(scope, ctx, opts)
   return btn, sub_label
 end
 
---- 标准模态弹窗壳（方案 A：14588 半透遮罩 + 官方立体弹窗 31003/16347 + 标题 + 15014 装饰线 + 10011 图标关闭键）。
+--- 标准模态弹窗壳（14588 半透遮罩 + 官方立体弹窗 31003/16347 + 标题 + 15014 装饰线 + 10011 图标关闭键）。
 ---@param scope table
 ---@param ctx table
 ---@param opts table { name, title, width?, height?, close_name?, title_name?, on_close?, backdrop_dismiss?, theme?, z_mask?, z_panel? }
@@ -370,7 +315,7 @@ function Controls.modal_shell(scope, ctx, opts)
     Primitives.tween_fade_in(panel, is_dark and 0.96 or Tokens.OPACITY.SOLID, Tokens.ANIM.NORMAL)
   end
 
-  local close_w, close_h = 64, 52
+  local close_w, close_h = 60, 48
   local close_btn = nil
   if opts.show_close ~= false then
     local close_rect = Layout.from_top_right(panel_w, panel_h, pad, 16, close_w, close_h)
@@ -399,7 +344,6 @@ function Controls.modal_shell(scope, ctx, opts)
     z_order = 2,
   })
 
-  -- 轻装饰分隔线（位于标题下方 y_top=72..80，严格留出 content_top=84 避免与任何正文重叠）
   local divider = Primitives.image(scope, ctx, {
     name = (opts.name or "modal") .. "_divider",
     parent = panel,
@@ -425,7 +369,7 @@ function Controls.modal_shell(scope, ctx, opts)
   }
 end
 
---- 官方质感进度条（30008 原生立体底槽 + 30007 高光填充 + 可选左侧图标 + 居中白字轻描边，无多余 11081 外框）。
+--- 官方质感进度条（30008 原生立体底槽 + 30007 高光填充 + 可选左侧图标 + 居中白字轻描边）。
 ---@param scope table
 ---@param ctx table
 ---@param opts table { name, parent?, rect, fill_color?, bg_color?, percent?, text?, font_size?, z_order?, visible?, opacity?, icon? }

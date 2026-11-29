@@ -334,7 +334,7 @@ function AttackBehavior.mount_ranged_hud(self, ps)
   })
   local ammo_label = Primitives.label(ps, ctx, {
     name = "AmmoLabel", parent = ammo_hud,
-    rect = Layout.rect(ammo_rect.w / 2, ammo_rect.h / 2, math.max(4, ammo_rect.w - 8), math.max(4, ammo_rect.h - 4)),
+    rect = Layout.rect(ammo_rect.w / 2, ammo_rect.h / 2, math.max(4, ammo_rect.w - 16), math.max(4, ammo_rect.h - 8)),
     text = "", font_size = Tokens.FONT_SIZE.CAPTION, bold = true, color = Tokens.COLOR.WHITE,
     outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1,
   })

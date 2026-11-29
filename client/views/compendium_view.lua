@@ -131,10 +131,10 @@ local function refresh_header(self, bag)
 
   local total_pages = math.max(1, #GameCfg.Zones)
   for index, btn in ipairs(self.page_buttons) do
-    Controls.set_button_style(btn, index == self.page and "primary" or "surface")
+    Controls.set_button_style(btn, index == self.page and "tab_active" or "tab")
   end
   for id, btn in pairs(self.grade_buttons) do
-    Controls.set_button_style(btn, id == self.grade and "primary" or "surface")
+    Controls.set_button_style(btn, id == self.grade and "tab_active" or "tab")
   end
   if self.page_info then
     local zone = GameCfg.Zones[self.page]
@@ -203,7 +203,7 @@ function CompendiumBehavior.create_nodes(self)
       parent = panel,
       rect = rect,
       text = zone.Name,
-      variant = "surface",
+      variant = "tab",
       font_size = Tokens.FONT_SIZE.CAPTION,
       z_order = 2,
       on_click = function()
@@ -221,7 +221,7 @@ function CompendiumBehavior.create_nodes(self)
       parent = panel,
       rect = rect,
       text = item.label,
-      variant = "surface",
+      variant = "tab",
       font_size = Tokens.FONT_SIZE.CAPTION,
       z_order = 2,
       on_click = function()
