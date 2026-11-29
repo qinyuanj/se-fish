@@ -23,12 +23,13 @@ local DEFAULT_STRETCH = {
   [Tokens.ASSET.CARD_SELECTED] = { 24, 24, 24, 24 },
 }
 
-local function safe_write(node, key, value)
+function Primitives.safe_write(node, key, value)
   if node == nil or value == nil then
     return
   end
   pcall(function() node[key] = value end) -- 兼容离线测试替身缺少部分引擎专属字段
 end
+local safe_write = Primitives.safe_write
 
 local function easing_out_quad()
   local dir = Enums and Enums.EasingDirection and Enums.EasingDirection.Out or nil

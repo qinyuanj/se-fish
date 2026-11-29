@@ -95,18 +95,39 @@ end
 ---@type CompendiumPanelHandle
 local CompendiumBehavior = {}
 
---- 重排鱼行、刷新收集统计、成就、翻页条与详情栏。
+local function achievement_text(bag)
+  if bag.state ~= "ready" then
+    return "通关成就：数据暂不可用"
+  end
+  local suffix = bag.completed == true and "：已完成" or "：未完成"
+  return GameCfg.Achievements.final.Name .. suffix
+end
+
+local function format_fish_detail(row, is_unlocked, bag, record)
+  local personal = bag.weights and bag.weights[row.id] or nil
+  local record_text = Records.describe(record)
+  if type(record) == "table" and record.stale then
+    record_text = record_text .. "（数据可能过期）"
+  end
+  return string.format(
+    "%s｜品级：%s｜钓鱼区：%s\n\n个人最大钓取重量：%s\n\n全服纪录：%s",
+    is_unlocked and row.fish.Name or "？？？",
+    GRADES[row.fish.Grade] or tostring(row.fish.Grade),
+    zone_name(row.fish.ZoneId),
+    type(personal) == "number" and string.format("%.2f 千克", personal) or "尚未钓取",
+    record_text
+  )
+end
+
 ---@param self CompendiumPanelHandle
-function CompendiumBehavior.refresh(self)
-  local bag = type(self.snapshot) == "table" and self.snapshot or {}
+---@param bag table
+local function refresh_header(self, bag)
   local collected = 0
   for _, unlocked in pairs(bag.unlocked or {}) do
     if unlocked == true then collected = collected + 1 end
   end
   self.summary.Text = string.format("已收集 %d/%d，累计钓取 %d", collected, #self.views, tonumber(bag.total) or 0)
-  self.achievement.Text = bag.state ~= "ready" and "通关成就：数据暂不可用"
-    or bag.completed == true and (GameCfg.Achievements.final.Name .. "：已完成")
-    or (GameCfg.Achievements.final.Name .. "：未完成")
+  self.achievement.Text = achievement_text(bag)
 
   local total_pages = math.max(1, #GameCfg.Zones)
   for index, btn in ipairs(self.page_buttons) do
@@ -121,8 +142,13 @@ function CompendiumBehavior.refresh(self)
   end
   Controls.set_button_enabled(self.prev_btn, self.page > 1, "blue")
   Controls.set_button_enabled(self.next_btn, self.page < total_pages, "blue")
+end
 
-  local record = self.record
+---@param self CompendiumPanelHandle
+function CompendiumBehavior.refresh(self)
+  local bag = type(self.snapshot) == "table" and self.snapshot or {}
+  refresh_header(self, bag)
+
   local visible_index = 0
   for _, row in ipairs(self.views) do
     local is_unlocked = bag.unlocked and bag.unlocked[row.id] == true
@@ -137,19 +163,7 @@ function CompendiumBehavior.refresh(self)
     Controls.set_button_text(row.button, is_unlocked and row.fish.Name or "？？？")
     if row.id == self.selected then
       Controls.set_button_style(row.button, "selected")
-      local personal = bag.weights and bag.weights[row.id] or nil
-      local record_text = Records.describe(record)
-      if type(record) == "table" and record.stale then
-        record_text = record_text .. "（数据可能过期）"
-      end
-      self.detail.Text = string.format(
-        "%s｜品级：%s｜钓鱼区：%s\n\n个人最大钓取重量：%s\n\n全服纪录：%s",
-        is_unlocked and row.fish.Name or "？？？",
-        GRADES[row.fish.Grade] or tostring(row.fish.Grade),
-        zone_name(row.fish.ZoneId),
-        type(personal) == "number" and string.format("%.2f 千克", personal) or "尚未钓取",
-        record_text
-      )
+      self.detail.Text = format_fish_detail(row, is_unlocked, bag, self.record)
     else
       Controls.set_button_style(row.button, is_unlocked and "card" or "surface")
     end

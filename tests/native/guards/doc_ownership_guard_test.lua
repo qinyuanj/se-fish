@@ -1,7 +1,6 @@
 -- 文档所有权登记：每个受控文档必须落到唯一信息类（#351）。
 -- 这是「新增文档前先回答它属于哪一类」的机器落点；正文约定见 AGENTS.md 的按任务读取。
-local fs = require('tests.support.fs_fixture')
-local seam = require('tools.seam')
+local doc_anchor = require('tests.support.doc_anchor')
 
 -- 信息类 -> 受控路径模式（相对仓库根，正斜杠）。新增目录先在这里登记，否则下面的用例会红。
 local CLASSES = {
@@ -27,15 +26,8 @@ local CLASSES = {
 local ROOT_FILES = { ['AGENTS.md'] = true, ['CODING_STANDARDS.md'] = true, ['GLOSSARY.md'] = true }
 
 local function tracked_documents()
-  local git = assert(seam.which('git'), 'PATH 上找不到 git')
-  local code, output = seam.capture({
-    argv = { git, '-c', 'core.quotepath=false', 'ls-files' },
-    cwd = fs.repo_root(),
-  })
-  assert(code == 0, 'git ls-files 失败: ' .. tostring(output))
   local documents = {}
-  for line in (output .. '\n'):gmatch('([^\n]+)\n') do
-    local path = line:gsub('\r$', '')
+  for _, path in ipairs(doc_anchor.tracked_files()) do
     if ROOT_FILES[path] or path:match('^docs/') then
       documents[#documents + 1] = path
     end
