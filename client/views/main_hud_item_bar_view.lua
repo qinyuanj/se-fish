@@ -405,9 +405,6 @@ end
 ---@param self MainHudItemBarHandle
 function SlotBehavior.release(self)
   ViewUtil.revoke_drop_resolver(self)
-  if type(self.ctx.services) == "table" and self.ctx.services.backpack_open == self.backpack_open then
-    self.ctx.services.backpack_open = nil
-  end
   self.slot_entries = {}
   self.slot_rects = {}
   self.drag_source = nil
@@ -475,9 +472,6 @@ function MainHudItemBarView.mount(s, ctx, options)
   local resolution = ViewUtil.get_resolution(ctx, options); if resolution == nil and options.layout == nil then return end
 
   local view = new_view(s, ctx, options, resolution, clock_now)
-  if options.backpack_open ~= nil and type(ctx.services) == "table" and ctx.services.backpack_open == nil then
-    ctx.services.backpack_open = view.backpack_open
-  end
   view.slot_dock = s:dock("ItemBarSlots")
   view:register_drop_resolver()
 

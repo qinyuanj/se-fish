@@ -279,7 +279,9 @@ Task:Spawn(function()
                             hud_drop_resolvers.item_bar = fn
                         end,
                     }),
-                    AttackView.spec(),
+                    AttackView.spec({
+                        backpack_open = hud_backpack_open,
+                    }),
                     GuideView.spec(),
                     MessageView.spec(),
                     HudMenuView.spec(),

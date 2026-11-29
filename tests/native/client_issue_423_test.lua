@@ -107,27 +107,7 @@ describe("Issue #423：盲盒跨面板持久序号与图鉴全服纪录去重前
     assert.same({ action = "Draw", count = 1, seq = 1 }, sent.blindbox[4])
   end)
 
-  it("盲盒收到 State 回包带 highSeq 或 recovery.seq 时抬升会话序号", function()
-    writer:open_modal("blindbox")
-    writer:ingest_event("BlindboxResult", {
-      ok = true,
-      action = "State",
-      pity = 2,
-      highSeq = 5,
-    })
-
-    Eui.click(child(root, "BtnBlindboxSingle"))
-    assert.same({ action = "Draw", count = 1, seq = 6 }, sent.blindbox[1])
-
-    writer:ingest_event("BlindboxResult", {
-      ok = true,
-      seq = 6,
-      pityAfter = 3,
-      operation = { id = "op-6" },
-      draws = { { itemKey = "item7" } },
-    })
-
-    writer:close_modal("blindbox")
+  it("盲盒收到 State 回包带 recovery.seq 时抬升会话序号", function()
     writer:open_modal("blindbox")
     writer:ingest_event("BlindboxResult", {
       ok = true,
@@ -144,7 +124,7 @@ describe("Issue #423：盲盒跨面板持久序号与图鉴全服纪录去重前
     })
 
     Eui.click(child(root, "BtnBlindboxTen"))
-    assert.same({ action = "Draw", count = 10, seq = 9 }, sent.blindbox[2])
+    assert.same({ action = "Draw", count = 10, seq = 9 }, sent.blindbox[1])
   end)
 
   it("图鉴详情在未取得数据、尚无纪录、已有纪录及过期状态下均只显示单次全服纪录前缀", function()

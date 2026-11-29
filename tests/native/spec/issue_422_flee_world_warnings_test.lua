@@ -167,7 +167,8 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
 
     assert.equals(280, row_elite.flee_at)
     assert.equals(180, row_elite.flee_sec)
-    assert.equals("eel", row_elite.fish_id)
+    assert.equals("eel", row_elite.fishId)
+    assert.is_nil(row_elite.fish_id)
     assert.same({ x = 10, y = 5, z = 20 }, row_elite.position)
     assert.equals(400, row_boss.flee_at)
     assert.equals(300, row_boss.flee_sec)
@@ -177,10 +178,32 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
     assert.is_true(runtime:_publish_fish())
     assert.equals(1, #broadcasts)
 
-    -- 活鱼移动 >= 0.25m 后触发更新推送
+    -- 无 weak_zone 的鱼移动时不触发 FishCombatState 重发，避免每帧广播风暴
     elite_fish.carrier.body.Position = { x = 10.5, y = 5, z = 20 }
     assert.is_true(runtime:_publish_fish())
+    assert.equals(1, #broadcasts)
+
+    -- 带 weak_zone 的鱼（鳄雀鳝）移动时按 0.5s 低频窗口节流更新
+    local gar_fish = {
+      Id = 14,
+      fish_id = "alligatorGar",
+      State = "combat",
+      flee_at = 400,
+      facing = { x = 0, z = 1 },
+      carrier = { Health = 600, body = { Position = { x = 20, y = 5, z = 10 } } },
+    }
+    runtime.fish_host.Fish[14] = gar_fish
+    assert.is_true(runtime:_publish_fish())
     assert.equals(2, #broadcasts)
+
+    gar_fish.carrier.body.Position = { x = 21, y = 5, z = 10 }
+    runtime.clock:step(0.1)
+    assert.is_true(runtime:_publish_fish())
+    assert.equals(2, #broadcasts)
+
+    runtime.clock:step(0.5)
+    assert.is_true(runtime:_publish_fish())
+    assert.equals(3, #broadcasts)
 
     -- 客户端渲染血条、逃跑进度条与倒计时文本
     local client = mount_client(100)
@@ -201,6 +224,17 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
     assert.equals("逃跑 300秒", boss_flee_text.Text)
     -- 逃跑条位于屏幕上沿安全区，远离屏幕中央 y=540
     assert.is_true(flee_text.Position.y > 800)
+
+    -- 血量更新原地刷新现有节点，绝不销毁重建
+    local row_elite_hit = {}
+    for k, v in pairs(row_elite) do row_elite_hit[k] = v end
+    row_elite_hit.health = 150
+    assert.is_true(client.writer:ingest_event("FishCombatState", {
+      list = { row_elite_hit, row_boss },
+    }))
+    assert.equals(hp_bar, find_node(client.created, "FishHpBar_11"))
+    assert.equals(flee_bar, find_node(client.created, "FishFleeBar_11"))
+    assert.near(50, hp_bar.Percent, 0.1)
 
     -- 时钟推进 30 秒后逃跑条与文本实时递减
     client.writer:advance_clock(30)
@@ -274,13 +308,20 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
     client.view:dispose()
   end)
 
-  it("[12-50] 鳄雀鳝常驻世界空间头部咬击区与后身弱点边界随朝向更新，起咬叠加扇形预警", function()
+  it("[12-50] 鳄雀鳝常驻世界空间头部咬击区与后身弱点边界随朝向原地更新，起咬叠加扇形预警", function()
     local client = mount_client(100)
+    local gar_cfg = GameCfg.FishCombat.gar
+    local gar_weak = {
+      range = gar_cfg.BiteRange,
+      half_angle_deg = gar_cfg.HeadHalfAngleDeg,
+      ground_offset = gar_cfg.Warning.GroundOffset,
+    }
     assert.is_true(client.writer:ingest_event("FishCombatState", {
       list = {
-        { id = 31, fishId = "alligatorGar", fish_id = "alligatorGar", name = "鳄雀鳝",
+        { id = 31, fishId = "alligatorGar", name = "鳄雀鳝",
           health = 500, max_health = 500, phase = "combat", grounded = true,
-          flee_at = 400, flee_sec = 300, position = { x = 20, y = 5, z = 10 }, yaw = 0 },
+          flee_at = 400, flee_sec = 300, position = { x = 20, y = 5, z = 10 }, yaw = 0,
+          weak_zone = gar_weak },
       },
     }))
     local head_node = find_node(client.created, "WeakZoneHead_31")
@@ -295,16 +336,19 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
     assert.equals(5, #alive_nodes(client.created, "WeakEdge_31_H"))
     assert.equals(3, #alive_nodes(client.created, "WeakEdge_31_B"))
 
-    -- 鳄雀鳝掉头 yaw=pi 朝向 -Z：头部与后身边界同步翻转
+    -- 鳄雀鳝掉头 yaw=pi 朝向 -Z：头部与后身边界原地更新且不重建节点
     assert.is_true(client.writer:ingest_event("FishCombatState", {
       list = {
-        { id = 31, fishId = "alligatorGar", fish_id = "alligatorGar", name = "鳄雀鳝",
+        { id = 31, fishId = "alligatorGar", name = "鳄雀鳝",
           health = 450, max_health = 500, phase = "combat", grounded = true,
-          flee_at = 400, flee_sec = 300, position = { x = 20, y = 5, z = 10 }, yaw = math.pi },
+          flee_at = 400, flee_sec = 300, position = { x = 20, y = 5, z = 10 }, yaw = math.pi,
+          weak_zone = gar_weak },
       },
     }))
     local head_flipped = find_node(client.created, "WeakZoneHead_31")
     local back_flipped = find_node(client.created, "WeakZoneBack_31")
+    assert.equals(head_node, head_flipped)
+    assert.equals(back_node, back_flipped)
     assert.is_true(head_flipped.WorldPosition.z < 10)
     assert.is_true(back_flipped.WorldPosition.z > 10)
 

@@ -1,6 +1,6 @@
--- Spoke 主 HUD 武器攻击按钮、远程独立换弹/弹量 HUD 与伤害飘字视图（#300 / #421，归属 L2 client.views）：
--- 攻击按钮与远程换弹/弹量 HUD 直接挂载于 ctx.root_node，子节点采用相对父容器左下角局部居中坐标杜绝二次叠加；
--- 伤害飘字居中于屏幕中上部安全区（Tokens.Z.HUD_ACCENT + 圆体描边 + 位移飘字），不再停留在 (0, 0)。
+-- Spoke 主 HUD 武器攻击按钮、远程独立换弹/弹量 HUD 与伤害飘字视图（归属 L2 client.views）：
+-- 攻击按钮与远程换弹/弹量 HUD 挂载于 ctx.root_node，子节点采用相对父容器左下角局部居中坐标；
+-- 伤害飘字置于屏幕中上部安全区（Tokens.Z.HUD_ACCENT + 圆体描边 + 位移飘字）。
 
 local GameCfg = require("common.game_cfg")
 local PressGesture = require("client.press_gesture")
@@ -33,10 +33,6 @@ local HINTS = {
 local DAMAGE_FLOAT_W, DAMAGE_FLOAT_H = 160, 48
 local DAMAGE_DRIFT_Y = 48
 
-local function is_finite(value)
-  return type(value) == "number" and value == value and math.abs(value) ~= math.huge
-end
-
 local function is_gun(weapon_id)
   return weapon_id ~= nil and GameCfg.Ability.Guns[weapon_id] ~= nil
 end
@@ -59,7 +55,7 @@ end
 local function shop_mag_level(shop)
   local levels = type(shop) == "table" and shop.upgrade_levels or nil
   local raw = type(levels) == "table" and levels.magazine or 0
-  return is_finite(raw) and math.max(0, math.floor(raw)) or 0
+  return ViewUtil.is_finite_number(raw) and math.max(0, math.floor(raw)) or 0
 end
 
 local function computed_max_ammo(weapon_id, shop)
@@ -68,7 +64,7 @@ local function computed_max_ammo(weapon_id, shop)
   local base = gun.Magazine or 1
   local scaled = GameCfg.Shop and GameCfg.Shop.magazine_size
     and GameCfg.Shop.magazine_size(base, shop_mag_level(shop)) or base
-  return is_finite(scaled) and math.max(1, math.floor(scaled)) or base
+  return ViewUtil.is_finite_number(scaled) and math.max(1, math.floor(scaled)) or base
 end
 
 -- 攻击键句柄：按钮/标签节点、按压手势、自动开火计时与远程弹量/换弹 HUD 状态都留在句柄上；
@@ -252,7 +248,6 @@ function AttackBehavior.resolve_ammo_state(self, weapon_id, shop)
   return entry
 end
 
---- 同步换弹倒计时帧驱相位开关。
 ---@param self AttackHandle
 function AttackBehavior.sync_reloading_flag(self)
   local now = self:now_of()
@@ -275,15 +270,15 @@ function AttackBehavior.apply_weapon_result(self, payload)
   local entry = self:resolve_ammo_state(weapon_id, self.ctx.store.shop and self.ctx.store.shop:now() or nil)
   if entry == nil then return end
   local changed = false
-  if is_finite(payload.maxAmmo) and payload.maxAmmo > 0 then entry.max_ammo = math.floor(payload.maxAmmo); changed = true end
-  if is_finite(payload.ammo) and payload.ammo >= 0 then entry.ammo = math.floor(payload.ammo); entry.dirty = true; changed = true end
+  if ViewUtil.is_finite_number(payload.maxAmmo) and payload.maxAmmo > 0 then entry.max_ammo = math.floor(payload.maxAmmo); changed = true end
+  if ViewUtil.is_finite_number(payload.ammo) and payload.ammo >= 0 then entry.ammo = math.floor(payload.ammo); entry.dirty = true; changed = true end
   local now = self:now_of()
   local starts_reload = (payload.ok == true and payload.action == "reload")
     or (payload.ok == false and payload.reason == "empty" and payload.autoReload == true)
     or (payload.ok == false and payload.reason == "reloading")
-    or (payload.ok == true and payload.action == "ammo" and is_finite(payload.reloadSec) and payload.reloadSec > 0)
+    or (payload.ok == true and payload.action == "ammo" and ViewUtil.is_finite_number(payload.reloadSec) and payload.reloadSec > 0)
   if starts_reload and now ~= nil then
-    local sec = is_finite(payload.reloadSec) and payload.reloadSec or GameCfg.Ability.GunShared.ReloadSec
+    local sec = ViewUtil.is_finite_number(payload.reloadSec) and payload.reloadSec or GameCfg.Ability.GunShared.ReloadSec
     if sec > 0 then entry.reload_until = now + sec; changed = true end
   elseif payload.ok == true and (payload.action == "attack" or payload.action == "ammo") then
     entry.reload_until = nil; changed = true
@@ -362,7 +357,8 @@ function AttackBehavior.on_server_event(self, event)
     end
   elseif event.channel == "DamageNotice" and type(event.payload) == "table" then
     local amount = tonumber(event.payload.amount)
-    if amount == nil or amount ~= amount or math.abs(amount) == math.huge then return end
+    if not ViewUtil.is_finite_number(amount) then return end
+    ---@cast amount number
     local notice = self.damage_notice
     notice:set({
       amount = math.floor(amount + 0.5),
@@ -372,8 +368,7 @@ function AttackBehavior.on_server_event(self, event)
   end
 end
 
---- 伤害飘字：置于屏幕中上部 HUD 强调层（Tokens.Z.HUD_ACCENT + 圆体描边 + 上飘位移），
---- 打开模态弹窗时自动抑制，杜绝穿模盖住弹窗文字或停留在 (0, 0)。
+--- 伤害飘字：置于屏幕中上部 HUD 强调层，打开模态弹窗时抑制显示。
 ---@param self AttackHandle
 ---@param es table EffectScope
 function AttackBehavior.on_damage_float(self, es)
@@ -406,7 +401,7 @@ end
 function AttackView.mount(scope, ctx, options)
   options = type(options) == "table" and options or {}
   local services = ctx.services or {}
-  local backpack_open = options.backpack_open or services.backpack_open or nil
+  local backpack_open = options.backpack_open or nil
   ---@type AttackHandle
   local self = {
     scope = scope,

@@ -184,8 +184,14 @@ Tokens.COLOR = {
   OUTLINE_DARK = { 20, 32, 48, 255 },
   OUTLINE_GOLD = { 132, 76, 12, 255 },
   OUTLINE_BLUE = { 20, 68, 128, 255 },
-  -- 警告闪烁红边
+  -- 警告闪烁红边与战斗/区域状态语义色
   STARVE_FLASH = { 228, 52, 52, 255 },
+  FRIENDLY_CYAN = { 84, 224, 255, 255 },
+  SLEEP_ICE = { 140, 212, 255, 255 },
+  ZONE_SAFE_BG = { 180, 255, 212, 255 },
+  ZONE_SAFE_TEXT = { 144, 244, 176, 255 },
+  ZONE_PK_BG = { 255, 184, 148, 255 },
+  ZONE_PK_TEXT = { 255, 196, 104, 255 },
 }
 
 -- 统一 4 元素表转引擎 Color；离线无 Color 构造器时返回原表。

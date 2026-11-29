@@ -18,7 +18,6 @@ local function mount(store, sent, notices, opts)
       notify = function(text) notices[#notices + 1] = text end,
       aim_direction = opts.aim_direction or function() return { x = 0, y = 0.6, z = 0.8 } end,
       get_device_resolution = opts.get_device_resolution or function() return { x = 1920, y = 1080 } end,
-      backpack_open = opts.service_backpack_open,
     },
     create_node = function(kind, props)
       local node = Eui.node({

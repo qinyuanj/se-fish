@@ -1,6 +1,6 @@
--- 主 HUD 道具栏的瞄准与投掷行为（#412 从 main_hud_item_bar_view 拆出，#421 改为长按实时地面落点指示 + 松手直投，归属 L2 client.views）：
--- 爆炸物点按直投、长按达阈值期间实时挂载 3D 世界地面落点指示器 ThrowLandingIndicator（优先 create_scene_node_at，降级 create_node）
--- 与顶部提示胶囊，按住拖动实时更新落点并按 GameCfg.Ability.Throw.Range 钳制且贴合水面，松手直接按锁定落点投出并对称销毁零残留。
+-- 主 HUD 道具栏的爆炸物瞄准与投掷行为（归属 L2 client.views）：
+-- 点按直投、长按实时在 3D 世界地面挂载落点指示器 ThrowLandingIndicator 与顶部提示胶囊，
+-- 按住拖动按 GameCfg.Ability.Throw.Range 钳制且贴合水面，松手按锁定落点投出并对称销毁。
 
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
@@ -20,10 +20,6 @@ local INDICATOR_Y_OFFSET = 0.15
 
 local Behavior = {}
 
-local function finite(v)
-  return Number.is_finite_number(v)
-end
-
 local function make_vec3(x, y, z)
   if Vector3 ~= nil and type(Vector3.New) == "function" then
     return Vector3.New(x, y, z)
@@ -34,19 +30,12 @@ end
 ---@param v any
 ---@return { x: number, y: number, z: number }|nil
 local function read_vec3(v)
-  if type(v) ~= "table" and type(v) ~= "userdata" then return nil end
-  ---@return any, any, any
-  local function extract()
-    return v.x, v.y, v.z
-  end
-  local ok, x, y, z = pcall(extract) -- 兼容 Vector3 userdata
-  if ok and finite(x) and finite(y) and finite(z) then
-    ---@cast x number
-    ---@cast y number
-    ---@cast z number
-    return { x = x, y = y, z = z }
-  end
-  return nil
+  local x, y, z = ViewUtil.read_vec3(v)
+  if x == nil then return nil end
+  ---@cast x number
+  ---@cast y number
+  ---@cast z number
+  return { x = x, y = y, z = z }
 end
 
 local function target_equals(a, b)
@@ -61,7 +50,7 @@ local function water_zone_at(x, z)
     local center = zone.Center
     local hx = zone.HalfX or zone.HalfXZ
     local hz = zone.HalfZ or zone.HalfXZ
-    if center ~= nil and finite(center.x) and finite(center.z) and finite(hx) and finite(hz)
+    if center ~= nil and Number.is_finite_number(center.x) and Number.is_finite_number(center.z) and Number.is_finite_number(hx) and Number.is_finite_number(hz)
       and math.abs(x - center.x) <= hx and math.abs(z - center.z) <= hz then
       return zone
     end
@@ -79,7 +68,7 @@ local function clamp_throw_landing(target, origin_pos, range)
   if p == nil then return nil end
   local tx, ty, tz = p.x, p.y, p.z
   local origin = read_vec3(origin_pos)
-  if origin ~= nil and finite(range) and range > 0 then
+  if origin ~= nil and Number.is_finite_number(range) and range > 0 then
     local dx, dz = tx - origin.x, tz - origin.z
     local dist = math.sqrt(dx * dx + dz * dz)
     if dist > range then
@@ -89,7 +78,7 @@ local function clamp_throw_landing(target, origin_pos, range)
     end
   end
   local zone = water_zone_at(tx, tz)
-  if zone ~= nil and finite(zone.SurfaceY) then
+  if zone ~= nil and Number.is_finite_number(zone.SurfaceY) then
     ty = zone.SurfaceY
   end
   return { x = tx, y = ty, z = tz }
@@ -108,12 +97,12 @@ local function raycast_target(ray, ground_y)
     local hit = physics and physics.Raycast and physics:Raycast(origin, direction, nil) or nil
     local p = hit and read_vec3(hit.Position) or nil
     if p ~= nil then return p end
-    if finite(ground_y) then
+    if Number.is_finite_number(ground_y) then
       ---@cast ground_y number
       local o, d = read_vec3(origin), read_vec3(direction)
       if o ~= nil and d ~= nil and d.y < -1e-4 then
         local t = (ground_y - o.y) / d.y
-        if finite(t) and t > 0 then
+        if Number.is_finite_number(t) and t > 0 then
           return { x = o.x + d.x * t, y = ground_y, z = o.z + d.z * t }
         end
       end
@@ -144,7 +133,7 @@ local function fallback_throw_target(origin_pos, character, range)
     local dir = read_vec3(cam_ray.Direction)
     if dir ~= nil then
       local hlen = math.sqrt(dir.x * dir.x + dir.z * dir.z)
-      if finite(hlen) and hlen >= 1e-6 then
+      if Number.is_finite_number(hlen) and hlen >= 1e-6 then
         return clamp_throw_landing({
           x = origin.x + (dir.x / hlen) * range,
           y = origin.y,
@@ -159,7 +148,7 @@ local function fallback_throw_target(origin_pos, character, range)
   local f = ok_fwd and read_vec3(fwd) or nil
   if f ~= nil then
     local hlen = math.sqrt(f.x * f.x + f.z * f.z)
-    if finite(hlen) and hlen >= 1e-6 then
+    if Number.is_finite_number(hlen) and hlen >= 1e-6 then
       return clamp_throw_landing({
         x = origin.x + (f.x / hlen) * range,
         y = origin.y,
@@ -185,7 +174,6 @@ function MainHudItemBarAim.default_resolve_aim_target(pos, ground_y)
   return raycast_target(ray, ground_y)
 end
 
---- 该格当前是否为爆炸物（决定点按直投 / 长按实时落点瞄准）。
 ---@param self MainHudItemBarHandle
 ---@param index number
 ---@return boolean
@@ -197,7 +185,6 @@ function Behavior.is_explosive_slot(self, index)
   return def ~= nil and def.Type == "爆炸物"
 end
 
---- 读取本地角色与世界位置（用于射程钳制与无碰撞兜底）。
 ---@param self MainHudItemBarHandle
 ---@return table|nil, any
 function Behavior.read_player_origin(self)
@@ -205,14 +192,12 @@ function Behavior.read_player_origin(self)
   local pos = store.position and store.position:now() or nil
   local character = store.local_character and store.local_character:now() or nil
   if character == nil and self.ctx.services and type(self.ctx.services.local_character) == "function" then
-    local ok, ch = pcall(self.ctx.services.local_character) -- 兼容测试替身
-    if ok then character = ch end
+    character = self.ctx.services.local_character()
   end
   if pos == nil and character ~= nil then
-    local ok, raw = pcall(function() return character.Position end)
+    local ok, raw = pcall(function() return character.Position end) -- 角色对象可能已销毁
     if ok and raw ~= nil then
-      local x, y, z = ViewUtil.read_vec3(raw)
-      if x ~= nil then pos = { x = x, y = y, z = z } end
+      pos = read_vec3(raw)
     end
   end
   return pos, character
@@ -406,55 +391,38 @@ function Behavior.refresh_aim_state(self, hud_visible, bp_open)
   end
 end
 
---- 创建世界地面落点指示根节点：优先走 ctx.services.create_scene_node_at，降级兼容 ctx.create_node 测试替身。
 ---@param self MainHudItemBarHandle
 ---@param ps table
 ---@param initial_target table|nil
----@return any, boolean
+---@return any
 function Behavior.create_landing_indicator(self, ps, initial_target)
-  local ctx = self.ctx
-  local services = ctx.services or {}
-  local x = initial_target and initial_target.x or 0
-  local y = (initial_target and initial_target.y or 0) + INDICATOR_Y_OFFSET
-  local z = initial_target and initial_target.z or 0
-  local create_scene = services.create_scene_node_at or services.create_scene_node
-  if type(create_scene) == "function" then
-    local ok, node = pcall(create_scene, make_vec3(x, y, z), "ThrowLandingIndicator") -- 宿主 EUI 未就绪时降级
-    if ok and node ~= nil then
-      ctx.own_node(ps, node)
-      return node, true
-    end
-  end
-  local fallback = Primitives.image(ps, ctx, {
-    name = "ThrowLandingIndicator",
-    parent = ctx.root_node,
-    rect = Layout.rect(x, z, RING_SIZE, RING_SIZE),
-    image = Tokens.ASSET.CIRCLE,
-    color = Tokens.COLOR.DANGER,
-    opacity = 0.72,
-    z_order = Tokens.Z.HUD_POPUP_BG,
-  })
-  return fallback, false
+  local pos = {
+    x = initial_target and initial_target.x or 0,
+    y = (initial_target and initial_target.y or 0) + INDICATOR_Y_OFFSET,
+    z = initial_target and initial_target.z or 0,
+  }
+  return Primitives.scene_node_at(ps, self.ctx, pos, "ThrowLandingIndicator")
 end
 
 function Behavior.mount_aim_overlay(self, ps)
   if self.resolution == nil then return end
   local w, h, ctx = self.resolution.x, self.resolution.y, self.ctx
-  local indicator, is_scene_node = self:create_landing_indicator(ps, self.aim_target:now())
-  local cp = is_scene_node and 0 or (RING_SIZE / 2)
-  Primitives.image(ps, ctx, {
-    name = "ThrowLandingRing", parent = indicator, rect = Layout.rect(cp, cp, RING_SIZE, RING_SIZE),
-    image = Tokens.ASSET.CIRCLE, color = Tokens.COLOR.DANGER, opacity = 0.72, z_order = 1,
-  })
-  Primitives.image(ps, ctx, {
-    name = "ThrowLandingCenter", parent = indicator, rect = Layout.rect(cp, cp, CENTER_SIZE, CENTER_SIZE),
-    image = Tokens.ASSET.CIRCLE, color = Tokens.COLOR.TEXT_GOLD, opacity = 0.95, z_order = 2,
-  })
-  Primitives.label(ps, ctx, {
-    name = "ThrowLandingLabel", parent = indicator, rect = Layout.rect(cp, cp + 48, LABEL_W, LABEL_H),
-    text = LANDING_LABEL_TEXT, font_size = Tokens.FONT_SIZE.BODY, bold = true,
-    color = Tokens.COLOR.TEXT_GOLD, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 3,
-  })
+  local indicator = self:create_landing_indicator(ps, self.aim_target:now())
+  if indicator ~= nil then
+    Primitives.image(ps, ctx, {
+      name = "ThrowLandingRing", parent = indicator, rect = Layout.rect(0, 0, RING_SIZE, RING_SIZE),
+      image = Tokens.ASSET.CIRCLE, color = Tokens.COLOR.DANGER, opacity = 0.72, z_order = 1,
+    })
+    Primitives.image(ps, ctx, {
+      name = "ThrowLandingCenter", parent = indicator, rect = Layout.rect(0, 0, CENTER_SIZE, CENTER_SIZE),
+      image = Tokens.ASSET.CIRCLE, color = Tokens.COLOR.TEXT_GOLD, opacity = 0.95, z_order = 2,
+    })
+    Primitives.label(ps, ctx, {
+      name = "ThrowLandingLabel", parent = indicator, rect = Layout.rect(0, 48, LABEL_W, LABEL_H),
+      text = LANDING_LABEL_TEXT, font_size = Tokens.FONT_SIZE.BODY, bold = true,
+      color = Tokens.COLOR.TEXT_GOLD, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 3,
+    })
+  end
   local cur_layout = self.layout_sig ~= nil and self.layout_sig:now() or nil
   local hint_rect = cur_layout and cur_layout.rects and cur_layout.rects.hint_secondary or nil
   local banner_rect = hint_rect
@@ -472,11 +440,8 @@ function Behavior.mount_aim_overlay(self, ps)
   })
   ps:effect("ThrowLandingSync", function(es)
     local target = es:d(self.aim_target)
-    if target ~= nil then
-      local pos = is_scene_node
-        and make_vec3(target.x, target.y + INDICATOR_Y_OFFSET, target.z)
-        or Tokens.vec2(target.x, target.z)
-      Primitives.safe_write(indicator, "Position", pos)
+    if indicator ~= nil and target ~= nil then
+      Primitives.safe_write(indicator, "Position", make_vec3(target.x, target.y + INDICATOR_Y_OFFSET, target.z))
       Primitives.safe_write(indicator, "Visible", true)
     end
   end)

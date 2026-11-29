@@ -13,7 +13,6 @@ local EngineRead = require("common.engine_read")
 
 local State = Spoke.State
 local Trigger = Spoke.Trigger
-local fin = Number.is_finite_number
 
 local ClientStore = {}
 
@@ -175,18 +174,18 @@ local function default_vitals()
 end
 
 local function sanitize_vital_field(raw, fallback)
-  if fin(raw) then
+  if Number.is_finite_number(raw) then
     return math.floor(raw)
   end
   return fallback
 end
 
 local function normalize_camera_distance(raw)
-  if not fin(raw) or raw <= 0 then
+  if not Number.is_finite_number(raw) or raw <= 0 then
     return nil
   end
   local base = GameCfg.Ability.BodyScale.CameraDistance
-  if not fin(base) or base <= 0 then
+  if not Number.is_finite_number(base) or base <= 0 then
     return nil
   end
   return BodyScale.derive(BodyScale.sanitize(raw / base)).CameraDistance
@@ -218,8 +217,8 @@ local function resolve_zone(pos, zones)
     local scene = zones[zone.Id]
     local bounds = scene and scene.Boundary
     if type(bounds) == "table"
-        and fin(bounds.MinX) and fin(bounds.MaxX)
-        and fin(bounds.MinZ) and fin(bounds.MaxZ) then
+        and Number.is_finite_number(bounds.MinX) and Number.is_finite_number(bounds.MaxX)
+        and Number.is_finite_number(bounds.MinZ) and Number.is_finite_number(bounds.MaxZ) then
       if pos.x >= bounds.MinX and pos.x <= bounds.MaxX
           and pos.z >= bounds.MinZ and pos.z <= bounds.MaxZ then
         return zone.Id, zone.Name
@@ -239,8 +238,8 @@ local function normalize_survival(payload)
   end
   return freeze_snapshot({
     phase = phase,
-    endsAt = fin(payload.endsAt) and payload.endsAt or nil,
-    weakUntil = fin(payload.weakUntil) and payload.weakUntil or nil,
+    endsAt = Number.is_finite_number(payload.endsAt) and payload.endsAt or nil,
+    weakUntil = Number.is_finite_number(payload.weakUntil) and payload.weakUntil or nil,
     platformPending = payload.platformPending and true or nil,
   }, 0, "ClientStore.survival")
 end
@@ -250,14 +249,14 @@ end
 ---@return table|nil
 local function normalize_party_member(member)
   if type(member) ~= "table"
-      or not fin(member.userId)
+      or not Number.is_finite_number(member.userId)
       or type(member.name) ~= "string" then
     return nil
   end
-  if member.health ~= nil and not fin(member.health) then
+  if member.health ~= nil and not Number.is_finite_number(member.health) then
     return nil
   end
-  if member.max_health ~= nil and not fin(member.max_health) then
+  if member.max_health ~= nil and not Number.is_finite_number(member.max_health) then
     return nil
   end
   local phase = member.phase
@@ -284,12 +283,12 @@ local function normalize_party_invite(raw)
     return nil, true
   end
   if type(raw) ~= "table"
-      or not fin(raw.fromUserId)
-      or not fin(raw.expiresInSec)
+      or not Number.is_finite_number(raw.fromUserId)
+      or not Number.is_finite_number(raw.expiresInSec)
       or raw.expiresInSec < 0 then
     return nil, false
   end
-  if raw.expiresAt ~= nil and not fin(raw.expiresAt) then
+  if raw.expiresAt ~= nil and not Number.is_finite_number(raw.expiresAt) then
     return nil, false
   end
   return {
@@ -318,7 +317,7 @@ local function normalize_party(payload)
     end
     members[i] = normalized
   end
-  if payload.state == "party" and (not fin(payload.partyId) or #members < 1) then
+  if payload.state == "party" and (not Number.is_finite_number(payload.partyId) or #members < 1) then
     return nil
   end
   local invite, invite_ok = normalize_party_invite(payload.invite)
@@ -362,7 +361,7 @@ local function default_host()
     heartbeat = RunService.Heartbeat,
     get_server_time = function()
       local ok, now = EngineRead.call_method(World, "GetServerTime", "ClientStore.default_host.get_server_time") -- 宿主时钟未就绪或异常时安全降级为 dt 步进
-      return (ok and fin(now)) and now or nil
+      return (ok and Number.is_finite_number(now)) and now or nil
     end,
     get_local_player = function()
       local ok, player = EngineRead.read_field(Players, "LocalPlayer", "ClientStore.default_host.get_local_player")
@@ -445,7 +444,7 @@ local function normalize_compendium(payload)
   for _, key in ipairs({ "unlocked", "weights", "catches" }) do
     if payload[key] ~= nil and type(payload[key]) ~= "table" then return nil end
   end
-  if payload.total ~= nil and not fin(payload.total) then return nil end
+  if payload.total ~= nil and not Number.is_finite_number(payload.total) then return nil end
   return normalize_table_snapshot(payload)
 end
 
@@ -484,7 +483,7 @@ end
 ---@param _ table 归一化后的快照（本动作不用）
 ---@param payload any
 local function apply_item_bar_snapshot(states, _, payload)
-  if type(payload) == "table" and fin(payload.coin) then
+  if type(payload) == "table" and Number.is_finite_number(payload.coin) then
     states.coin:set(math.floor(payload.coin))
   end
 end
@@ -525,55 +524,22 @@ local function apply_shop_result(states, _, payload)
   states.shop:set(freeze_snapshot({
     purchases = purchases, upgrade_levels = upgrade_levels, upgrade_level = upgrade_level,
   }, 0, "ClientStore.shop"))
-  if fin(payload.coinAfter) then
+  if Number.is_finite_number(payload.coinAfter) then
     states.coin:set(math.floor(payload.coinAfter))
   end
 end
 
 local function clone_vec3(v)
-  if type(v) == "table" and fin(v.x) and fin(v.y) and fin(v.z) then
+  if type(v) == "table" and Number.is_finite_number(v.x) and Number.is_finite_number(v.y) and Number.is_finite_number(v.z) then
     return { x = v.x, y = v.y, z = v.z }
   end
 end
 
-local function normalize_fish_combat(payload)
-  if type(payload) ~= "table" then return nil end
-  local copy = {}
-  for k, v in pairs(payload) do copy[k] = v end
-  if type(payload.list) == "table" then
-    local list = {}
-    for k, row in pairs(payload.list) do
-      if type(row) == "table" and row.weak_zone == nil then
-        local fid = row.fishId or row.fish_id
-        local sp = fid and GameCfg.Fish[fid]
-        local cc = sp and sp.Combat and GameCfg.FishCombat and GameCfg.FishCombat[sp.Combat]
-        if type(cc) == "table" and type(cc.Warning) == "table"
-            and fin(cc.BiteRange) and cc.BiteRange > 0
-            and fin(cc.HeadHalfAngleDeg) then
-          local r = {}
-          for rk, rv in pairs(row) do r[rk] = rv end
-          r.weak_zone = {
-            range = cc.BiteRange,
-            half_angle_deg = cc.HeadHalfAngleDeg,
-            ground_offset = cc.Warning.GroundOffset,
-          }
-          list[k] = r
-        else
-          list[k] = row
-        end
-      else
-        list[k] = row
-      end
-    end
-    copy.list = list
-  end
-  return clone_value(copy, 0)
-end
-
 local TABLE_SNAPSHOTS = {
-  CastState = "cast", SpecialItemState = "special_item", LootState = "loot",
-  FerryState = "ferry", GrillState = "grill", LotteryResult = "lottery_result",
-  BlindboxResult = "blindbox_result", PlatformResult = "platform_result", GMResult = "gm_result",
+  CastState = "cast", SpecialItemState = "special_item", FishCombatState = "fish_combat",
+  LootState = "loot", FerryState = "ferry", GrillState = "grill",
+  LotteryResult = "lottery_result", BlindboxResult = "blindbox_result",
+  PlatformResult = "platform_result", GMResult = "gm_result",
 }
 
 local function snapshot_handlers_of(states)
@@ -581,34 +547,33 @@ local function snapshot_handlers_of(states)
     ItemBarState = { state = states.item_bar, normalize = normalize_table_snapshot, after = apply_item_bar_snapshot },
     SurvivalState = { state = states.survival, normalize = normalize_survival },
     PartyState = { state = states.party, normalize = normalize_party },
-    FishCombatState = { state = states.fish_combat, normalize = normalize_fish_combat },
     QuestState = { state = states.quest, normalize = normalize_table_snapshot, after = apply_quest_snapshot },
     StoryState = { state = states.story, normalize = normalize_table_snapshot, after = apply_story_snapshot },
     CompendiumState = { state = states.compendium, normalize = normalize_compendium, ordered_seq = true },
     RecordsState = { state = states.records, normalize = normalize_records, ordered_seq = true },
   }
-  for ch, key in pairs(TABLE_SNAPSHOTS) do
-    map[ch] = { state = states[key], normalize = normalize_table_snapshot }
+  for channel, key in pairs(TABLE_SNAPSHOTS) do
+    map[channel] = { state = states[key], normalize = normalize_table_snapshot }
   end
   return map
 end
 
 local function valid_notice(p)
-  if type(p) ~= "table" or not fin(p.fishId)
+  if type(p) ~= "table" or not Number.is_finite_number(p.fishId)
       or p.fishId == 0 or p.fishId ~= math.floor(p.fishId) then
     return false
   end
   if p.kind == "clear" then return true end
   if p.kind ~= "lock" then return false end
-  if p.width ~= nil and (not fin(p.width) or p.width <= 0) then return false end
-  return clone_vec3(p.position) ~= nil and fin(p.yaw)
-    and fin(p.range) and p.range > 0
-    and fin(p.duration) and p.duration > 0
+  if p.width ~= nil and (not Number.is_finite_number(p.width) or p.width <= 0) then return false end
+  return clone_vec3(p.position) ~= nil and Number.is_finite_number(p.yaw)
+    and Number.is_finite_number(p.range) and p.range > 0
+    and Number.is_finite_number(p.duration) and p.duration > 0
 end
 
 local function notice_expired(entry, now)
-  return type(entry) ~= "table" or not fin(entry.expires_at)
-    or (fin(now) and now >= entry.expires_at - 1e-9)
+  return type(entry) ~= "table" or not Number.is_finite_number(entry.expires_at)
+    or (Number.is_finite_number(now) and now >= entry.expires_at - 1e-9)
 end
 
 local function apply_gar_bite_notice(states, _, payload, now)
@@ -621,13 +586,13 @@ local function apply_gar_bite_notice(states, _, payload, now)
     if k ~= key and not notice_expired(v, now) then next_map[k] = v end
   end
   if payload.kind == "lock" then
-    local t = fin(now) and now or 0
+    local t = Number.is_finite_number(now) and now or 0
     next_map[key] = {
       id = payload.fishId, fishId = payload.fishId, kind = "lock",
       position = clone_vec3(payload.position), yaw = payload.yaw, range = payload.range,
-      halfAngleDeg = fin(payload.halfAngleDeg) and payload.halfAngleDeg or nil,
+      halfAngleDeg = Number.is_finite_number(payload.halfAngleDeg) and payload.halfAngleDeg or nil,
       duration = payload.duration, shape = type(payload.shape) == "string" and payload.shape or nil,
-      width = fin(payload.width) and payload.width or nil,
+      width = Number.is_finite_number(payload.width) and payload.width or nil,
       move = type(payload.move) == "string" and payload.move or nil,
       notice = type(payload.notice) == "string" and payload.notice or nil,
       landingPoint = clone_vec3(payload.landingPoint),
@@ -668,11 +633,10 @@ end
 ---@class ClientStoreBinding: table<string, any>
 ---@type ClientStoreBinding
 local BindingBehavior = {}
-local BB = BindingBehavior
 
 --- 订阅全部下行频道：每个回调转发给写侧句柄的 ingest_event。
 ---@param self ClientStoreBinding
-function BB.connect_channels(self)
+function BindingBehavior.connect_channels(self)
   local get_re = self.resolved.get_re
   if type(get_re) ~= "function" then
     return
@@ -696,7 +660,7 @@ end
 
 --- 断开并清空玩家属性连接。
 ---@param self ClientStoreBinding
-function BB.clear_player_attr_conns(self)
+function BindingBehavior.clear_player_attr_conns(self)
   local conns = self.player_attr_conns
   for i = #conns, 1, -1 do
     local conn = conns[i]
@@ -712,7 +676,7 @@ end
 ---@param self ClientStoreBinding
 ---@param player any
 ---@param include_coin any
-function BB.sync_player_vitals(self, player, include_coin)
+function BindingBehavior.sync_player_vitals(self, player, include_coin)
   local read_player_attr = self.read_player_attr
   if player == nil or type(read_player_attr) ~= "function" then
     return
@@ -724,18 +688,18 @@ function BB.sync_player_vitals(self, player, include_coin)
   local raw_max_hunger = tonumber(read_player_attr(player, "MaxHunger"))
   local raw_coin = include_coin and tonumber(read_player_attr(player, "FishCoin")) or nil
   self.writer:update_vitals({
-    health = fin(raw_health) and raw_health or c.MaxHealth,
-    max_health = fin(raw_max_health) and raw_max_health or c.MaxHealth,
-    hunger = fin(raw_hunger) and raw_hunger or c.MaxHunger,
-    max_hunger = fin(raw_max_hunger) and raw_max_hunger or c.MaxHunger,
-    coin = fin(raw_coin) and raw_coin or nil,
+    health = Number.is_finite_number(raw_health) and raw_health or c.MaxHealth,
+    max_health = Number.is_finite_number(raw_max_health) and raw_max_health or c.MaxHealth,
+    hunger = Number.is_finite_number(raw_hunger) and raw_hunger or c.MaxHunger,
+    max_hunger = Number.is_finite_number(raw_max_hunger) and raw_max_hunger or c.MaxHunger,
+    coin = Number.is_finite_number(raw_coin) and raw_coin or nil,
   })
 end
 
 --- 绑定玩家：换玩家先断上一轮属性信号，再订阅金币与四项生命属性。
 ---@param self ClientStoreBinding
 ---@param player any
-function BB.ensure_player_bound(self, player)
+function BindingBehavior.ensure_player_bound(self, player)
   if player == self.bound_player then
     return
   end
@@ -754,7 +718,7 @@ function BB.ensure_player_bound(self, player)
           return
         end
         local raw = type(read_player_attr) == "function" and tonumber(read_player_attr(player, "FishCoin")) or nil
-        if fin(raw) then
+        if Number.is_finite_number(raw) then
           self.writer:set_coin(raw)
         end
       end)
@@ -778,7 +742,7 @@ end
 
 --- 心跳：步进时钟并在同一 batch 内更新空间与相机传感状态。
 ---@param self ClientStoreBinding
-function BB.connect_heartbeat(self)
+function BindingBehavior.connect_heartbeat(self)
   local resolved = self.resolved
   local heartbeat = resolved.heartbeat
   if not heartbeat or type(heartbeat.Connect) ~= "function" then
@@ -819,7 +783,7 @@ end
 
 --- 解绑：断频道与玩家属性连接；重复调用无副作用。
 ---@param self ClientStoreBinding
-function BB.dispose(self)
+function BindingBehavior.dispose(self)
   if self.disposed then
     return
   end
@@ -843,17 +807,16 @@ end
 ---@class ClientStoreHandle: table<string, any>
 ---@type ClientStoreHandle
 local WriterBehavior = {}
-local WB = WriterBehavior
 
 ---@param self ClientStoreHandle
 ---@param flag any
-function WB.set_connected(self, flag)
+function WriterBehavior.set_connected(self, flag)
   self.states.connected:set(flag == true)
 end
 
 local function prune_world_warnings(self)
   local cur, now = self.states.world_warnings:now(), self.clock.now()
-  if type(cur) ~= "table" or not fin(now) then return end
+  if type(cur) ~= "table" or not Number.is_finite_number(now) then return end
   local dirty = false
   for _, v in pairs(cur) do
     if notice_expired(v, now) then dirty = true break end
@@ -869,16 +832,16 @@ end
 ---@param self ClientStoreHandle
 ---@param dt any
 ---@param now any
-function WB.step_clock(self, dt, now)
-  local safe_dt = (fin(dt) and dt >= 0) and dt or 0
-  local safe_now = fin(now) and now or nil
+function WriterBehavior.step_clock(self, dt, now)
+  local safe_dt = (Number.is_finite_number(dt) and dt >= 0) and dt or 0
+  local safe_now = Number.is_finite_number(now) and now or nil
   self.clock:step(safe_dt, safe_now)
   prune_world_warnings(self)
 end
 
 ---@param self ClientStoreHandle
 ---@param seconds any
-function WB.advance_clock(self, seconds)
+function WriterBehavior.advance_clock(self, seconds)
   self.clock:advance(seconds)
   prune_world_warnings(self)
 end
@@ -888,7 +851,7 @@ end
 ---@param channel any
 ---@param payload any
 ---@return boolean
-function WB.ingest_event(self, channel, payload)
+function WriterBehavior.ingest_event(self, channel, payload)
   local states = self.states
   if type(channel) ~= "string" or channel == "" then
     return false
@@ -896,7 +859,7 @@ function WB.ingest_event(self, channel, payload)
   local entry = self.snapshot_handlers[channel]
   if entry ~= nil then
     if entry.ordered_seq and type(payload) == "table"
-      and fin(payload.seq) and fin(self.snapshot_seq[channel])
+      and Number.is_finite_number(payload.seq) and Number.is_finite_number(self.snapshot_seq[channel])
       and payload.seq <= self.snapshot_seq[channel] then
       return false
     end
@@ -904,7 +867,7 @@ function WB.ingest_event(self, channel, payload)
     if normalized == nil then
       return false
     end
-    if type(payload) == "table" and fin(payload.seq) then
+    if type(payload) == "table" and Number.is_finite_number(payload.seq) then
       self.snapshot_seq[channel] = payload.seq
     end
     SpokeRuntime.batch(function()
@@ -934,7 +897,7 @@ end
 ---@param position any
 ---@param zones any
 ---@return boolean
-function WB.update_spatial(self, position, zones)
+function WriterBehavior.update_spatial(self, position, zones)
   local states = self.states
   local clean_pos, valid = sanitize_position(position)
   if not valid then
@@ -952,8 +915,8 @@ end
 ---@param self ClientStoreHandle
 ---@param value any
 ---@return boolean
-function WB.set_coin(self, value)
-  if not fin(value) then
+function WriterBehavior.set_coin(self, value)
+  if not Number.is_finite_number(value) then
     return false
   end
   self.states.coin:set(math.floor(value))
@@ -963,7 +926,7 @@ end
 ---@param self ClientStoreHandle
 ---@param input any
 ---@return boolean
-function WB.update_vitals(self, input)
+function WriterBehavior.update_vitals(self, input)
   local states = self.states
   if type(input) ~= "table" then
     return false
@@ -977,7 +940,7 @@ function WB.update_vitals(self, input)
   }, 0, "ClientStore.vitals")
   SpokeRuntime.batch(function()
     states.vitals:set(next_vitals)
-    if fin(input.coin) then
+    if Number.is_finite_number(input.coin) then
       states.coin:set(math.floor(input.coin))
     end
   end)
@@ -988,7 +951,7 @@ end
 ---@param character any
 ---@param raw_distance any
 ---@return boolean
-function WB.update_camera_target(self, character, raw_distance)
+function WriterBehavior.update_camera_target(self, character, raw_distance)
   local states = self.states
   local normalized = character ~= nil and normalize_camera_distance(raw_distance) or nil
   SpokeRuntime.batch(function()
@@ -1000,14 +963,14 @@ end
 
 ---@param self ClientStoreHandle
 ---@param flag any
-function WB.set_hud_visible(self, flag)
+function WriterBehavior.set_hud_visible(self, flag)
   self.states.hud_visible:set(flag == true)
 end
 
 ---@param self ClientStoreHandle
 ---@param modal_id any
 ---@param payload any
-function WB.open_modal(self, modal_id, payload)
+function WriterBehavior.open_modal(self, modal_id, payload)
   if type(modal_id) ~= "string" or modal_id == "" then
     error("ClientStore writer:open_modal 需要非空字符串 modal_id", 2)
   end
@@ -1021,14 +984,14 @@ end
 
 ---@param self ClientStoreHandle
 ---@param text any
-function WB.show_notice(self, text)
+function WriterBehavior.show_notice(self, text)
   local value = text == nil and "" or tostring(text)
   self.states.message:set(freeze_snapshot({ text = value }, 0, "ClientStore.message"))
 end
 
 ---@param self ClientStoreHandle
 ---@param expected_id any
-function WB.close_modal(self, expected_id)
+function WriterBehavior.close_modal(self, expected_id)
   local states = self.states
   if expected_id ~= nil and states.active_modal:now() ~= expected_id then
     return
@@ -1042,7 +1005,7 @@ end
 ---@param self ClientStoreHandle
 ---@param overlay_id any
 ---@param active any
-function WB.set_overlay(self, overlay_id, active)
+function WriterBehavior.set_overlay(self, overlay_id, active)
   local states = self.states
   if type(overlay_id) ~= "string" or overlay_id == "" then
     error("ClientStore writer:set_overlay 需要非空字符串 overlay_id", 2)
@@ -1062,7 +1025,7 @@ function WB.set_overlay(self, overlay_id, active)
   states.overlays:set(freeze_snapshot(next_overlays, 0, "ClientStore.overlays"))
 end
 
-function WB.reset_session(self, reason)
+function WriterBehavior.reset_session(self, reason)
   local states = self.states
   SpokeRuntime.batch(function()
     states.connected:set(false)
@@ -1083,7 +1046,7 @@ function WB.reset_session(self, reason)
 end
 
 ---@param self ClientStoreHandle
-function WB.unbind_host(self)
+function WriterBehavior.unbind_host(self)
   local current = self.active_binding
   if current ~= nil then
     self.active_binding = nil
@@ -1095,7 +1058,7 @@ end
 ---@param self ClientStoreHandle
 ---@param host table|nil
 ---@return ClientStoreBinding binding
-function WB.bind_host(self, host)
+function WriterBehavior.bind_host(self, host)
   self:unbind_host()
   local resolved = host or default_host()
   local channels = resolved.channels or DEFAULT_CHANNELS

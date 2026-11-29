@@ -208,10 +208,6 @@ function BlindboxBehavior.on_result_projection(self, es)
   local result = es:d(self.ctx.store.blindbox_result)
   if type(result) ~= "table" then return end
   if result.action == "State" then
-    local high_seq = tonumber(result.highSeq)
-    if high_seq then
-      self.session.seq = math.max(self.session.seq, high_seq)
-    end
     if result.recovery then
       self.request_seq, self.request_id = result.recovery.seq, result.recovery.requestId
       self.session.seq = math.max(self.session.seq, tonumber(self.request_seq) or 0)

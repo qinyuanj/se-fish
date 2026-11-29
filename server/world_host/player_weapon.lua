@@ -58,7 +58,9 @@ end
 local function magazine_size(data, base)
   if data and type(data.magazine_size) == "function" then
     local ok, size = pcall(data.magazine_size, data, base)
-    if ok and finite(size) then return size end; print("[PlayerWeapon] magazine_size 计算失败，回退基础弹匣", data.Player and data.Player.UserId, ok and ("invalid=" .. tostring(size)) or tostring(size))
+    if ok and finite(size) then return size end
+    print("[PlayerWeapon] magazine_size 计算失败，回退基础弹匣",
+      data.Player and data.Player.UserId, ok and ("invalid=" .. tostring(size)) or tostring(size))
   end
   return base
 end
@@ -137,7 +139,8 @@ local function service(name, injected)
   if injected ~= nil then return injected end
   local ok, value, reason = EngineRead.get_service(name, "PlayerWeapon.service:" .. tostring(name))
   if ok then return value end
-  print("[PlayerWeapon] 获取服务失败", tostring(name), tostring(reason)); return nil
+  print("[PlayerWeapon] 获取服务失败", tostring(name), tostring(reason))
+  return nil
 end
 
 local function melee_index(opts)
@@ -231,7 +234,12 @@ local function gun_hit(opts, player, aim)
   local params = nil
   if RaycastParams then
     local ok, created = pcall(RaycastParams.New)
-    if ok and created then created.FilterDescendantsInstances = { character }; params = created else print("[PlayerWeapon] RaycastParams.New 失败", player and player.UserId, tostring(created)) end
+    if ok and created then
+      created.FilterDescendantsInstances = { character }
+      params = created
+    else
+      print("[PlayerWeapon] RaycastParams.New 失败", player and player.UserId, tostring(created))
+    end
   end
   local ray_origin = vec(origin.x, origin.y, origin.z, "PlayerWeapon.gun_hit.origin")
   local ray_dir = vec(fx * range, fy * range, fz * range, "PlayerWeapon.gun_hit.dir")
@@ -615,13 +623,19 @@ end
 
 local function replay_throw(session, player, save, data, operation)
   return save:execute(player, data, operation, function() return nil, "expired" end, function(ok, result)
-    if ok then result.operation = operation; reply(session.remote, player, result) end
+    if ok then
+      result.operation = operation
+      reply(session.remote, player, result)
+    end
   end) == true
 end
 
 local function run_throw(session, player, slot, item_id, payload, save, data, operation)
   local landing, zone = resolve_landing(player, payload.target)
-  if not landing then fail(session.remote, player, "throw", "no-forward", { slot = slot }); return false end
+  if not landing then
+    fail(session.remote, player, "throw", "no-forward", { slot = slot })
+    return false
+  end
   local bar_id = GameCfg.Items.ContainerId.ItemBar
   return save:execute(player, data, operation, function(draft)
     local entry = draft.data.containers[bar_id] and draft.data.containers[bar_id][slot]
@@ -634,7 +648,10 @@ local function run_throw(session, player, slot, item_id, payload, save, data, op
     end
     return { ok = true, action = "throw", itemId = item_id, slot = slot, landing = landing }
   end, function(written, result)
-    if not written then fail(session.remote, player, "throw", result, { slot = slot }); return end
+    if not written then
+      fail(session.remote, player, "throw", result, { slot = slot })
+      return
+    end
     result.operation = operation
     reply(session.remote, player, result)
     launch(session, player, item_id, payload.target, landing, zone)
@@ -669,12 +686,19 @@ end
 
 local function handle_attack(session, player, payload)
   local aim, aim_ok = normalize_aim(payload.aim)
-  if not aim_ok then fail(session.remote, player, "attack", "bad-aim"); return false end
+  if not aim_ok then
+    fail(session.remote, player, "attack", "bad-aim")
+    return false
+  end
   if session.tree.memos.can_act:now() ~= true then
     SwingRegistry.clear_swing(player.UserId)
-    fail(session.remote, player, "attack", "cannot-act"); return true
+    fail(session.remote, player, "attack", "cannot-act")
+    return true
   end
-  if not character_of(player) then fail(session.remote, player, "attack", "unavailable"); return true end
+  if not character_of(player) then
+    fail(session.remote, player, "attack", "unavailable")
+    return true
+  end
   local weapon_id = equipped_weapon(session.tree)
   local guns, melee = ability().Guns, ability().MeleeWeapons
   if weapon_id and guns[weapon_id] then attack_gun(session, player, weapon_id, guns[weapon_id], aim)
@@ -687,7 +711,10 @@ local function handle_attack(session, player, payload)
 end
 
 local function handle_reload(session, player)
-  if session.tree.memos.can_act:now() ~= true then fail(session.remote, player, "reload", "cannot-act"); return true end
+  if session.tree.memos.can_act:now() ~= true then
+    fail(session.remote, player, "reload", "cannot-act")
+    return true
+  end
   local weapon_id = equipped_weapon(session.tree)
   local gun = weapon_id and ability().Guns[weapon_id]
   if not gun then return fail(session.remote, player, "reload", "not-a-gun", { weapon = weapon_id }) and true end
@@ -702,14 +729,24 @@ local function handle_reload(session, player)
 end
 
 local function handle_throw(session, player, payload)
-  if session.tree.memos.can_act:now() ~= true then fail(session.remote, player, "throw", "cannot-act"); return true end
+  if session.tree.memos.can_act:now() ~= true then
+    fail(session.remote, player, "throw", "cannot-act")
+    return true
+  end
   local slot = payload.slot
-  if not finite(slot) or slot ~= math.floor(slot) or slot < 1 then fail(session.remote, player, "throw", "bad-slot"); return true end
+  if not finite(slot) or slot ~= math.floor(slot) or slot < 1 then
+    fail(session.remote, player, "throw", "bad-slot")
+    return true
+  end
   local selected = selected_explosive(session.tree)
-  if not selected or selected.slot ~= slot then fail(session.remote, player, "throw", "bad-throwable", { slot = slot }); return true end
+  if not selected or selected.slot ~= slot then
+    fail(session.remote, player, "throw", "bad-throwable", { slot = slot })
+    return true
+  end
   local target = payload.target
   if target ~= nil and (type(target) ~= "table" or not finite(target.x) or not finite(target.y) or not finite(target.z)) then
-    fail(session.remote, player, "throw", "bad-target"); return true
+    fail(session.remote, player, "throw", "bad-target")
+    return true
   end
   consume_throwable(session, player, slot, selected.item_id, payload)
   return true

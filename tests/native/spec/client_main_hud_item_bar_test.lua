@@ -76,9 +76,8 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     end
 
     local scene_nodes = {}
-    local services = {}
-    if opts.with_scene_node then
-      services.create_scene_node_at = function(position, name)
+    local services = {
+      create_scene_node_at = function(position, name)
         local node = Eui.node({
           Name = name,
           Kind = "EUISceneNode",
@@ -92,8 +91,8 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
         scene_nodes[#scene_nodes + 1] = node
         created[#created + 1] = node
         return node
-      end
-    end
+      end,
+    }
 
     local resolution_fn = opts.get_resolution or function()
       return { x = 1920, y = opts.height or 1080 }
@@ -284,7 +283,6 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     local notices = {}
     local env = mount_hud({
       height = 1080,
-      with_scene_node = true,
       send_action = function(action, value)
         actions[#actions + 1] = { action = action, value = value }
       end,
@@ -512,7 +510,6 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
   it("重连重置与根 UI 销毁后全部槽位、落点指示节点及信号连接归零", function()
     local env = mount_hud({
       height = 1080,
-      with_scene_node = true,
       notify = function() end,
     })
 

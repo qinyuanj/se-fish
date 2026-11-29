@@ -8,17 +8,13 @@ local RescueView = require("client.views.rescue_view")
 
 local SquadView = {}
 
-local SAFE_ZONE_ID = "fishPond"
+local SAFE_ZONE_ID = GameCfg.Zones[1].Id
 local LEAVE_BTN_WIDTH = 88
 local LEAVE_BTN_HEIGHT = 36
 local LEAVE_BTN_GAP = 8
 local LEAVE_BTN_TEXT = "离队"
 local ZONE_BADGE_WIDTH = 256
 local ZONE_BADGE_HEIGHT = 36
-local ZONE_BADGE_SAFE_BG = { 180, 255, 212, 255 }
-local ZONE_BADGE_SAFE_TEXT = { 144, 244, 176, 255 }
-local ZONE_BADGE_PK_BG = { 255, 184, 148, 255 }
-local ZONE_BADGE_PK_TEXT = { 255, 196, 104, 255 }
 local ZONE_NOTICE_ENTER_PK = "已进入可PK区：非同队玩家可互相攻击"
 local ZONE_NOTICE_ENTER_SAFE = "已回到鱼塘安全免伤区"
 local INVITE_BUBBLE_HEIGHT = 2.0
@@ -133,7 +129,7 @@ function SquadView.hud_spec()
         text = "",
         font_size = Tokens.FONT_SIZE.MICRO,
         bold = true,
-        color = ZONE_BADGE_SAFE_TEXT,
+        color = Tokens.COLOR.ZONE_SAFE_TEXT,
         outline = true,
         outline_color = Tokens.COLOR.OUTLINE_DARK,
         align_x = 1,
@@ -269,8 +265,8 @@ function SquadView.hud_spec()
         last_zone_kind = kind
 
         local display_name = resolve_zone_display_name(zone_id, zone_name)
-        zone_badge.Color = Tokens.color(is_safe and ZONE_BADGE_SAFE_BG or ZONE_BADGE_PK_BG)
-        zone_badge_label.TextColor = Tokens.color(is_safe and ZONE_BADGE_SAFE_TEXT or ZONE_BADGE_PK_TEXT)
+        zone_badge.Color = Tokens.color(is_safe and Tokens.COLOR.ZONE_SAFE_BG or Tokens.COLOR.ZONE_PK_BG)
+        zone_badge_label.TextColor = Tokens.color(is_safe and Tokens.COLOR.ZONE_SAFE_TEXT or Tokens.COLOR.ZONE_PK_TEXT)
         zone_badge_label.Text = is_safe
           and (display_name .. " · 安全免伤区")
           or (display_name .. " · 可PK区（同队免伤）")
@@ -392,56 +388,6 @@ SquadView.rescue_state = RescueApi.state
 SquadView.rescue_driver_spec = RescueApi.driver_spec
 SquadView.rescue_bubble_spec = RescueApi.bubble_spec
 
-local function read_player_user_id(player)
-  if not ViewUtil.is_record(player) then
-    return nil
-  end
-  local ok, user_id = pcall(function() return player.UserId end)
-  if not ok then
-    print("[SquadView] 读取玩家 UserId 失败", tostring(user_id))
-    return nil
-  end
-  return type(user_id) == "number" and user_id or nil
-end
-
-local function read_player_phase(player)
-  if not ViewUtil.is_record(player) then
-    return nil
-  end
-  local ok, phase = pcall(function()
-    if type(player.GetAttribute) == "function" then
-      return player:GetAttribute("SurvivalPhase")
-    end
-    return nil
-  end) -- 兼容测试替身未实现 GetAttribute
-  if not ok then
-    print("[SquadView] 读取玩家 SurvivalPhase 失败", tostring(phase))
-    return nil
-  end
-  return phase
-end
-
-local function read_player_position(player)
-  if not ViewUtil.is_record(player) then
-    return nil
-  end
-  local ok, pos = pcall(function()
-    local character = player.Character
-    return character and character.Position or nil
-  end)
-  if not ok or pos == nil then
-    if not ok then
-      print("[SquadView] 读取玩家位置失败", tostring(pos))
-    end
-    return nil
-  end
-  local x, y, z = ViewUtil.read_vec3(pos)
-  if x == nil then
-    return nil
-  end
-  return { x = x, y = y, z = z }
-end
-
 local function build_party_context(party)
   local members = {}
   local is_full = false
@@ -468,7 +414,7 @@ local function collect_invite_targets(shared, party, position, hud_visible)
   end
 
   local me = type(shared.get_local_player) == "function" and shared.get_local_player() or nil
-  local me_uid = me ~= nil and read_player_user_id(me) or nil
+  local me_uid = me ~= nil and RescueView.read_player_user_id(me) or nil
   local players = type(shared.get_players) == "function" and shared.get_players() or {}
   local range = GameCfg.Party.InviteRange
   local range_sq = range * range
@@ -477,13 +423,13 @@ local function collect_invite_targets(shared, party, position, hud_visible)
 
   for _, player in ipairs(players) do
     if player ~= me then
-      local user_id = read_player_user_id(player)
+      local user_id = RescueView.read_player_user_id(player)
       if user_id ~= nil and user_id ~= me_uid and not member_ids[user_id] then
-        local phase = read_player_phase(player)
+        local phase = RescueView.read_player_phase(player)
         if not EXCLUDED_INVITE_PHASES[phase] then
           has_candidates = true
           if position ~= nil then
-            local target_pos = read_player_position(player)
+            local target_pos = RescueView.read_player_position(player)
             local dist_sq = target_pos ~= nil and ViewUtil.distance_sq_xz(position, target_pos) or nil
             if dist_sq ~= nil and dist_sq <= range_sq then
               list[#list + 1] = { userId = user_id, position = target_pos }
@@ -512,9 +458,10 @@ local function sync_invite_node_positions(shared, list)
     local node = scene_nodes[row.userId]
     local pos = row.position
     if node ~= nil and pos ~= nil then
-      pcall(function()
-        node.Position = Vector3.New(pos.x, pos.y + INVITE_BUBBLE_HEIGHT, pos.z)
-      end) -- 兼容测试替身与已销毁场景节点
+      ViewUtil.write_field(
+        node, "Position", Vector3.New(pos.x, pos.y + INVITE_BUBBLE_HEIGHT, pos.z),
+        "SquadView.sync_invite_node_positions"
+      )
     end
   end
 end
@@ -529,8 +476,7 @@ function SquadView.invite_driver_spec(shared)
   return {
     name = "SquadInviteDriver",
     mount = function(scope, ctx)
-      local watch_active = RescueView.create_state("SquadInviteDriver.watch_active").rows
-      watch_active:set(false)
+      local watch_active = RescueView.create_flag_state("SquadInviteDriver.watch_active", false)
 
       local function refresh()
         local list, has_candidates = collect_invite_targets(
@@ -583,7 +529,7 @@ function SquadView.invite_bubble_spec(shared)
         scene_name
       )
       if node ~= nil then
-        pcall(function() node.Name = scene_name end) -- 确保宿主场景节点名字统一
+        ViewUtil.write_field(node, "Name", scene_name, "SquadView.invite_bubble_spec")
         if type(shared.scene_nodes) == "table" then
           shared.scene_nodes[row.userId] = node
           scope:on_cleanup(function()

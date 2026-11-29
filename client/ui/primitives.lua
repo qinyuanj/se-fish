@@ -326,4 +326,79 @@ function Primitives.label(scope, ctx, opts)
   return node
 end
 
+local function make_vec3(x, y, z)
+  return (Vector3 and Vector3.New) and Vector3.New(x, y, z) or { x = x, y = y, z = z }
+end
+
+--- 在世界坐标处挂载 3D 场景节点并交给 scope 托管；未提供服务或创建失败返回 nil。
+---@param scope table
+---@param ctx table
+---@param pos { x: number, y: number, z: number }
+---@param name string
+---@return any
+function Primitives.scene_node_at(scope, ctx, pos, name)
+  local create_fn = type(ctx) == "table" and ctx.services and ctx.services.create_scene_node_at
+  if type(create_fn) ~= "function" or type(pos) ~= "table" then return nil end
+  local ok, node = pcall(create_fn, make_vec3(pos.x, pos.y, pos.z), name) -- 宿主场景节点未就绪时跳过
+  if ok and node then
+    ctx.own_node(scope, node)
+    return node
+  end
+  return nil
+end
+
+--- 原地更新世界空间节点（{ scene, node }）的位置、显隐与可选颜色。
+---@param entry table|nil
+---@param pos { x: number, y: number, z: number }|nil
+---@param visible boolean
+---@param color table|nil
+function Primitives.update_world_node(entry, pos, visible, color)
+  if not entry then return end
+  if visible == false or type(pos) ~= "table" then
+    entry.node.Visible = false
+    if entry.scene then safe_write(entry.scene, "Visible", false) end
+    return
+  end
+  if entry.scene then
+    safe_write(entry.scene, "Position", make_vec3(pos.x, pos.y, pos.z))
+    safe_write(entry.scene, "Visible", true)
+  end
+  safe_write(entry.node, "WorldPosition", { x = pos.x, y = pos.y, z = pos.z })
+  entry.node.Visible = true
+  if color then entry.node.Color = Tokens.color(color) end
+end
+
+--- 新建或原地更新带底槽、填充条与居中文案的 HUD 进度条。
+---@param scope table
+---@param ctx table
+---@param entry table|nil
+---@param opts table { bg_name, bar_name, label_name, rect, color, percent, text, font_size }
+---@return table
+function Primitives.progress_bar(scope, ctx, entry, opts)
+  local rect = opts.rect
+  if not entry then
+    local bg = Primitives.image(scope, ctx, {
+      name = opts.bg_name, rect = rect, image = Tokens.ASSET.BAR_BG,
+      color = Tokens.COLOR.HUD_BAR_BG, opacity = Tokens.OPACITY.SOLID, z_order = Tokens.Z.HUD_BG,
+    })
+    local fill = ctx.create_node(scope, "EUILoadingBar", {
+      Name = opts.bar_name, Parent = bg, Position = Tokens.vec2(rect.w / 2, rect.h / 2),
+      Size = Tokens.vec2(math.max(4, rect.w - 8), math.max(4, rect.h - 8)),
+      Image = Tokens.ASSET.BAR_FILL, Direction = 0, Percent = opts.percent, Visible = true, LocalZOrder = 1,
+    })
+    fill.Percent, fill.Color = opts.percent, Tokens.color(opts.color)
+    fill.TouchEnabled, fill.SwallowTouchEnabled = false, false
+    local label = Primitives.label(scope, ctx, {
+      name = opts.label_name, rect = rect, text = opts.text, font_size = opts.font_size, bold = true,
+      color = Tokens.COLOR.WHITE, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = Tokens.Z.HUD_CONTENT,
+    })
+    return { bg = bg, fill = fill, label = label }
+  end
+  Layout.apply(entry.bg, rect)
+  Layout.apply(entry.label, rect)
+  entry.bg.Visible, entry.fill.Visible, entry.label.Visible = true, true, true
+  entry.fill.Percent, entry.label.Text = opts.percent, opts.text
+  return entry
+end
+
 return Primitives

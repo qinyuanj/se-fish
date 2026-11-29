@@ -124,20 +124,24 @@ end
 
 describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（#267）", function()
   local old_vector2
+  local old_vector3
   local old_color
   local old_vector4
 
   before_each(function()
     old_vector2 = rawget(_G, "Vector2")
+    old_vector3 = rawget(_G, "Vector3")
     old_color = rawget(_G, "Color")
     old_vector4 = rawget(_G, "Vector4")
     _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
+    _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
     _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
     _G.Vector4 = { New = function(l, t, r, b) return { x = l, y = t, z = r, w = b } end }
   end)
 
   after_each(function()
     _G.Vector2 = old_vector2
+    _G.Vector3 = old_vector3
     _G.Color = old_color
     _G.Vector4 = old_vector4
   end)

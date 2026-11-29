@@ -5,6 +5,9 @@ local Tokens = require("client.ui.tokens")
 
 local ViewUtil = {}
 
+ViewUtil.is_finite_number = Number.is_finite_number
+ViewUtil.write_field = EngineRead.write_field
+
 function ViewUtil.is_record(value)
   return EngineRead.is_object(value)
 end
