@@ -31,7 +31,7 @@
 ## How to get to it (user POV)
 
 1. 进入游戏出生在 Z1 鱼塘后，观察左上角常驻状态栏：上方为生命条（初始 `300 / 300`），下方为饥饿条（初始 `300 / 300`）。角色在场上活动时饥饿度每秒下降 1 点；降到 0 后生命值每秒扣除 5 点。
-2. 走到钓场老板摊位打开钓场商店，切到「提升」分页购买「变大药水」或「加速药水」：药水落入道具栏（满则入背包），选中并点击右侧「道具」键饮用后永久生效——每瓶变大药水提升 60 点血量上限（基础值 300 的 20%）与 0.2 倍体型，10 瓶封顶至 `900` 血量上限与 `3.0` 倍体型；每瓶加速药水提升 10% 基础移速，20 瓶封顶至 `3.0` 倍基础移速。属性达上限后再次饮用会收到上限提示且药水保留在格内，可丢弃到地面转交其他玩家。
+2. 前往本钓鱼区抽奖机（5 米内出现交互提示，钓场商店不出售药水），投入未烤制的极品鱼获或未烤制信物抽中三同大奖「变大药水」或「加速药水」：药水优先填回投入物腾出的道具栏格位（道具栏满则入背包，在背包内须先转入道具栏），选中并两次点击右侧「道具」键（首次切换手持、第二次使用）后永久生效——每瓶变大药水提升 60 点血量上限（基础值 300 的 20%）与 0.2 倍体型，10 瓶封顶至 `900` 血量上限与 `3.0` 倍体型；每瓶加速药水提升 10% 基础移速，20 瓶封顶至 `3.0` 倍基础移速。属性达上限后再次使用会收到上限提示且药水保留在格内，可在道具栏选中手持后点击右侧「丢弃」键丢到地面供其他玩家拾取。
 3. 选中可食用鱼获或普通鱼饵并点击「道具」键食用，按物品表恢复百分比乘当前对应属性上限恢复血量与饥饿；若食用带负恢复百分比的物品（如腐臭鱼获），会按统一伤害规则扣血并受减伤与濒死锁血保护。
 4. 在高阶钓鱼区拾取「核废料桶」后（无论位于道具栏还是背包），角色每秒受到 1 点持续伤害，但扣至濒死锁血线后不会直接把濒死角色打成死亡。
 
@@ -40,8 +40,8 @@
 先在仓库检出跑属性相关的条款断言与单元回归：
 
 ```bash
-# 1. 跑涉及属性表现、药水计数与状态同步的 spec 用例
-lua tools/cli.lua test spec -- tests/native/spec/player_effects_and_held_rod_test.lua tests/native/spec/client_main_hud_vitals_test.lua tests/native/spec/fish_ability_potion_count_test.lua tests/native/spec/official_package_leaves_test.lua tests/native/spec/player_tree_state_sync_test.lua
+# 1. 跑涉及属性表现、药水上限与赠送、药水计数及状态同步的 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/02_potion_drop_gift_test.lua tests/native/spec/player_effects_and_held_rod_test.lua tests/native/spec/client_main_hud_vitals_test.lua tests/native/spec/fish_ability_potion_count_test.lua tests/native/spec/official_package_leaves_test.lua tests/native/spec/player_tree_state_sync_test.lua
 
 # 2. 跑 fast 车道中的属性成长、修正器与规则单测做快速回归（注：fast 用例不含条款 ID，正式补证须写进 tests/native/spec/）
 lua tools/cli.lua test fast -- tests/native/attr_growth_test.lua tests/native/attr_presentation_test.lua tests/native/attr_rule_probe_test.lua tests/native/modifier_system_probe_test.lua
@@ -71,4 +71,4 @@ editor-cli play stop
 - 虚弱复活后的移速减半（`×0.5`）发生在药水移速加成计算**之后**（`2-12`），即先算完药水成长移速再乘 `0.5`。
 - 物品恢复量按「物品表恢复百分比 × 对应属性当前上限」计算并截断在 `[0, 上限]`（`2-13`）；负百分比不走负向加血，而是走统一伤害结算（含武器减伤与濒死锁血，`2-14`）。
 - 核废料桶放在**背包**里同样算持有并每秒扣 1 点血（`2-15`），不要只测放在道具栏的情形；同时该持续伤害受濒死锁血约束，不会跳过濒死直接致死（`2-16`）。
-- 达上限后继续吃药水必须拒绝并保留原物品，不能白扣药水（`2-10`）；`2-18` 的 3 倍体型穿墙与相机抖动属 C 级条款，须在编辑器试玩中走过狭窄接缝观察确认。
+- 达上限后继续吃药水必须拒绝并保留原物品，不能白扣药水（`2-10`）；`2-18` 的 3 倍体型穿墙与相机抖动属 C 级条款，须在编辑器试玩中走过狭窄拼缝观察确认。

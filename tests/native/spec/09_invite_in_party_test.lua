@@ -1,5 +1,5 @@
 -- 验收条款 9-19：单人只能同时属于一个小队，禁止直接邀请已在其他小队中的玩家（reason = target-in-party），换队须先主动离队。
--- 失败方式：邀请已在其他队伍中的玩家未拒绝或冲散原队伍；未主动离队即可跨队接受邀请；客户端收到 target-in-party 未弹出对应提示文案。
+-- 失败方式：邀请已在其他小队中的玩家未拒绝或冲散原小队；未主动离队即可跨小队接受邀请；客户端收到 target-in-party 未弹出对应提示文案。
 
 local GameCfg = require("common.game_cfg")
 local ServerRuntime = require("server.world_host.server_runtime")
@@ -7,59 +7,7 @@ local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local SquadView = require("client.views.squad_view")
 local Eui = require("tests.support.eui_double")
-
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return {
-        Disconnect = function()
-          for i, h in ipairs(handlers) do
-            if h == fn then
-              table.remove(handlers, i)
-              return
-            end
-          end
-        end,
-      }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do
-        fn(...)
-      end
-    end,
-  }
-end
-
-local function make_player(id, x, z)
-  local controller = {
-    Health = GameCfg.Vitals.MaxHealth,
-    MaxHealth = GameCfg.Vitals.MaxHealth,
-    WalkSpeed = 16,
-    HealthChanged = signal(),
-    Died = signal(),
-    OnReborn = signal(),
-  }
-  local player = {
-    UserId = id,
-    Name = "玩家" .. tostring(id),
-    attrs = {},
-    CharacterAdded = signal(),
-    Character = {
-      Controller = controller,
-      Position = { x = x or 100, y = 0, z = z or 0 },
-      Size = { y = 2 },
-    },
-  }
-  function player:SetAttribute(key, value)
-    self.attrs[key] = value
-  end
-  function player:GetAttribute(key)
-    return self.attrs[key]
-  end
-  return player
-end
+local SpecFixture = require("tests.support.spec_player_fixture")
 
 local function make_data(player)
   return {
@@ -75,37 +23,17 @@ local function make_data(player)
 end
 
 local function boot_party_env(ids)
-  local ctx = { players = {}, data = {}, events = {} }
-  local function event(name)
-    ctx.events[name] = ctx.events[name] or {
-      clients = {},
-      OnServerEvent = signal(),
-      FireClient = function(self, player, payload)
-        self.clients[#self.clients + 1] = { player = player, value = payload }
-      end,
-      FireAllClients = function(self, payload)
-        self.clients[#self.clients + 1] = { player = "all", value = payload }
-      end,
-    }
-    return ctx.events[name]
-  end
-  local re = {
-    get_re = function(_, name)
-      return event(name)
-    end,
-    check_recd = function()
-      return false
-    end,
-  }
+  local bus = SpecFixture.make_remote_bus()
+  local ctx = { players = {}, data = {}, bus = bus }
   for _, id in ipairs(ids) do
     -- 全部站在 1 米间距内，满足 2 米面对面组队距离
-    local player = make_player(id, 100 + (id - 1) * 0.4, 0)
+    local player = SpecFixture.make_player(id, 100 + (id - 1) * 0.4, 0)
     ctx.players[id] = player
     ctx.data[id] = make_data(player)
   end
   ctx.runtime = ServerRuntime.new({
     initial_now = 100,
-    remote = re,
+    remote = bus.re_util,
     player_data = {
       get_data_inst = function(_, player)
         return ctx.data[player.UserId]
@@ -114,12 +42,12 @@ local function boot_party_env(ids)
     bait_spots = { Enabled = false },
     session_epoch = "spec-9-19",
     bind_party_action = function(dispatch)
-      event("PartyAction").OnServerEvent:Connect(function(player, payload)
+      bus.get_event("PartyAction").OnServerEvent:Connect(function(player, payload)
         dispatch(player, payload)
       end)
     end,
     bind_party_state_request = function(dispatch)
-      event("PartyStateRequest").OnServerEvent:Connect(function(player)
+      bus.get_event("PartyStateRequest").OnServerEvent:Connect(function(player)
         dispatch(player)
       end)
     end,
@@ -137,27 +65,15 @@ local function boot_party_env(ids)
     for k, v in pairs(fields or {}) do
       payload[k] = v
     end
-    self.events.PartyAction.OnServerEvent:Fire(self.players[id], payload)
+    self.bus:fire_server("PartyAction", self.players[id], payload)
   end
 
   function ctx:state(id)
-    local found
-    for _, row in ipairs(self.events.PartyState and self.events.PartyState.clients or {}) do
-      if row.player == self.players[id] then
-        found = row.value
-      end
-    end
-    return found
+    return self.bus:last_client("PartyState", self.players[id])
   end
 
   function ctx:result(id)
-    local found
-    for _, row in ipairs(self.events.PartyResult and self.events.PartyResult.clients or {}) do
-      if row.player == self.players[id] then
-        found = row.value
-      end
-    end
-    return found
+    return self.bus:last_client("PartyResult", self.players[id])
   end
 
   function ctx:close()
@@ -170,7 +86,7 @@ local function boot_party_env(ids)
   return ctx
 end
 
-describe("多人小队规则 9-19：拒绝邀请已在队伍中的玩家，换队须先主动离队", function()
+describe("多人小队规则 9-19：拒绝邀请已在小队中的玩家，换队须先主动离队", function()
   local ctx
 
   after_each(function()
@@ -180,7 +96,7 @@ describe("多人小队规则 9-19：拒绝邀请已在队伍中的玩家，换�
     end
   end)
 
-  it("条款 9-19：邀请已在其他小队中的玩家返回 target-in-party 且不拆散原队，主动离队后方可换队", function()
+  it("条款 9-19：邀请已在其他小队中的玩家返回 target-in-party 且不拆散原小队，主动离队后方可换队", function()
     ctx = boot_party_env({ 1, 2, 3, 4, 5 })
 
     -- 1、2 组成小队 A；3、4 组成小队 B

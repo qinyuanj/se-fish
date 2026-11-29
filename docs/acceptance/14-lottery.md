@@ -68,7 +68,7 @@ editor-cli play start --wait-ready
 # 注入抽奖机与大奖成长运行时探针核对结算日志，再试玩观察停轴与飞行高度边界
 editor-cli exec --platform server --file tests/probes/lottery_runtime.lua
 editor-cli exec --platform server --file tests/probes/prize_growth_runtime.lua
-editor-cli log grep --keyword "LOTTERY" --limit 50
+editor-cli log grep "LOTTERY" --play-session <play_session> --max-matches 50
 
 lua tools/cli.lua screenshot --info
 lua tools/cli.lua screenshot --out tmp/14-lottery-a.png

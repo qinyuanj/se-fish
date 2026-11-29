@@ -63,8 +63,8 @@
 **1. L1 离线多连接代码路径（A/B 级主路径，无需启动编辑器）：**
 
 ```bash
-# 跑小队系统、客户端小队界面、PK 免伤过滤、他人抢救与多连接契约 spec 用例
-lua tools/cli.lua test spec -- tests/native/spec/server_squad_314_test.lua tests/native/spec/client_squad_314_test.lua tests/native/spec/09_pk_damage_filter_test.lua tests/native/spec/09_rescue_test.lua tests/native/spec/19_multiplayer_local_link_test.lua
+# 跑小队系统、已在小队中邀请反馈、客户端小队界面、PK 免伤过滤、他人抢救与多连接契约 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/09_invite_in_party_test.lua tests/native/spec/server_squad_314_test.lua tests/native/spec/client_squad_314_test.lua tests/native/spec/09_pk_damage_filter_test.lua tests/native/spec/09_rescue_test.lua tests/native/spec/19_multiplayer_local_link_test.lua
 
 # 直接运行本地多连接运行时探针（验证 8+ 连接进出、共享世界权威副本与状态隔离）
 lua tests/probes/local_link_runtime.lua
@@ -90,7 +90,7 @@ lua tools/cli.lua editor open
 
 # 2. 注入在线玩家枚举探针，确认日志输出 SUMMARY count>=2 mode=multiplayer
 editor-cli exec --platform server --file .agents/skills/verify-se-fish/scripts/probe_online_players.lua
-editor-cli log grep --keyword "ONLINEMP" --limit 30
+editor-cli log grep "ONLINEMP" --play-session <play_session> --max-matches 30
 
 # 3. 驱动本地多窗组队/PK/抢救辅助探针，并在多窗口间核对 HUD 与 PK 区提示
 lua .agents/skills/verify-se-fish/scripts/probe_local_mp_run.lua --mode local-mp

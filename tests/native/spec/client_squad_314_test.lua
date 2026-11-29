@@ -1,5 +1,6 @@
 
 local GameCfg = require("common.game_cfg")
+local MainHudLayout = require("client.main_hud_layout")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local SquadView = require("client.views.squad_view")
@@ -74,7 +75,19 @@ describe("客户端小队 HUD 与队友抢救气泡（#314）", function()
       member(3, "乙", 0, 100, "dead"),
     }))
     assert.is_true(ok)
-    assert.is_true(child(ctx.root, "PartyHud").Visible)
+    local party_hud = child(ctx.root, "PartyHud")
+    local hud_cfg = GameCfg.Party.HUD
+    local expected_h = hud_cfg.MaxRows * hud_cfg.RowHeight + (hud_cfg.MaxRows - 1) * hud_cfg.RowGap
+    assert.is_true(party_hud.Visible)
+    assert.same({ x = hud_cfg.RowWidth, y = expected_h }, party_hud.Size)
+    assert.equals(1920 - hud_cfg.MarginRight - hud_cfg.RowWidth / 2, party_hud.Position.x)
+    assert.equals(1080 - hud_cfg.MarginTop - expected_h / 2, party_hud.Position.y)
+    local main_layout = MainHudLayout.compute({ width = 1920, height = 1080 })
+    local self_hp_right = main_layout.rects.HealthBar.x + main_layout.rects.HealthBar.w / 2
+    local party_left = party_hud.Position.x - party_hud.Size.x / 2
+    assert.equals(1124, party_left - self_hp_right)
+    assert.same({ x = hud_cfg.RowWidth, y = hud_cfg.RowHeight }, child(ctx.root, "PartyMember2").Size)
+    assert.same({ x = hud_cfg.BarWidth, y = hud_cfg.BarHeight }, child(ctx.root, "PartyHealthBar2").Size)
     assert.is_nil(child(ctx.root, "PartyMember1"))
     assert.equals("甲", child(ctx.root, "PartyMemberName2").Text)
     assert.equals("50 / 100", child(ctx.root, "PartyHealthText2").Text)

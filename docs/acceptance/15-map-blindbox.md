@@ -60,7 +60,7 @@ editor-cli play start --wait-ready
 
 # 注入平台与盲盒运行时探针核对占位扣费与交付日志，再将库存塞满实测满格落地抓屏
 editor-cli exec --platform server --file tests/probes/platform_runtime.lua
-editor-cli log grep --keyword "PLATFORM" --limit 50
+editor-cli log grep "PLATFORM" --play-session <play_session> --max-matches 50
 
 lua tools/cli.lua screenshot --info
 lua tools/cli.lua screenshot --out tmp/15-blindbox-a.png

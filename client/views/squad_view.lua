@@ -8,23 +8,7 @@ local RescueView = require("client.views.rescue_view")
 
 local SquadView = {}
 
--- 小队 HUD 与邀请卡片尺寸（全部对齐 4px 栅格，EUI Y-up 中心坐标，零重叠 StatusTopLeft / QuestLeft / HintTop / MenuEntry / CenterClear）。
-local ROW_W = 232
-local ROW_H = 56
-local ROW_GAP = 8
-local HUD_RIGHT_OFFSET = 360
-local HUD_TOP_OFFSET = 60
-local BAR_W = 208
-local BAR_H = 16
-
-local INVITE_W = 384
-local INVITE_H = 124
-local INVITE_TOP = 12
-local INVITE_BTN_W = 140
-local INVITE_BTN_H = 40
-local INVITE_BTN_GAP = 24
-local INVITE_BTN_Y = 32
-
+-- 小队 HUD 与邀请卡片尺寸统一读取 GameCfg.Party.HUD 真源（全部对齐 4px 栅格，EUI Y-up 中心坐标，零重叠 StatusTopLeft / QuestLeft / HintTop / MenuEntry / CenterClear）。
 local NOTICE_TEXT = {
   disbanded = "DisbandText", left = "LeftText", restored = "RestoredText",
   full = "RestoreFullText", joined = "", ["save-failed"] = "UnavailableText",
@@ -36,9 +20,9 @@ local REASON_TEXT = {
   ["already-in-party"] = "UnavailableText", invalid = "UnavailableText",
 }
 
-local function panel_height(max_rows)
-  local count = math.max(1, max_rows or 2)
-  return count * ROW_H + math.max(0, count - 1) * ROW_GAP
+local function panel_height(hud)
+  local count = math.max(1, hud.MaxRows or 2)
+  return count * hud.RowHeight + math.max(0, count - 1) * hud.RowGap
 end
 
 local function notice_from_event(ctx, event)
@@ -62,18 +46,18 @@ function SquadView.hud_spec()
       local screen = ViewUtil.get_resolution(ctx)
       if screen == nil then return end
 
-      local panel_h = panel_height(hud.MaxRows)
-      local right_offset = Layout.snap4(math.min(HUD_RIGHT_OFFSET, math.max(Tokens.SPACE.SAFE_EDGE, screen.x - ROW_W - Tokens.SPACE.SAFE_EDGE)))
+      local panel_h = panel_height(hud)
+      local right_offset = Layout.snap4(math.min(hud.MarginRight, math.max(Tokens.SPACE.SAFE_EDGE, screen.x - hud.RowWidth - Tokens.SPACE.SAFE_EDGE)))
       local panel = Primitives.container(scope, ctx, {
         name = "PartyHud",
-        rect = Layout.from_top_right(screen.x, screen.y, right_offset, HUD_TOP_OFFSET, ROW_W, panel_h),
+        rect = Layout.from_top_right(screen.x, screen.y, right_offset, hud.MarginTop, hud.RowWidth, panel_h),
         z_order = Tokens.Z.HUD_CONTENT,
         visible = false,
       })
 
       local invite = Primitives.capsule(scope, ctx, {
         name = "PartyInvite",
-        rect = Layout.top_center(screen.x, screen.y, INVITE_TOP, INVITE_W, INVITE_H),
+        rect = Layout.top_center(screen.x, screen.y, hud.InviteTop, hud.InviteWidth, hud.InviteHeight),
         z_order = Tokens.Z.HUD_POPUP_BG,
         visible = false,
       })
@@ -83,7 +67,7 @@ function SquadView.hud_spec()
       local text = Primitives.label(scope, ctx, {
         name = "PartyInviteText",
         parent = invite,
-        rect = Layout.from_top_left(INVITE_H, 16, 8, INVITE_W - 32, 28),
+        rect = Layout.from_top_left(hud.InviteHeight, 16, 8, hud.InviteWidth - 32, 28),
         text = "",
         font_size = Tokens.FONT_SIZE.CAPTION,
         bold = true,
@@ -96,7 +80,7 @@ function SquadView.hud_spec()
       local countdown = Primitives.label(scope, ctx, {
         name = "PartyInviteCountdown",
         parent = invite,
-        rect = Layout.from_top_left(INVITE_H, 16, 40, INVITE_W - 32, 24),
+        rect = Layout.from_top_left(hud.InviteHeight, 16, 40, hud.InviteWidth - 32, 24),
         text = "",
         font_size = Tokens.FONT_SIZE.MICRO,
         bold = false,
@@ -107,7 +91,14 @@ function SquadView.hud_spec()
       })
 
       local send = ctx.services and ctx.services.send_party
-      local btn_slots = Layout.centered_row(INVITE_W, INVITE_BTN_Y, 2, INVITE_BTN_W, INVITE_BTN_H, INVITE_BTN_GAP)
+      local btn_slots = Layout.centered_row(
+        hud.InviteWidth,
+        hud.InviteButtonY,
+        2,
+        hud.InviteButtonWidth,
+        hud.InviteButtonHeight,
+        hud.InviteButtonGap
+      )
       local accept = Controls.button(scope, ctx, {
         name = "PartyInviteAccept",
         parent = invite,
@@ -190,12 +181,14 @@ function SquadView.member_spec()
       local hud = GameCfg.Party.HUD
       local panel = ctx.root_node:FindFirstChild("PartyHud", true) or ctx.root_node
       local uid = tostring(item_signal:now().userId)
-      local total_h = panel_height(hud.MaxRows)
+      local total_h = panel_height(hud)
+      local row_w, row_h, row_gap = hud.RowWidth, hud.RowHeight, hud.RowGap
+      local bar_w, bar_h = hud.BarWidth, hud.BarHeight
 
       local row = Primitives.capsule(scope, ctx, {
         name = "PartyMember" .. uid,
         parent = panel,
-        rect = Layout.from_top_left(total_h, 0, 0, ROW_W, ROW_H),
+        rect = Layout.from_top_left(total_h, 0, 0, row_w, row_h),
         z_order = 1,
         visible = true,
       })
@@ -203,7 +196,7 @@ function SquadView.member_spec()
       local name = Primitives.label(scope, ctx, {
         name = "PartyMemberName" .. uid,
         parent = row,
-        rect = Layout.from_top_left(ROW_H, 12, 4, 116, 24),
+        rect = Layout.from_top_left(row_h, 12, 4, 116, 24),
         text = "",
         font_size = Tokens.FONT_SIZE.MICRO,
         bold = true,
@@ -218,7 +211,7 @@ function SquadView.member_spec()
       local health_text = Primitives.label(scope, ctx, {
         name = "PartyHealthText" .. uid,
         parent = row,
-        rect = Layout.from_top_right(ROW_W, ROW_H, 12, 4, 88, 24),
+        rect = Layout.from_top_right(row_w, row_h, 12, 4, 88, 24),
         text = "",
         font_size = Tokens.FONT_SIZE.MICRO,
         bold = false,
@@ -233,7 +226,7 @@ function SquadView.member_spec()
       local bar_bg = Primitives.image(scope, ctx, {
         name = "PartyHealthBar" .. uid,
         parent = row,
-        rect = Layout.from_top_left(ROW_H, 12, 32, BAR_W, BAR_H),
+        rect = Layout.from_top_left(row_h, 12, 32, bar_w, bar_h),
         image = Tokens.ASSET.BAR_BG,
         color = Tokens.COLOR.HUD_BAR_BG,
         opacity = Tokens.OPACITY.SOLID,
@@ -243,8 +236,8 @@ function SquadView.member_spec()
       local fill = ctx.create_node(scope, "EUILoadingBar", {
         Name = "PartyHealthFill" .. uid,
         Parent = bar_bg,
-        Position = Tokens.vec2(BAR_W / 2, BAR_H / 2),
-        Size = Tokens.vec2(BAR_W - 4, BAR_H - 4),
+        Position = Tokens.vec2(bar_w / 2, bar_h / 2),
+        Size = Tokens.vec2(bar_w - 4, bar_h - 4),
         Image = Tokens.ASSET.BAR_FILL,
         Direction = 0,
         Percent = 100,
@@ -259,8 +252,8 @@ function SquadView.member_spec()
         local value = es:d(item_signal)
         local health = value.health or 0
         local maximum = value.max_health or 0
-        local top = (value.index - 1) * (ROW_H + ROW_GAP)
-        Layout.apply(row, Layout.from_top_left(total_h, 0, top, ROW_W, ROW_H))
+        local top = (value.index - 1) * (row_h + row_gap)
+        Layout.apply(row, Layout.from_top_left(total_h, 0, top, row_w, row_h))
         row.Visible = true
         name.Text = value.name
         health_text.Text = tostring(health) .. " / " .. tostring(maximum)

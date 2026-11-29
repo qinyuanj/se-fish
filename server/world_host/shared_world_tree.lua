@@ -103,6 +103,8 @@ function SharedWorldTree.spawn(opts)
         create_unit = opts.create_unit,
         remote = opts.remote,
         bait_spots = opts.bait_spots,
+        player_data = opts.player_data,
+        save = opts.save,
         logger = opts.logger,
         lookup_tree = opts.lookup_tree,
       })

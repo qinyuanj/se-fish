@@ -66,7 +66,7 @@ editor-cli play start --wait-ready
 # 3. 校验出生点与 Z1 安全落点对齐，再跑鱼塘闭环探针观察活鱼生成与战斗
 editor-cli exec --platform server --file tests/probes/spawn_align_z1safe.lua
 editor-cli exec --platform server --file tests/probes/pond_loop_runtime.lua
-editor-cli log grep --keyword "PONDLOOP" --limit 50
+editor-cli log grep "PONDLOOP" --play-session <play_session> --max-matches 50
 
 # 4. 抓屏留证（连拍两帧核对尺寸与哈希）
 lua tools/cli.lua screenshot --info

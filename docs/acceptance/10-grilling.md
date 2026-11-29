@@ -67,7 +67,7 @@ editor-cli play start --wait-ready
 
 # 注入服务端烧烤运行时探针核对曲线结算与烤糊爆炸日志
 editor-cli exec --platform server --file tests/probes/grill_runtime.lua
-editor-cli log grep --keyword "GRILL" --limit 50
+editor-cli log grep "GRILL" --play-session <play_session> --max-matches 50
 
 # 前往 Z3、Z6 烧烤棚与 Z7 火山口烧烤点实测站位并连拍两帧留证
 lua tools/cli.lua screenshot --info

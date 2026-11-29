@@ -28,7 +28,7 @@
 - [0041](0041-token-budget-gate.md) — 新增或调整单文件体积规则、基线或 pre-commit/CI 门禁：token 预算（`se-fish-budget-v1`）、出货集与受管集、棘轮基线。
 - [0042](0042-no-plugin-dev-data-export-only-exception.md) — 判断开发是否依赖 VS Code Eggitor 插件、或如何改 `data/`：默认无插件开发，`data/` 导出是唯一插件例外。
 - [0044](0044-editor-local-multiplayer-and-ai-playtest.md) — 评估或设计本地多人试玩与多端验收：编辑器原生支持本地多客户端窗口试玩与试玩内调试插件 AI 切换，`editor-cli 0.20.20` 尚无对应启动参数。
-- [0045](0045-engine-undocumented-limits-and-self-managed-guards.md) — 评估引擎容量配额、事件标签语义或受限平台服务：未公开阈值自管防线、`触发：local` 非运行端判据与三类不可用平台接口禁令。
+- [0045](0045-engine-undocumented-limits-and-self-managed-guards.md) — 评估引擎容量限额、事件标签语义或受限平台服务：未公开限额自管防线、`触发：local` 非运行端判据与三类不可用平台接口禁令。
 
 ## 美术资产
 - [0004](0004-fish-asset-scale.md) — 制作、导出或验收鱼类模型与动画：单位方块基准、100 倍导入换算、底面中心原点与贴图编码。

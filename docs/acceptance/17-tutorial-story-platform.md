@@ -57,7 +57,7 @@ editor-cli play start --wait-ready
 # 注入客户端引导探针与服务端平台边界探针，核对九步引导推进与占位适配日志
 editor-cli exec --platform client --file tests/probes/guide_client_runtime.lua
 editor-cli exec --platform server --file tests/probes/platform_runtime.lua
-editor-cli log grep --keyword "GUIDE" --limit 50
+editor-cli log grep "GUIDE" --play-session <play_session> --max-matches 50
 
 lua tools/cli.lua screenshot --info
 lua tools/cli.lua screenshot --out tmp/17-tutorial-story-a.png

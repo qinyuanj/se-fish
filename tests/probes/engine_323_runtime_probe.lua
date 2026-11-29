@@ -13,7 +13,7 @@
 --   客户端相机与本地角色只读采样（对比服务端 SetScale 期间客户端 CurrentCamera 表现）：
 --     editor-cli exec --platform client --file tests/probes/engine_323_runtime_probe.lua --json
 --   日志收集：
---     editor-cli log grep "PROBE_323:" --max-matches 200
+--     editor-cli log grep "PROBE_323:" --play-session <play_session> --max-matches 200
 
 local PREFIX = "PROBE_323:"
 

@@ -1,12 +1,12 @@
-# 0045 引擎未公开阈值、隐式标签语义与不可用平台接口的自研防线
+# 0045 引擎未公开限额、隐式标签语义与不可用平台接口的自研防线
 
-**Status**: accepted（2026-11-28；收口 #323）
+**Status**: accepted（2026-11-28；沉淀 #323 长期工程防线，试玩探针读值待编辑器采样回填）
 
-SE 官方手册与 `EggyAPI.lua` 对多项容量配额、事件签名标签和受限平台服务未提供公开数值或明确语义。常驻多人地图不能假设平台隐式阈值足够宽裕，也不能在未发布阶段绑定仅线上可用的接口。本条 ADR 将引擎未公开数值、未公开语义与已查实不可用接口的长期工程约束一次性收口；编辑器场景读写归 [ADR-0035](0035-editor-sdk-enumeration-broken-and-exec-bypass.md)，商城与广告超时幂等归 [ADR-0036](0036-platform-commerce-and-ads-not-verifiable-in-editor.md)，本地多窗口与 AI 试玩归 [ADR-0044](0044-editor-local-multiplayer-and-ai-playtest.md)，真实线上复核项归[生产开关台账](../acceptance/production-switches.md)。
+SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和受限平台服务未提供公开数值或明确语义。常驻多人世界不能假设平台隐式限额足够宽裕，也不能在未发布阶段绑定仅线上可用的接口。本条 ADR 将引擎未公开数值、未公开语义与已查实不可用接口的长期工程约束统一沉淀；编辑器场景读写归 [ADR-0035](0035-editor-sdk-enumeration-broken-and-exec-bypass.md)，商城与广告超时幂等归 [ADR-0036](0036-platform-commerce-and-ads-not-verifiable-in-editor.md)，本地多窗口与 AI 试玩归 [ADR-0044](0044-editor-local-multiplayer-and-ai-playtest.md)，真实线上复核项归[生产开关台账](../acceptance/production-switches.md)。
 
-## 一、未公开数值与自研配额防线
+## 一、未公开数值与自研限额防线
 
-官方未公开以下四类配额常量；业务架构不读取或猜测平台阈值，统一在代码侧实施有界预算、聚合与降级：
+官方未公开以下四类服务限额常量；业务架构不读取或猜测平台隐式参数，统一在代码侧实施有界规模、聚合与降级：
 
 1. **房间人数上限**
    - **引擎事实**：`Players` 服务无 `MaxPlayers`（`SpawnLocationUnit.Capacity` 仅描述单个出生点容纳上限）；官方手册只定性说明世界版支持多人随进随出，房间人数由地图匹配规则与平台侧决定。
@@ -30,14 +30,14 @@ SE 官方手册与 `EggyAPI.lua` 对多项容量配额、事件签名标签和�
    - 订阅端归属与输入可信度一律以公开文档正文的运行端契约、`client/` 与 `server/` 目录隔离以及 `RunService:IsServer()` 显式判断为准；服务端收到 `OnServerEvent` 一律按不可信输入校验，角色与活鱼的 `Died` / `HealthChanged` 一律在服务端订阅并回读 `Controller.Health` 真值（[ADR-0030](0030-dual-unit-fish-carrier.md)）。
 2. **`CommodityService:ShowGoodsPurchasePanel(player, rawGoodsId, showTime)` 的 `showTime` 参数**
    - 存根仅标注 `showTime: Float`（展示时间）、返回 void，未说明时间单位、常驻值约定或自动收起时是否有事件通知。
-   - 按 [ADR-0036](0036-platform-commerce-and-ads-not-verifiable-in-editor.md)，支付在飞流程统一由服务端 `FlowTimeoutSec = 60` 超时兜底结算并释放 busy，不依赖购买面板展示时长或关闭回调；真实商品接入时在已发布平台核对 `showTime` 实机表现（归[生产开关台账](../acceptance/production-switches.md)第 1、9 项）。
+   - 按 [ADR-0036](0036-platform-commerce-and-ads-not-verifiable-in-editor.md)，支付在飞流程统一由服务端 `FlowTimeoutSec = 60` 超时兜底结算并释放 busy，不依赖购买面板展示时长或关闭回调；真实商品接入时在已发布地图的真实设备上核对 `showTime` 表现（归[生产开关台账](../acceptance/production-switches.md)第 1、9 项）。
 
 ## 三、角色缩放与可动鱼载体的自研兜底与探针
 
 1. **`EggyUnit:SetScale` 3 倍缩放（变大药水）**
-   - 官方未承诺 `EggyUnit:SetScale(Vector3(3, 3, 3))` 会同步放大相机跟随距离、业务交互半径或挂点偏移。`common/body_scale.lua` 与 `server/world_host/attr_leaf.lua` 将角色体型钳制在 `[1, 3]` 倍，调用 `SetScale` 的同时显式投影 `CameraDistance`、`InteractRange`、`BodyScaleCapped` 属性并按比例放大各设施/拾取交互判定半径。引擎侧胶囊体、骨骼挂点与相机的实机读值由可复跑沙盒探针 `tests/probes/engine_323_runtime_probe.lua` 采样，钓鱼区顶墙与水下净空归条款 `1-19` 试玩取证。
+   - 官方未承诺 `EggyUnit:SetScale(Vector3(3, 3, 3))` 会同步放大相机跟随距离、业务交互半径或挂点偏移。`common/body_scale.lua` 与 `server/world_host/attr_leaf.lua` 将角色体型钳制在 `[1, 3]` 倍，调用 `SetScale` 的同时显式投影 `CameraDistance`、`InteractRange`、`BodyScaleCapped` 属性并按比例放大各设施/拾取交互判定半径。可复跑沙盒探针脚本 `tests/probes/engine_323_runtime_probe.lua` 已就绪，具体引擎运行时读值（胶囊体尺寸、骨骼挂点偏移与客户端 `CurrentCamera` 参数）待编辑器登录恢复后在试玩态执行采样回填（见 [#323](https://github.com/qinyuanj/se-fish/issues/323)）；三倍体型在场景中的模型比例、碰撞与相机跟随可用性归条款 `2-18`，钓鱼区顶墙与水下净空归条款 `1-19` 试玩取证。
 2. **`AnimatedUnit` 抓举与挂点兼容性**
-   - `EggyAPI.lua` 中 `AnimatedUnit` 继承自 `WorldUnit`（具备 `Liftable`、`BodyType` 与 `OnLiftedBegin` / `OnLiftedEnd`，同样无 `Controller`），而 `EggyUnit` 直接继承 `SpaceUnit`。活鱼继续执行 [ADR-0030](0030-dual-unit-fish-carrier.md) 双单位合同（鱼本体负责模型、动作与抓举，`EggyUnit` 受击体负责血量与受击）；`AnimatedUnit` 的动态抓举属性与 `SkeletalSocketMount` 双向挂接由 `tests/probes/engine_323_runtime_probe.lua` 探测，七区可动鱼三态表现与抓举不回归归条款 `1-17`。
+   - `EggyAPI.lua` 中 `AnimatedUnit` 继承自 `WorldUnit`（具备 `Liftable`、`BodyType` 与 `OnLiftedBegin` / `OnLiftedEnd`，同样无 `Controller`），而 `EggyUnit` 直接继承 `SpaceUnit`。活鱼继续执行 [ADR-0030](0030-dual-unit-fish-carrier.md) 双单位合同（鱼本体负责模型、动作与抓举，`EggyUnit` 受击体负责血量与受击）；`tests/probes/engine_323_runtime_probe.lua` 已就绪，具体引擎运行时继承链、动态抓举属性与 `SkeletalSocketMount` 双向挂接读值待编辑器登录恢复后在试玩态执行采样回填（见 [#323](https://github.com/qinyuanj/se-fish/issues/323)），七个钓鱼区可动鱼三态表现与抓举不回归归条款 `1-17`。
 
 ## 四、已查实不可行接口（禁止接入）
 
@@ -47,5 +47,5 @@ SE 官方手册与 `EggyAPI.lua` 对多项容量配额、事件签名标签和�
 2. **未发布图的 `MemoryStoreService`（`UnpublishedPlace = 102`）**
    - `Enums.MemoryStoreErrorCode.UnpublishedPlace = 102` 明文拒绝未发布作品调用。本仓持久化统一采用 `DataStoreService:GetDataStore`，单服高频状态留在 `ServerRuntime` 内存，禁止接入 `MemoryStoreService` 阻塞编辑器与未发布测试图验证。
 3. **编辑器内 `TeleportService:ChangeServerAsync` 等跨服接口**
-   - `ChangeServerAsync` 在编辑器环境恒返回 `false`（且组队玩家不可迁移），`ApplyIngameMatchAsync` 与 `ReserveServerAsync` 恒返回 `nil`，`TeleportAsync` 不生效。
+   - `ChangeServerAsync` 在编辑器环境恒返回 `false`（且已在小队中的玩家不可迁移），`ApplyIngameMatchAsync` 与 `ReserveServerAsync` 恒返回 `nil`，`TeleportAsync` 不生效。
    - **设计方向**：全图七个钓鱼区部署在同一场景内，跨钓鱼区往返统一走 `server/world_host/ferry_route.lua` 同服摆渡，禁止将核心玩法流程建立在跨服或跨图传送之上。

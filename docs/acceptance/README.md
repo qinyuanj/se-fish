@@ -42,7 +42,7 @@
 | --- | --- | --- | --- | --- | --- | --- |
 | [1](01-overview-and-scope.md) | 概述与范围 | 19 | 3 | 5 | 11 | 84% |
 | [2](02-player-attributes.md) | 玩家属性 | 18 | 2 | 1 | 15 | 89% |
-| [3](03-inventory-and-controls.md) | 持有与操作 | 25 | 1 | 2 | 22 | 96% |
+| [3](03-inventory-and-controls.md) | 持有与操作 | 25 | 2 | 2 | 21 | 92% |
 | [4](04-fishing-system.md) | 钓鱼系统 | 31 | 3 | 3 | 25 | 90% |
 | [5](05-zone-fish-data.md) | 七区鱼种完整数据 | 18 | 2 | 0 | 16 | 89% |
 | [6](06-combat-and-growth.md) | 战斗与成长 | 38 | 6 | 3 | 29 | 84% |
@@ -59,7 +59,7 @@
 | [17](17-tutorial-story-platform.md) | 新手任务、剧情与平台边界 | 22 | 2 | 0 | 20 | 91% |
 | [18](18-save-and-recovery.md) | 存档与恢复契约 | 32 | 23 | 0 | 9 | 28% |
 | [19](19-acceptance-criteria.md) | 验收口径 | 20 | 2 | 6 | 12 | 90% |
-| 合计 | — | 525 | 159 | 52 | 314 | 70% |
+| 合计 | — | 525 | 160 | 52 | 313 | 70% |
 
-已取证 159 / 525；缺口密度 70% =（unverified + blocked）÷ 条款数。
+已取证 160 / 525；缺口密度 70% =（unverified + blocked）÷ 条款数。
 <!-- END GENERATED: acceptance-counts -->
