@@ -79,6 +79,10 @@ local squad_rescue_view_state = SquadView.rescue_state({
     get_players = function() return Players:GetPlayers() end,
     get_local_player = function() return Players.LocalPlayer end,
 })
+local squad_invite_view_state = SquadView.invite_state({
+    get_players = function() return Players:GetPlayers() end,
+    get_local_player = function() return Players.LocalPlayer end,
+})
 local action_seq = 0
 local compendium_seq, records_seq = 0, 0
 local function next_action_seq()
@@ -260,6 +264,7 @@ Task:Spawn(function()
                     FishermanView.rescue_driver_spec(rescue_view_state),
                     SquadView.hud_spec(),
                     SquadView.rescue_driver_spec(squad_rescue_view_state),
+                    SquadView.invite_driver_spec(squad_invite_view_state),
                     GroundLootView.aim_toggle_spec(),
                     MainHudVitalsView.spec(),
                     MainHudEquipPopups.spec({
@@ -361,6 +366,7 @@ Task:Spawn(function()
                 rescue = FishermanView.rescue_bubble_spec(rescue_view_state),
                 squad_members = SquadView.member_spec(),
                 squad_rescue = SquadView.rescue_bubble_spec(squad_rescue_view_state),
+                squad_invite = SquadView.invite_bubble_spec(squad_invite_view_state),
                 ground_loot = GroundLootView.bubble_spec({
                     send = send_item_bar,
                 }),
