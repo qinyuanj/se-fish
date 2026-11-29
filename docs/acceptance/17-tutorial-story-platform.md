@@ -29,12 +29,46 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 使用全新 QA 存档槽首次进入 Z1 鱼塘（新档不附带任何调试武器、鱼竿或超额金币）：进场立即弹出开场对话界面（缺失正式剧情资源时以可读对话面板兜底，不出现空白窗，也不退化为聊天框日志）；点击「跳过」或逐句读完后，已读状态即刻存档，退出重进不会二次强弹。
+2. 开场对话结束后按界面引导依次走完新手九步：① 到鱼饵刷新点拾取 5 只蚯蚓 → ② 找钓鱼佬喂食 5 只蚯蚓（初始金币加 5 只蚯蚓回收价恰好凑够 5 金币） → ③ 去钓场商店花 5 金币买「新手鱼竿」 → ④ 在鱼饵栏挂饵 → ⑤ 首次朝水面抛竿 → ⑥ 收线到 100% 上岸 → ⑦ 点击「放下」解除举鱼 → ⑧ 击杀活鱼 → ⑨ 拾取鱼获并喂给钓鱼佬。引导全程不额外发放原案未定义的奖励，中途退出重进继续停在当前未完成步。
+3. 前往 Z1 鱼塘至 Z7 火山岛与各钓鱼区 NPC 对话，逐区阅读当地精英→首领信物兑换链说明以及抽奖机、烧烤点入口介绍。
+4. 点击右上角「菜单 → 地图商店」或触发广告位、平台成就与分享任务入口：编辑器试玩下均经平台适配层使用共享配置里的占位参数走通提示与占位结算，不出现点击无响应的死按钮，也不发放真实平台付费权益。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑平台适配边界、新手九步状态机与剧情已读持久化的条款断言：
+
+```bash
+# 1. 跑本节平台边界占位策略、服务端新手任务/剧情/成就进度与客户端引导/对话视图 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/17_platform_boundary_placeholder_test.lua tests/native/spec/server_progress_315_test.lua tests/native/spec/client_progress_315_test.lua
+
+# 2. 校验验收矩阵与反推计数
+lua tools/cli.lua acceptance --check
+```
+
+编辑器试玩与运行时探针取证：
+
+```bash
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 注入客户端引导探针与服务端平台边界探针，核对九步引导推进与占位适配日志
+editor-cli exec --platform client --file tests/probes/guide_client_runtime.lua
+editor-cli exec --platform server --file tests/probes/platform_runtime.lua
+editor-cli log grep "GUIDE" --play-session <play_session> --max-matches 50
+
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/17-tutorial-story-a.png
+lua tools/cli.lua screenshot --out tmp/17-tutorial-story-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- 新档严禁混入调试发放物品或多余初始金币：第一、二步蚯蚓数量各为 **5 只**，初始金币加 5 只蚯蚓售价之和必须恰好等于新手鱼竿售价 **5 金币**，且完成新手引导不发放任何表外奖励（`17-01`～`17-03`、`17-06`、`17-07`）。
+- 重复执行已完成的新手步骤（如买完鱼竿后再去捡蚯蚓）既不能让进度回退，也不能跳过后面尚未完成的步骤（`17-05`）。
+- 开场对话与七个钓鱼区 NPC 剧情必须走正式对话界面（缺失外部表现资源时用可读对话面板兜底），不能拿聊天日志充数；且正式剧情表现完成与否须有试玩呈现证据，不能只看接口调用返回成功（`17-08`、`17-13`、`17-14`）。
+- 地图商店商品 ID 与汇率、广告位、平台成就 ID、分享任务开放状态、正式资产 ID、全服纪录及真实支付通道均归入[生产开关台账](production-switches.md)统一追踪（`17-15`～`17-20`）。
+- 模拟与占位适配层只在开发与编辑器试玩中启用，绝不发放真实付费权益，且**严禁在生产构建中充当真实渠道失败时的后备降级路径**（`17-21`、`17-22`）。

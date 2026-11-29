@@ -53,12 +53,48 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 在任一钓鱼区找到钓鱼佬（5 米范围内出现对话/喂食提示，与 2 米范围的鱼饵刷新点提示可清晰区分）：先将待交付物品放入道具栏并选中，普通鱼获、多余鱼竿、武器与普通鱼饵喂食后按售价折算金币；未烤制的精英信物喂食后 1:1 兑换为本钓鱼区首领饵；未烤制的首领信物喂食后 1:1 兑换为前往下一钓鱼区的船票（Z7 火山岛交付「哥斯拉头」兑换通关成就）。
+2. 手持目的地船票走到去程摆渡船停靠位交票，触发 5 秒出发倒计时并显示「中途下车（船），概不负责！」提示；倒计时归零瞬间，停留在载具有效范围内的所有玩家（含未持票搭便船者）一同传送至下一钓鱼区抵达落点。
+3. 在 Z2 虾池至 Z7 火山岛的返程摆渡位交互，按人支付金币（Z2→Z1 为 10 金币，此后每区乘 3，依次为 10、30、90、270、810、2430 金币）后仅付费本人立即传回上一钓鱼区，周围未付费玩家留在原地。
+4. 在各钓鱼区固定鱼饵刷新点 2 米内拾取当地普通鱼饵（拾取后 15 秒刷新）；击杀活鱼掉落或玩家主动丢弃的世界物品在 2 米内可被任意玩家拾取，同一钓鱼区地面物品超过 200 件预算时最旧物品先闪烁预警 30 秒再回收。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑喂食兑换、地面掉落预算与摆渡逻辑断言及专项单测：
+
+```bash
+# 1. 跑涉及喂食、地面掉落拾取与世界主干的 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/server_shop_feed_311_test.lua tests/native/spec/server_ground_loot_301_test.lua tests/native/spec/client_ground_loot_301_test.lua tests/native/spec/server_world_backbone_test.lua
+
+# 2. 跑 fast 车道中的喂食兑换、七区兑换表、去返程摆渡、鱼饵刷新点与掉落回收单测（注：补条款证据须落入 tests/native/spec/ 或 tests/probes/）
+lua tools/cli.lua test fast -- tests/native/feed_exchange_test.lua tests/native/exchange_zones_127_test.lua tests/native/ferry_test.lua tests/native/ferry_ui_test.lua tests/native/bait_spot_test.lua tests/native/loot_recycle_test.lua
+
+# 3. 校验验收矩阵与反推状态
+lua tools/cli.lua acceptance --check
+```
+
+编辑器试玩与跨钓鱼区探针取证（验证 `8-35`～`8-41` 六条航线十二向通行、空气墙阻挡与越界回拉）：
+
+```bash
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 驱动虾池与蟹湖闭环探针核对兑换与跨区推进，再实走各摆渡口抓屏
+editor-cli exec --platform server --file tests/probes/shrimp_loop_runtime.lua
+editor-cli exec --platform server --file tests/probes/crab_loop_runtime.lua
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/08-ferry-exchange-a.png
+lua tools/cli.lua screenshot --out tmp/08-ferry-exchange-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- **背包里的物品不能直接喂给钓鱼佬**（`8-03`）：必须先拖入道具栏并选中，喂食入口不得绕过道具栏规则。
+- **烤制过的信物永久丧失兑换资格**（`8-04`、`8-05`）：把烤熟的信物喂给钓鱼佬只会按烤后售价换金币，不会换出首领饵或船票。
+- 信物 1:1 兑换在校验容量时**计入本次交出信物所释放的那一格**（`8-08`、`8-09`）：即使道具栏与背包恰好全满，单件信物 1 换 1 仍应成功而不报满格。
+- 曾经抵达过下一钓鱼区**不解锁免费去程**，再次去程仍需消耗一张船票或搭别人的便船；返程则是按人扣金币立即单独传送，不存在「返程搭便船」（`8-11`～`8-16`）。
+- 地面物品 200 件预算是按**整个钓鱼区**合并计数而非按小片水域分开算，且击杀掉落没有击杀者保护期，任何玩家靠近 2 米均可拾取（`8-18`、`8-21`～`8-23`）。
+- 尝试步行、游泳、受击退或借风神之翼越界时，只能把玩家拉回当前钓鱼区安全陆地点并保留举鱼与物品状态，绝不能借越界跨入相邻钓鱼区代替摆渡（`8-36`、`8-41`）。

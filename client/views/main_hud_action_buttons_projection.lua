@@ -1,5 +1,5 @@
 -- 主 HUD 右侧动作键的投影与交互行为（#412 从 main_hud_action_buttons_view 拆出，归属 L2 client.views）：
--- 版面投影、主动作键分支文案、点击 / 按住上行与 SpecialItemResult 提示；呼吸冷却与上钩高亮仍在视图模块。
+-- 版面投影、主动作键分支文案、点击 / 按住上行与服务端动作失败回执提示；呼吸冷却与上钩高亮仍在视图模块。
 -- 统一走 Tokens.Z 全局层级表、4px 栅格与圆体描边，保持 ViewUtil.color 与上下文显隐逻辑不变。
 
 local GameCfg = require("common.game_cfg")
@@ -36,20 +36,24 @@ local function selected_entry(item_bar)
   return item_bar.slots[slot], slot
 end
 
--- 选中格 + 定义表里的数值字段：食物认 EatPercent、鱼竿认 Level，两者只差字段名。
-local function selected_with(field)
-  return function(item_bar)
-    local entry, slot = selected_entry(item_bar)
-    local def = entry and GameCfg.Items.Definitions[entry.itemId] or nil
-    if def ~= nil and type(def[field]) == "number" then
-      return entry, slot, def
-    end
-    return nil, nil, nil
+-- 选中格 + 定义表判定：食物与属性药水走消耗入口，鱼竿认 Level。
+local function selected_food(item_bar)
+  local entry, slot = selected_entry(item_bar)
+  local def = entry and GameCfg.Items.Definitions[entry.itemId] or nil
+  if def ~= nil and (type(def.EatPercent) == "number" or GameCfg.Items.is_potion(def)) then
+    return entry, slot, def
   end
+  return nil, nil, nil
 end
 
-local selected_food = selected_with("EatPercent")
-local selected_rod = selected_with("Level")
+local function selected_rod(item_bar)
+  local entry, slot = selected_entry(item_bar)
+  local def = entry and GameCfg.Items.Definitions[entry.itemId] or nil
+  if def ~= nil and type(def.Level) == "number" then
+    return entry, slot, def
+  end
+  return nil, nil, nil
+end
 
 local function line_still_out(phase)
   return phase == "cast" or phase == "unhooked"
@@ -241,7 +245,8 @@ function ProjectionBehavior.action_view_state(self, item_bar, mode, special_effe
   end
   if mode == "food" then
     local _, food_slot, def = selected_food(item_bar)
-    return true, true, (held_slot(item_bar) == food_slot and "吃" or "手持") .. def.Name
+    local verb = GameCfg.Items.is_potion(def) and "使用" or "吃"
+    return true, true, (held_slot(item_bar) == food_slot and verb or "手持") .. def.Name
   end
   if mode == "rod" then
     return true, true, "抛竿"
@@ -375,16 +380,23 @@ function ProjectionBehavior.on_touch_ended(self)
   end
 end
 
---- 特殊道具失败提示：只认 SpecialItemResult 的 ok == false。
+local ITEM_BAR_HINTS = {
+  ["potion-capped"] = "该药水已达使用上限，可丢弃给其他玩家",
+}
+
+--- 服务端动作回执失败提示：按通道分发 SpecialItemResult 与 ItemBarResult 的拒绝原因。
 ---@param self MainHudActionButtonsHandle
 ---@param event any
-function ProjectionBehavior.on_special_item_result(self, event)
-  if type(event) ~= "table" or event.channel ~= "SpecialItemResult" then return end
+function ProjectionBehavior.on_action_result(self, event)
+  if type(event) ~= "table" then return end
   local result = event.payload
   if type(result) ~= "table" or result.ok ~= false then return end
   local notify = self.ctx.services and self.ctx.services.notify
-  if type(notify) == "function" then
+  if type(notify) ~= "function" then return end
+  if event.channel == "SpecialItemResult" then
     notify(SPECIAL_ITEM_HINTS[result.reason] or ("操作失败 " .. tostring(result.reason)))
+  elseif event.channel == "ItemBarResult" and ITEM_BAR_HINTS[result.reason] ~= nil then
+    notify(ITEM_BAR_HINTS[result.reason])
   end
 end
 
@@ -418,7 +430,7 @@ function ProjectionBehavior.bind_interactions(self)
     ctx.connect(s, self.btn_action.OnTouchEnded, function() self:on_touch_ended() end)
   end
 
-  s:subscribe(ctx.store.on_server_event, function(event) self:on_special_item_result(event) end)
+  s:subscribe(ctx.store.on_server_event, function(event) self:on_action_result(event) end)
   s:on_cleanup(function() self:cleanup() end)
 end
 

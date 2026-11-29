@@ -343,14 +343,17 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     assert.equals(16, player.Character.Controller.WalkSpeed)
   end)
 
-  it("广告与金豆满血复活期间暂停倒计时，取消失败或超时后从剩余秒数继续", function()
+  it("广告与金豆满血复活在濒死与死亡期间均暂停倒计时，取消失败或超时后从剩余秒数继续", function()
     boot()
     local tree = runtime:get_player_tree(player.UserId)
     assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 999))
+    -- 濒死相位发起 5 金豆满血复活：暂停 15 秒濒死倒计时，取消后平移恢复
     events.SurvivalAction.OnServerEvent:Fire(player, { action = "FullRevive", mode = "goods", seq = 1 })
-    local denied = events.SurvivalResult.clients[#events.SurvivalResult.clients]
-    assert.is_false(denied.value.ok)
-    assert.equals("not-dead", denied.value.reason)
+    assert.equals(true, tree.states.platform_pending:now() ~= false and tree.states.platform_pending:now() ~= nil)
+    runtime.clock:advance(20)
+    assert.equals("downed", tree.states.life_phase:now())
+    runtime.platform:finish("cancel")
+    -- 濒死相位再发起广告满血复活：同样暂停倒计时，取消后平移恢复剩余 15 秒
     events.SurvivalAction.OnServerEvent:Fire(player, { action = "FullRevive", mode = "ad", seq = 2 })
     assert.equals(true, tree.states.platform_pending:now() ~= false and tree.states.platform_pending:now() ~= nil)
     runtime.clock:advance(20)

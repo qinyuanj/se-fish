@@ -86,11 +86,6 @@ local function eatSlot(mgr, player, data, value)
     if itemId then mgr.Vitals:eat(player, itemId, cooked) end
 end
 
--- ===== 拆分前 PlayerDataHost:operate 体内的闭包：提到模块级，依赖经 ctx 显式传入 =====
--- ctx 承载一次操作的固定依赖（host/player/data/payload 与 op/weapon/slot）；
--- 拆分前 upvalue 捕获的 entry / dropApi / drop / willDrop 变成 ctx 的字段。
--- 对外方法名与签名不变，调用方仍走 host:operate(player, data, payload)。
-
 local function operate_ctx(host, player, data, payload)
     return {
         host = host,
@@ -103,28 +98,20 @@ local function operate_ctx(host, player, data, payload)
     }
 end
 
--- 回执：把结果按 ItemBarResult 推给该玩家（拆分前的 finish）。
 local function finish(ctx, result, operation)
     if operation then result.operation = operation end
     _G.REUtil:get_re('ItemBarResult'):FireClient(ctx.player, result)
 end
 
--- 拒绝回执：只带原因，op 由调用方在需要时补。
 local function deny(ctx, reason)
     finish(ctx, { ok = false, reason = reason })
 end
 
 local function world_of(host)
     local runtime = host.runtime
-    return runtime and runtime:get_world()
+    return runtime and runtime:get_world() or nil
 end
 
--- 是否还有丢弃额度（拆分前的 reserveDrop，保留接缝供后续按服务端库存判定）。
-local function reserve_drop()
-    return true, nil
-end
-
--- 丢弃参数：世界是否能接住（drop_api）、日志用的落地条目（drop）、是否真会丢（will_drop）。
 local function discard_context(ctx, entry)
     if ctx.op ~= 'discard' then return end
     local world = world_of(ctx.host)
@@ -134,7 +121,6 @@ local function discard_context(ctx, entry)
     ctx.will_drop = held.kind == 'slot' and held.slot == ctx.slot
 end
 
--- 校验 op / 武器 / 格位，取好格位记录与丢弃参数（拆分前 operate 的前半段）。
 local function prepare_operation(ctx)
     local data = ctx.data
     if ctx.op ~= 'eat' and ctx.op ~= 'discard' and ctx.op ~= 'attack' then
@@ -157,7 +143,15 @@ local function prepare_operation(ctx)
     return true
 end
 
--- 操作前置：攻击只校验武器，其它操作要求格位有货，吃还要求 Vitals 允许。
+-- 操作前置：攻击只校验武器，其它操作要求格位有货，吃区分属性道具（校验可行动）与普通食物（校验 Vitals:can_eat）。
+local function can_consume_item(vitals, player, item_id)
+    if not vitals then return true end
+    if GameCfg.Items.is_potion(item_id) and type(vitals.can_act) == 'function' then
+        return vitals:can_act(player)
+    end
+    return vitals:can_eat(player, item_id)
+end
+
 local function precheck(ctx)
     if ctx.op == 'attack' then return true end
     local entry = ctx.entry
@@ -165,7 +159,7 @@ local function precheck(ctx)
         deny(ctx, 'empty')
         return false
     end
-    if ctx.op == 'eat' and ctx.host.Vitals and not ctx.host.Vitals:can_eat(ctx.player, entry.itemId) then
+    if ctx.op == 'eat' and not can_consume_item(ctx.host.Vitals, ctx.player, entry.itemId) then
         deny(ctx, 'cannot-eat')
         return false
     end
@@ -177,14 +171,14 @@ local function commit_drop(ctx)
     if ctx.op ~= 'discard' or not ctx.will_drop then return true end
     local world = world_of(ctx.host)
     if not world or type(world.try_drop) ~= 'function' then return false end
-    local ok = world:try_drop(ctx.player, GameCfg.Items.ContainerId.ItemBar, ctx.slot)
+    local ok = world:try_drop(ctx.player, GameCfg.Items.ContainerId.ItemBar, ctx.slot, ctx.dropped_entry)
     if not ok then
         print('[PlayerDataHost] 丢弃未落到地面', ctx.player.UserId, tostring(ctx.drop and ctx.drop.itemId))
     end
     return ok
 end
 
--- 副作用：吃东西结算饥饿/熟度，属性道具应用成长。
+-- 副作用：吃东西结算饥饿/熟度，属性道具应用成长，并同步 PlayerTree 与存档镜像。
 local function settle_effects(ctx, result)
     local host, player = ctx.host, ctx.player
     if ctx.op == 'eat' and result.itemId and result.action ~= 'potion' and host.Vitals then
@@ -197,6 +191,10 @@ local function settle_effects(ctx, result)
             print('[PlayerDataHost] 成长应用失败', player.UserId, tostring(applied))
         end
     end
+    if result.action == 'potion' and host.Vitals and type(host.Vitals.sync_growth) == 'function' then
+        host.Vitals:sync_growth(player)
+    end
+    host:sync_player_tree(player)
 end
 
 local function transform_attack(ctx, target, held)
@@ -205,9 +203,18 @@ local function transform_attack(ctx, target, held)
     return { ok = true, op = 'attack', held = true }
 end
 
-local function discard_held(ctx, entry)
+local function discard_held(ctx, target, slot, entry)
     if not ctx.drop_api then return nil, 'drop-unavailable' end
-    return { ok = true, op = 'discard', held = false, itemId = entry.itemId }
+    local taken = {
+        itemId = entry.itemId,
+        count = entry.count or 1,
+        mult = entry.mult,
+        cooked = entry.cooked,
+        kind = 'item',
+    }
+    if not target:DiscardSlot(slot) then return nil, 'empty' end
+    ctx.dropped_entry = taken
+    return { ok = true, op = 'discard', held = false, itemId = taken.itemId }
 end
 
 -- 属性道具：占用一次限购额度后从物品栏移除。
@@ -224,8 +231,7 @@ local function eat_potion(target, slot, entry)
 end
 
 local function eat_held(_ctx, target, slot, entry)
-    local definition = GameCfg.Items.Definitions[entry.itemId]
-    if definition and definition.Type == '属性道具' then return eat_potion(target, slot, entry) end
+    if GameCfg.Items.is_potion(entry.itemId) then return eat_potion(target, slot, entry) end
     target:SelectSlot(slot)
     local itemId = target:EatSlot(slot)
     if not itemId then return nil, 'empty' end
@@ -237,7 +243,7 @@ local function transform_held(ctx, target)
     local slot = ctx.slot
     local entry = target.data.containers[GameCfg.Items.ContainerId.ItemBar][slot]
     if not entry or entry.count <= 0 then return nil, 'empty' end
-    if ctx.op == 'discard' then return discard_held(ctx, entry) end
+    if ctx.op == 'discard' then return discard_held(ctx, target, slot, entry) end
     return eat_held(ctx, target, slot, entry)
 end
 
@@ -252,7 +258,15 @@ local function transform(ctx, target)
     return transform_held(ctx, target)
 end
 
--- 重放路径：请求已在存档里执行过，直接把记录的结果回给客户端。
+local function finalize_operation(ctx, result)
+    if not commit_drop(ctx) then
+        ctx.host:sync_player_tree(ctx.player)
+        return finish(ctx, { ok = false, op = 'discard', reason = 'drop-rejected' })
+    end
+    settle_effects(ctx, result)
+    finish(ctx, result)
+end
+
 local function run_replay(ctx, operation)
     ctx.host.Save:execute(ctx.player, ctx.data, operation, function() return nil, 'expired' end,
         function(written, result)
@@ -260,20 +274,16 @@ local function run_replay(ctx, operation)
         end)
 end
 
--- 落账路径：先写存档，再补丢弃与副作用，最后回执。
 local function run_committed(ctx, operation)
     local accepted, failure = ctx.host.Save:execute(ctx.player, ctx.data, operation,
         function(target) return transform(ctx, target) end,
         function(written, result)
             if not written then return deny(ctx, tostring(result)) end
-            if not commit_drop(ctx) then return finish(ctx, { ok = false, op = 'discard', reason = 'drop-rejected' }) end
-            settle_effects(ctx, result)
-            finish(ctx, result)
+            finalize_operation(ctx, result)
         end)
     if not accepted then deny(ctx, tostring(failure)) end
 end
 
--- Save 路径：取请求号 → 解析请求 → 重放或落账（拆分前 operate 里的 Save 分支）。
 local function run_with_save(ctx)
     local request_id = ctx.payload.operation
     if request_id ~= nil and type(request_id) ~= 'table' then return deny(ctx, 'bad-operation') end
@@ -282,19 +292,14 @@ local function run_with_save(ctx)
     if not operation then return deny(ctx, tostring(mode)) end
     if mode ~= 'replay' and not precheck(ctx) then return end
     if mode == 'replay' then return run_replay(ctx, operation) end
-    if not reserve_drop() then return end
     run_committed(ctx, operation)
 end
 
--- 无 Save 路径：校验 → 预留 → 应用 → 丢弃/副作用 → 回执。
 local function run_direct(ctx)
     if not precheck(ctx) then return end
-    if not reserve_drop() then return end
     local result, reason = transform(ctx, ctx.data)
     if not result then return finish(ctx, { ok = false, op = ctx.op, reason = reason }) end
-    if not commit_drop(ctx) then return finish(ctx, { ok = false, op = 'discard', reason = 'drop-rejected' }) end
-    settle_effects(ctx, result)
-    finish(ctx, result)
+    finalize_operation(ctx, result)
 end
 
 function PlayerDataHost:operate(player, data, payload)
@@ -314,7 +319,6 @@ local function notifyEquippedBait(mgr, player, method, value)
         eventId = 'bait:' .. tostring(player.UserId) .. ':' .. tostring(mgr.next_fact_id) })
 end
 
---- 物品栏动作表：请求动作名到数据方法的映射。
 local ITEM_BAR_ACTIONS = {
     SelectSlot = 'SelectSlot',
     SelectBait = 'SelectBait',
@@ -324,125 +328,105 @@ local ITEM_BAR_ACTIONS = {
     MoveToItemBar = 'MoveToItemBar',
 }
 
---- 拾取/丢弃通道的限频检查。
----@param player table 玩家
----@return boolean 是否通过
 local function item_bar_recd_ok(player)
     return not _G.REUtil:check_recd(player, 'ItemBarAction', GameCfg.Items.ActionCooldownSec)
 end
 
---- 拾取/丢弃通道要用的世界。
----@param host table 玩家数据宿主
----@return table? 世界
-local function item_bar_world(host)
-    local runtime = host.runtime
-    return runtime and runtime:get_world() or nil
-end
-
---- 宿主没有统一入口时的拾取/丢弃兜底接口。
 local WORLD_ITEM_FALLBACKS = {
-    Pickup = { method = 'try_pickup', run = function(world, player, payload) world:try_pickup(player, payload.value) end },
-    Drop = { method = 'try_drop', run = function(world, player, payload) world:try_drop(player, payload.container, payload.index) end },
+    Pickup = { method = 'try_pickup', run = function(world, player, payload) return world:try_pickup(player, payload.value) end },
+    Drop = { method = 'try_drop', run = function(world, player, payload) return world:try_drop(player, payload.container, payload.index) end },
 }
 
---- 拾取/丢弃分发：宿主有统一入口时走入口，否则按动作走兜底接口。
----@param world table 世界
----@param action string 动作
----@param player table 玩家
----@param payload table 请求载荷
 local function dispatch_world_item_action(world, action, player, payload)
     if type(world.handle_item_bar_action) == 'function' then
-        world:handle_item_bar_action(player, payload, true)
-        return
+        return world:handle_item_bar_action(player, payload, true) == true
     end
     local fallback = WORLD_ITEM_FALLBACKS[action]
-    if not fallback or type(world[fallback.method]) ~= 'function' then return end
-    fallback.run(world, player, payload)
+    if not fallback or type(world[fallback.method]) ~= 'function' then return false end
+    return fallback.run(world, player, payload) == true
 end
 
---- 物品栏请求：限频后经 PlayerTree 统一同步推送。
----@param host table 玩家数据宿主
+local function save_paused(host, player)
+    local save = host.Save
+    return save ~= nil and type(save.is_paused) == 'function' and save:is_paused(player.UserId) == true
+end
+
+local function persist_player_data(host, player, data, reason)
+    local save = host.Save
+    if save ~= nil and type(save.Save) == 'function' and data and data.inited then
+        save:Save(player.UserId, data:Serialize(), reason)
+    end
+end
+
 local function bind_item_bar_request(host)
     _G.REUtil:get_re('RequestItemBar').OnServerEvent:Connect(function(player)
         if _G.REUtil:check_recd(player, 'RequestItemBar', GameCfg.Items.ActionCooldownSec) then return end
-        -- 统一经 send_item_bar 走 PlayerTree 同步推送
         host:send_item_bar(player, true)
     end)
 end
 
---- 移动物品栏槽位：校验两端容器与正整数槽位后落数据。
----@param host table 玩家数据宿主
----@param player table 玩家
----@param data table 玩家数据
----@param payload table 请求载荷
 local function apply_item_bar_move_slot(host, player, data, payload)
+    if save_paused(host, player) then return end
     local ids = GameCfg.Items.ContainerId
     local from, index, target, slot = payload.from, payload.index, payload.target, payload.slot
     local valid = (from == ids.ItemBar or from == ids.Backpack)
         and (target == ids.ItemBar or target == ids.Backpack)
         and isPositiveInt(index)
         and isPositiveInt(slot)
-    if not valid then return end
-    if not item_bar_recd_ok(player) then return end
-    if data:MoveSlot(from, index, target, slot) then host:send_item_bar(player) host:sync_player_tree(player) end
-end
-
---- 打开操作面板：限频后交给 operate 结算。
----@param host table 玩家数据宿主
----@param player table 玩家
----@param data table 玩家数据
----@param payload table 请求载荷
-local function apply_item_bar_operate(host, player, data, payload)
-    if not item_bar_recd_ok(player) then return end
-    host:operate(player, data, payload)
-end
-
---- 动作表内的直接调用：限频、参数校验后落数据并同步。
----@param host table 玩家数据宿主
----@param player table 玩家
----@param data table 玩家数据
----@param action string 请求动作
----@param payload table 请求载荷
-local function apply_item_bar_action(host, player, data, action, payload)
-    local method = type(action) == 'string' and ITEM_BAR_ACTIONS[action]
-    if not method then return end
-    local value = payload.value
-    if not validActionValue(action, value, data) then return end
-    if not item_bar_recd_ok(player) then return end
-    if method == 'EatBait' then
-        eatBait(host, player, data, value)
-        host:sync_player_tree(player)
-        return
-    end
-    if method == 'EatSlot' then
-        eatSlot(host, player, data, value)
-        host:sync_player_tree(player)
-        return
-    end
-    if data[method](data, value) then
+    if not valid or not item_bar_recd_ok(player) then return end
+    if data:MoveSlot(from, index, target, slot) then
         host:send_item_bar(player)
         host:sync_player_tree(player)
+        persist_player_data(host, player, data, 'item_bar:MoveSlot')
+    end
+end
+
+local function apply_item_bar_action(host, player, data, action, payload)
+    local method = type(action) == 'string' and ITEM_BAR_ACTIONS[action]
+    if not method or save_paused(host, player) then return end
+    local value = payload.value
+    if not validActionValue(action, value, data) or not item_bar_recd_ok(player) then return end
+    local revision_before = data.revision
+    if method == 'EatBait' then
+        eatBait(host, player, data, value)
+    elseif method == 'EatSlot' then
+        eatSlot(host, player, data, value)
+    elseif data[method](data, value) then
+        host:send_item_bar(player)
         notifyEquippedBait(host, player, method, value)
+    else
+        return
+    end
+    host:sync_player_tree(player)
+    if data.revision ~= revision_before then
+        persist_player_data(host, player, data, 'item_bar:' .. method)
     end
 end
 
 function PlayerDataHost:start()
     bind_item_bar_request(self)
     _G.REUtil:get_re('ItemBarAction').OnServerEvent:Connect(function(player, payload)
-        local data = self:get_data_inst(player)
-        if not data or type(payload) ~= 'table' then return end
+        if type(payload) ~= 'table' then return end
         local action = payload.action
         if action == 'Pickup' or action == 'Drop' then
-            local world = item_bar_recd_ok(player) and item_bar_world(self)
-            if world then dispatch_world_item_action(world, action, player, payload) end
+            local raw = player and DataMap[player.UserId]
+            if not raw or raw.Player ~= player or raw.load_state ~= 'ready' then return end
+            local world = item_bar_recd_ok(player) and world_of(self)
+            if not world then return end
+            local world_save = world.ground_loot_env and world.ground_loot_env.opts and world.ground_loot_env.opts.save
+            if world_save ~= self.Save and (not raw.inited or save_paused(self, player)) then return end
+            if dispatch_world_item_action(world, action, player, payload) and world_save ~= self.Save then
+                persist_player_data(self, player, raw, 'item_bar:' .. action)
+            end
             return
         end
+        local data = self:get_data_inst(player)
+        if not data then return end
         if action == 'MoveSlot' then
-            apply_item_bar_move_slot(self, player, data, payload)
-            return
+            return apply_item_bar_move_slot(self, player, data, payload)
         end
         if action == 'Operate' then
-            apply_item_bar_operate(self, player, data, payload)
+            if item_bar_recd_ok(player) then self:operate(player, data, payload) end
             return
         end
         apply_item_bar_action(self, player, data, action, payload)

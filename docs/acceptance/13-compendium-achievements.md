@@ -30,12 +30,41 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 进入游戏后点击右上角「菜单 → 图鉴」打开图鉴面板：顶部第一排提供 Z1 鱼塘至 Z7 火山岛 7 个钓鱼区分页，第二排提供「普通 / 极品 / 精英 / 首领」4 个品级分类入口（全图鉴共 98 条独立记录：普通 42、极品 42、精英 7、首领 7）。
+2. 在任意钓鱼区抛竿并将鱼成功收线至 100% 上岸，无需击杀活鱼即可立即解锁对应图鉴记录，并写入个人最大钓取重量（后续再次钓起同种鱼时仅在重量超过历史最高值时刷新）；每条记录展示鱼名、品级、所属钓鱼区、个人最大重量与全服纪录保持者五项（全服纪录服务未接入时显示未取得数据）。
+3. 在 Z7 火山岛击败首领哥斯拉，拾取未烤制的「哥斯拉头」并走到火山岛钓鱼佬 5 米内交付喂食，立即达成最终通关成就。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑图鉴品级筛选、上岸解锁、重量刷新与成就补交的条款断言：
+
+```bash
+# 1. 跑本节图鉴四品级筛选、客户端图鉴展示与服务端收集/重量/成就进度 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/13_compendium_grade_filter_test.lua tests/native/spec/client_progress_315_test.lua tests/native/spec/server_progress_315_test.lua
+
+# 2. 校验验收矩阵与反推计数
+lua tools/cli.lua acceptance --check
+```
+
+编辑器试玩取证（验证 `13-15` 未收集剪影展示与 `13-16` 七区分页及四品级切换可读性）：
+
+```bash
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 新档先打开图鉴抓拍未收集剪影态，钓起一条鱼上岸后再打开图鉴切换七区分页与品级抓拍比对
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/13-compendium-a.png
+lua tools/cli.lua screenshot --out tmp/13-compendium-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- 图鉴解锁与个人最大重量更新发生在**收线到 100% 上岸瞬间**，不等待放下击杀，且同一条鱼击杀后掉出多份鱼获也只算一次上岸（`13-04`～`13-06`）。
+- 通过**地图盲盒抽取**或**钓鱼佬信物兑换**获得的物品，只解锁对应收集状态，**绝不写入或刷新个人最大钓取重量纪录**（`13-09`）。
+- 集齐 98 条全图鉴是额外收集目标而非通关前置，最终通关成就唯一触发条件是向钓鱼佬交付「哥斯拉头」（`13-10`、`13-11`）。
+- 全服纪录服务接入与真实平台成就 ID 属于[生产开关台账](production-switches.md)第 3、6 项：未接入或请求失败时全服纪录列只能展示「未取得数据」（禁止填虚构玩家名或虚构重量），平台成就必须在本地持久化完成标记并在重进后继续补交，已送达落账后不再重复提交（`13-08`、`13-12`～`13-18`）。
+- 试玩核对 `13-15` 时注意检查未解锁格位的视觉表现：必须呈现剪影，不得露出彩色原图或退化成空白框。

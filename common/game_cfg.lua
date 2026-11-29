@@ -149,16 +149,21 @@ GameCfg.Party = {
     HealthSyncIntervalSec = 0.5,
     HUD = {
         ColorBlockImage = 'official://image/11017',
-        RowWidth = 240,
+        RowWidth = 232,
         RowHeight = 56,
-        MarginRight = 24,
-        MarginTop = 220,
+        RowGap = 8,
+        MarginRight = 360,
+        MarginTop = 60,
         MaxRows = 2,
-        BarWidth = 120,
-        BarHeight = 12,
-        InviteWidth = 360,
-        InviteHeight = 96,
-        InviteTop = 24,
+        BarWidth = 208,
+        BarHeight = 16,
+        InviteWidth = 384,
+        InviteHeight = 124,
+        InviteTop = 12,
+        InviteButtonWidth = 140,
+        InviteButtonHeight = 40,
+        InviteButtonGap = 24,
+        InviteButtonY = 32,
         InviteText = '收到了组队邀请',
         InviteCountdownText = '秒后自动拒绝',
         AcceptText = '接受',
@@ -171,7 +176,7 @@ GameCfg.Party = {
         TooFarText = '距离太远，走到 2 米内再邀请',
         FullText = '小队已满 3 人',
         OfflineText = '对方不在线',
-        TargetInPartyText = '对方已在别的队伍里',
+        TargetInPartyText = '对方已在小队中',
         NoInviteText = '邀请已失效'
     },
 }
@@ -410,6 +415,12 @@ GameCfg.Content.Exchanges = {
 }
 GameCfg.Items.CookedFlag = 'cooked'
 GameCfg.Items.CookedPriceScale = 1.5
+GameCfg.Items.PotionType = '属性道具'
+function GameCfg.Items.is_potion(item_or_def)
+    local def = type(item_or_def) == 'table' and item_or_def
+        or (type(item_or_def) == 'string' and GameCfg.Items.Definitions[item_or_def] or nil)
+    return type(def) == 'table' and def.Type == GameCfg.Items.PotionType
+end
 function GameCfg.Items.cook_rate(entry)
     if type(entry) ~= 'table' then return nil end
     local rate = entry.cooked

@@ -15,8 +15,8 @@ function M.shard(section)
 end
 
 -- 每节一条 unverified；第 1 节再加一条 B 级与一条 C 级（C 级没有会话记录，反推 blocked），
--- 第 3 节一条由 spec 正文取证；第 9、11 节补齐到 9-05 与 11-20，
--- 让工具里的两条反推例外在夹具里也有对应条款可查。
+-- 第 3 节一条由 spec 正文取证；第 9 节补齐到 9-05，
+-- 让工具里的反推例外在夹具里也有对应条款可查。
 local CLAUSE_COUNTS = { [3] = 2, [9] = 5, [11] = 20 }
 
 local function shard_body(section)
@@ -73,9 +73,9 @@ function M.build(root)
   fs.write_file(root .. '/' .. Acceptance.INDEX, readme_body())
   -- 证据文件正文要带条款号：反推除了看文件在哪，还看正文里有没有这条条款的 ID。
   fs.write_file(root .. '/' .. M.EVIDENCE, '-- 夹具证据文件：条款 3-02 的断言落在这里。\n')
-  -- 两条反推例外的条款（9-05 部分取证、11-20 只在注释里出现）也要有命中，否则例外会被判失效。
+  -- 反推例外的条款（9-05 部分取证）也要有命中，否则例外会被判失效。
   fs.write_file(root .. '/tests/native/spec/exceptions_test.lua',
-    '-- 夹具：条款 9-05 与 11-20 在这里被提到。\n')
+    '-- 夹具：条款 9-05 在这里被提到。\n')
   -- 生成块与基线由扫描结果算出来，夹具起步即幂等、即全绿。
   M.sync_index(root)
   M.sync_baseline(root)

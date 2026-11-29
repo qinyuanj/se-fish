@@ -51,12 +51,61 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 两名及以上玩家进入同一共享世界后均出生在 Z1 鱼塘（安全区）：在 Z1 鱼塘内，不论是否同小队，玩家之间挥砍、射击或范围爆炸均互相免伤（按 0 结算），但放下的精英与首领活鱼照常对玩家造成伤害。
+2. 玩家乘摆渡前往 Z2 虾池至 Z7 火山岛任一钓鱼区后即进入 PK 区（无需在线满 8 人）：非同小队玩家之间的近战、枪械与范围攻击正常造成伤害。
+3. 两名玩家在 2 米距离内发起组队邀请（每支小队上限 3 人）：受邀玩家屏幕顶部弹出组队邀请条并开始 10 秒倒计时，点击接受后双方结成小队，右上角小队面板（`PartyHud`）实时显示队友名称与当前血量；同小队成员在 PK 区内互相免伤。队员离线或主动离队后立即移出名单并重算免伤，人数少于 2 人时小队自动解散。
+4. 当某名玩家血量耗尽进入濒死倒地状态时，其他任意玩家走近其 2 米范围内会出现抢救交互按钮，完成抢救后濒死玩家解除倒地并恢复血量上限的 10%。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+本节按 [ADR-0044](../adr/0044-editor-local-multiplayer-and-ai-playtest.md) 拆为四层验证路径，不同证据等级严禁混用：
+
+**1. L1 离线多连接代码路径（A/B 级主路径，无需启动编辑器）：**
+
+```bash
+# 跑小队系统、已在小队中邀请反馈、客户端小队界面、PK 免伤过滤、他人抢救与多连接契约 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/09_invite_in_party_test.lua tests/native/spec/server_squad_314_test.lua tests/native/spec/client_squad_314_test.lua tests/native/spec/09_pk_damage_filter_test.lua tests/native/spec/09_rescue_test.lua tests/native/spec/19_multiplayer_local_link_test.lua
+
+# 直接运行本地多连接运行时探针（验证 8+ 连接进出、共享世界权威副本与状态隔离）
+lua tests/probes/local_link_runtime.lua
+
+# 核对验收矩阵与 M.INFER_EXCEPTIONS 例外状态
+lua tools/cli.lua acceptance --check
+lua tools/cli.lua acceptance --infer
+```
+
+**2. L2 单窗调试插件 AI（仅用于单窗排障，不计入 C 级签收）：**
+
+在单窗试玩中点开试玩窗口 **调试插件 → AI → 添加AI / 切换AI**，随后可跑辅助脚本 `lua .agents/skills/verify-se-fish/scripts/probe_local_mp_run.lua --mode debug-ai` 排查同场假人受击或邻近交互。
+
+**3. L3 编辑器本地多人测试多客户端窗口（C 级 `9-23`～`9-25` 试玩取证主路径）：**
+
+`editor-cli 0.20.20` 的 `play start` 只会拉起单客户端窗口；多窗口联调须先执行 `qa-slot new` 与 `deploy`，再在编辑器顶部菜单点 **测试 → 测试页签 → 本地多人测试 → 开始**（设置 2～4 个客户端窗口）：
+
+```bash
+# 1. 部署最新代码后，在编辑器 UI 手动点击「测试 -> 本地多人测试 -> 开始」
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+
+# 2. 注入在线玩家枚举探针，确认日志输出 SUMMARY count>=2 mode=multiplayer
+editor-cli exec --platform server --file .agents/skills/verify-se-fish/scripts/probe_online_players.lua
+editor-cli log grep "ONLINEMP" --play-session <play_session> --max-matches 30
+
+# 3. 驱动本地多窗组队/PK/抢救辅助探针，并在多窗口间核对 HUD 与 PK 区提示
+lua .agents/skills/verify-se-fish/scripts/probe_local_mp_run.lua --mode local-mp
+
+# 4. 枚举全部试玩客户端窗口句柄并逐窗截图留证
+lua tools/cli.lua screenshot --list
+lua tools/cli.lua screenshot --all
+```
+
+**4. L4 共建多人测试与真实平台联机：** 真实多账号、跨设备网络与 8 人以上真实容量结论单列进[生产开关台账](production-switches.md)第 7、10、13 项。
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- `9-05` 包含伤害、抢救与小队变更三类重放幂等，目前仅「抢救」子句在 `09_rescue_test.lua` 取证，其余两段归对应子单，因此登记在 `tools/acceptance.lua` 的 `M.INFER_EXCEPTIONS` 中保持 `unverified`；未补全全部三段前严禁移除该例外。
+- **L2 调试插件 AI 不能充当 C 级多人证据**：单窗 AI 无法验证多客户端各自的 `PartyHud` 布局、受邀弹窗与双端视角，C 级 `9-23`～`9-25` 必须在 L3 本地多人测试多窗口（或 L4）下取证。
+- 客户端 `SquadView` 已实现右上小队血条、顶部 10 秒受邀横幅与 2 米濒死抢救气泡，服务端 `SquadDock` 已实现 `PartyAction`（`Invite` / `Accept` / `Decline` / `Leave`），但客户端尚无点选邻近玩家发起邀请或主动离队的常驻按钮：L3 验证 `9-23` 时可通过客户端 `exec` 建立小队观察 HUD 重叠情况，而验证 `9-24`（2 米点选操作手感）若缺少玩家侧发起入口须如实报缺口，绝不能拿脚本直发事件冒充玩家手动操作通过。
+- Z1 鱼塘安全区只免除**玩家对玩家**的伤害，不免除活鱼对玩家的攻击（`9-13`、`9-16`）；Z2 起 PK 规则在 2 人同场时即生效，不以在线满 8 人为前提（`9-15`）。
+- 解除他人濒死倒地统一称「抢救」（恢复血量上限 10%，`9-17`、`9-18`），不要与死亡后的「复活」混用。

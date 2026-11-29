@@ -33,12 +33,45 @@
 
 ## How to get to it (user POV)
 
-（待补：打开编辑器后从哪个入口进、走到哪里、看到什么。）
+1. 进入游戏后点击右上角「菜单 → 盲盒」打开地图盲盒界面，查看单抽 `10 金豆`、十连 `90 金豆` 价格与当前连续未出大奖的保底计数。
+2. 当道具栏与背包剩余空位不足以容纳抽取数量时，购买前界面会明确提示满格溢出的奖品将掉落在玩家面前地面且其他玩家可拾取。
+3. 点击单抽或十连（编辑器试玩下经占位支付通道完成对称扣费与发奖）：从总权重 1000 的 42 种极品鱼获池中直接生成鱼获物品（无需击杀活鱼，固定个体倍率 `1.00`），优先填入道具栏、其次入背包，满格时掉落在角色面前地面并计入本钓鱼区 200 件地面预算。
+4. 若连续 49 抽未出大奖，第 50 抽强制触发保底（在「极品美人鱼」与「极品蛇颈龙」之间等概率产出）；任一抽出大奖时连续未中计数立即归零。
 
 ## Driving it with tools/cli.lua
 
-（待补：照这条从零走一遍的具体命令。）
+先在仓库检出跑盲盒权重期望、50 抽保底、满格落地与占位支付幂等结算的条款断言：
+
+```bash
+# 1. 跑本节盲盒占位对称结算、保底逐抽落档、满格落地与客户端展示 spec 用例
+lua tools/cli.lua test spec -- tests/native/spec/15_blindbox_placeholder_settlement_test.lua tests/native/spec/server_economy_312_test.lua tests/native/spec/client_economy_312_test.lua
+
+# 2. 校验验收矩阵与反推计数
+lua tools/cli.lua acceptance --check
+```
+
+编辑器试玩与运行时探针取证（验证 `15-18`～`15-20` 购买前满格提示、面前地面掉落拾取与十连中断重进补推）：
+
+```bash
+lua tools/cli.lua qa-slot new
+lua tools/cli.lua deploy
+lua tools/cli.lua editor open
+editor-cli play start --wait-ready
+
+# 注入平台与盲盒运行时探针核对占位扣费与交付日志，再将库存塞满实测满格落地抓屏
+editor-cli exec --platform server --file tests/probes/platform_runtime.lua
+editor-cli log grep "PLATFORM" --play-session <play_session> --max-matches 50
+
+lua tools/cli.lua screenshot --info
+lua tools/cli.lua screenshot --out tmp/15-blindbox-a.png
+lua tools/cli.lua screenshot --out tmp/15-blindbox-b.png
+editor-cli play stop
+```
 
 ## Gotchas
 
-（待补：容易踩的坑与验收陷阱。）
+- 盲盒抽价已统一裁决为**单抽 10 金豆、十连 90 金豆**（`7-03`、`15-01`），严禁沿用早期草稿的 10 金币 / 90 金币。
+- 盲盒直接生成的极品鱼获**个体倍率恒为 `1`**（固定基础重量与固定基础售价，不计保底时单抽基础价格期望为 `166.075` 金币，`15-03`、`15-14`），且只解锁图鉴收集、不参与个人最大钓取重量纪录（`13-09`）。
+- 十连必须**按单抽逐次结算并逐抽更新保底计数存档**（`15-11`、`15-12`）：例如十连中第 4 抽出大奖，第 5～10 抽必须从 `0` 开始重新累加连续未中次数，不能整批算完再清零。
+- 严禁靠把背包改成无限容量来规避满格边界（`15-05`～`15-08`）：道具栏与背包全满时必须真实生成面前地面物品、计入本钓鱼区 200 件掉落预算，且断线恢复前保留持久待交付记录直到落地或入库成功（`15-15`、`15-16`）。
+- 真实金豆支付通道与盲盒是否改走平台原生抽奖接口均列在[生产开关台账](production-switches.md)第 1、9、12 项；占位通道不得在未显式开放时混入发布构建。

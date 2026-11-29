@@ -15,4 +15,11 @@ end
 function M.max_health(potions)
     return Model.plan({ bodyPotions = potions }).body.Health
 end
+
+---@param item_or_def string|table|nil
+---@return boolean
+function M.is_potion_item(item_or_def)
+    return GameCfg.Items.is_potion(item_or_def)
+end
+
 return M

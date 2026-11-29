@@ -187,6 +187,19 @@ function LifeBehavior.can_eat(_, player, item_id)
   return type(definition) == "table" and type(definition.EatPercent) == "number"
 end
 
+function LifeBehavior.sync_growth(self, player)
+  local tree = tree_of(self.life_env, player)
+  if not tree then return false end
+  if type(tree.apply_walk) == "function" then tree:apply_walk() end
+  local max_hp = self:max_health_of(player)
+  local ok_ctrl, ctrl = EngineRead.read_controller(player, "LifeFacade.sync_growth")
+  if ok_ctrl and ctrl then
+    EngineRead.write_field(ctrl, "MaxHealth", max_hp, "LifeFacade.sync_growth")
+  end
+  EngineRead.write_attribute(player, "MaxHealth", max_hp, "LifeFacade.sync_growth")
+  return true
+end
+
 function LifeBehavior.eat(_, player, item_id, cook_rate)
   local tree = tree_of(_.life_env, player)
   if not tree then return false end
