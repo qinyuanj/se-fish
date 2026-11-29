@@ -17,8 +17,7 @@ local GameCfg = require("common.game_cfg")
 local PlaceholderAssets = require("common.cfg.placeholder_assets")
 local ViewUtil = require("client.views.view_util")
 
-local VIEW_FILES = {
-  "client/views/economy_modal.lua",
+local DIRECT_COLOR_VIEWS = {
   "client/views/main_hud_action_buttons_projection.lua",
   "client/views/main_hud_action_buttons_view.lua",
   "client/views/main_hud_backpack_panel.lua",
@@ -26,6 +25,18 @@ local VIEW_FILES = {
   "client/views/main_hud_equip_popups.lua",
   "client/views/main_hud_item_bar_view.lua",
   "client/views/main_hud_vitals_view.lua",
+}
+
+local DIRECT_COLOR_SET = {}
+for _, path in ipairs(DIRECT_COLOR_VIEWS) do
+  DIRECT_COLOR_SET[path] = true
+end
+
+-- economy_modal.lua 迁移到 Primitives + Tokens.COLOR 后不再直接构造 Color（删除原死别名 EconomyModal.color）；
+-- 仍留在 VIEW_FILES 中由「禁止本地 make_color、内联 Color.New 与 3 元素颜色表」继续守卫。
+local VIEW_FILES = {
+  "client/views/economy_modal.lua",
+  table.unpack(DIRECT_COLOR_VIEWS),
 }
 
 -- 视图从共享配置取色的两个真源：GameCfg.Vitals（血量环/饥饿红边）与道具 IconColor。
@@ -64,7 +75,7 @@ local function three_element_tables(path)
 end
 
 describe("视图颜色入口收拢（#415）", function()
-  it("视图不再有本地 make_color 定义，都引用 ViewUtil.color", function()
+  it("视图不再有本地 make_color 或内联 Color.New，直接取色视图都引用 ViewUtil.color", function()
     local offenders = {}
     for _, path in ipairs(VIEW_FILES) do
       local body = read(path)
@@ -74,7 +85,10 @@ describe("视图颜色入口收拢（#415）", function()
       if count(body, "%.[Mm]ake_color") > 0 then
         offenders[#offenders + 1] = path .. " 仍有 .make_color 导出或引用"
       end
-      if not body:find("ViewUtil.color", 1, true) then
+      if count(body, "Color%.New%s*%(") > 0 then
+        offenders[#offenders + 1] = path .. " 仍有内联 Color.New"
+      end
+      if DIRECT_COLOR_SET[path] and not body:find("ViewUtil.color", 1, true) then
         offenders[#offenders + 1] = path .. " 未引用 ViewUtil.color"
       end
     end

@@ -177,12 +177,7 @@ local BUTTON_VARIANTS = {
   },
 }
 
-local function safe_write(node, key, value)
-  if node == nil or value == nil then
-    return
-  end
-  pcall(function() node[key] = value end) -- 兼容离线测试替身缺少部分引擎专属字段
-end
+local safe_write = Primitives.safe_write
 
 local function find_button_label(button)
   local ok, sub = pcall(function()

@@ -9,6 +9,44 @@ local StoryView = {}
 local PANEL_H = 440
 local PAD = Tokens.SPACE.PANEL_PAD
 
+local function as_payload(value)
+  return type(value) == "table" and value or nil
+end
+
+local function story_lines(payload)
+  local raw = payload.lines
+  if type(raw) == "table" and #raw > 0 then
+    return raw
+  end
+  return { payload.text or payload.fallbackText or "" }
+end
+
+local function render_story(state)
+  local payload = state.payload
+  local lines = story_lines(payload)
+  state.page = math.max(1, math.min(state.page, #lines))
+  local suffix = #lines > 1 and ("  " .. state.page .. "/" .. #lines) or ""
+  state.title.Text = tostring(payload.title or "钓鱼佬") .. suffix
+  state.body.Text = ViewUtil.wrap_text(lines[state.page], math.max(12, math.floor(state.body_w / Tokens.FONT_SIZE.BODY)))
+  local btn_text = state.page < #lines and "下一段"
+    or (payload.read_key and "已读，开始钓鱼" or "知道了")
+  Controls.set_button_text(state.confirm_btn, btn_text)
+  Controls.set_button_enabled(state.confirm_btn, true, "gold")
+end
+
+local function advance_story(state, ctx)
+  local lines = story_lines(state.payload)
+  if state.page < #lines then
+    state.page = state.page + 1
+    render_story(state)
+    return
+  end
+  local services = ctx.services or {}
+  if type(services.send_story) == "function" then
+    services.send_story({ action = "read", read_key = state.payload.read_key or "opening" })
+  end
+end
+
 function StoryView.modal_spec(options)
   options = options or {}
   return function(scope, ctx)
@@ -25,14 +63,11 @@ function StoryView.modal_spec(options)
       show_close = false,
       get_resolution = function() return resolution end,
     })
-    local panel = shell.panel
-    local title = shell.title_label
 
-    -- 单层扁平奶白底板，正文留足 32px 内边距，只写 TextColor、绝不写 .Color
     local body_w = width - PAD * 2
     local body = Primitives.label(scope, ctx, {
       name = "DialogueBody",
-      parent = panel,
+      parent = shell.panel,
       rect = Layout.from_top_left(PANEL_H, PAD, 96, body_w, 224),
       text = "",
       font_size = Tokens.FONT_SIZE.BODY,
@@ -42,54 +77,33 @@ function StoryView.modal_spec(options)
       z_order = 2,
     })
 
-    local payload = ctx.store.modal_payload:now() or ctx.store.story:now() or {}
-    local page = 1
-    ---@type fun()
-    local render
-
-    local confirm_btn = Controls.button(scope, ctx, {
+    local state = {
+      payload = as_payload(ctx.store.modal_payload:now()) or as_payload(ctx.store.story:now()) or {},
+      page = 1,
+      body_w = body_w,
+      title = shell.title_label,
+      body = body,
+      confirm_btn = nil,
+    }
+    state.confirm_btn = Controls.button(scope, ctx, {
       name = "BtnStoryConfirm",
-      parent = panel,
+      parent = shell.panel,
       rect = Layout.bottom_center(width, PAD, 300, 64),
       text = "已读，开始钓鱼",
       variant = "gold",
       font_size = Tokens.FONT_SIZE.BUTTON,
       z_order = 2,
       on_click = function()
-        if type(payload) ~= "table" then return end
-        local lines = type(payload.lines) == "table" and payload.lines or { payload.text or payload.fallbackText or "" }
-        if #lines > 1 and page < #lines then
-          page = page + 1
-          render()
-          return
-        end
-        local services = ctx.services or {}
-        if type(services.send_story) == "function" then
-          services.send_story({ action = "read", read_key = payload.read_key or "opening" })
-        end
+        advance_story(state, ctx)
       end,
     })
 
-    render = function()
-      if type(payload) ~= "table" then return end
-      local lines = type(payload.lines) == "table" and payload.lines or { payload.text or payload.fallbackText or "" }
-      if #lines == 0 then lines = { "" } end
-      page = math.max(1, math.min(page, #lines))
-      local suffix = #lines > 1 and ("  " .. page .. "/" .. #lines) or ""
-      title.Text = tostring(payload.title or "钓鱼佬") .. suffix
-      body.Text = ViewUtil.wrap_text(lines[page], math.max(12, math.floor(body_w / Tokens.FONT_SIZE.BODY)))
-      local btn_text = page < #lines and "下一段"
-        or (payload.read_key and "已读，开始钓鱼" or "知道了")
-      Controls.set_button_text(confirm_btn, btn_text)
-      Controls.set_button_enabled(confirm_btn, true, "gold")
-    end
-
-    render()
+    render_story(state)
     scope:effect("StoryProjection", function(es)
       local value = es:d(ctx.store.story)
       if type(value) == "table" then
-        if value ~= payload then payload, page = value, 1 end
-        render()
+        if value ~= state.payload then state.payload, state.page = value, 1 end
+        render_story(state)
       end
     end)
   end

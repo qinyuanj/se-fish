@@ -260,39 +260,12 @@ function GMBehavior.on_result_projection(self, es)
   end
 end
 
---- 挂载 GM 面板：造句柄、建节点、接回包投影。
----@param scope table
----@param ctx table
 local function mount(scope, ctx)
   ---@type GMPanelHandle
   return ViewUtil.mount_panel(scope, ctx, GMBehavior, {
     fish_ids = {}, fish_page = 1, fish_buttons = {}, fish_page_label = nil,
     inputs = {}, panel = nil, result = nil,
   }, { name = "GMResultProjection", method = "on_result_projection" })
-end
-
-function GMView.entry_spec()
-  return {
-    name = "GMEntry",
-    mount = function(scope, ctx)
-      local services = ctx.services or {}
-      local rect = type(services.hud_entry_rect) == "function" and services.hud_entry_rect("GMEntry") or nil
-      local button = Controls.button(scope, ctx, {
-        name = "BtnGMEntry",
-        parent = ctx.root_node,
-        rect = rect or Layout.rect(80, 280, 96, 44),
-        text = "GM",
-        variant = "hud",
-        font_size = Tokens.FONT_SIZE.CAPTION,
-        z_order = Tokens.Z.HUD_CONTENT,
-        visible = GameCfg.Debug and GameCfg.Debug.Enabled == true,
-        on_click = function()
-          if type(services.open_modal) == "function" then services.open_modal("gm") end
-        end,
-      })
-      if rect then Layout.apply(button, rect) end
-    end,
-  }
 end
 
 function GMView.modal_spec()
