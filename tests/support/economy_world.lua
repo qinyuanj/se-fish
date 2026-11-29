@@ -129,14 +129,14 @@ function M.new()
     check_recd = function() return false end,
   }
 
-  env.save = assert(loadfile("server/save_host.lua"))()
-  env.players = assert(loadfile("server/player_data_host.lua"))()
-  env.platform = assert(loadfile("server/platform_host.lua"))()
+  env.save = assert(loadfile("server/host/save_host.lua"))()
+  env.players = assert(loadfile("server/host/player_data_host.lua"))()
+  env.platform = assert(loadfile("server/host/platform_host.lua"))()
   env.players.Save, env.save.player_data = env.save, env.players
   env.platform.Save, env.platform.player_data = env.save, env.players
   env.platform.now = function() return env.now end
 
-  local ServerRuntime = require("server.world_host.server_runtime")
+  local ServerRuntime = require("server.server_runtime")
   local SpokeClock = require("common.spoke_clock")
   env.ServerRuntime = ServerRuntime
   env.runtime = ServerRuntime.new({

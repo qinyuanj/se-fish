@@ -139,10 +139,10 @@ describe('条款 9 PK 伤害过滤', function()
     end
     env.lifeHost = require('tests.support.life_host').start({ now = 0, remote = re })
     env.vitals = env.lifeHost.runtime.life
-    env.players = assert(loadfile('server/player_data_host.lua'))()
-    env.save = assert(loadfile('server/save_host.lua'))()
+    env.players = assert(loadfile('server/host/player_data_host.lua'))()
+    env.save = assert(loadfile('server/host/save_host.lua'))()
     env.players.Save, env.save.player_data = env.save, env.players
-    env.filter = require('server.world_host.pk_damage_filter').make({
+    env.filter = require('server.gameplay.pk_damage_filter').make({
       party = env.party, zone_markers = require('common.zone_markers'), zones = env.cfg.Zones,
     })
     -- 生产装配：过滤函数与区域真源都经宿主注入，不缓存队伍归属。

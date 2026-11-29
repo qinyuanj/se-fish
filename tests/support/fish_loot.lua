@@ -17,7 +17,7 @@ end
 
 function M:set_up()
     self.savedColor = _G.Color
-    self.lootModule = package.loaded['server.world_host.ground_loot']
+    self.lootModule = package.loaded['server.gameplay.ground_loot']
     self.lootSaved = true
     _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
     -- 拾饵消费者可能已经开启调试，保留它传入的原始基线。
@@ -26,7 +26,7 @@ function M:set_up()
     FishLift.set_up(self)
     local env = self
     self.diedSubs = {}
-    package.loaded['server.world_host.fish_carrier'].subscribe_died = function(_, fn)
+    package.loaded['server.host.fish_carrier'].subscribe_died = function(_, fn)
         env.diedSubs[#env.diedSubs + 1] = fn
         return true
     end
@@ -60,7 +60,7 @@ function M:tear_down()
         local ok, err = pcall(function() FishLift.tear_down(self) end)
         _G.Color = self.savedColor
         if self.savedGrantDebug then require('common.game_cfg').Debug = self.savedGrantDebug end
-        package.loaded['server.world_host.ground_loot'] = self.lootModule
+        package.loaded['server.gameplay.ground_loot'] = self.lootModule
         self.lootSaved = nil
         if not ok then error(err, 0) end
         return

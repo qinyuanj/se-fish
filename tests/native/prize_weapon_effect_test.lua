@@ -39,8 +39,8 @@ describe('TestMeleeHitEffect', function()
     before_each(function()
         saved = { game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'),
             Quaternion = rawget(_G, 'Quaternion'),
-            carrier = package.loaded['server.world_host.fish_carrier'],
-            gm = package.loaded['server.world_host.player_gm'],
+            carrier = package.loaded['server.host.fish_carrier'],
+            gm = package.loaded['server.gameplay.player_gm'],
             ability = package.loaded['server.fish_ability'],
             api = package.loaded['server.ability_api'], swing = package.loaded['server.swing_registry'] }
         ctx = { effects = {}, hitsApplied = {} }
@@ -59,8 +59,8 @@ describe('TestMeleeHitEffect', function()
                 return ctx.applyOk
             end,
         }
-        package.loaded['server.world_host.fish_carrier'] = { resolve_carrier = function() return nil end }
-        package.loaded['server.world_host.player_gm'] = { get_melee_damage = function(_, _, d) return d end }
+        package.loaded['server.host.fish_carrier'] = { resolve_carrier = function() return nil end }
+        package.loaded['server.gameplay.player_gm'] = { get_melee_damage = function(_, _, d) return d end }
         package.loaded['server.fish_ability'] = { apply_weapon_effect = function()
             error('近战特效不应再经 MgrAbility 转发')
         end }
@@ -73,9 +73,9 @@ describe('TestMeleeHitEffect', function()
             local s = ctx.swing; ctx.swing = nil; return s
         end }
         ctx.services = { Vitals = ctx.vitals,
-            FishCarrier = package.loaded['server.world_host.fish_carrier'], GM = package.loaded['server.world_host.player_gm'],
+            FishCarrier = package.loaded['server.host.fish_carrier'], GM = package.loaded['server.gameplay.player_gm'],
             Modifier = modifierStub }
-        for _, name in ipairs({ 'server.world_host.fish_carrier', 'server.world_host.player_gm' }) do
+        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.player_gm' }) do
             package.loaded[name] = setmetatable({}, { __index = function()
                 error('近战行为不应再加载上层管理器: ' .. name) end })
         end
@@ -119,8 +119,8 @@ describe('TestMeleeHitEffect', function()
         _G.game = saved.game
         _G.Vector3 = saved.Vector3
         _G.Quaternion = saved.Quaternion
-        package.loaded['server.world_host.fish_carrier'] = saved.carrier
-        package.loaded['server.world_host.player_gm'] = saved.gm
+        package.loaded['server.host.fish_carrier'] = saved.carrier
+        package.loaded['server.gameplay.player_gm'] = saved.gm
         package.loaded['server.fish_ability'] = saved.ability
         package.loaded['server.ability_api'] = saved.api
         package.loaded['server.swing_registry'] = saved.swing

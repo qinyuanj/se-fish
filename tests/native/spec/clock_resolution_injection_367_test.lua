@@ -23,9 +23,9 @@ local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_v
 local MainHudBackpackView = require("client.views.main_hud_backpack_view")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
 local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
-local FishTree = require("server.world_host.fish_tree")
-local WorldRecords = require("server.world_host.world_records")
-local ModifierLeaf = require("server.world_host.modifier_leaf")
+local FishTree = require("server.gameplay.fish_tree")
+local WorldRecords = require("server.gameplay.world_records")
+local ModifierLeaf = require("server.host.modifier_leaf")
 local Eui = require("tests.support.eui_double")
 
 local function capture_print()
@@ -356,8 +356,8 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     for _, name in ipairs({
       "common.re_util", "server.MgrUtil", "common.zone_markers", "server.packages.attr_rule.api",
       "server.packages.modifier_system.api", "server.packages.ability_system.api",
-      "server.save_host", "server.player_data_host", "server.platform_host", "server.fish_ability",
-      "server.world_host.server_runtime",
+      "server.host.save_host", "server.host.player_data_host", "server.host.platform_host", "server.fish_ability",
+      "server.server_runtime",
     }) do
       saved_loaded[name] = package.loaded[name]
     end
@@ -415,9 +415,9 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
         if path == "server.packages.attr_rule.api" then return { Enums = { AttrComponentType = {} }, Funcs = {} } end
         if path == "server.packages.modifier_system.api" then return { Enums = { CreateResult = {} } } end
         if path == "server.packages.ability_system.api" then return {} end
-        if path == "server.save_host" then return assert(loadfile("server/save_host.lua"))() end
-        if path == "server.player_data_host" then return assert(loadfile("server/player_data_host.lua"))() end
-        if path == "server.platform_host" then return {} end
+        if path == "server.host.save_host" then return assert(loadfile("server/host/save_host.lua"))() end
+        if path == "server.host.player_data_host" then return assert(loadfile("server/host/player_data_host.lua"))() end
+        if path == "server.host.platform_host" then return {} end
         if path == "server.fish_ability" then return { start = function() end, update = function() end } end
         return require(path)
       end,
@@ -516,6 +516,6 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     assert.is_not_nil(mounted_opts)
     assert.is_nil(res_val)
     assert.is_nil(rect_val)
-    assert.matches("%[client%.main%] EUI 未就绪", table.concat(lines, "\n"))
+    assert.matches("%[client%.host_adapter%] EUI 未就绪", table.concat(lines, "\n"))
   end)
 end)

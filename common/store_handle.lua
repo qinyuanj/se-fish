@@ -1,5 +1,5 @@
--- DataStore 句柄获取（L2 共享层）：DataStore 服务与句柄的取得统一走这里。
--- 放 L2 与 server.data 同层：数据层的校验模块（records_adapter）不能依赖 L3 的 common.engine_read。
+-- DataStore 句柄获取（L4 宿主适配层）：DataStore 服务与句柄的取得统一走这里。
+-- 与 server.data.records_adapter、server.host.save_host 同属 L4 宿主适配层，不进入零引擎 I/O 的 L5 纯规则层。
 
 local StoreHandle = {}
 

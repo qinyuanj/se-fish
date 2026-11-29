@@ -12,7 +12,7 @@ local GameCfg = require('common.game_cfg')
 local EconomyWorld = require('tests.support.economy_world')
 
 local WIRING = {
-    'local PlatformHost = require("server.platform_host")',
+    'local PlatformHost = require("server.host.platform_host")',
     'save = SaveHost',
     'platform = PlatformHost',
     'player_data = PlayerDataHost',
@@ -63,7 +63,7 @@ describe('条款 17-18：分享任务的占位入口', function()
         env.player = { UserId = 26303, SetAttribute = function() end }
         env.data = assert(loadfile('server/data/player_data.lua'))().new(env.player, function() end)
         env.data:Init()
-        env.platform = assert(loadfile('server/platform_host.lua'))()
+        env.platform = assert(loadfile('server/host/platform_host.lua'))()
         env.platform.player_data = { get_data_inst = function(_, player) return player == env.player and env.data end,
             send_item_bar = function() end }
         env.platform.Save = { next_operation = function() return { id = '26303:1' } end,

@@ -35,13 +35,13 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
       "common.re_util",
       "common.zone_markers",
       "server.ability_api",
-      "server.player_data_host",
-      "server.save_host",
-      "server.platform_host",
+      "server.host.player_data_host",
+      "server.host.save_host",
+      "server.host.platform_host",
       "server.fish_ability",
-      "server.world_host.fish_ai",
-      "server.world_host.fish_carrier",
-      "server.world_host.interaction_points",
+      "server.host.fish_ai",
+      "server.host.fish_carrier",
+      "server.host.interaction_points",
       "server.main",
     }) do
       package.loaded[m] = nil
@@ -137,7 +137,7 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
     assert.is_true(data:AddBait(GameCfg.Items.Id.Worm, 3))
     assert.is_true(data:SelectBait(GameCfg.Items.Id.Worm))
 
-    local pd_host = require("server.player_data_host")
+    local pd_host = require("server.host.player_data_host")
     pd_host.get_data_inst = function(_, target) if target == player then return data end end
     pd_host.send_item_bar = function() end
     pd_host.sync_player_tree = function() end

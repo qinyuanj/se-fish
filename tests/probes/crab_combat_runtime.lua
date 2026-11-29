@@ -1,8 +1,8 @@
 -- #136 独立战斗夹具：从真实spawn_landed/drop入口生成帝王蟹/蟹老板，用于招式表现取证。
 -- 明确不作为自然抽鱼/从零经济证明；不修改血量、时间、玩家库存或奖励裁决。
-local ServerRuntime = require('server.world_host.server_runtime')
+local ServerRuntime = require('server.server_runtime')
 local runtime = ServerRuntime.current()
-local units = (runtime and runtime.fish_host) or require('server.world_host.fish_tree')
+local units = (runtime and runtime.fish_host) or require('server.gameplay.fish_tree')
 local life = runtime and runtime.life
 local player = game:GetService('Players'):GetPlayers()[1]
 if not player or not player.Character then return end
@@ -46,7 +46,7 @@ if fish then
                 end)
             end
             if _G.Crab136Attack then
-                local data = require('server.player_data_host'):get_data_inst(player)
+                local data = require('server.host.player_data_host'):get_data_inst(player)
                 local world, task = game:GetService('World'), game:GetService('Task')
                 local started = world:GetServerTime()
                 print('CRAB136_INPUT', '主动定位并面向目标；真实攻击，不改血量/时间', data:weapon_damage_scale('melee'))

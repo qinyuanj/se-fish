@@ -1,10 +1,10 @@
--- #385：FishTree/FishPhase 不持有九键物种字面量，FishBehaviors 注册表与配置保持一致。
+-- #385：FishTree/FishPhase 不持有十键物种字面量，FishBehaviors 注册表与配置保持一致。
 local lfs = require('lfs')
 local GameCfg = require('common.game_cfg')
 local FishBehaviors = require('server.fish_behaviors')
 
 local REGISTRY = 'server.fish_behaviors'
-local EXPECTED_KEYS = { 'shrimp', 'dragon', 'gar', 'kingCrab', 'crabBoss', 'swordfish', 'shark', 'walrus', 'orca' }
+local EXPECTED_KEYS = { 'shrimp', 'dragon', 'gar', 'kingCrab', 'crabBoss', 'swordfish', 'shark', 'walrus', 'orca', 'eel' }
 local KEY_SET = {}
 for _, key in ipairs(EXPECTED_KEYS) do KEY_SET[key] = true end
 
@@ -103,11 +103,11 @@ local function load_registry(overrides)
 end
 
 describe('FishBehaviorRegistryGuard', function()
-    it('宿主生命周期与相位源码不含九键字面量（注释除外）', function()
-        local failures = combat_literals('server/world_host/fish_tree.lua')
-        for name in lfs.dir('server/world_host/fish_phases') do
+    it('宿主生命周期与相位源码不含十键字面量（注释除外）', function()
+        local failures = combat_literals('server/gameplay/fish_tree.lua')
+        for name in lfs.dir('server/gameplay/fish_phases') do
             if name:match('%.lua$') then
-                local found = combat_literals('server/world_host/fish_phases/' .. name)
+                local found = combat_literals('server/gameplay/fish_phases/' .. name)
                 for _, failure in ipairs(found) do failures[#failures + 1] = failure end
             end
         end
@@ -115,7 +115,7 @@ describe('FishBehaviorRegistryGuard', function()
         assert.same({}, failures)
     end)
 
-    it('九个配置键全部显式注册，gar 不依赖默认回退', function()
+    it('十个配置键全部显式注册，gar 与 eel 均不依赖回退特例', function()
         assert.same(sorted_keys(KEY_SET), sorted_keys(GameCfg.FishCombat))
         for _, key in ipairs(EXPECTED_KEYS) do
             assert.is_true(FishBehaviors.has(key), '未注册 FishCombat 键: ' .. key)

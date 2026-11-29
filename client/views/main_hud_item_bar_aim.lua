@@ -256,12 +256,16 @@ end
 ---@param slot number
 ---@param target table|nil
 function Behavior.emit_throw(self, slot, target)
+  local services = type(self.ctx) == "table" and self.ctx.services or nil
+  if type(services) ~= "table" or type(services.send_weapon) ~= "function" then
+    return
+  end
   self.weapon_seq = self.weapon_seq + 1
   local payload = { action = "throw", slot = slot, seq = self.weapon_seq }
   if type(target) == "table" then
     payload.target = target
   end
-  ViewUtil.fire_re("WeaponAction", payload, "[MainHudItemBarView]")
+  services.send_weapon(payload)
 end
 
 --- 进入长按实时落点瞄准态（由按压帧监听在达到 LongPressSec 时触发）。

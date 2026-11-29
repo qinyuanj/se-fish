@@ -67,6 +67,7 @@ describe("Spoke 主 HUD 武器栏/鱼饵栏与展开浮层视图（#297-B3a）",
 
     local view = RootView.mount(root_node, store, {
       create_node = create_node,
+      services = opts.services,
       hud = {
         MainHudEquipPopups.spec({
           get_resolution = opts.get_resolution or function() return { x = 1920, y = opts.height or 1080 } end,
@@ -198,20 +199,21 @@ describe("Spoke 主 HUD 武器栏/鱼饵栏与展开浮层视图（#297-B3a）",
   end)
 
   it("点击浮层候选格经默认 ItemBarAction 上行 RE 发送正确协议并自动收起，禁用项不触发", function()
+    local ClientHostAdapter = require("client.host_adapter")
     local sent = {}
-    local prev_re_util = rawget(_G, "REUtil")
-    _G.REUtil = {
-      get_re = function(_, name)
-        return {
-          FireServer = function(_, payload)
-            sent[#sent + 1] = { name = name, payload = payload }
-          end,
-        }
-      end,
-    }
+    local services = ClientHostAdapter.new({
+      remote = {
+        get_re = function(_, name)
+          return {
+            FireServer = function(_, payload)
+              sent[#sent + 1] = { name = name, payload = payload }
+            end,
+          }
+        end,
+      },
+    })
 
-    local ok, err = pcall(function()
-      local env = mount_popups({ height = 1080 })
+    local env = mount_popups({ height = 1080, services = services })
       local ids = GameCfg.Items.Id
 
       env.writer:ingest_event("ItemBarState", {
@@ -259,12 +261,6 @@ describe("Spoke 主 HUD 武器栏/鱼饵栏与展开浮层视图（#297-B3a）",
       assert.same({ action = "EatBait", value = ids.Worm }, sent[4].payload)
 
       env.view:dispose()
-    end)
-
-    _G.REUtil = prev_re_util
-    if not ok then
-      error(err, 0)
-    end
   end)
 
   it("重连重置与根 UI 销毁后全部节点与信号连接归零", function()

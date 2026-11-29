@@ -46,8 +46,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     }
     for name, value in pairs(package.loaded) do
       if name == 'common.game_cfg' or name == 'common.re_util'
-          or name == 'server.data.player_data' or name == 'server.player_data_host'
-          or name:match('^server%.world_host%.') then
+          or name == 'server.data.player_data' or name == 'server.server_runtime'
+          or name:match('^server%.gameplay%.') or name:match('^server%.host%.') then
         restore.modules[name] = value
         package.loaded[name] = nil
       end
@@ -103,7 +103,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     }
     package.loaded['common.re_util'] = reStub
     _G.REUtil = reStub
-    package.loaded['server.player_data_host'] = {
+    package.loaded['server.host.player_data_host'] = {
       get_data_inst = function(_, player) return env.data[player.UserId] end,
       send_item_bar = function() end,
     }
@@ -121,7 +121,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
         return anchor
       end,
     }
-    env.mgr.player_data = package.loaded['server.player_data_host']
+    env.mgr.player_data = package.loaded['server.host.player_data_host']
     env.mgr.online_players = function() return env.players end
     env.store = {
       GetAsync = function(_, key) return env.values[key] end,
@@ -145,11 +145,11 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       if name == 'DataStoreService' then return { GetDataStore = function() return env.store end } end
     end }
     -- 每例重建存档宿主：模块表要新，源码不必重新编译（helper 装的 module_cache 复用编译结果）。
-    env.save = assert(ModuleCache.loadfile('server/save_host.lua'))()
+    env.save = assert(ModuleCache.loadfile('server/host/save_host.lua'))()
     env.mgr.Save = env.save
     for _, player in ipairs(env.players) do env.save:load_into(player, env.data[player.UserId]) end
 
-    local ServerRuntime = require('server.world_host.server_runtime')
+    local ServerRuntime = require('server.server_runtime')
     env.runtime = ServerRuntime.new({
       initial_now = env.now,
       zones = env.cfg.Zones,
@@ -192,8 +192,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     if env and env.runtime then env.runtime:shutdown() end
     for name in pairs(package.loaded) do
       if name == 'common.game_cfg' or name == 'common.re_util'
-          or name == 'server.data.player_data' or name == 'server.player_data_host'
-          or name:match('^server%.world_host%.') then
+          or name == 'server.data.player_data' or name == 'server.server_runtime'
+          or name:match('^server%.gameplay%.') or name:match('^server%.host%.') then
         package.loaded[name] = nil
       end
     end

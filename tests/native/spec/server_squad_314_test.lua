@@ -1,6 +1,6 @@
 
 local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.world_host.server_runtime")
+local ServerRuntime = require("server.server_runtime")
 
 local function signal()
   local handlers = {}
@@ -366,7 +366,7 @@ describe("全局小队服务端宿主入口（#314）", function()
   end)
 
   it("运行时 Player/EggyUnit 与 userdata Position 可完成入队、邀请、建队与离场（#392）", function()
-    local SharedWorldTree = require("server.world_host.shared_world_tree")
+    local SharedWorldTree = require("server.gameplay.shared_world_tree")
     local SpokeClock = require("common.spoke_clock")
     local clock = SpokeClock.new(100)
     local events = {}

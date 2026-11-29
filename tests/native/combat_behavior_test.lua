@@ -11,7 +11,7 @@
 --   * server/main.lua 的接线守卫读源码断言：assertStrContains 的 plain 子串语义用
 --     assert.matches(needle, haystack, nil, true) 保留（`.` 在 Lua pattern 里是任意字符，不能当 pattern 跑）。
 local GameCfg = require('common.game_cfg')
-local ServerRuntime = require('server.world_host.server_runtime')
+local ServerRuntime = require('server.server_runtime')
 
 local function signal()
     local s = { handlers = {} }
@@ -44,7 +44,7 @@ describe('TestEelDischargeEntry', function()
     local saved
     before_each(function()
         saved = { game = rawget(_G, 'game'),
-            carrier = package.loaded['server.world_host.fish_carrier'],
+            carrier = package.loaded['server.host.fish_carrier'],
             anchorLogic = package.loaded['server.packages.ability_system.anchor_logic'] }
         ctx = { hits = {}, seenHits = {}, hitSerial = 0 }
         ctx.vitals = {
@@ -62,14 +62,14 @@ describe('TestEelDischargeEntry', function()
         }
         ctx.owner = { Position = vec(0, 0, 0) }
         ctx.carrier = { receiver = ctx.owner }
-        package.loaded['server.world_host.fish_carrier'] = {
+        package.loaded['server.host.fish_carrier'] = {
             resolve_carrier = function(_, unit) return unit == ctx.owner and ctx.carrier or nil end,
         }
         ctx.inside = { UserId = 1, Character = { Position = vec(1, 0, 0), Controller = { Health = 300 } } }
         ctx.outside = { UserId = 2, Character = { Position = vec(9, 0, 0), Controller = { Health = 300 } } }
         ctx.services = { Vitals = ctx.vitals,
-            FishCarrier = package.loaded['server.world_host.fish_carrier'] }
-        package.loaded['server.world_host.fish_carrier'] = setmetatable({}, { __index = function()
+            FishCarrier = package.loaded['server.host.fish_carrier'] }
+        package.loaded['server.host.fish_carrier'] = setmetatable({}, { __index = function()
             error('电鳗行为不应再加载 MgrFishCarrier') end })
         _G.game = { GetService = function(_, name)
             if name == 'Players' then return { GetPlayers = function() return { ctx.inside, ctx.outside } end } end
@@ -80,7 +80,7 @@ describe('TestEelDischargeEntry', function()
     end)
     after_each(function()
         _G.game = saved.game
-        package.loaded['server.world_host.fish_carrier'] = saved.carrier
+        package.loaded['server.host.fish_carrier'] = saved.carrier
         package.loaded['server.packages.ability_system.anchor_logic'] = saved.anchorLogic
         local abilityApi = require('server.ability_api')
         abilityApi.behavior_services = saved.abilityServices
@@ -158,15 +158,15 @@ end)
 describe('TestMainCombatWiring', function()
     -- #128：server/main.lua 必须完成战斗接线，否则运行时各管理器拿不到统一入口。
     it('test_combat_managers_are_wired_to_unified_entry', function()
-        local src = readSource('server/main.lua') .. '\n' .. readSource('server/world_host/server_runtime.lua')
+        local src = readSource('server/main.lua') .. '\n' .. readSource('server/server_runtime.lua')
         for _, needle in ipairs({
-            'opts.fish_ability.Vitals = runtime.life',
+            'opts.ability_api.behavior_services = services',
+            'runtime.life:can_cast(unit)',
             'function RuntimeBehavior.damage_fish',
-            'opts.fish_ability.behavior_services = {',
             'Vitals = runtime.life',
             'local fishHost = WorldRuntime.fish_host',
-            'local FishTree = require("server.world_host.fish_tree")',
-            'Modifier = modifier_service',
+            'local FishTree = require("server.gameplay.fish_tree")',
+            'Modifier = env.modifier_service',
             'GM = PlayerGM',
             'function RuntimeBehavior.receive_landed',
         }) do
@@ -181,8 +181,8 @@ describe('TestMeleeHitEntry', function()
     before_each(function()
         saved = {
             game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'), Quaternion = rawget(_G, 'Quaternion'),
-            carrier = package.loaded['server.world_host.fish_carrier'],
-            gm = package.loaded['server.world_host.player_gm'],
+            carrier = package.loaded['server.host.fish_carrier'],
+            gm = package.loaded['server.gameplay.player_gm'],
             vendorApi = package.loaded['server.packages.ability_system.api'],
             api = package.loaded['server.ability_api'],
             swing = package.loaded['server.swing_registry'],
@@ -218,14 +218,14 @@ describe('TestMeleeHitEntry', function()
                 return true, amount
             end,
         }
-        package.loaded['server.world_host.fish_carrier'] = {
+        package.loaded['server.host.fish_carrier'] = {
             resolve_carrier = function(_, target) return target == ctx.target and ctx.carrier or nil end,
         }
-        package.loaded['server.world_host.player_gm'] = { get_melee_damage = function(_, _, damage) return damage end }
+        package.loaded['server.gameplay.player_gm'] = { get_melee_damage = function(_, _, damage) return damage end }
         ctx.services = { Vitals = ctx.vitals,
-            FishCarrier = package.loaded['server.world_host.fish_carrier'], GM = package.loaded['server.world_host.player_gm'],
+            FishCarrier = package.loaded['server.host.fish_carrier'], GM = package.loaded['server.gameplay.player_gm'],
             Modifier = {} }
-        for _, name in ipairs({ 'server.world_host.fish_carrier', 'server.world_host.player_gm' }) do
+        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.player_gm' }) do
             package.loaded[name] = setmetatable({}, { __index = function()
                 error('近战行为不应再加载上层管理器: ' .. name) end })
         end
@@ -248,8 +248,8 @@ describe('TestMeleeHitEntry', function()
         _G.game = saved.game
         _G.Vector3 = saved.Vector3
         _G.Quaternion = saved.Quaternion
-        package.loaded['server.world_host.fish_carrier'] = saved.carrier
-        package.loaded['server.world_host.player_gm'] = saved.gm
+        package.loaded['server.host.fish_carrier'] = saved.carrier
+        package.loaded['server.gameplay.player_gm'] = saved.gm
         package.loaded['server.ability_api'] = saved.api
         package.loaded['server.swing_registry'] = saved.swing
         package.loaded['server.packages.ability_system.api'] = saved.vendorApi

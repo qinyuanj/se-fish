@@ -66,10 +66,6 @@ describe('TestStatusEffect', function()
         end }
         package.loaded['server.ability_api'] = {
             set_cast_guard = function() end,
-            set_body_scale = function(character, scale) -- 根 AbilityAPI 为点号调用
-                state.bodyScales[#state.bodyScales + 1] = scale
-                return { Ok = true, Scale = scale, derived = {} }
-            end,
         }
         package.loaded['server.packages.ability_system.api'] = {}
         state.mgr = assert(loadfile('server/fish_ability.lua'))()
@@ -93,15 +89,15 @@ describe('TestStatusEffect', function()
         state.runtime = require('tests.support.modifier_runtime').new(state.now)
         state.mgr.Modifier = state.runtime.load_modifier()
         state.mgr.Modifier.Vitals = state.mgr.Vitals
-        state.mgr.Modifier.Ability = state.mgr
-        state.mgr.attr = require('tests.support.attr_runtime').new(state.mgr.player_data,
+        state.attr = require('tests.support.attr_runtime').new(state.mgr.player_data,
             function(p) return state.mgr.Modifier:get_move_multiplier(p) end)
+        state.mgr.Modifier.Ability = state.attr
         local character = state.runtime.unit('character')
         character.Controller = { WalkSpeed = 7 }
         function character:SetScale(v) state.bodyScales[#state.bodyScales + 1] = v.x end
         state.player = { UserId = 13901, Character = character,
             CharacterAdded = signal(), CharacterRemoving = signal() }
-        state.mgr.attr.Vitals = state.mgr.Vitals
+        state.attr.Vitals = state.mgr.Vitals
     end)
 
     after_each(function()
@@ -116,6 +112,7 @@ describe('TestStatusEffect', function()
         ctx.runtime.wait(sec)
         ctx.now = ctx.runtime.now
         ctx.mgr.Modifier:update()
+        ctx.attr:update()
         ctx.mgr:update(sec)
     end
 
@@ -132,8 +129,8 @@ describe('TestStatusEffect', function()
     it('test_apply_growth_applies_scale_health_and_speed', function()
         ctx.potions.item167 = 20
         ctx.potions.item168 = 10
-        ctx.mgr:capture_base_speed(ctx.player)
-        local applied = ctx.mgr:apply_growth(ctx.player)
+        ctx.attr:capture_base_speed(ctx.player)
+        local applied = ctx.attr:apply_growth(ctx.player)
         assert.is_true(applied.Ok)
         assert.same(3, ctx.bodyScales[#ctx.bodyScales])
         assert.same(ctx.player, ctx.refreshedMaxHealth[1])
@@ -152,17 +149,17 @@ describe('TestStatusEffect', function()
 
     -- 基准速捕获：只捕一次（异常速度不覆盖基准），无控制器时回落配置基准 7
     it('test_capture_base_speed_once_with_cfg_fallback', function()
-        ctx.mgr:capture_base_speed(ctx.player)
-        ctx.mgr:refresh_move_speed(ctx.player)
+        ctx.attr:capture_base_speed(ctx.player)
+        ctx.attr:refresh_move_speed(ctx.player)
         assert.same(7, ctx.player.Character.Controller.WalkSpeed)
         ctx.player.Character.Controller.WalkSpeed = 999 -- 已被外部改坏
-        ctx.mgr:capture_base_speed(ctx.player)
-        ctx.mgr:refresh_move_speed(ctx.player)
+        ctx.attr:capture_base_speed(ctx.player)
+        ctx.attr:refresh_move_speed(ctx.player)
         assert.message('基准只捕一次').same(7, ctx.player.Character.Controller.WalkSpeed)
         local bare = { UserId = 13905 }
-        ctx.mgr:capture_base_speed(bare)
-        ctx.mgr:refresh_move_speed(bare)
-        assert.same(GameCfg.Ability.MoveSpeed.Base, ctx.mgr.attr:state(bare).baseSpeed, '无控制器回落配置基准')
+        ctx.attr:capture_base_speed(bare)
+        ctx.attr:refresh_move_speed(bare)
+        assert.same(GameCfg.Ability.MoveSpeed.Base, ctx.attr:state(bare).baseSpeed, '无控制器回落配置基准')
     end)
 
     -- 刷新已过期状态视为全新（层数不继承）
@@ -190,22 +187,22 @@ describe('TestStatusEffect', function()
     -- 鱼侧：霜冻减速 0.7、麻痹 0；鱼移除（remove_fish）后状态清理
     it('test_fish_speed_factor_and_cleanup_on_remove', function()
         local fish = installFish()
-        assert.same(1, ctx.mgr:fish_speed_factor(fish))
+        assert.same(1, ctx.mgr.Modifier:get_move_multiplier(fish))
         ctx.mgr.Modifier:apply_weapon_effect(ctx.player, fish, { Kind = 'frost' })
-        assert.near(0.7, ctx.mgr:fish_speed_factor(fish), 1e-9)
+        assert.near(0.7, ctx.mgr.Modifier:get_move_multiplier(fish), 1e-9)
         ctx.mgr.Modifier:apply_weapon_effect(ctx.player, fish, { Kind = 'paralyze' })
-        assert.same(0, ctx.mgr:fish_speed_factor(fish))
-        assert.is_true(ctx.mgr:fish_paralyzed(fish))
+        assert.same(0, ctx.mgr.Modifier:get_move_multiplier(fish))
+        assert.is_true(ctx.mgr.Modifier:is_controlled(fish))
         advance(0.5) -- 麻痹到期
-        assert.near(0.7, ctx.mgr:fish_speed_factor(fish), 1e-9)
+        assert.near(0.7, ctx.mgr.Modifier:get_move_multiplier(fish), 1e-9)
         ctx.mgr:remove_fish(fish)
-        assert.message('鱼移除后效果清理').same(1, ctx.mgr:fish_speed_factor(fish))
-        assert.is_false(ctx.mgr:fish_paralyzed(fish))
+        assert.message('鱼移除后效果清理').same(1, ctx.mgr.Modifier:get_move_multiplier(fish))
+        assert.is_false(ctx.mgr.Modifier:is_controlled(fish))
     end)
 
     -- 霜冻：移速经唯一口写 0.7 倍；重复命中只刷新不衰减两次；到期恢复
     it('test_frost_slows_once_refreshes_and_restores', function()
-        ctx.mgr:capture_base_speed(ctx.player)
+        ctx.attr:capture_base_speed(ctx.player)
         assert.is_true(ctx.mgr.Modifier:apply_weapon_effect(ctx.player, ctx.player, { Kind = 'frost' }))
         assert.near(7 * 0.7, ctx.player.Character.Controller.WalkSpeed, 1e-9)
         advance(2)
@@ -219,19 +216,19 @@ describe('TestStatusEffect', function()
     -- 审查边界：引擎拒绝速度写入与上限刷新失败必须传播到整体成长结果，不伪装体型成功。
     it('test_growth_propagates_controller_write_failure_and_retries', function()
         local c = ctx.player.Character.Controller
-        ctx.mgr:capture_base_speed(ctx.player)
+        ctx.attr:capture_base_speed(ctx.player)
         c.WalkSpeed = nil
         setmetatable(c, { __newindex = function(_, key) error('拒绝写属性:' .. key) end })
-        local applied = ctx.mgr:apply_growth(ctx.player)
+        local applied = ctx.attr:apply_growth(ctx.player)
         assert.is_false(applied.Ok)
         assert.matches('WalkSpeed', tostring(applied.Error), nil, true)
         setmetatable(c, nil)
         ctx.potions.item167 = 20
-        ctx.mgr:update(0.1) -- 生产心跳重试当前存档属性
+        ctx.attr:update() -- 生产心跳重试当前存档属性
         assert.same(21, c.WalkSpeed)
-        assert.is_true(ctx.mgr:apply_growth(ctx.player).Ok)
+        assert.is_true(ctx.attr:apply_growth(ctx.player).Ok)
         ctx.mgr.Vitals.refresh_max_health = function() return false, '拒绝写MaxHealth' end
-        applied = ctx.mgr:apply_growth(ctx.player)
+        applied = ctx.attr:apply_growth(ctx.player)
         assert.is_false(applied.Ok)
         assert.matches('MaxHealth', tostring(applied.Error), nil, true)
     end)
@@ -240,8 +237,8 @@ describe('TestStatusEffect', function()
     it('test_leave_cancels_failed_speed_retry', function()
         local reject, read = rejectableSpeed(ctx)
         reject(true)
-        ctx.mgr:refresh_move_speed(ctx.player)
-        ctx.mgr:on_player_removing(ctx.player)
+        ctx.attr:refresh_move_speed(ctx.player)
+        ctx.attr:on_player_removing(ctx.player)
         local _, before = read()
         advance(0.1)
         local _, after = read()
@@ -251,40 +248,39 @@ describe('TestStatusEffect', function()
     -- 血量上限按变大药水数（委托 AttrGrowth/BodyScale）；body_plan 改走注入的 PlayerData
     it('test_max_health_and_body_plan_read_injected_player_data', function()
         ctx.potions.item168 = 10
-        assert.same(900, ctx.mgr:max_health(ctx.player))
-        local plan = ctx.mgr:body_plan(ctx.player)
+        assert.same(900, ctx.attr:max_health(ctx.player))
+        local plan = ctx.attr:body_plan(ctx.player)
         assert.same(3, plan.Scale)
         assert.same(900, plan.Health)
         -- #132 死代码回归：引擎玩家没有 .Data 字段也不报错、按 0 个处理
         ctx.mgr.player_data = nil
-        ctx.mgr.attr.player_data = nil
-        assert.same(1, ctx.mgr:body_plan(ctx.player).Scale)
-        assert.same(300, ctx.mgr:max_health(ctx.player))
+        ctx.attr.player_data = nil
+        assert.same(1, ctx.attr:body_plan(ctx.player).Scale)
+        assert.same(300, ctx.attr:max_health(ctx.player))
     end)
 
     -- 麻痹：无法行动闸 + 移速 0；0.5 秒到期恢复；不叠加
     it('test_paralyze_blocks_acts_and_zeroes_speed_briefly', function()
-        ctx.mgr:capture_base_speed(ctx.player)
+        ctx.attr:capture_base_speed(ctx.player)
         ctx.mgr.Modifier:apply_weapon_effect(ctx.player, ctx.player, { Kind = 'paralyze' })
-        assert.is_true(ctx.mgr:is_paralyzed(ctx.player))
+        assert.is_true(ctx.mgr.Modifier:is_controlled(ctx.player))
         assert.same(0, ctx.player.Character.Controller.WalkSpeed)
         advance(0.3)
         ctx.mgr.Modifier:apply_weapon_effect(ctx.player, ctx.player, { Kind = 'paralyze' })
         assert.message('麻痹只刷新').same(0.5, ctx.mgr.Modifier:get_remaining(ctx.player, 'paralyze'))
         advance(0.5)
-        assert.is_false(ctx.mgr:is_paralyzed(ctx.player))
+        assert.is_false(ctx.mgr.Modifier:is_controlled(ctx.player))
         assert.near(7, ctx.player.Character.Controller.WalkSpeed, 1e-9)
     end)
 
     -- 玩家离场：效果与基准速清理
     it('test_player_removal_clears_effects_and_base_speed', function()
-        ctx.mgr:capture_base_speed(ctx.player)
+        ctx.attr:capture_base_speed(ctx.player)
         ctx.mgr.Modifier:apply_weapon_effect(ctx.player, ctx.player, { Kind = 'poison' })
-        ctx.mgr:on_player_removing(ctx.player)
-        ctx.mgr.attr:on_player_removing(ctx.player)
+        ctx.attr:on_player_removing(ctx.player)
         ctx.mgr.Modifier:on_player_removing(ctx.player)
         assert.same(0, ctx.mgr.Modifier:get_remaining(ctx.player, 'poison'))
-        assert.is_nil(ctx.mgr.attr.States[13901])
+        assert.is_nil(ctx.attr.States[13901])
         advance(2)
         assert.message('离场后不再跳').same(0, #ctx.hits)
     end)
@@ -323,17 +319,17 @@ describe('TestStatusEffect', function()
     -- 移速唯一口：成长 × 虚弱 × 霜冻在同一处连乘（20 个加速 + 虚弱 + 霜冻 = 7×3×0.5×0.7）
     it('test_refresh_move_speed_is_the_single_write_point', function()
         ctx.potions.item167 = 20
-        ctx.mgr:capture_base_speed(ctx.player)
-        ctx.mgr:refresh_move_speed(ctx.player)
+        ctx.attr:capture_base_speed(ctx.player)
+        ctx.attr:refresh_move_speed(ctx.player)
         assert.near(21, ctx.player.Character.Controller.WalkSpeed, 1e-9)
         ctx.mgr.Modifier:apply(nil, ctx.player, 'weak')
-        ctx.mgr:refresh_move_speed(ctx.player)
+        ctx.attr:refresh_move_speed(ctx.player)
         assert.near(10.5, ctx.player.Character.Controller.WalkSpeed, 1e-9)
         ctx.mgr.Modifier:apply_weapon_effect(ctx.player, ctx.player, { Kind = 'frost' })
         assert.near(21 * 0.5 * 0.7, ctx.player.Character.Controller.WalkSpeed, 1e-9)
         -- 虚弱消退（Survival 委托同一路径）：霜冻仍在，只去掉 0.5
         ctx.mgr.Modifier:clear(ctx.player, 'weak')
-        ctx.mgr:refresh_move_speed(ctx.player)
+        ctx.attr:refresh_move_speed(ctx.player)
         assert.near(21 * 0.7, ctx.player.Character.Controller.WalkSpeed, 1e-9)
         advance(3)
         assert.message('全部失效后回到成长后速度').near(21, ctx.player.Character.Controller.WalkSpeed, 1e-9)
@@ -360,7 +356,7 @@ describe('TestStatusEffect', function()
         assert.same({ ctx.player }, seen)
         host:remove(ctx.player)
         host:shutdown()
-        ctx.mgr:on_player_removing(ctx.player)
+        ctx.attr:on_player_removing(ctx.player)
         ctx.mgr.Modifier:on_player_removing(ctx.player)
         advance(1)
         assert.message('来源离场后取消效果，不再生成无来源DOT').same(1, calls)
@@ -370,8 +366,8 @@ describe('TestStatusEffect', function()
     it('test_straight_escape_uses_real_status_expiration', function()
         local oldVector = _G.Vector3
         _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
-        local unit = assert(loadfile('server/world_host/fish_tree.lua'))()
-        unit.Ability = ctx.mgr
+        local unit = assert(loadfile('server/gameplay/fish_tree.lua'))()
+        unit.Modifier = ctx.mgr.Modifier
         local fish, carrier = installFish()
         fish.fish_id, fish.straight_escape, fish.heading = 'alligatorGar', true, { x = 1, z = 0 }
         carrier.body.Position = { x = 9999, y = 500, z = 9999 }
@@ -401,13 +397,13 @@ describe('TestStatusEffect', function()
     it('test_status_expiry_write_failure_retries_current_growth_and_other_effects', function()
         local reject, read = rejectableSpeed(ctx)
         ctx.potions.item167 = 20
-        ctx.mgr:refresh_move_speed(ctx.player)
+        ctx.attr:refresh_move_speed(ctx.player)
         ctx.mgr.Modifier:apply_weapon_effect(ctx.player, ctx.player, { Kind = 'frost' })
         ctx.mgr.Modifier:apply_weapon_effect(ctx.player, ctx.player, { Kind = 'paralyze' })
         reject(true)
         advance(0.5) -- 麻痹到期，控制器拒写，仍为0
         assert.same(0, read())
-        assert.is_false(ctx.mgr:is_paralyzed(ctx.player))
+        assert.is_false(ctx.mgr.Modifier:is_controlled(ctx.player))
         ctx.potions.item167 = 10 -- 重试读取当前存档，而非失败时的21
         reject(false)
         advance(0.1)
@@ -424,17 +420,17 @@ describe('TestStatusEffect', function()
         local reject, read = rejectableSpeed(ctx)
         local Host = require('tests.support.life_host')
         local host = Host.start({ now = ctx.now, speed_writer = function(player)
-          ctx.mgr:refresh_move_speed(player)
+          ctx.attr:refresh_move_speed(player)
         end })
         host:add(ctx.player)
         local tree = host:tree(ctx.player)
         ctx.potions.item167 = 20
-        ctx.mgr:refresh_move_speed(ctx.player)
+        ctx.attr:refresh_move_speed(ctx.player)
         tree:apply_modifier('weak', { duration = 1 })
         assert.is_true(tree:get_modifier_remaining('weak') > 0, '虚弱没有挂上')
         host:advance(1)
         assert.same(0, tree:get_modifier_remaining('weak'), '到期后虚弱标记还在')
-        ctx.mgr:update(0.1)
+        ctx.attr:update()
         assert.same(21, read())
         host:shutdown()
     end)

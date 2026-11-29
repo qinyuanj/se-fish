@@ -1,5 +1,5 @@
 local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.world_host.server_runtime")
+local ServerRuntime = require("server.server_runtime")
 local SpokeClock = require("common.spoke_clock")
 local PlayerData = require("server.data.player_data")
 

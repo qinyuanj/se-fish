@@ -153,11 +153,17 @@ local function discover_server_hosts()
       name = "fish_ability"
     end
     if name then
-      hosts[#hosts + 1] = name
+      hosts[#hosts + 1] = { path = "server/" .. name .. ".lua", mod = "server%." .. name, label = "server." .. name }
     end
   end
-  table.sort(hosts)
-  assert.is_true(#hosts > 0, "server/ 下未扫描到任何 Spoke 宿主模块")
+  for _, file in ipairs(fs.list_dir("server/host")) do
+    local name = file:match("^(.+_host)%.lua$")
+    if name then
+      hosts[#hosts + 1] = { path = "server/host/" .. name .. ".lua", mod = "server%.host%." .. name, label = "server.host." .. name }
+    end
+  end
+  table.sort(hosts, function(a, b) return a.path < b.path end)
+  assert.is_true(#hosts >= 4, "server/ 与 server/host/ 下未扫描到完整的 Spoke 宿主模块")
   return hosts
 end
 
@@ -183,18 +189,17 @@ describe("宿主组合", function()
       "server/main.lua 找不到 ServerRuntime.new(...) 组合根调用")
 
     local problems = {}
-    for _, name in ipairs(discover_server_hosts()) do
-      local host_path = "server/" .. name .. ".lua"
-      local host_code = Arch.code_only(assert(fs.slurp(host_path), "读不到宿主模块 " .. host_path))
+    for _, host in ipairs(discover_server_hosts()) do
+      local host_code = Arch.code_only(assert(fs.slurp(host.path), "读不到宿主模块 " .. host.path))
       if not host_code:find("SpokeHost%s*=%s*true%f[^%w_]") then
-        problems[#problems + 1] = host_path .. " 缺少 SpokeHost = true 标记"
+        problems[#problems + 1] = host.path .. " 缺少 SpokeHost = true 标记"
       end
 
-      local var_name = find_required_local(src, main_code, "server%." .. name)
+      local var_name = find_required_local(src, main_code, host.mod)
       if not var_name then
-        problems[#problems + 1] = name .. " 未在 server/main.lua 组合根加载"
+        problems[#problems + 1] = host.label .. " 未在 server/main.lua 组合根加载"
       elseif not runtime_args:find("[%w_]+%s*=%s*" .. var_name .. "%f[^%w_]") then
-        problems[#problems + 1] = name .. "（变量 " .. var_name .. "）未注入 ServerRuntime.new(...)"
+        problems[#problems + 1] = host.label .. "（变量 " .. var_name .. "）未注入 ServerRuntime.new(...)"
       end
     end
     table.sort(problems)

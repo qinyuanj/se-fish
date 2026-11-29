@@ -18,7 +18,7 @@ describe('TestEelAbilityFailure', function()
     local ctx
     before_each(function()
         saved = { game = rawget(_G, 'game'), api = package.loaded['server.ability_api'], vendor = package.loaded['server.packages.ability_system.api'] }
-        ctx = { jobs = {}, destroyed = 0 }
+        ctx = { destroyed = 0 }
         ctx.manager = { Destroy = function()
             if ctx.failDestroy then error('destroy-failed') end
             ctx.destroyed = ctx.destroyed + 1
@@ -26,10 +26,7 @@ describe('TestEelAbilityFailure', function()
         ctx.world = { CreateAsset = function() return { ctx.manager } end }
         _G.game = { GetService = function(_, name)
             if name == 'World' then return ctx.world end
-            if name == 'Task' then return {
-                Spawn = function(_, fn) ctx.jobs[#ctx.jobs + 1] = fn end,
-                Wait = function(_, seconds) return coroutine.yield(seconds) end,
-            } end
+            return {}
         end }
         ctx.api = {}
         ctx.vendor = { AddAbility = function() error('add-failed') end }
@@ -47,9 +44,10 @@ describe('TestEelAbilityFailure', function()
     -- AddAbility 直接抛错：半初始化的 manager 必须被销毁，鱼身上不留技能记录。
     it('test_add_failure_cleans_partial_manager', function()
         ctx.mgr:equip_fish(ctx.fish)
-        assert.is_true(pcall(ctx.jobs[1]))
+        ctx.mgr:update(0.1)
         assert.is_nil(ctx.fish.ability_record)
         assert.same(1, ctx.destroyed)
+        assert.is_nil(next(ctx.mgr.pending_fish_equip))
     end)
 
     -- 锚点挂接失败：先清锚点再清 manager，顺序是「后建的先销毁」。
@@ -64,10 +62,11 @@ describe('TestEelAbilityFailure', function()
         ctx.manager.Destroy = function() cleaned[#cleaned + 1] = 'manager' end
         ctx.mgr:equip_fish(ctx.fish)
         ctx.world.CreateAsset = function() return { anchor } end
-        assert.is_true(pcall(ctx.jobs[1]))
+        ctx.mgr:update(0.1)
         assert.is_nil(ctx.fish.ability_record)
         assert.same({ 'anchor', 'manager' }, cleaned)
         assert.is_nil(next(ctx.mgr.pending_fish_cleanup))
+        assert.is_nil(next(ctx.mgr.pending_fish_equip))
     end)
 
     -- 锚点资源建不出来：manager 销毁干净，不留待重试队列。
@@ -75,22 +74,24 @@ describe('TestEelAbilityFailure', function()
         ctx.vendor.AddAbility = function() return { SetAttribute = function() end } end
         ctx.mgr:equip_fish(ctx.fish)
         ctx.world.CreateAsset = function() error('anchor-create-failed') end
-        assert.is_true(pcall(ctx.jobs[1]))
+        ctx.mgr:update(0.1)
         assert.is_nil(ctx.fish.ability_record)
         assert.same(1, ctx.destroyed)
         assert.is_nil(next(ctx.mgr.pending_fish_cleanup))
+        assert.is_nil(next(ctx.mgr.pending_fish_equip))
     end)
 
     -- SetAttribute 抛错（技能对象已建出来）：同样要回收 manager。
     it('test_attribute_failure_cleans_partial_manager', function()
         ctx.vendor.AddAbility = function() return { SetAttribute = function() error('attribute-failed') end } end
         ctx.mgr:equip_fish(ctx.fish)
-        assert.is_true(pcall(ctx.jobs[1]))
+        ctx.mgr:update(0.1)
         assert.is_nil(ctx.fish.ability_record)
         assert.same(1, ctx.destroyed)
+        assert.is_nil(next(ctx.mgr.pending_fish_equip))
     end)
 
-    -- 等待间隙被取消：恢复协程后不得继续装配，也不能多销毁一次。
+    -- 等待间隙被取消：后续步进不得继续装配，也不能多销毁一次。
     it('test_cancel_during_wait_does_not_resume_equipping', function()
         local attempts = 0
         ctx.vendor.AddAbility = function()
@@ -98,19 +99,35 @@ describe('TestEelAbilityFailure', function()
             return nil, 'manager-not-ready'
         end
         ctx.mgr:equip_fish(ctx.fish)
-        local job = coroutine.create(ctx.jobs[1])
-        local ok, delay = coroutine.resume(job)
-        assert.is_true(ok)
-        assert.same(0.1, delay)
-        assert.same('suspended', coroutine.status(job))
+        ctx.mgr:update(0.05)
+        assert.same(1, attempts)
+        -- 冷却期内再步进不重复尝试
+        ctx.mgr:update(0.05)
         assert.same(1, attempts)
         ctx.mgr:remove_fish(ctx.fish)
         assert.is_nil(ctx.fish.ability_record)
         assert.same(1, ctx.destroyed)
-        assert.is_true(coroutine.resume(job))
-        assert.same('dead', coroutine.status(job))
+        assert.is_nil(next(ctx.mgr.pending_fish_equip))
+        ctx.mgr:update(0.2)
         assert.same(1, attempts)
         assert.same(1, ctx.destroyed)
+    end)
+
+    -- 重试超次必须回收半初始化 manager 并退出待装配队列。
+    it('test_retry_timeout_cleans_partial_manager', function()
+        local attempts = 0
+        ctx.vendor.AddAbility = function()
+            attempts = attempts + 1
+            return nil, 'manager-not-ready'
+        end
+        ctx.mgr:equip_fish(ctx.fish)
+        for _ = 1, 50 do
+            ctx.mgr:update(0.1)
+        end
+        assert.same(50, attempts)
+        assert.is_nil(ctx.fish.ability_record)
+        assert.same(1, ctx.destroyed)
+        assert.is_nil(next(ctx.mgr.pending_fish_equip))
     end)
 
     -- 销毁失败必须留在重试入口，update 再试一次才清干净。
@@ -119,11 +136,12 @@ describe('TestEelAbilityFailure', function()
         ctx.failDestroy = true
         ctx.mgr:remove_fish(ctx.fish)
         assert.is_not_nil(ctx.fish.ability_record)
+        assert.is_nil(next(ctx.mgr.pending_fish_equip))
         ctx.failDestroy = false
-        ctx.mgr:update()
+        ctx.mgr:update(0.1)
         assert.is_nil(ctx.fish.ability_record)
         assert.same(1, ctx.destroyed)
-        ctx.jobs[1]()
+        ctx.mgr:update(0.1)
         assert.same(1, ctx.destroyed)
     end)
 end)

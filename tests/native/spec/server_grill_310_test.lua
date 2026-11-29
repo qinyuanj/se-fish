@@ -1,6 +1,6 @@
 
 local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.world_host.server_runtime")
+local ServerRuntime = require("server.server_runtime")
 local LotteryEligibility = require("common.lottery_eligibility")
 
 local FISH = "carp"
@@ -153,7 +153,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
       end,
     }
     ctx.player_data = assert(loadfile("server/data/player_data.lua"))()
-    ctx.save = assert(loadfile("server/save_host.lua"))()
+    ctx.save = assert(loadfile("server/host/save_host.lua"))()
     ctx.runtime = ServerRuntime.new({
       initial_now = 1000,
       remote = _G.REUtil,

@@ -1,6 +1,6 @@
 
 local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.world_host.server_runtime")
+local ServerRuntime = require("server.server_runtime")
 local SwingRegistry = require("server.swing_registry")
 
 local function signal()

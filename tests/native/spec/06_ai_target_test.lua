@@ -67,18 +67,18 @@ describe('第 6 节 官方 AI 目标选择接线（哥斯拉贯通）', function
     end
 
     local function officialFocus(fish)
-        return require('server.world_host.fish_ai_target'):focus(fish)
+        return require('server.gameplay.fish_ai_target'):focus(fish)
     end
 
     before_each(function()
         env = Islet.new(7)
-        for _, name in ipairs({ 'server.world_host.fish_ai_target', 'server.packages.official_ai_feature.api',
+        for _, name in ipairs({ 'server.gameplay.fish_ai_target', 'server.packages.official_ai_feature.api',
             'server.packages.official_ai_feature.official_ai_feature',
             'server.packages.official_ai_feature.behavior_runtime',
             'server.packages.official_ai_feature.ability_bridge' }) do
             package.loaded[name] = nil
         end
-        env.mgr.AiTarget = require('server.world_host.fish_ai_target')
+        env.mgr.AiTarget = require('server.gameplay.fish_ai_target')
         local p = Islet.shore_dry_point(7)
         env.player.Character.Position = vec(p.x, p.y, p.z)
         env.player.Character.Controller.Health = 100000
@@ -98,7 +98,7 @@ describe('第 6 节 官方 AI 目标选择接线（哥斯拉贯通）', function
 
         env:advance(0.2)
         assert.same(env.player.Character, officialFocus(fish), '官方 AI 管理器没有持有伤害优先目标')
-        local adapter = require('server.world_host.fish_ai_target')
+        local adapter = require('server.gameplay.fish_ai_target')
         local state = adapter:state(fish)
         assert.same(GameCfg.Ability.AiTarget.PriorityMode, state.priorityMode,
             '伤害优先模式没有登记到官方 AI 管理器')
@@ -177,8 +177,8 @@ describe('第 6 节 官方 AI 目标选择接线（哥斯拉贯通）', function
         local oldApi, oldPreload = package.loaded[apiName], package.preload[apiName]
         package.loaded[apiName] = nil
         package.preload[apiName] = function() error('official-api-load-failed') end
-        package.loaded['server.world_host.fish_ai_target'] = nil
-        env.mgr.AiTarget = require('server.world_host.fish_ai_target')
+        package.loaded['server.gameplay.fish_ai_target'] = nil
+        env.mgr.AiTarget = require('server.gameplay.fish_ai_target')
         local rawPrint = _G.print
         local logs = {}
         _G.print = function(...) logs[#logs + 1] = tostring((...)) end
@@ -222,7 +222,7 @@ describe('第 6 节 官方 AI 目标选择接线（哥斯拉贯通）', function
 
     it('官方状态读取失败时记录模块、操作、对象与原始错误', function()
         local fish = dropBoss()
-        local adapter = require('server.world_host.fish_ai_target')
+        local adapter = require('server.gameplay.fish_ai_target')
         local runtime = require('server.packages.official_ai_feature.behavior_runtime')
         local original = runtime.getState
         runtime.getState = function() error('official-state-read-failed') end
@@ -296,7 +296,7 @@ describe('第 6 节 官方 AI 目标选择接线（哥斯拉贯通）', function
         local fish = dropBoss()
         place(fish, env.player, 2)
         env:advance(1)
-        local adapter = require('server.world_host.fish_ai_target')
+        local adapter = require('server.gameplay.fish_ai_target')
         local state = adapter:state(fish)
         assert.is_nil(state and state.modeName, '官方 AI 启动了移动模式，与自研轨迹双写权威')
         assert.is_not_true(fish.carrier.ai_owns_movement, '受击体的移动所有权被官方 AI 接管')
@@ -307,12 +307,11 @@ describe('第 6 节 官方 AI 目标选择接线（哥斯拉贯通）', function
     end)
 end)
 -- #260 接线验收：属性与效果投影。目标选择用到的有效伤害来自同一条投影链——
--- 自研 AttrModel / AttrGrowth 只产分量，官方 attr_rule 持有运行期属性；效果由 modifier_system 持有。
+-- 自研 AttrModel 只产分量，官方 attr_rule 持有运行期属性；效果由 modifier_system 持有。
 describe('接线验收：属性与效果投影一致', function()
-    it('AttrModel / AttrGrowth 的分量与官方 attr_rule 投影值一致', function()
+    it('AttrModel 的分量与官方 attr_rule 投影值一致', function()
         local AttrRuntime = require('tests.support.attr_runtime')
         local Model = require('common.attr_model')
-        local Growth = require('common.attr_growth')
         local GameCfg = require('common.game_cfg')
         local data = { body = 2, speed = 3 }
         function data:potion_count(id)
@@ -325,7 +324,8 @@ describe('接线验收：属性与效果投影一致', function()
         local expected = Model.plan({ bodyPotions = 2, speedPotions = 3, baseSpeed = 7, moveMultiplier = 0.5 })
         assert.same(expected.attributes.PlayerWalkSpeed, plan.attributes.PlayerWalkSpeed,
             'MgrAttr:Plan 与 AttrModel:Plan 分量不一致')
-        assert.near(1.3, Growth.speed_factor(3), 1e-9, 'AttrGrowth 与药水成长公式不一致')
+        local growth_only = Model.plan({ speedPotions = 3 }).attributes.PlayerWalkSpeed
+        assert.near(1.3, 1 + growth_only.Ratio, 1e-9, 'AttrModel 与药水成长公式不一致')
 
         assert.is_true(mgr:apply_growth(player).Ok)
         local speed = mgr.AttrAPI.Funcs.GetAttr(player.Character, 'PlayerWalkSpeed')
@@ -353,17 +353,17 @@ describe('第 6 节 6-30：离开战斗范围的玩家退出飞行鱼目标', fu
     local env
 
     local function vec(x, y, z) return env.vec(x, y, z) end
-    local function focus(fish) return require('server.world_host.fish_ai_target'):focus(fish) end
+    local function focus(fish) return require('server.gameplay.fish_ai_target'):focus(fish) end
 
     before_each(function()
         env = Islet.new(6)
-        for _, name in ipairs({ 'server.world_host.fish_ai_target', 'server.packages.official_ai_feature.api',
+        for _, name in ipairs({ 'server.gameplay.fish_ai_target', 'server.packages.official_ai_feature.api',
             'server.packages.official_ai_feature.official_ai_feature',
             'server.packages.official_ai_feature.behavior_runtime',
             'server.packages.official_ai_feature.ability_bridge' }) do
             package.loaded[name] = nil
         end
-        env.mgr.AiTarget = require('server.world_host.fish_ai_target')
+        env.mgr.AiTarget = require('server.gameplay.fish_ai_target')
         local p = Islet.shore_dry_point(6)
         env.player.Character.Position = vec(p.x, p.y, p.z)
     end)
@@ -487,7 +487,7 @@ describe('接线验收：霜之新星命中经武器入口挂霜冻（6-26）', 
             end, magazine_size = function(_, base) return base end }
         local SpokeClock = require('common.spoke_clock')
         local spoke = require('common.packages.spoke.api')
-        local PlayerWeapon = require('server.world_host.player_weapon')
+        local PlayerWeapon = require('server.gameplay.player_weapon')
         env.clock = SpokeClock.new(env.now)
         local heldState = spoke.State.new('AiTarget626.held', { kind = 'weapon', id = 'item163' })
         local selectedState = spoke.State.new('AiTarget626.selected', nil)

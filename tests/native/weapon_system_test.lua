@@ -147,9 +147,9 @@ describe('TestMainWeaponWiring', function()
     it('test_main_registers_and_wires_mgr_weapon', function()
         local src = readSource('server/main.lua')
         assert.matches('bind_weapon_action = function(dispatch)', src, nil, true)
-        assert.matches('function RuntimeBehavior.damage_fish', readSource('server/world_host/server_runtime.lua'), nil, true)
+        assert.matches('function RuntimeBehavior.damage_fish', readSource('server/server_runtime.lua'), nil, true)
         assert.matches('bind_party_action = function(dispatch)', src, nil, true)
-        assert.matches('PkDamageFilter.make', readSource('server/world_host/server_runtime.lua'), nil, true)
+        assert.matches('PkDamageFilter.make', readSource('server/server_runtime.lua'), nil, true)
         assert.matches('register_cast_guard = registerCastGuard', src, nil, true)
     end)
 end)
@@ -158,9 +158,9 @@ describe('TestMgrFishUnitBlastFish', function()
     local ctx
     local saved
     before_each(function()
-        saved = { game = rawget(_G, 'game'), carrier = package.loaded['server.world_host.fish_carrier'] }
+        saved = { game = rawget(_G, 'game'), carrier = package.loaded['server.host.fish_carrier'] }
         ctx = { now = 3000, despawned = {}, spawnOpts = {} }
-        package.loaded['server.world_host.fish_carrier'] = {
+        package.loaded['server.host.fish_carrier'] = {
             spawn = function(_, opts)
                 ctx.spawnOpts[#ctx.spawnOpts + 1] = opts
                 return { body = { Position = opts.Position }, receiver = { Controller = {} } }, nil
@@ -174,7 +174,7 @@ describe('TestMgrFishUnitBlastFish', function()
             return nil
         end }
         local Spoke = require('common.packages.spoke.api')
-        ctx.mgr = assert(loadfile('server/world_host/fish_tree.lua'))()
+        ctx.mgr = assert(loadfile('server/gameplay/fish_tree.lua'))()
         ctx.mgr.clock = {
             now = function() return ctx.now end,
             on_frame = Spoke.Trigger.new('TestWeaponFishFrame'),
@@ -183,7 +183,7 @@ describe('TestMgrFishUnitBlastFish', function()
     end)
     after_each(function()
         _G.game = saved.game
-        package.loaded['server.world_host.fish_carrier'] = saved.carrier
+        package.loaded['server.host.fish_carrier'] = saved.carrier
     end)
 
     it('test_spawn_wild_fish_with_ttl_and_owner', function()

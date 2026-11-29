@@ -87,10 +87,14 @@ end
 SlotBehavior.slot_at_position = ViewUtil.slot_at_position
 
 --- 默认 ItemBarAction 上行。
+---@param ctx table
 ---@param action string
 ---@param value any
-local function emit_action(action, value)
-  ViewUtil.fire_re("ItemBarAction", { action = action, value = value }, "[MainHudItemBarView]")
+local function emit_action(ctx, action, value)
+  local services = type(ctx) == "table" and ctx.services or nil
+  if type(services) == "table" and type(services.send_item_bar) == "function" then
+    services.send_item_bar({ action = action, value = value })
+  end
 end
 
 --- 把落点解析器交给外部（跨容器拖拽）；卸载时以 nil 收回（实现见 ViewUtil.register_drop_resolver）。
@@ -450,7 +454,7 @@ local function new_view(s, ctx, options, resolution, clock_now)
   ViewUtil.merge_methods(view, SlotBehavior)
   ViewUtil.merge_methods(view, MainHudItemBarAim.Behavior)
   view.send_action = options.send_action or function(action, value)
-    emit_action(action, value)
+    emit_action(ctx, action, value)
   end
   view.send_throw = options.on_throw or function(slot, target)
     view:emit_throw(slot, target)

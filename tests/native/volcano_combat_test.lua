@@ -97,7 +97,8 @@ describe('TestVolcanoCombat', function()
         local controlled = true
         env.mgr.ai = { pause = function() end, custom = function() return true end, Sync = function() return true end,
             remove = function() end, stop = function() end }
-        env.mgr.Ability = { fish_paralyzed = function() return controlled end, remove_fish = function() end }
+        env.mgr.Ability = { remove_fish = function() end }
+        env.mgr.Modifier = { is_controlled = function() return controlled end }
         env.now = 15.2
         env.mgr:update()
         assert.same('clear', env.notices[#env.notices].kind)

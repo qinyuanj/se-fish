@@ -18,7 +18,7 @@ describe('TestAiMigration', function()
             if name == 'server.packages.official_ai_feature.behavior_runtime' then return env.runtime.behavior end
             return require(name)
         end }, { __index = _G })
-        env.mgr = assert(loadfile('server/world_host/fish_ai.lua', 't', e))()
+        env.mgr = assert(loadfile('server/host/fish_ai.lua', 't', e))()
         env.unit = env.runtime.newUnit(5301)
         env.fish = { Id = 1, carrier = { receiver = env.unit, body = env.runtime.newUnit(5302) } }
     end)
@@ -110,7 +110,7 @@ describe('TestAiMigration', function()
         local v = env.runtime.vector
         env.mgr:move_direction(env.fish, v(1, 0, 0), 3)
         env.unit.Position = v(0 / 0, 0, 0)
-        local carrier_host = require('server.world_host.fish_carrier')
+        local carrier_host = require('server.host.fish_carrier')
         assert.is_false(carrier_host:sync_ai_position(env.fish.carrier))
         assert.is_false(env.fish.carrier.ai_owns_movement)
         assert.are.equal(0, env.fish.carrier.body.Position.x)

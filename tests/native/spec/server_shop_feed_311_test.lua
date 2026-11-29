@@ -1,7 +1,7 @@
 
 local GameCfg = require("common.game_cfg")
 local ZoneMarkers = require("common.zone_markers")
-local ServerRuntime = require("server.world_host.server_runtime")
+local ServerRuntime = require("server.server_runtime")
 
 local function signal()
   local handlers = {}
@@ -133,7 +133,7 @@ describe("服务端商店与钓鱼佬原子事务（#311）", function()
       end,
     }
     ctx.player_data = assert(loadfile("server/data/player_data.lua"))()
-    ctx.save = assert(loadfile("server/save_host.lua"))()
+    ctx.save = assert(loadfile("server/host/save_host.lua"))()
     ctx.runtime = ServerRuntime.new({
       initial_now = 1000,
       remote = _G.REUtil,

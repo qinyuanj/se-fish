@@ -47,10 +47,10 @@ Lua 命令使用 **Lua 5.4**，命令名统一 `lua`，执行前用 `lua -v` 核
 - **QA save slot / QA 存档槽**：试玩验收必须使用。会话开始在试玩前执行 `lua tools/cli.lua qa-slot new`，再执行 `lua tools/cli.lua deploy`；会话内槽位固定，同槽重进不要重新 `new`。
   _Avoid_: 验收存档槽、acceptance-slot、沙盒存档、sandbox save、test save
 - `lua tools/cli.lua qa-slot off` 只切回正式存档配置，不删除任何存档。
-- **Save key / 存档 key**：拼接以 `server/save_host.lua` 为实现真源。
+- **Save key / 存档 key**：拼接以 `server/host/save_host.lua` 为实现真源。
   _Avoid_: 存档 ID、档位号、save id
 
-**架构图（dsh-uml-viewer）。** 看图与图上操作用 DSH 的 dsh-uml-viewer 插件面板；根目录 `policy.edn` 是架构图的机器真源，生成图在 `docs/uml/se-fish.edn`（不要手编）。六层职责与依赖方向见 [架构分层与依赖门禁](../architecture.md)，层归属唯一声明在 `tools/arch_policy.lua`。修改三端代码或 `policy.edn` 后用插件工具 `uml_ir` 重新生成图；面板请求的处理顺序与 `validResult` 校验以插件注入规则为准。
+**架构图（dsh-uml-viewer）。** 看图与图上操作用 DSH 的 dsh-uml-viewer 插件面板；根目录 `policy.edn` 是架构图的机器真源，生成图在 `docs/uml/se-fish.edn`（不要手编）。七层职责与依赖方向见 [架构分层与依赖门禁](../architecture.md)，层归属唯一声明在 `tools/arch_policy.lua`。修改三端代码或 `policy.edn` 后用插件工具 `uml_ir` 重新生成图；面板请求的处理顺序与 `validResult` 校验以插件注入规则为准。
 
 - `target/` 放覆盖率与 mutation worker，属于忽略的临时产物；`.metrics/` 保留质量快照并纳入版本管理。viewer 从 `.metrics/crap.edn`、`.metrics/mutate/*.edn` 加载指标，缺少任一指标的类卡片为红色。无函数定义的配置或转发模块不生成 mutation 快照；当前工具不测试模块顶层语句。
 - **Windows 原生**：full／fast、coverage 与 CRAP 的标准环境是 Windows。PR 与 `main` 的 full 由 GitHub Actions `windows-latest` 执行；coverage 与 CRAP 的实机数据仍来自本机仓库检出。**macOS 未实机验证，没有实机数据**。
@@ -87,7 +87,7 @@ lua tools/cli.lua worktree-init
 - **判定式 1（纯文档）**：改了什么——只改 `docs/**/*.md` 或根 `AGENTS.md` / `GLOSSARY.md` / `CODING_STANDARDS.md`。必须跑——`test guards`。可以跳过——fast、slow、spec。跳过的已知代价——链接、锚点、归属与验收矩阵仍由 guards 覆盖，但代码行为零验证。谁补证——PR 作者贴 CI `full` check 的 guards 结果并确认 diff 无代码，reviewer 复核；CI 对纯文档 PR 走同一快速路径。
 - **判定式 2（只改测试）**：改了什么——只在 `tests/`。必须跑——该文件所属车道（slow 不在 `lua tools/cli.lua test` 的车道表里，用 `busted tests/native/slow` 单跑）；改 `tests/support/` 时，把消费该夹具的车道一起跑。可以跳过——其余车道。跳过的已知代价——若夹具还有别的消费方而没跑那条车道，失败只会在 CI 暴露。谁补证——作者列出夹具消费方与所跑车道；CI `full` 兜底。
 - **判定式 3（三端代码，车道归属清晰，用于本地迭代）**：改了什么——`client/`、`common/`、`server/` 中的文件，且改动文件都出现在 fast 用例的覆盖集里（用一次 `busted --coverage` 或 #395 的覆盖清单判定），没有触及判定式 4 的路径。必须跑——`test fast`（guards 已含在 fast 内）。可以跳过——spec、slow。跳过的已知代价——spec 的跨端契约与 slow 的 `tools/` transport 不验；按 #395 的对拍，fast+guards 只覆盖 57.1% 的受影响用例（漏 42.9%，主要是 spec）。谁补证——本地迭代由作者记录；开 PR 前按后面的门槛补 full，或由 reviewer 写明接受该风险。
-- **判定式 4（跨车道依赖）**：改了什么——触及 `common/` 共享件、`server/world_host/`、`tools/`、`policy.edn`、`.busted`、`tests/support/`，或同时改两端以上。必须跑——`test full`。可以跳过——无。跳过的已知代价——无。谁补证——CI `full`。
+- **判定式 4（跨车道依赖）**：改了什么——触及 `common/` 共享件、`server/gameplay/`、`server/host/`、`server/server_runtime.lua`、`tools/`、`policy.edn`、`.busted`、`tests/support/`，或同时改两端以上。必须跑——`test full`。可以跳过——无。跳过的已知代价——无。谁补证——CI `full`。
 - **判定式 5（判不清）**：改了什么——闭包与覆盖结论冲突、选择集为空或比 full 还慢、新目录尚未登记。必须跑——`test full`。可以跳过——无。跳过的已知代价——无。谁补证——CI `full`。
 
 **为什么不是一张车道表。** 实测 192 个测试文件、1653 个用例：fast 1090 / guards 114 / slow 28 / spec 421；逐文件串行墙钟 fast 20.9 s、guards 7.6 s、slow 3.4 s、spec 15.9 s，8 路并行 full 13.56 s、fast 6.38 s、guards 3.50 s。闭包原型对最近 30 个三端提交的 26 个非聚合提交对拍：召回 85.2%、精确 90.4%；但选出的 113 个用例实测 13.57 s，和 full 13.56 s 打平；fast+guards 的召回只有 57.1%。所以「选得准」不等于「省时间」——省时间只在纯文档（3.5 s vs 13.5 s）和本地迭代（fast 6.4 s vs full 13.5 s）成立。

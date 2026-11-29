@@ -1,5 +1,5 @@
 -- #48 服务端隔离探针；不挂入玩法入口，不修改 vendor 或全局配置。
-local AttrGrowth = require('common.attr_growth')
+local AttrModel = require('common.attr_model')
 local BodyScale = require('common.body_scale')
 local GameCfg = require('common.game_cfg')
 local Probe = {}
@@ -11,7 +11,15 @@ function Probe.map(snapshot)
     local s = snapshot or {}
     local body = BodyScale.plan(s.bodyPotions)
     local baseSpeed = s.baseSpeed or GameCfg.Ability.MoveSpeed.Base
-    local speed = AttrGrowth.effective_speed(baseSpeed, s.speedPotions, s)
+    local multiplier = s.paralyzed and 0.0 or 1.0
+    if s.weak then multiplier = multiplier * GameCfg.Survival.WeakSpeedScale end
+    if s.frost then multiplier = multiplier * (1 - GameCfg.Ability.StatusEffects.frost.SlowPercent / 100) end
+    local walk_component = AttrModel.plan({
+        baseSpeed = baseSpeed,
+        speedPotions = s.speedPotions,
+        moveMultiplier = multiplier,
+    }).attributes.PlayerWalkSpeed
+    local speed = walk_component.Base * (1 + walk_component.Ratio)
     if type(baseSpeed) ~= 'number' or baseSpeed <= 0 or baseSpeed ~= baseSpeed or baseSpeed == math.huge then
         baseSpeed = GameCfg.Ability.MoveSpeed.Base
     end

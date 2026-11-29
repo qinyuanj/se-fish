@@ -78,8 +78,8 @@ describe('条款 10：烧烤倍率与会话规则', function()
     end }
     ctx.events.GrillAction = { OnServerEvent = signal(), FireClient = function() end }
     ctx.player_data = assert(loadfile('server/data/player_data.lua'))()
-    ctx.save = assert(loadfile('server/save_host.lua'))()
-    ctx.ServerRuntime = assert(loadfile('server/world_host/server_runtime.lua'))()
+    ctx.save = assert(loadfile('server/host/save_host.lua'))()
+    ctx.ServerRuntime = assert(loadfile('server/server_runtime.lua'))()
     ctx.datas = {}
     ctx.runtime = ctx.ServerRuntime.new({
       initial_now = ctx.now,

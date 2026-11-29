@@ -94,8 +94,8 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
 
   it('test_fish_coin_has_single_write_entry', function()
     local writers = 0
-    for _, path in ipairs({ 'server/data/player_data.lua', 'server/world_host/player_fisherman.lua',
-      'server/player_data_host.lua', 'server/world_host/ground_loot.lua' }) do
+    for _, path in ipairs({ 'server/data/player_data.lua', 'server/gameplay/player_fisherman.lua',
+      'server/host/player_data_host.lua', 'server/gameplay/ground_loot.lua' }) do
       local file = assert(io.open(path, 'r'))
       local text = file:read('a')
       file:close()

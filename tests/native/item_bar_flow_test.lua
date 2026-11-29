@@ -1,8 +1,8 @@
 -- #86 迁移（原 tests/gameplay/item_bar_flow_test.lua）：道具栏动作的服务端请求流。
 -- 被测入口：ItemBarAction / RequestItemBar 请求处理与 ItemBarState 回包；启用点：注入 RemoteEvent 替身。
 local GameCfg = require('common.game_cfg')
-local Mgr = require('server.player_data_host')
-local ServerRuntime = require('server.world_host.server_runtime')
+local Mgr = require('server.host.player_data_host')
+local ServerRuntime = require('server.server_runtime')
 
 local function signal()
     local callbacks = {}
@@ -334,7 +334,7 @@ describe("道具栏的请求流", function()
     end)
 
     it("test_send_item_bar_without_player_tree_logs_and_skips_direct_fire", function()
-        local isolated = assert(loadfile('server/player_data_host.lua'))()
+        local isolated = assert(loadfile('server/host/player_data_host.lua'))()
         local lone = { UserId = 349, attrs = {}, CharacterAdded = signal(), CharacterRemoving = signal() }
         function lone:SetAttribute(key, value) self.attrs[key] = value end
         local logs = {}
