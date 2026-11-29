@@ -13,6 +13,7 @@ local function script_repo_root()
   local path = src:sub(1, 1) == "@" and src:sub(2) or src
   path = path:gsub("\\", "/")
   local root = path:match("^(.*)/%.agents/skills/verify%-se%-fish/scripts/doctor%.lua$")
+    or path:match("^(.*)/%.dsh/skills/verify%-se%-fish/scripts/doctor%.lua$")
   return root or "."
 end
 

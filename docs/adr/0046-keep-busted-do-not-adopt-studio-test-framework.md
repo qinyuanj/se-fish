@@ -2,11 +2,11 @@
 
 **Status**: accepted（2026-11-29）
 
-本仓保留 `busted` 离线测试车道与 `tests/probes/` 加 `verify-se-fish` 的验证分工。我们既不从 `busted` 迁移，也不并行接入 `.agents/skills/eggy-se-lua-test-automation/references/test-framework.md` 给出的 SE Studio 运行时测试框架。现有离线测试、CI 门禁与验收缺口均不需要第二套测试框架，强行接入反而会破坏三端出货树隔离与四项现有门禁。
+本仓保留 `busted` 离线测试车道与 `tests/probes/` 加 `verify-se-fish` 的验证分工。我们既不从 `busted` 迁移，也不并行接入 `.dsh/skills/eggy-se-lua-test-automation/references/test-framework.md` 给出的 SE Studio 运行时测试框架。现有离线测试、CI 门禁与验收缺口均不需要第二套测试框架，强行接入反而会破坏三端出货树隔离与四项现有门禁。
 
 ## 背景与实测事实
 
-- 技能 `.agents/skills/eggy-se-lua-test-automation` 提供的参考框架包含 `framework.lua`（348 行）、`runner.lua`（110 行）、`fixtures.lua`（61 行）与自测文件 `framework_test.lua`（143 行）。该框架强依赖编辑器试玩 VM 的 `game:GetService("RunService")`、`RunService:IsStudio()`、`Task` 与 `RemoteEvent.New`，假定无 `io`、`os`、`package`，用于没有离线测试环境的地图项目。该技能文档也写明，工程已有等价能力时优先复用，不并行安装第二套框架。
+- 技能 `.dsh/skills/eggy-se-lua-test-automation` 提供的参考框架包含 `framework.lua`（348 行）、`runner.lua`（110 行）、`fixtures.lua`（61 行）与自测文件 `framework_test.lua`（143 行）。该框架强依赖编辑器试玩 VM 的 `game:GetService("RunService")`、`RunService:IsStudio()`、`Task` 与 `RemoteEvent.New`，假定无 `io`、`os`、`package`，用于没有离线测试环境的地图项目。该技能文档也写明，工程已有等价能力时优先复用，不并行安装第二套框架。
 - 本仓已建立完整的离线 Lua 5.4 `busted` 体系，包含 208 个测试文件（`tests/native` 113 个，`tests/native/spec` 70 个，`tests/native/guards` 21 个，`tests/native/slow` 4 个）与 31 个共享夹具。[.busted](../../.busted) 通过 `auto-insulate` 承担跨文件隔离，[tools/test.lua](../../tools/test.lua) 承担 8 路并行分片。
 - CI 与质量工具强绑定 `busted`。[.github/workflows/test.yml](../../.github/workflows/test.yml) 的唯一必过检查 `full` 运行在无编辑器的 `windows-latest` 上，依赖预构建的 Lua 5.4.6 与 Busted 2.3.0-1。[uml-quality.json](../../uml-quality.json) 的变异测试参数写死 `--busted-task fast`，`crapper` 读取 `.busted` 的 `default` 任务。
 - 运行 [tools/acceptance.lua](../../tools/acceptance.lua) 统计全部 525 条验收条款，得到以下分布。
@@ -14,7 +14,7 @@
   - B 级已取证 50 条，未取证 71 条。
   - C 级已取证 38 条，阻塞 18 条。
   - `tests/probes/` 下 30 个运行时脚本当前独占贡献的已取证条款数为 0 条，已取证的 156 条 A 级与 B 级条款全部已由 `tests/native/spec/` 覆盖。
-- 全部 331 条缺口中，94.6% 属于离线 A 级和 B 级，按 [证据分级](../acceptance/evidence-levels.md) 应在 `tests/native/spec/` 用 `busted` 补齐。其余 18 条阻塞全部属于 C 级，需要核对贴地、遮挡、手感、多窗口交互与截图。`.agents/skills/eggy-se-lua-test-automation/references/testing-guide.md` 也明确运行时断言不提供帧级物理精度，不能替代截图验收。
+- 全部 331 条缺口中，94.6% 属于离线 A 级和 B 级，按 [证据分级](../acceptance/evidence-levels.md) 应在 `tests/native/spec/` 用 `busted` 补齐。其余 18 条阻塞全部属于 C 级，需要核对贴地、遮挡、手感、多窗口交互与截图。`.dsh/skills/eggy-se-lua-test-automation/references/testing-guide.md` 也明确运行时断言不提供帧级物理精度，不能替代截图验收。
 
 可用下面两条命令在仓库根目录复现上述行数与条款统计。
 

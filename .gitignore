@@ -7,17 +7,23 @@
 /design
 
 # ===== AI 助手 / teamai 分发文件（工具自动下发，可重新生成）=====
-# 本仓自建的 verify-se-fish 与上游同源拷贝的 spoke（ADR-0022）入库；
-# 其余 .agents/ 内容仍由工具下发、可重新生成。
+# .agents/* 而非 .agents/：agy 通过 .agents/skills.json 登记共享技能目录，
+# 该登记文件描述仓内受管内容（.dsh/skills/spoke，见 ADR-0022），必须入库。
 /.agents/*
+!/.agents/skills.json
+# 本仓自建的 verify-se-fish 技能入库；其余 .agents/skills/* 仍由工具下发。
 !/.agents/skills/
 /.agents/skills/*
-!/.agents/skills/spoke/
 !/.agents/skills/verify-se-fish/
 /.claude/
 /.codemaker/
 /.codex/
-/.dsh/
+# .dsh/ 是 DSH 的会话技能目录，工具下发、可重新生成；唯一例外是 spoke——
+# 它的库与技能都由上游 spoke 仓库维护，必须同版本（ADR-0022）。
+/.dsh/*
+!/.dsh/skills/
+/.dsh/skills/*
+!/.dsh/skills/spoke/
 /.kimi-code/
 /.teamai/
 /.zcode/

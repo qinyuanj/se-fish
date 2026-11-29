@@ -77,7 +77,7 @@
 | 用途 | 响应式运行时与生命周期管理（Epoch / Ticker / SpokeTree / Dock / Trigger / State / Effect / Memo / Phase） |
 | 落位 | `common/packages/spoke/`，门面 `require("common.packages.spoke.api")` |
 | 上游 | 同级仓库 `spoke` |
-| 上游 commit | `6a278cd3aa30f53572a8826595d7d01f355d3c4e`（2026-11-29）；纯拷贝，一次同步记一个 SHA；库与 `.agents/skills/spoke/` 技能必须同源 |
+| 上游 commit | `6a278cd3aa30f53572a8826595d7d01f355d3c4e`（2026-11-29）；纯拷贝，一次同步记一个 SHA；库与 `.dsh/skills/spoke/` 技能必须同源 |
 | 升级 | 从上游检出整体重拷 `common/packages/spoke/` 与技能，再更新本表 SHA |
 | 约束 | 不就地修改包内文件；不搬上游 `tests/`；不改写上游技能 |
 

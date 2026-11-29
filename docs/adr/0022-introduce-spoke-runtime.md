@@ -11,7 +11,7 @@
   - 宿主包落 `common/packages/spoke_eggy/`（门面 `require("common.packages.spoke_eggy.api")`，与核心平级不嵌套）。
   - `deploy` 整棵镜像三端 `packages/`，落位即部署，不新增部署步骤。
 - **依赖单向**：`spoke_eggy` 只 `require` `common.packages.spoke.*`；核心包不得反向 `require` 宿主包（两包同属 L6，方向由评审与包内注释守）。
-- **同源同 SHA、不就地修改**：核心包、宿主包与配套技能（`.agents/skills/spoke/`，由 `.gitignore` 放行入库）必须来自同一个上游 commit，SHA 记账在[官方包接入参考](../packages-reference.md)「自研包」一节。要改回上游仓改，再整体重拷，不在本仓改写库或技能。
+- **同源同 SHA、不就地修改**：核心包、宿主包与配套技能（`.dsh/skills/spoke/`，`.gitignore` 唯一例外）必须来自同一个上游 commit，SHA 记账在[官方包接入参考](../packages-reference.md)「自研包」一节。要改回上游仓改，再整体重拷，不在本仓改写库或技能。
 - **不搬上游测试**：上游 `*_spec.lua` 不进本仓；加载与宿主契约由 `tests/probes/spoke_load.lua` 与 `tests/probes/spoke_eggy_load.lua` 探针覆盖（不入 `.busted` 车道）。
 
 ## 拒绝的方案
@@ -23,6 +23,6 @@
 
 ## 后果
 
-- 同步升级时须将核心包、宿主包与 `.agents/skills/spoke/` 一起重拷并更新同一个 SHA，避免说明书与代码错版。
+- 同步升级时须将核心包、宿主包与 `.dsh/skills/spoke/` 一起重拷并更新同一个 SHA，避免说明书与代码错版。
 - `spoke_eggy` 的 `is_alive` 只覆盖显式销毁（含级联），**不覆盖关局**（SE 关局不触发 `Destroying`）。
 - 两包随 `common/packages/` 纳入架构图与质量度量（[ADR-0043](0043-packages-inside-business-scope.md)），并保留在分层门禁 L6；纳管不改变纯拷贝与不就地修改约束。
