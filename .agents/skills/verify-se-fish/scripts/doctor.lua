@@ -192,7 +192,7 @@ local function main()
     report.capabilities.offline_spec_ready = true
     report.capabilities.multiplayer_offline_ready = true
   else
-    warnings[#warnings + 1] = "PATH 上未找到 busted，无法运行离线验收车道（lua tools/cli.lua test spec）"
+    warnings[#warnings + 1] = "PATH 上未找到 busted，无法运行离线测试车道（lua tools/cli.lua test spec）"
   end
 
   -- 2. host workspace & qa-slot
@@ -294,7 +294,7 @@ local function main()
   if sc_code == 0 and sc_out and not sc_out:find("找不到编辑器进程的窗口", 1, true) then
     report.screenshot.ok = true
   else
-    warnings[#warnings + 1] = "截图通道未定位到可用编辑器窗口（常见原因：编辑器窗口被最小化 Iconic=True；还原窗口后后台 PrintWindow 即可抓取，无需置前）"
+    warnings[#warnings + 1] = "截图通道未定位到可用编辑器窗口（常见原因：编辑器窗口被最小化 Iconic=True，或当前进程处于无交互桌面句柄的后台会话；还原窗口并在交互桌面下运行即可由后台 PrintWindow 抓取，无需置前）"
   end
 
   local ok_exit = (#blockers == 0)

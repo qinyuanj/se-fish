@@ -21,14 +21,12 @@ end
 
 local function encode(value)
   local text = tostring(value)
-  return (text:gsub('[%s=%%%c]', function(ch)
+  return (text:gsub('[%s=%%\034%c]', function(ch)
     return string.format('%%%02X', string.byte(ch))
   end))
 end
 
 local function peek_module(name)
-  local loaded = type(package) == 'table' and type(package.loaded) == 'table' and package.loaded[name] or nil
-  if type(loaded) == 'table' then return loaded end
   local ok, mod = pcall(require, name)
   if ok and type(mod) == 'table' then return mod end
   return nil
@@ -113,7 +111,7 @@ local GameCfg = peek_module('common.game_cfg')
 local nonce = safe(function() return PROBE_MP_NONCE end)
 if nonce == nil then
   local now = WorldService and safe(function() return WorldService:GetServerTime() end)
-  nonce = string.format('%d', math.floor((tonumber(now) or os.time()) * 1000))
+  nonce = string.format('%d', math.floor((tonumber(now) or 0) * 1000))
 end
 local tag = 'PROBE_MP_SRV_' .. tostring(nonce)
 
@@ -134,6 +132,7 @@ local uid_seen, dup_uid = {}, 0
 local key_holders, key_order = {}, {}
 local save_key_missing = 0
 local character_set = {}
+local character_unit_ids = {}
 
 for idx, player in ipairs(players) do
   local uid = safe(function() return player.UserId end)
@@ -142,7 +141,11 @@ for idx, player in ipairs(players) do
   uid_seen[uid_text] = true
 
   local character = read_character(player)
-  if character ~= nil then character_set[character] = true end
+  if character ~= nil then
+    character_set[character] = true
+    local char_unit_id = safe(function() return character.UnitId end)
+    if char_unit_id ~= nil then character_unit_ids[tostring(char_unit_id)] = true end
+  end
 
   local save_key, key_source, session = compute_save_key(SaveHost, GameCfg, uid)
   if save_key == nil then
@@ -172,7 +175,9 @@ for idx, player in ipairs(players) do
     pos = read_position(character),
     save_key = save_key,
     save_key_source = key_source,
-    save_state = type(session) == 'table' and session.State or nil,
+    save_state = (type(session) == 'table' and session.State)
+      or safe(function() return player:GetAttribute('SaveState') end)
+      or nil,
     pd_ready = data ~= nil,
     coins = inner and inner.FishCoin or nil,
     zone = inner and inner.Zone or nil,
@@ -196,6 +201,7 @@ for _, key in ipairs(key_order) do
 end
 
 -- 场景 EggyUnit 统计：判别「添加AI」是进了 Players 还是只以非 Player 的 EggyUnit 存在。
+-- 注意真实 SE 引擎中 player.Character 与 World:GetDescendants() 返回的 userdata 包装对象引用可能不同，须结合 UnitId 比对。
 local eggy_scan, eggy_total, eggy_player_chars = 'unavailable', nil, nil
 local descendants = WorldService and safe(function() return WorldService:GetDescendants() end)
 if type(descendants) == 'table' then
@@ -203,12 +209,15 @@ if type(descendants) == 'table' then
   for _, unit in ipairs(descendants) do
     if is_eggy_unit(unit) then
       eggy_total = eggy_total + 1
-      if character_set[unit] then
+      local unit_id = safe(function() return unit.UnitId end)
+      local is_player_char = character_set[unit]
+        or (unit_id ~= nil and character_unit_ids[tostring(unit_id)] == true)
+      if is_player_char then
         eggy_player_chars = eggy_player_chars + 1
       elseif #report.eggy_samples < MAX_EGGY_SAMPLES then
         report.eggy_samples[#report.eggy_samples + 1] = {
           name = safe(function() return unit.Name end),
-          unit_id = safe(function() return unit.UnitId end),
+          unit_id = unit_id,
           pos = read_position(unit),
         }
       end

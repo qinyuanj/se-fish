@@ -18,7 +18,7 @@ end
 
 local function encode(value)
   local text = tostring(value)
-  return (text:gsub('[%s=%%%c]', function(ch)
+  return (text:gsub('[%s=%%\034%c]', function(ch)
     return string.format('%%%02X', string.byte(ch))
   end))
 end
@@ -54,7 +54,7 @@ local WorldService = safe(function() return game:GetService('World') end)
 local nonce = safe(function() return PROBE_MP_NONCE end)
 if nonce == nil then
   local now = WorldService and safe(function() return WorldService:GetServerTime() end)
-  nonce = string.format('%d', math.floor((tonumber(now) or os.time()) * 1000))
+  nonce = string.format('%d', math.floor((tonumber(now) or 0) * 1000))
 end
 local tag = 'PROBE_MP_CLI_' .. tostring(nonce)
 
@@ -69,6 +69,7 @@ local client_spoke = safe(function() return rawget(_G, 'ClientSpoke') end)
 local store = type(client_spoke) == 'table' and safe(function() return client_spoke.Store end) or nil
 
 local survival = read_signal(store, 'survival')
+local item_bar = read_signal(store, 'item_bar')
 local store_pos = format_pos(read_signal(store, 'position'))
 local char_pos = format_pos(pos)
 local party = read_signal(store, 'party')
@@ -98,6 +99,10 @@ local report = {
     zone_name = read_signal(store, 'zone_name'),
     coin = read_signal(store, 'coin'),
     survival_phase = type(survival) == 'table' and safe(function() return survival.phase end) or nil,
+    active_modal = read_signal(store, 'active_modal'),
+    hud_visible = read_signal(store, 'hud_visible'),
+    selected_slot = type(item_bar) == 'table' and safe(function() return item_bar.selectedSlot end) or nil,
+    selected_bait = type(item_bar) == 'table' and safe(function() return item_bar.selectedBait end) or nil,
     party_state = party_state,
     party_members = party_members,
     party_self_uid = party_self_uid ~= nil and tostring(party_self_uid) or nil,
@@ -121,7 +126,9 @@ render(tag, 'CLIENT', {
   { 'local_uid', c.local_uid }, { 'local_name', c.local_name }, { 'players_visible', c.players_visible },
   { 'char', c.char }, { 'pos', c.pos }, { 'store', c.store }, { 'store_pos', c.store_pos }, { 'connected', c.connected },
   { 'zone_id', c.zone_id }, { 'zone_name', c.zone_name }, { 'coin', c.coin },
-  { 'survival_phase', c.survival_phase }, { 'party_state', c.party_state },
+  { 'survival_phase', c.survival_phase }, { 'active_modal', c.active_modal }, { 'hud_visible', c.hud_visible },
+  { 'selected_slot', c.selected_slot }, { 'selected_bait', c.selected_bait },
+  { 'party_state', c.party_state },
   { 'party_members', c.party_members }, { 'party_self_uid', c.party_self_uid },
   { 'store_character', c.store_character },
 })
