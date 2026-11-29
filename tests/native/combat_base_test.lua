@@ -212,29 +212,19 @@ describe('TestMgrAbilityActionGuard', function()
 
     it('test_player_cast_is_blocked_by_vitals_state', function()
         local guard
-        package.loaded['server.packages.ability_system.api'] = {}
         local api = { set_cast_guard = function(fn) guard = fn end }
-        package.loaded['server.ability_api'] = api
-        _G.game = { GetService = function() return {} end }
-        local mgr = assert(loadfile('server/fish_ability.lua'))()
         local blocked, free = player(1), player(2)
-        local host = require('tests.support.life_host').start({ now = 100 })
+        local host = require('tests.support.life_host').start({ now = 100, ability_api = api })
         host:add(blocked)
         host:add(free)
         host:phase(blocked, 'downed')
         local vitals = host.runtime.life
-        mgr.Vitals = vitals
-        mgr.behavior_services = { Vitals = vitals }
-        mgr:start()
-        assert.same(mgr.behavior_services, api.behavior_services)
-        -- 装配完成后立刻放回真实环境：守卫闭包已捕获 vitals，后续断言不需要假 game
-        _G.game = saved.game
-        package.loaded['server.ability_api'] = saved.api
-        package.loaded['server.packages.ability_system.api'] = saved.vendorApi
+        assert.same(vitals, api.behavior_services.Vitals)
         assert.is_not_nil(guard)
-        assert.is_false(mgr:can_cast(blocked))
+        assert.is_false(vitals:can_cast(blocked))
         assert.is_false(guard(blocked, 0))
-        assert.is_true(mgr:can_cast(free))
+        assert.is_true(vitals:can_cast(free))
         assert.is_true(guard(free, 0))
+        host:shutdown()
     end)
 end)

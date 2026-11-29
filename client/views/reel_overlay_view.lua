@@ -28,93 +28,21 @@ local ReelBehavior = {}
 
 local function send_reel(ctx, payload)
   if payload == nil then return end
-  local services = ctx.services or {}
-  if type(services.send_reel) == "function" then
+  local services = type(ctx) == "table" and ctx.services or nil
+  if type(services) == "table" and type(services.send_reel) == "function" then
     services.send_reel(payload)
-    return
-  end
-  local ok, err = pcall(function()
-    local Re = require("common.re_util"):get_re("ReelInRE")
-    if Re and type(Re.FireServer) == "function" then Re:FireServer(payload) end
-  end)
-  if not ok then
-    print("[ReelOverlayView] 发送 ReelInRE 失败", tostring(err))
   end
 end
 
 local function send_close(ctx, payload)
-  local services = ctx.services or {}
-  if type(services.send_close) == "function" then
+  local services = type(ctx) == "table" and ctx.services or nil
+  if type(services) == "table" and type(services.send_close) == "function" then
     services.send_close(payload)
-    return
-  end
-  local ok, err = pcall(function()
-    local Re = require("common.re_util"):get_re("CloseReelIn")
-    if Re and type(Re.FireServer) == "function" then Re:FireServer(payload) end
-  end)
-  if not ok then
-    print("[ReelOverlayView] 发送 CloseReelIn 失败", tostring(err))
   end
 end
 
 local function valid_session(id)
   return type(id) == "string" and id ~= ""
-end
-
-local function valid_res(raw)
-  if type(raw) ~= "table" and type(raw) ~= "userdata" then return nil end
-  local ok_x, x = pcall(function() return raw.x end)
-  local ok_y, y = pcall(function() return raw.y end)
-  if ok_x and ok_y and type(x) == "number" and x == x and math.abs(x) ~= math.huge
-      and type(y) == "number" and y == y and math.abs(y) ~= math.huge and x > 0 and y > 0 then
-    return { x = x, y = y }
-  end
-  return nil
-end
-
---- pcall 一次分辨率读取：抛错时按调用点打日志，读取成功但格式非法时静默返回 nil。
----@param loader fun(): any
----@param failure_text string 日志正文，如 "读取分辨率失败"
----@return { x: number, y: number }|nil
-local function try_resolution(loader, failure_text)
-  local ok, raw = pcall(loader)
-  if not ok then
-    print("[ReelOverlayView] " .. failure_text, tostring(raw))
-    return nil
-  end
-  return valid_res(raw)
-end
-
---- 读宿主 EUI 的设备分辨率原始值；宿主未就绪时返回 nil。
----@return any
-local function host_resolution()
-  ---@type any
-  local players = game:GetService("Players")
-  local lp = players and players["LocalPlayer"] or nil
-  local eui_mgr = lp and lp.PlayerGui and lp.PlayerGui.EuiManager or nil
-  return eui_mgr and eui_mgr:GetDeviceResolution() or nil
-end
-
---- 依次尝试 options / services / 宿主注入的分辨率来源，全部不可用时返回 nil。
----@param ctx table
----@param options table|nil
----@return { x: number, y: number }|nil
-local function get_resolution(ctx, options)
-  if type(options) == "table" and type(options.get_resolution) == "function" then
-    local resolved = try_resolution(options.get_resolution, "读取分辨率失败")
-    if resolved ~= nil then return resolved end
-  end
-  local services = type(ctx) == "table" and ctx.services or nil
-  if type(services) == "table" and type(services.get_device_resolution) == "function" then
-    local resolved = try_resolution(services.get_device_resolution, "读取分辨率失败")
-    if resolved ~= nil then return resolved end
-  end
-  if game ~= nil then
-    local resolved = try_resolution(host_resolution, "读取宿主分辨率失败")
-    if resolved ~= nil then return resolved end
-  end
-  print("[ReelOverlayView] 未获取到有效设备分辨率，返回 nil")
-  return nil
 end
 
 local function resolve_clock(ctx)
@@ -299,7 +227,7 @@ end
 ---@param self ReelOverlayHandle
 function ReelBehavior.create_nodes(self)
   local scope, ctx = self.scope, self.ctx
-  local resolution = get_resolution(ctx, self.options)
+  local resolution = ViewUtil.get_resolution(ctx, self.options)
   if resolution == nil then
     return
   end

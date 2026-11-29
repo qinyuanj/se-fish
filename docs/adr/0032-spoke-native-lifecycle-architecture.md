@@ -39,10 +39,10 @@
   - `Epoch → Unit`（Spoke 作用域决定动态单位生命期）：在 `CreateUnit` 同作用域注册 `s:on_cleanup(function() unit:Destroy() end)`，不依赖父子级联。
 - **不建全局单位工厂、不建统一挂载容器、不新增事件桥**：`CreateUnit` 保持现址调用（参数差异大，统一包装只是假统一）；新创建的运行期单位名必须带模块前缀与实例/所有者标识（禁止裸固定名）；官方包既有的三套事件桥原样保留，不新增第四套。
 - **宿主信号边界**：常驻宿主信号（`RemoteEvent`、`Players`）在入口一次性 `Connect` 并翻译为 `State` / `Trigger`；动态 `Unit` 局部信号随该 `Unit` 在同一 `on_cleanup` 断开。
-- **纯消费方时钟 `common/spoke_clock.lua`（L4）**：不读引擎全局，由 L1 入口泵入 `clock:step(dt, now)`，只暴露 `clock.second` / `clock.on_second`（1 Hz）、`clock.on_frame`（仅短寿命活跃 `Phase` 经 `s:subscribe` 按需订阅）与 `clock.now()` 只读函数；**严禁**暴露每帧刷新的 `State<now>`。
+- **纯消费方时钟 `common/spoke_clock.lua`（L5）**：不读引擎全局，由 L1 入口泵入 `clock:step(dt, now)`，只暴露 `clock.second` / `clock.on_second`（1 Hz）、`clock.on_frame`（仅短寿命活跃 `Phase` 经 `s:subscribe` 按需订阅）与 `clock.now()` 只读函数；**严禁**暴露每帧刷新的 `State<now>`。
 
 ### 5. 分层与单向门禁
-- `common.spoke_clock` 归 L4，`client.store` 归 L3，`server.world_host` 与 `client.views` 归 L2（[ADR-0012](0012-six-layer-architecture.md)）。
+- `common.spoke_clock` 归 L5，`server.host` 归 L4，`client.store` 归 L3，`server.gameplay` 与 `client.views` 归 L2，`server.server_runtime` 归 L1（[ADR-0012](0012-six-layer-architecture.md)）。
 - `tests/native/guards/spoke_ratchet_guard_test.lua` 守卫 `OwnedUnits` 调用、旧式裸 `:Connect(`、`MgrMap` 成员均为 0，禁止回归。
 
 ## 拒绝的方案

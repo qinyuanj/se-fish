@@ -7,7 +7,7 @@
 
 local GameCfg = require("common.game_cfg")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
-local ServerRuntime = require("server.world_host.server_runtime")
+local ServerRuntime = require("server.server_runtime")
 
 local function make_signal()
   local handlers = {}
@@ -505,12 +505,12 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
             end
             return mgrs._AbilityAPI
           end
-          if path == "server.save_host" or path == "server.player_data_host" or path == "server.fish_ability" then
+          if path == "server.host.save_host" or path == "server.host.player_data_host" or path == "server.fish_ability" then
             local name = path:match("([%w_]+)$")
             if not mgrs[name] then mgrs[name] = assert(loadfile(path:gsub("%.", "/") .. ".lua", "t", sandbox))() end
             return mgrs[name]
           end
-          if path == "server.platform_host" then return {} end
+          if path == "server.host.platform_host" then return {} end
           return require(path)
         end,
       }, { __index = _G })
@@ -591,12 +591,12 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
 
       data.extra.growth.potions.item168 = 2
       data.extra.growth.potions.item167 = 5
-      assert.is_true(mgrs.fish_ability:apply_growth(p).Ok)
+      assert.is_true(runtime:apply_player_growth(p).Ok)
       assert.equals(420, runtime.life:max_health_of(p))
       assert.near(1.4, ch.scale, 1e-9)
       assert.near(10.5, c.WalkSpeed, 1e-9)
 
-      assert.is_true(mgrs.fish_ability.Modifier:apply_weapon_effect(p, ch, { Kind = "paralyze" }))
+      assert.is_true(runtime.modifier:apply_weapon_effect(p, ch, { Kind = "paralyze" }))
       assert.is_false(runtime.life:can_act(p))
       assert.equals(0, c.WalkSpeed)
       now = now + 0.5
@@ -628,7 +628,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
       assert.equals(0, #p.CharacterAdded.handlers)
       assert.is_true(rod_mount.Destroyed)
       assert.is_true(rod_model.Destroyed)
-      assert.equals(0, mgrs.fish_ability.Modifier:get_remaining(fish, "poison"))
+      assert.equals(0, runtime.modifier:get_remaining(fish, "poison"))
     end)
   end)
 end)

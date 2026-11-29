@@ -9,7 +9,7 @@
 -- 不使用 LuaUnit 断言桥。业务模块经 loadfile 加载，其 _ENV 是真实 _G，
 -- 故 Busted 逐文件沙箱下必须写 _G.game / _G.REUtil 而不是裸赋值。
 local GameCfg = require('common.game_cfg')
-local ServerRuntime = require('server.world_host.server_runtime')
+local ServerRuntime = require('server.server_runtime')
 local SpokeClock = require('common.spoke_clock')
 local ZoneMarkers = require('common.zone_markers')
 
@@ -118,8 +118,8 @@ describe('TestEconomyPersistence', function()
             end,
             check_recd = function() return false end,
         }
-        env.save = assert(loadfile('server/save_host.lua'))()
-        env.players = assert(loadfile('server/player_data_host.lua'))()
+        env.save = assert(loadfile('server/host/save_host.lua'))()
+        env.players = assert(loadfile('server/host/player_data_host.lua'))()
         env.quest = {
             on_player_added = function() end,
             on_player_removing = function() end,

@@ -77,7 +77,7 @@ describe('条款 18 存档会话与结算身份', function()
     env.cfg.Debug = { Enabled = false }
     env.savedWorldModules = {}
     for name, value in pairs(package.loaded) do
-      if name:match('^server%.world_host%.') then
+      if name == 'server.server_runtime' or name:match('^server%.gameplay%.') or name:match('^server%.host%.') then
         env.savedWorldModules[name] = value
         package.loaded[name] = nil
       end
@@ -128,8 +128,8 @@ describe('条款 18 存档会话与结算身份', function()
     _G.REUtil = reStub
     package.loaded['server.data.player_data'] = nil
     env.player_data = require('server.data.player_data')
-    env.save = assert(loadfile('server/save_host.lua'))()
-    env.players = assert(loadfile('server/player_data_host.lua'))()
+    env.save = assert(loadfile('server/host/save_host.lua'))()
+    env.players = assert(loadfile('server/host/player_data_host.lua'))()
     env.players.Save, env.save.player_data = env.save, env.players
     env.ferry = { online_players = function() return {} end }
     env.anchors = {}
@@ -151,7 +151,7 @@ describe('条款 18 存档会话与结算身份', function()
       find_anchor = function(_, name) return env.anchors[name] end,
     }
     env.route = env.cfg.Ferry.Routes[1]
-    local ServerRuntime = require('server.world_host.server_runtime')
+    local ServerRuntime = require('server.server_runtime')
     env.runtime = ServerRuntime.new({
       initial_now = env.now, zones = env.cfg.Zones, remote = reStub,
       player_data = env.players, save = env.save, interact = env.interact,
@@ -179,7 +179,9 @@ describe('条款 18 存档会话与结算身份', function()
     if env then
       if env.runtime then env.runtime:shutdown() end
       for name in pairs(package.loaded) do
-        if name:match('^server%.world_host%.') then package.loaded[name] = nil end
+        if name == 'server.server_runtime' or name:match('^server%.gameplay%.') or name:match('^server%.host%.') then
+          package.loaded[name] = nil
+        end
       end
       for name, value in pairs(env.savedWorldModules or {}) do package.loaded[name] = value end
       _G.game = env.savedGame

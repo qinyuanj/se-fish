@@ -186,7 +186,7 @@ describe("客户端收线覆盖层宿主入口（#302）", function()
       local broken_host = mount({ without_device_resolution = true })
       broken_host.writer:ingest_event("CastState", { phase = "hooked", reelSession = "r4", castId = 4 })
       assert.is_nil(child(broken_host, "ReelMask"))
-      assert.matches("读取宿主分辨率失败", restore_print())
+      assert.matches("读取宿主 EUI 分辨率失败", restore_print())
       broken_host.view:dispose()
 
       -- 5. 没有宿主（game 缺失）也没有注入：整层不建，日志说明返回 nil

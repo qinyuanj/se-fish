@@ -40,15 +40,15 @@ NumberSequenceKeypoint OverlapParams PhysicalProperties Quaternion Ray Region3 R
 SubCustomAppearance TeleportOptions Transform TweenInfo UDim UDim2 Vector2int16 Vector3int16""".split())
 
 VENDOR = "tests/support/official_ai_vendor_runtime.lua"
-DESTROY_ALLOW = {("server/data/player_data.lua", "PlayerData"), ("server/player_data_host.lua", "data")}
+DESTROY_ALLOW = {("server/data/player_data.lua", "PlayerData"), ("server/host/player_data_host.lua", "data")}
 SPAWN_ALLOW = {"mgr", "Mgr", "MgrFishCarrier", "Carrier", "Probe"}
 # Attach 只改自研运载；能力行为模块与官方锚点行为接口的 Attach 按 ADR-0037 跟随接口，保持 Pascal。
 ATTACH_ALLOW_FILES = {
     "common/carry_mount.lua",
     "server/main.lua",
-    "server/world_host/fish_ai.lua",
-    "server/world_host/fish_carrier.lua",
-    "server/world_host/fish_tree.lua",
+    "server/host/fish_ai.lua",
+    "server/host/fish_carrier.lua",
+    "server/gameplay/fish_tree.lua",
     "tests/native/ability_proto_test.lua",
     "tests/native/ability_seams_test.lua",
     "tests/native/fish_carrier_test.lua",
@@ -60,7 +60,7 @@ BARE_TEST_NAMES = {"Spawn", "Custom", "Stop", "Pause", "Start", "GetState", "Han
 
 # l3b 当年手工补的 3 处「按名取方法」字面量；正则的 group 3 或整段替换。
 EXTRA = [
-    ("server/world_host/server_runtime.lua",
+    ("server/server_runtime.lua",
      re.compile(r"(has_method\s*\([^,()]+,\s*([\'\"]))(Start|Stop)([\'\"])"), 3, "has_method 名字符串"),
     ("tests/support/attr_runtime.lua",
      re.compile(r"(?<![\w.])self\.Vitals\.GetState(?![A-Za-z0-9_])"), None, "Vitals 鸭子类型探测"),

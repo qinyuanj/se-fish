@@ -1,4 +1,4 @@
-local WorldSignalRouter = require("server.world_host.world_signal_router")
+local WorldSignalRouter = require("server.host.world_signal_router")
 
 describe("WorldSignalRouter 玩家信号路由", function()
   it("运行时自定义 Player 类型可绑定并接收信号，普通标量仍被拒绝（#392）", function()

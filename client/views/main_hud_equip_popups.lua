@@ -86,16 +86,31 @@ end
 local PopupBehavior = {}
 
 --- 发一条 ItemBarAction 上行（select / eat 等无序号动作）。
+---@param ctx table
 ---@param action string
 ---@param value any
-local function emit_action(action, value)
-  ViewUtil.fire_re("ItemBarAction", { action = action, value = value }, "[MainHudEquipPopups]")
+local function emit_action(ctx, action, value)
+  local services = type(ctx) == "table" and ctx.services or nil
+  if type(services) == "table" and type(services.send_item_bar) == "function" then
+    services.send_item_bar({ action = action, value = value })
+  end
 end
 
 --- 发一条带单调序号的 Operate 上行。
 ---@param self MainHudEquipPopupsHandle
 ---@param payload table|nil
 function PopupBehavior.emit_operate(self, payload)
+  local services = type(self.ctx) == "table" and self.ctx.services or nil
+  if type(services) ~= "table" then
+    return
+  end
+  if type(services.send_hud_operate) == "function" then
+    services.send_hud_operate(payload)
+    return
+  end
+  if type(services.send_item_bar) ~= "function" then
+    return
+  end
   self.op_seq = self.op_seq + 1
   local body = { action = "Operate", seq = self.op_seq }
   if type(payload) == "table" then
@@ -103,7 +118,7 @@ function PopupBehavior.emit_operate(self, payload)
       body[k] = v
     end
   end
-  ViewUtil.fire_re("ItemBarAction", body, "[MainHudEquipPopups]")
+  services.send_item_bar(body)
 end
 
 --- 外部注入的展开态信号：卸载时复位为 nil，不留给下一次挂载。
@@ -453,7 +468,7 @@ local function new_view(s, ctx, options, resolution)
     view[name] = method
   end
   view.send_action = options.send_action or function(action, value)
-    emit_action(action, value)
+    emit_action(ctx, action, value)
   end
   view.send_operate = options.send_operate or function(payload)
     view:emit_operate(payload)

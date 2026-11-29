@@ -41,10 +41,10 @@
 
 ```bash
 # 1. 跑涉及属性表现、药水上限与赠送、药水计数及状态同步的 spec 用例
-lua tools/cli.lua test spec -- tests/native/spec/02_potion_drop_gift_test.lua tests/native/spec/player_effects_and_held_rod_test.lua tests/native/spec/client_main_hud_vitals_test.lua tests/native/spec/fish_ability_potion_count_test.lua tests/native/spec/official_package_leaves_test.lua tests/native/spec/player_tree_state_sync_test.lua
+lua tools/cli.lua test spec -- tests/native/spec/02_potion_drop_gift_test.lua tests/native/spec/player_effects_and_held_rod_test.lua tests/native/spec/client_main_hud_vitals_test.lua tests/native/spec/official_package_leaves_test.lua tests/native/spec/player_tree_state_sync_test.lua
 
 # 2. 跑 fast 车道中的属性成长、修正器与规则单测做快速回归（注：fast 用例不含条款 ID，正式补证须写进 tests/native/spec/）
-lua tools/cli.lua test fast -- tests/native/attr_growth_test.lua tests/native/attr_presentation_test.lua tests/native/attr_rule_probe_test.lua tests/native/modifier_system_probe_test.lua
+lua tools/cli.lua test fast -- tests/native/attr_presentation_test.lua tests/native/attr_rule_probe_test.lua tests/native/modifier_system_probe_test.lua
 
 # 3. 校验验收矩阵与反推状态
 lua tools/cli.lua acceptance --check

@@ -102,9 +102,9 @@ end
 -- ===== 采集 =====
 local Players = service('Players')
 local WorldService = service('World')
-local ServerRuntime = peek_module('server.world_host.server_runtime')
-local PlayerDataHost = peek_module('server.player_data_host')
-local SaveHost = (PlayerDataHost and rawget(PlayerDataHost, 'Save')) or peek_module('server.save_host')
+local ServerRuntime = peek_module('server.server_runtime')
+local PlayerDataHost = peek_module('server.host.player_data_host')
+local SaveHost = (PlayerDataHost and rawget(PlayerDataHost, 'Save')) or peek_module('server.host.save_host')
 local GameCfg = peek_module('common.game_cfg')
 
 -- 闭包内引用自由名：有注入的文件头 local 时取 local，否则读全局（缺失为 nil，严格全局表下由 pcall 兜住）。

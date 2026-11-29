@@ -37,29 +37,49 @@ local ActionBehavior = {}
 ---@param self MainHudActionButtonsHandle
 ---@param payload table
 function ActionBehavior.emit_operate(self, payload)
+  local services = type(self.ctx) == "table" and self.ctx.services or nil
+  if type(services) ~= "table" then
+    return
+  end
+  if type(services.send_hud_operate) == "function" then
+    services.send_hud_operate(payload)
+    return
+  end
+  if type(services.send_item_bar) ~= "function" then
+    return
+  end
   self.op_seq = self.op_seq + 1
   local body = { action = "Operate", seq = self.op_seq }
   for k, v in pairs(payload) do
     body[k] = v
   end
-  ViewUtil.fire_re("ItemBarAction", body, "[MainHudActionButtonsView]")
+  services.send_item_bar(body)
 end
 
 --- 发一条抛竿 / 收竿类上行。
+---@param ctx table
 ---@param action string
 ---@param extra table|nil
-local function emit_cast(action, extra)
+local function emit_cast(ctx, action, extra)
+  local services = type(ctx) == "table" and ctx.services or nil
+  if type(services) ~= "table" or type(services.send_cast) ~= "function" then
+    return
+  end
   local body = { action = action }
   for k, v in pairs(extra or {}) do
     body[k] = v
   end
-  ViewUtil.fire_re("CastAction", body, "[MainHudActionButtonsView]")
+  services.send_cast(body)
 end
 
 --- 发一条特殊道具上行（吐息 / 飞行按住与松开）。
+---@param ctx table
 ---@param payload table
-local function emit_special(payload)
-  ViewUtil.fire_re("SpecialItemAction", payload, "[MainHudActionButtonsView]")
+local function emit_special(ctx, payload)
+  local services = type(ctx) == "table" and ctx.services or nil
+  if type(services) == "table" and type(services.send_special) == "function" then
+    services.send_special(payload)
+  end
 end
 
 --- 剩余吐息冷却秒数（无冷却为 0）。
@@ -252,10 +272,10 @@ local function new_view(s, ctx, options, resolution)
     view:emit_operate(payload)
   end
   view.send_cast = options.send_cast or function(action, extra)
-    emit_cast(action, extra)
+    emit_cast(ctx, action, extra)
   end
   view.send_special = options.send_special or function(payload)
-    emit_special(payload)
+    emit_special(ctx, payload)
   end
   view.layout_sig = options.layout or s:memo("ActionButtonsLayout", function(ms)
     return MainHudLayout.from_resolution(resolution, ViewUtil.item_bar_slots(ms:d(ctx.store.item_bar), true))

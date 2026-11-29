@@ -88,17 +88,17 @@ local quoted = "{ board = \"Board\" }"
 
   it("test_honors_exemption_for_gm_protocol_action", function()
     local src = [[local Actions = { GetState = 'GetState' }]]
-    assert.equals(1, #guard.scan_source("server/world_host/player_gm.lua", src, {}))
+    assert.equals(1, #guard.scan_source("server/gameplay/player_gm.lua", src, {}))
     local exemptions = guard.load_exemptions(fs.repo_root())
-    assert.equals(0, #guard.scan_source("server/world_host/player_gm.lua", src, exemptions))
+    assert.equals(0, #guard.scan_source("server/gameplay/player_gm.lua", src, exemptions))
   end)
 
   it("test_reports_file_and_line_for_repo_violation", function()
-    local bad = guard.scan_source("server/world_host/ferry_route.lua", [[
+    local bad = guard.scan_source("server/gameplay/ferry_route.lua", [[
 local Actions = { board = "Board" }
 ]], {})
     assert.equals(1, #bad)
-    assert.equals("server/world_host/ferry_route.lua:1", bad[1].where)
+    assert.equals("server/gameplay/ferry_route.lua:1", bad[1].where)
     assert.equals("Board", bad[1].literal)
     assert.equals("board", bad[1].new_name)
   end)

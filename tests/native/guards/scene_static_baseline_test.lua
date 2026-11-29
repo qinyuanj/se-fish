@@ -114,7 +114,7 @@ describe('scene_static_baseline (#411)', function()
     end)
 
     it('test_interaction_points_resolve_from_anchor_snapshot_only', function()
-        local InteractionPoints = require('server.world_host.interaction_points')
+        local InteractionPoints = require('server.host.interaction_points')
         local saved = ZoneMarkers.anchor_positions
         local ok, err = pcall(function()
             ZoneMarkers.anchor_positions = { Z1_Shop = { x = 12, y = 3, z = 4 } }
@@ -138,8 +138,8 @@ describe('scene_static_baseline (#411)', function()
 
     it('test_runtime_anchor_consumers_do_not_search_scene_units', function()
         for _, path in ipairs({
-            'server/world_host/interaction_points.lua',
-            'server/world_host/grill_rules.lua',
+            'server/host/interaction_points.lua',
+            'server/gameplay/grill_rules.lua',
         }) do
             local code = LuaSourceStrip.strip_comments_and_strings(read_source(path))
             assert.is_nil(code:match('FindFirstChild%s*%('),

@@ -239,23 +239,6 @@ function ViewUtil.read_touch_xy(touch, field)
   return ViewUtil.read_xy(pos)
 end
 
---- 安全触发客户端 RE：宿主通道未就绪或调用异常时记录并忽略，不打断视图投影。
----@param channel string RE 名字
----@param payload table|nil
----@param log_tag string 日志前缀，如 "[MainHudItemBarView]"
-function ViewUtil.fire_re(channel, payload, log_tag)
-  local ok, err = pcall(function()
-    local re_util = rawget(_G, "REUtil") or require("common.re_util")
-    local re = re_util and re_util:get_re(channel) or nil
-    if re ~= nil then
-      re:FireServer(payload)
-    end
-  end)
-  if not ok then
-    print(tostring(log_tag) .. " 发送 " .. tostring(channel) .. " 失败", tostring(err))
-  end
-end
-
 --- 在父节点下按中心点矩形创建节点：EUIButton 可点，其余类型穿透。
 ---@param scope table EffectBuilder
 ---@param ctx table RootView 上下文

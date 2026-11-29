@@ -3,7 +3,7 @@
 -- 分发不写回包客户端无从重试、绕开 Vitals 直接扣食。
 -- 被测入口：PlayerDataHost 请求分发入口；启用点：注入 RemoteEvent 与 Vitals 替身。
 local GameCfg = require('common.game_cfg')
-local Mgr = require('server.player_data_host')
+local Mgr = require('server.host.player_data_host')
 
 local function signal()
     local callbacks = {}

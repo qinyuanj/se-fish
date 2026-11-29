@@ -33,7 +33,7 @@ function M:set_up()
     self.saved = { game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'),
         RaycastParams = rawget(_G, 'RaycastParams') }
     self.modules = {}
-    for _, name in ipairs({ 'server.world_host.fish_carrier', 'server.world_host.fish_tree' }) do
+    for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.fish_tree' }) do
         self.modules[name] = package.loaded[name]
     end
     self.now = 0
@@ -66,7 +66,7 @@ function M:set_up()
         function unit:AddNoCollisionPairWithUnit(other) self.Pairs[other] = true end
         return unit
     end
-    package.loaded['server.world_host.fish_carrier'] = {
+    package.loaded['server.host.fish_carrier'] = {
         spawn = function(_, opts)
             local carrier = { Opts = opts, body = body(opts.Position),
                 receiver = { UnitId = 'r' .. tostring(#env.spawned + 1), Controller = { LiftedEnabled = true } } }
@@ -82,10 +82,10 @@ function M:set_up()
             return true
         end,
     }
-    package.loaded['server.world_host.fish_tree'] = nil
+    package.loaded['server.gameplay.fish_tree'] = nil
     local Spoke = require('common.packages.spoke.api')
     local env = self
-    self.mgr = assert(loadfile('server/world_host/fish_tree.lua'))()
+    self.mgr = assert(loadfile('server/gameplay/fish_tree.lua'))()
     self.mgr.clock = {
         now = function() return env.now end,
         on_frame = Spoke.Trigger.new('TestFishLiftFrame'),
@@ -107,7 +107,7 @@ function M:set_up()
         return removing(host, player)
     end
     -- 目标裁决适配层由入口注入（生产见 server/main.lua）；夹具照生产接线补上，不走模块内 require。
-    self.mgr.AiTarget = require('server.world_host.fish_ai_target')
+    self.mgr.AiTarget = require('server.gameplay.fish_ai_target')
     self.pushed = {}
     self.mgr.cast = { PushState = function(_, player) env.pushed[#env.pushed + 1] = player end }
     self.mgr:start()
@@ -137,7 +137,7 @@ function M:tear_down()
     -- 即使 set_up 只走到一半也恢复已保存的进程状态；Stop 失败最后传播。
     local ok, err = pcall(function() if self.mgr then self.mgr:stop() end end)
     if self.modules then
-        for _, name in ipairs({ 'server.world_host.fish_carrier', 'server.world_host.fish_tree' }) do
+        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.fish_tree' }) do
             package.loaded[name] = self.modules[name]
         end
     end

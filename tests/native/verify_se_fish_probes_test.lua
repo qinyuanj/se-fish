@@ -114,9 +114,9 @@ describe("ADR-0044 语义探针套件", function()
           end,
         },
         loaded = {
-          ["server.world_host.server_runtime"] = ServerRuntime,
-          ["server.player_data_host"] = PlayerDataHost,
-          ["server.save_host"] = SaveHost,
+          ["server.server_runtime"] = ServerRuntime,
+          ["server.host.player_data_host"] = PlayerDataHost,
+          ["server.host.save_host"] = SaveHost,
           ["common.game_cfg"] = GameCfg,
         },
       }

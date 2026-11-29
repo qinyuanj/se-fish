@@ -21,13 +21,12 @@ local function vec(x, y, z)
 end
 
 describe('TestAbilitySeams', function()
-    -- 真实 AbilityAPI 防腐层；启用点：before_each 注入 _G.game / Vector3 替身
+    -- 真实 FishCarrier 挂点防腐层；启用点：before_each 注入 _G.game / Vector3 替身
     local ctx
     local saved
     before_each(function()
         saved = { Vector3 = rawget(_G, 'Vector3'), Quaternion = rawget(_G, 'Quaternion'),
-            game = rawget(_G, 'game'), api = package.loaded['server.ability_api'],
-            vendor = package.loaded['server.packages.ability_system.api'] }
+            game = rawget(_G, 'game'), carrier = package.loaded['server.host.fish_carrier'] }
         ctx = { created = {} }
         _G.Vector3 = { New = vec }
         _G.Quaternion = { New = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end }
@@ -41,24 +40,22 @@ describe('TestAbilitySeams', function()
             end,
         }
         _G.game = { GetService = function(_, name)
-            if name == 'RunService' then return { IsServer = function() return false end } end
             if name == 'World' then return ctx.world end
             return {}
         end }
-        package.loaded['server.ability_api'] = nil
-        ctx.api = require('server.ability_api')
+        package.loaded['server.host.fish_carrier'] = nil
+        ctx.carrier = require('server.host.fish_carrier')
     end)
     after_each(function()
         _G.Vector3 = saved.Vector3
         _G.Quaternion = saved.Quaternion
         _G.game = saved.game
-        package.loaded['server.ability_api'] = saved.api
-        package.loaded['server.packages.ability_system.api'] = saved.vendor
+        package.loaded['server.host.fish_carrier'] = saved.carrier
     end)
 
     it('test_attach_to_socket_creates_a_cleared_mount', function()
         local host = { Name = 'fish56Boss' }
-        local attached = ctx.api.attach_to_socket(ctx.world, nil, host, 'LiftSocket', vec(0, 0.1, 0.1))
+        local attached = ctx.carrier.attach_to_socket(ctx.world, nil, host, 'LiftSocket', vec(0, 0.1, 0.1))
         assert.is_true(attached.Ok)
         assert.same('SkeletalSocketMount', attached.mount.UnitType)
         assert.same(host, attached.mount.Parent)
@@ -67,43 +64,16 @@ describe('TestAbilitySeams', function()
         assert.is_true(attached.Offset.z >= 0.1)
         assert.is_true(attached.mount.SocketOffset.x == 0)
         -- 无挂点名 / 无宿主一律拒绝，不建孤儿单位
-        assert.same('no-socket', ctx.api.attach_to_socket(ctx.world, nil, host, nil, nil).Error)
-        assert.same('no-host', ctx.api.attach_to_socket(ctx.world, nil, nil, 'LiftSocket', nil).Error)
+        assert.same('no-socket', ctx.carrier.attach_to_socket(ctx.world, nil, host, nil, nil).Error)
+        assert.same('no-host', ctx.carrier.attach_to_socket(ctx.world, nil, nil, 'LiftSocket', nil).Error)
         assert.same(1, #ctx.created)
     end)
 
     it('test_detach_destroys_the_mount_only_once', function()
-        local attached = ctx.api.attach_to_socket(ctx.world, nil, { Name = 'boss' }, 'LiftSocket', vec(0, 2, 0))
-        assert.is_true(ctx.api.detach_from_socket(attached.mount))
+        local attached = ctx.carrier.attach_to_socket(ctx.world, nil, { Name = 'boss' }, 'LiftSocket', vec(0, 2, 0))
+        assert.is_true(ctx.carrier.detach_from_socket(attached.mount))
         assert.is_true(attached.mount.Destroyed)
-        assert.is_false(ctx.api.detach_from_socket(nil))
-    end)
-
-    it('test_set_body_scale_reports_failure_instead_of_throwing', function()
-        assert.same('no-unit', ctx.api.set_body_scale(nil, 2).Error)
-        local noScale = ctx.api.set_body_scale({}, 2)
-        assert.is_false(noScale.Ok)
-        assert.same('no-set-scale', noScale.Error)
-        local broken = ctx.api.set_body_scale({ SetScale = function() error('引擎拒绝') end }, 2)
-        assert.is_false(broken.Ok)
-        assert.same(2, broken.Scale)
-    end)
-
-    it('test_set_body_scale_sanitizes_and_writes_a_uniform_scale', function()
-        local written = nil
-        local unit = { SetScale = function(_, scale) written = scale end }
-        local applied = ctx.api.set_body_scale(unit, 3)
-        assert.is_true(applied.Ok)
-        assert.same(3, applied.Scale)
-        assert.same(vec(3, 3, 3), written)
-        assert.same(6, applied.derived.CapsuleHeight) -- 胶囊高随倍率放大
-        -- 非法倍率净化成 1 倍，绝不把 NaN 写进单位
-        for _, bad in ipairs({ 0 / 0, math.huge, -1, 0, 'x', nil }) do
-            written = nil
-            local result = ctx.api.set_body_scale(unit, bad)
-            assert.message(tostring(bad)).is_true(result.Ok)
-            assert.message(tostring(bad)).same(vec(1, 1, 1), written)
-        end
+        assert.is_false(ctx.carrier.detach_from_socket(nil))
     end)
 end)
 
@@ -127,9 +97,9 @@ describe('TestFishAbilitySeams', function()
     before_each(function()
         saved = { Vector3 = rawget(_G, 'Vector3'), Quaternion = rawget(_G, 'Quaternion'),
             RaycastParams = rawget(_G, 'RaycastParams'), game = rawget(_G, 'game'),
-            carrier = package.loaded['server.world_host.fish_carrier'],
-            ability = package.loaded['server.world_host.fish_tree'],
-            api = package.loaded['server.ability_api'] }
+            carrier = package.loaded['server.host.fish_carrier'],
+            boss = package.loaded['server.gameplay.fish_phases.boss'],
+            ability = package.loaded['server.gameplay.fish_tree'] }
         ctx = { now = 100, players = {}, hits = {}, mounts = {}, detached = {} }
         _G.Vector3 = { New = vec }
         _G.Quaternion = { New = function() return {} end, FromEulerAngles = function() return {} end }
@@ -139,9 +109,10 @@ describe('TestFishAbilitySeams', function()
             if name == 'Players' then return { GetPlayers = function() return ctx.players end } end
             return {}
         end }
-        package.loaded['server.world_host.fish_carrier'] = { spawn = function() return nil end, despawn = function() end,
-            sync_position = function() end }
-        package.loaded['server.ability_api'] = {
+        package.loaded['server.host.fish_carrier'] = {
+            spawn = function() return nil end,
+            despawn = function() end,
+            sync_position = function() end,
             attach_to_socket = function(_, unit, host, socketName, offset)
                 local mount = { UnitType = 'SkeletalSocketMount', Parent = host, SocketName = socketName,
                     SocketOffset = offset, Destroyed = false }
@@ -154,11 +125,11 @@ describe('TestFishAbilitySeams', function()
                 return true
             end,
         }
-        package.loaded['server.world_host.fish_tree'] = nil
-        ctx.mgr = assert(loadfile('server/world_host/fish_tree.lua'))()
-        ctx.mgr.ability_api = package.loaded['server.ability_api']
+        package.loaded['server.gameplay.fish_phases.boss'] = nil
+        package.loaded['server.gameplay.fish_tree'] = nil
+        ctx.mgr = assert(loadfile('server/gameplay/fish_tree.lua'))()
         -- 目标裁决适配层按生产接线（server/main.lua）注入
-        ctx.mgr.AiTarget = require('server.world_host.fish_ai_target')
+        ctx.mgr.AiTarget = require('server.gameplay.fish_ai_target')
         ctx.mgr.World = _G.game:GetService('World')
         ctx.mgr.Vitals = {
             can_take_damage = function() return true end,
@@ -174,9 +145,9 @@ describe('TestFishAbilitySeams', function()
         _G.Quaternion = saved.Quaternion
         _G.RaycastParams = saved.RaycastParams
         _G.game = saved.game
-        package.loaded['server.world_host.fish_carrier'] = saved.carrier
-        package.loaded['server.world_host.fish_tree'] = saved.ability
-        package.loaded['server.ability_api'] = saved.api
+        package.loaded['server.host.fish_carrier'] = saved.carrier
+        package.loaded['server.gameplay.fish_phases.boss'] = saved.boss
+        package.loaded['server.gameplay.fish_tree'] = saved.ability
     end)
 
     -- 失败方式 4：空中受击改变索敌（威胁优先），攻击者死亡后仇恨失效回落最近

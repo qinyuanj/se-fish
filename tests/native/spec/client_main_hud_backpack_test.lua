@@ -101,6 +101,7 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
 
     local view = RootView.mount(root_node, store, {
       create_node = create_node,
+      services = opts.services,
       hud = hud_specs,
     })
     assert.is_nil(view.root.fault)
@@ -264,20 +265,21 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
   end)
 
   it("BtnMoveToItemBar 经默认 ItemBarAction 上行 MoveToItemBar，道具栏已满时禁点保护", function()
+    local ClientHostAdapter = require("client.host_adapter")
     local sent = {}
-    local prev_re_util = rawget(_G, "REUtil")
-    _G.REUtil = {
-      get_re = function(_, name)
-        return {
-          FireServer = function(_, payload)
-            sent[#sent + 1] = { name = name, payload = payload }
-          end,
-        }
-      end,
-    }
+    local services = ClientHostAdapter.new({
+      remote = {
+        get_re = function(_, name)
+          return {
+            FireServer = function(_, payload)
+              sent[#sent + 1] = { name = name, payload = payload }
+            end,
+          }
+        end,
+      },
+    })
 
-    local ok, err = pcall(function()
-      local env = mount_hud({ height = 1080 })
+    local env = mount_hud({ height = 1080, services = services })
 
       env.writer:ingest_event("ItemBarState", {
         slotCount = 2,
@@ -327,12 +329,6 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
       assert.is_false(env.nodes.BtnMoveToItemBar.Visible)
 
       env.view:dispose()
-    end)
-
-    _G.REUtil = prev_re_util
-    if not ok then
-      error(err, 0)
-    end
   end)
 
   it("展开背包与 MainHudEquipPopups 协同控制遮挡：关闭武器/鱼饵浮层并隐藏底部栏位", function()

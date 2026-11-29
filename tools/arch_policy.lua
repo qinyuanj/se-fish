@@ -8,43 +8,44 @@ M.policy = {
   roots = { 'client', 'common', 'server' },
   -- 只扫描 require 边、不进分层名单的源码根：forbidden 规则对它们同样生效。
   guarded_roots = { 'tools' },
-  -- 内层优先：官方包、配置内容、共享规则、运行端适配、应用流程、入口。
+  -- 内层优先（rank 0 -> rank 6，对应 L7 -> L1）：
+  -- L7 包、L6 配置内容、L5 纯领域规则与状态模型、L4 宿主适配层、L3 响应式状态与物种行为、L2 Spoke 树与视图层、L1 组合根与运行时编排。
   levels = {
+    -- Rank 0（L7 包）
     { ids = { 'client.packages', 'server.packages', 'common.packages' } },
+    -- Rank 1（L6 配置内容）
     { ids = { 'common.cfg' } },
+    -- Rank 2（L5 纯领域规则与状态模型，零引擎 I/O）
     {
-      ids = { 'server.data' },
       modules = {
-        'server.swing_registry',
-        'common.ai_target_policy', 'common.attr_growth', 'common.attr_model', 'common.blindbox_draw', 'common.body_scale',
+        'server.data.player_data', 'server.swing_registry',
+        'client.press_gesture', 'client.main_hud_layout',
+        'common.ai_target_policy', 'common.attr_model', 'common.blindbox_draw', 'common.body_scale',
         'common.boss_phase', 'common.carry_mount', 'common.content_validation', 'common.deep_copy', 'common.fish_catch',
-        'common.flight_path', 'common.game_cfg', 'common.grill_curve', 'common.host_signal', 'common.lottery_draw',
+        'common.flight_path', 'common.game_cfg', 'common.grill_curve', 'common.lottery_draw',
         'common.lottery_eligibility', 'common.math_water_judge', 'common.npc_dialogue', 'common.number',
         'common.quest_steps', 'common.rate_limit', 'common.records',
         'common.reel_display', 'common.reel_progress', 'common.special_item', 'common.spoke_clock',
-        'common.store_handle', 'common.vitals', 'common.zone_markers',
+        'common.vitals', 'common.zone_markers',
       },
     },
+    -- Rank 3（L4 宿主适配层 Host Adapters & Leaf Sinks）
     {
-      -- ADR-0032 客户端只读响应式状态仓库（#296）与统一 UI 原语层，归属 L3 支撑层，
-      ids = { 'client.store', 'client.ui', 'server.fish_behaviors' },
+      ids = { 'server.host', 'server.ability_behaviors', 'client.ui' },
       modules = {
-        'client.damage_float', 'client.game_ui', 'client.interaction_bubble',
-        'client.main_hud_layout', 'client.press_gesture', 'client.weapon_aim',
-        'common.damage_notice', 'common.engine_read', 'common.engine_read_core', 'common.gar_bite_notice',
-        'common.re_util',
-        'common.teleport_util', 'common.util',
+        'server.ability_api', 'server.fish_ability', 'server.data.records_adapter',
+        'client.game_ui', 'client.host_adapter', 'client.weapon_aim',
+        'common.engine_read_core', 'common.engine_read', 'common.re_util', 'common.util',
+        'common.damage_notice', 'common.gar_bite_notice',
+        'common.host_signal', 'common.store_handle',
       },
     },
-    {
-      -- ADR-0032 服务端 Spoke 树（#295）与客户端 Spoke 视图树（#296）归属 L2。
-      ids = { 'server.ability_behaviors', 'client.views', 'server.world_host' },
-      modules = {
-        'server.ability_api',
-        'server.player_data_host', 'server.save_host', 'server.platform_host', 'server.fish_ability',
-      },
-    },
-    { modules = { 'client.main', 'server.main' } },
+    -- Rank 4（L3 响应式状态与物种行为）
+    { ids = { 'client.store', 'server.fish_behaviors' } },
+    -- Rank 5（L2 Spoke 树与视图层）
+    { ids = { 'client.views', 'server.gameplay' } },
+    -- Rank 6（L1 组合根与运行时编排）
+    { modules = { 'client.main', 'server.main', 'server.server_runtime' } },
   },
   cycle_exempt = { '^client%.packages%.', '^server%.packages%.', '^common%.packages%.' },
   forbidden = {
@@ -59,7 +60,8 @@ M.policy = {
       name = 'spoke_no_legacy_reverse_dep',
       from = {
         '^common%.spoke_clock$',
-        '^server%.world_host$', '^server%.world_host%.',
+        '^server%.gameplay$', '^server%.gameplay%.',
+        '^server%.server_runtime$',
         '^client%.store$', '^client%.store%.',
         '^client%.views$', '^client%.views%.',
       },
@@ -67,6 +69,8 @@ M.policy = {
         '^server%.ability_api$', '^server%.ability_behaviors$', '^server%.ability_behaviors%.',
       },
     },
+    -- 客户端视图层禁止直连 common.re_util，所有出站发包统一经 ctx.services（ClientHostAdapter）。
+    { name = 'views_no_direct_re_util', from = { '^client%.views$', '^client%.views%.' }, to = { '^common%.re_util$' } },
   },
 }
 

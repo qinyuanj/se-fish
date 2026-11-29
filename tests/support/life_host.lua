@@ -1,5 +1,5 @@
 local PlayerData = require("server.data.player_data")
-local ServerRuntime = require("server.world_host.server_runtime")
+local ServerRuntime = require("server.server_runtime")
 local SpokeClock = require("common.spoke_clock")
 
 local M = {}
@@ -87,6 +87,7 @@ function M.start(opts)
     save = opts.save,
     platform = opts.platform,
     fish_carrier = opts.fish_carrier,
+    ability_api = opts.ability_api,
     speed_writer = opts.speed_writer,
     growth_writer = opts.growth_writer,
     on_player_downed = opts.on_player_downed,

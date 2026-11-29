@@ -1,5 +1,5 @@
 local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.world_host.server_runtime")
+local ServerRuntime = require("server.server_runtime")
 local SpokeClock = require("common.spoke_clock")
 local ZoneMarkers = require("common.zone_markers")
 
@@ -110,8 +110,8 @@ function Host.start(options)
   }
 
   package.loaded["server.data.player_data"] = nil
-  host.save = assert(loadfile("server/save_host.lua"))()
-  host.player_data = assert(loadfile("server/player_data_host.lua"))()
+  host.save = assert(loadfile("server/host/save_host.lua"))()
+  host.player_data = assert(loadfile("server/host/player_data_host.lua"))()
   host.save.player_data = host.player_data
   host.player_data.Save = host.save
   host.runtime = ServerRuntime.new({

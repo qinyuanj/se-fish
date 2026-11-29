@@ -2,21 +2,19 @@ local RunService = game:GetService("RunService")
 local Players = game:GetService("Players")
 local WorldService = game:GetService("World")
 require("common.util")
-require("common.teleport_util")
 local ZoneMarkers = require("common.zone_markers")
 ZoneMarkers.start()
 local Number = require("common.number")
 local GameCfg = require("common.game_cfg")
 local AbilityAPI = require("server.ability_api")
-local ServerRuntime = require("server.world_host.server_runtime")
-local PlayerDataHost = require("server.player_data_host")
-local SaveHost = require("server.save_host")
-local PlatformHost = require("server.platform_host")
-local FishCarrier = require("server.world_host.fish_carrier")
-local FishAi = require("server.world_host.fish_ai")
+local ServerRuntime = require("server.server_runtime")
+local PlayerDataHost = require("server.host.player_data_host")
+local SaveHost = require("server.host.save_host")
+local PlatformHost = require("server.host.platform_host")
+local FishCarrier = require("server.host.fish_carrier")
+local FishAi = require("server.host.fish_ai")
 local FishAbility = require("server.fish_ability")
-local InteractionPoints = require("server.world_host.interaction_points")
-local AttrLeaf = require("server.world_host.attr_leaf")
+local InteractionPoints = require("server.host.interaction_points")
 ---@type any
 local WorldRuntime
 
@@ -52,83 +50,6 @@ local function applyDotHit(target, damage, source)
         life:apply_hit(life:new_hit(source, "dot"), target, damage)
     end
 end
-
-local function attrTree(player)
-    if not player or not WorldRuntime then return nil end
-    local tree = WorldRuntime:get_player_tree(player.UserId)
-    if tree then PlayerDataHost:sync_player_tree(player) end
-    return tree
-end
-
-local AttrBridge = {}
-function AttrBridge:capture_base_speed(player)
-    local tree = attrTree(player)
-    return tree and tree:capture_base_speed() or nil
-end
-function AttrBridge:body_plan(player)
-    local tree = attrTree(player)
-    if not tree then return nil, "no-player-tree" end
-    return tree.memos.attr_plan:now().body
-end
-function AttrBridge:max_health(player)
-    local tree = attrTree(player)
-    return tree and tree.memos.max_health:now() or GameCfg.Vitals.MaxHealth
-end
-function AttrBridge:refresh_max_health(player)
-    local tree = attrTree(player)
-    if not tree then return false, "no-player-tree" end
-    local cap = tree.memos.max_health:now()
-    if not Number.is_finite_number(cap) or cap < 1 then return false, "bad-max" end
-    cap = math.floor(cap)
-    local character = tree.states.character:now()
-    local controller = character and character.Controller
-    if not controller then return false, "no-controller" end
-    local ok, err = pcall(function()
-        controller.MaxHealth = cap
-        if type(controller.Health) == "number" and controller.Health > cap then controller.Health = cap end
-    end)
-    if not ok then return false, tostring(err) end
-    local current = tree.states.health:now()
-    if WorldRuntime.life and Number.is_finite_number(current) and current > cap then
-        WorldRuntime.life:set_health(player, cap)
-    end
-    return true
-end
-function AttrBridge:refresh_move_speed(player)
-    local tree = attrTree(player)
-    if not tree then return false, "no-player-tree" end
-    return AttrLeaf.apply_walk_speed(tree.states.character:now(), tree.memos.walk_speed:now())
-end
-function AttrBridge:apply_body_scale(player)
-    local tree = attrTree(player)
-    if not tree then return { Ok = false, Error = "no-player-tree" } end
-    local character = tree.states.character:now()
-    if not character then return { Ok = false, Error = "no-character" } end
-    local scale = tree.memos.body_scale:now()
-    local capped = tree.memos.body_scale_capped:now()
-    local ok, derivedOrErr = AttrLeaf.apply_body_presentation(character, scale, capped)
-    return {
-        Ok = ok,
-        Error = not ok and tostring(derivedOrErr) or nil,
-        Scale = scale,
-        Health = tree.memos.max_health:now(),
-        capped = capped,
-        derived = ok and derivedOrErr or tree.memos.body_derived:now(),
-    }
-end
-function AttrBridge:apply_growth(player)
-    local applied = self:apply_body_scale(player)
-    local errors = {}
-    if not applied.Ok then errors[#errors + 1] = tostring(applied.Error) end
-    local okHealth, healthErr = self:refresh_max_health(player)
-    if not okHealth then errors[#errors + 1] = "MaxHealth:" .. tostring(healthErr) end
-    local okSpeed, speedErr = self:refresh_move_speed(player)
-    if not okSpeed then errors[#errors + 1] = tostring(speedErr) end
-    applied.Ok = #errors == 0
-    if not applied.Ok then applied.Error = table.concat(errors, "; ") end
-    return applied
-end
-FishAbility.attr = AttrBridge
 
 local function bindRE(name, cooldown, handler, requireTable)
     _G.REUtil:get_re(name).OnServerEvent:Connect(function(player, payload)

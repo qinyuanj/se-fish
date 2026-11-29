@@ -32,19 +32,8 @@ end
 
 local function send(ctx, seq, action, mode)
   local services = services_of(ctx)
-  local payload = { action = action, mode = mode, seq = seq:now() }
   if type(services.send_survival) == "function" then
-    services.send_survival(payload)
-    return
-  end
-  local ok, err = pcall(function()
-    local Re = require("common.re_util"):get_re("SurvivalAction")
-    if Re and type(Re.FireServer) == "function" then
-      Re:FireServer(payload)
-    end
-  end)
-  if not ok then
-    print("[SurvivalOverlayView] 发送 SurvivalAction 失败", tostring(action), tostring(err))
+    services.send_survival({ action = action, mode = mode, seq = seq:now() })
   end
 end
 

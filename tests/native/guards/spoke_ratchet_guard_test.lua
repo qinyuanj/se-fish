@@ -1,6 +1,6 @@
 -- Spoke 原生重构机械棘轮守卫（#294 / ADR-0032 §4、§5）：
 -- 失败方式先列：
---   1. 新 Spoke 命名空间（common.spoke_clock、server.world_host.*、client.store.*、client.views.*）
+--   1. 新 Spoke 命名空间（common.spoke_clock、server.gameplay.*、server.server_runtime、client.store.*、client.views.*）
 --      反向 require 存量旧债务模块（server.Mgr.*、server.ability_api、server.ability_behaviors.*、
 --      client.MgrGameUI、client.ScreenHandlers.*、client.Local*、common.OwnedUnits）→ 破坏单向棘轮；
 --   2. 就地修改 common/packages/spoke/ 或 common/packages/spoke_eggy/ 或与 docs/packages-reference.md
@@ -132,7 +132,8 @@ end
 
 local function is_spoke_namespace_file(path)
   return path == "common/spoke_clock.lua"
-    or path:match("^server/world_host/") ~= nil
+    or path == "server/server_runtime.lua"
+    or path:match("^server/gameplay/") ~= nil
     or path:match("^client/store/") ~= nil
     or path:match("^client/views/") ~= nil
 end
@@ -332,7 +333,8 @@ describe("Spoke 原生重构机械棘轮守卫", function()
           "common.game_cfg",
           "common.packages.spoke.api",
           "server.data.player_data",
-          "server.world_host.player_tree",
+          "server.swing_registry",
+          "server.gameplay.player_tree",
           "server.ability_behaviors.melee_hit",
           "client.game_ui",
           "client.store.ClientStore",
@@ -341,20 +343,22 @@ describe("Spoke 原生重构机械棘轮守卫", function()
         },
         edges = {
           { from = "common.spoke_clock", to = "common.packages.spoke.api" },
-          { from = "server.world_host.player_tree", to = "common.spoke_clock" },
-          { from = "server.world_host.player_tree", to = "server.data.player_data" },
-          { from = "server.ability_behaviors.melee_hit", to = "server.world_host.player_tree" },
+          { from = "server.gameplay.player_tree", to = "common.spoke_clock" },
+          { from = "server.gameplay.player_tree", to = "server.data.player_data" },
+          { from = "server.ability_behaviors.melee_hit", to = "server.swing_registry" },
           { from = "client.store.ClientStore", to = "common.spoke_clock" },
           { from = "client.views.RootView", to = "client.store.ClientStore" },
           { from = "client.views.RootView", to = "client.game_ui" },
-          { from = "server.ability_api", to = "server.world_host.player_tree" },
+          { from = "server.ability_api", to = "common.game_cfg" },
         },
       })
       assert.is_true(valid.ok, valid.message)
 
       local invalid_edges = {
-        { from = "server.world_host.player_tree", to = "server.ability_behaviors.melee_hit" },
-        { from = "server.world_host.player_tree", to = "server.ability_api" },
+        { from = "server.gameplay.player_tree", to = "server.ability_behaviors.melee_hit" },
+        { from = "server.gameplay.player_tree", to = "server.ability_api" },
+        { from = "server.ability_behaviors.melee_hit", to = "server.gameplay.player_tree" },
+        { from = "server.ability_api", to = "server.gameplay.player_tree" },
         { from = "client.store.ClientStore", to = "client.views.RootView" },
         { from = "client.views.RootView", to = "client.MgrGameUI" },
         { from = "client.views.RootView", to = "client.ScreenHandlers.ScreenMain" },

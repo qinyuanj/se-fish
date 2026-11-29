@@ -49,7 +49,7 @@ function M.new(playerData, multiplier, opts)
     end
 
     local attrAPI = env.require('server.packages.attr_rule.api')
-    local AttrLeaf = env.require('server.world_host.attr_leaf')
+    local AttrLeaf = env.require('server.host.attr_leaf')
     local logFn = opts.log or print
 
     local mgr = {
@@ -131,12 +131,17 @@ function M.new(playerData, multiplier, opts)
     function mgr:refresh_move_speed(player)
         local plan = self:plan(player)
         local ok, speed = self:project(player, 'PlayerWalkSpeed', plan.attributes.PlayerWalkSpeed)
-        if not ok then return false, speed end
+        if not ok then
+            self:state(player).pending_speed = true
+            return false, speed
+        end
         local okWrite, err = AttrLeaf.apply_walk_speed(player.Character, speed)
         if not okWrite then
+            self:state(player).pending_speed = true
             logFn('[AttrLeaf] 移速写入失败', player.UserId, tostring(err))
             return false, tostring(err)
         end
+        self:state(player).pending_speed = nil
         return true
     end
 
@@ -166,7 +171,12 @@ function M.new(playerData, multiplier, opts)
         local ok, err = self:refresh_move_speed(player)
         if not ok then errors[#errors + 1] = tostring(err) end
         applied.Ok = #errors == 0
-        if not applied.Ok then applied.Error = table.concat(errors, '; ') end
+        if not applied.Ok then
+            applied.Error = table.concat(errors, '; ')
+            self:state(player).pending = true
+        else
+            self:state(player).pending = nil
+        end
         return applied
     end
 
@@ -223,6 +233,8 @@ function M.new(playerData, multiplier, opts)
                         state.lastError = reason
                     end
                 end
+            elseif state.pending_speed then
+                self:refresh_move_speed(state.player)
             end
         end
     end

@@ -50,7 +50,7 @@ describe('TestAttrPresentation', function()
 
     -- 服务端判定按体型缩放半径，同时保留 slack；没有角色时拒绝
     it('test_server_range_scales_radius_but_keeps_slack_and_rejects_missing_character', function()
-        local mgr = require('server.world_host.interaction_points')
+        local mgr = require('server.host.interaction_points')
         local anchor = { Position = { x = 0, z = 0 } }
         mgr.find_anchor = function() return anchor end
         local value = require('common.body_scale').derive(3).InteractRange

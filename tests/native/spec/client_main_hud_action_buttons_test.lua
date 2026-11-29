@@ -81,6 +81,7 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
 
     local view = RootView.mount(root_node, store, {
       create_node = create_node,
+      services = opts.services,
       hud = {
         MainHudActionButtonsView.spec({
           get_resolution = resolution_fn,
@@ -304,19 +305,23 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
   end)
 
   it("点击 ItemDiscard / ItemAction2 经默认 RE 通道发送 Operate 丢弃/吃、CastAction 与 SpecialItemAction", function()
+    local ClientHostAdapter = require("client.host_adapter")
     local sent = {}
-    _G.REUtil = {
-      get_re = function(_, name)
-        return {
-          FireServer = function(_, payload)
-            sent[#sent + 1] = { name = name, payload = payload }
-          end,
-        }
-      end,
-    }
+    local services = ClientHostAdapter.new({
+      remote = {
+        get_re = function(_, name)
+          return {
+            FireServer = function(_, payload)
+              sent[#sent + 1] = { name = name, payload = payload }
+            end,
+          }
+        end,
+      },
+    })
 
     local reel_clicks = {}
     local env = mount_hud({
+      services = services,
       on_reel_click = function(session_id)
         reel_clicks[#reel_clicks + 1] = session_id
       end,

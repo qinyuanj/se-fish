@@ -16,7 +16,7 @@
 local GameCfg = require('common.game_cfg')
 local Curve = require('common.grill_curve')
 local PlayerData = require('server.data.player_data')
-local PlayerTree = require('server.world_host.player_tree')
+local PlayerTree = require('server.gameplay.player_tree')
 local SpokeClock = require('common.spoke_clock')
 local LotteryEligibility = require('common.lottery_eligibility')
 local ShopFeedHost = require('tests.support.shop_feed_host')
@@ -186,7 +186,7 @@ describe("吃通道传递烤制倍率", function()
         end }
         ctx.player = { UserId = 9102, Character = { Name = 'Eggy' },
             CharacterAdded = signal(), CharacterRemoving = signal(), SetAttribute = function() end }
-        ctx.mgr = assert(loadfile('server/player_data_host.lua'))()
+        ctx.mgr = assert(loadfile('server/host/player_data_host.lua'))()
         ctx.mgr.Vitals = { can_eat = function() return true end,
             eat = function(_, player, itemId, rate)
                 ctx.eaten[#ctx.eaten + 1] = { itemId = itemId, rate = rate }
@@ -443,7 +443,7 @@ describe("PlayerTree 烧烤会话生命周期", function()
             },
             SetAttribute = function() end,
         }
-        ctx.save = assert(loadfile('server/save_host.lua'))()
+        ctx.save = assert(loadfile('server/host/save_host.lua'))()
         ctx.data = PlayerData.new(ctx.player)
         ctx.data:Init(true)
         ctx.save:load_into(ctx.player, ctx.data)

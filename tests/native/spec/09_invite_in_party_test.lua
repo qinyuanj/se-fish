@@ -2,7 +2,7 @@
 -- 失败方式：邀请已在其他小队中的玩家未拒绝或冲散原小队；未主动离队即可跨小队接受邀请；客户端收到 target-in-party 未弹出对应提示文案。
 
 local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.world_host.server_runtime")
+local ServerRuntime = require("server.server_runtime")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local SquadView = require("client.views.squad_view")

@@ -45,9 +45,11 @@ describe('TestFishStatusGate', function()
         ctx.factor, ctx.paralyzed = 1, false
         local state = ctx
         ctx.mgr.Ability = {
-            fish_speed_factor = function() return state.factor end,
-            fish_paralyzed = function() return state.paralyzed end,
             remove_fish = function() end,
+        }
+        ctx.mgr.Modifier = {
+            get_move_multiplier = function() return state.factor end,
+            is_controlled = function() return state.paralyzed end,
         }
     end)
 
@@ -83,9 +85,9 @@ describe('TestFishStatusGate', function()
         ctx.factor = 0 -- 麻痹
         assert.same(0, ctx.mgr:speed(fish))
         -- 效果口故障不拖垮移动：按 1 处理
-        ctx.mgr.Ability.fish_speed_factor = function() error('boom') end
+        ctx.mgr.Modifier.get_move_multiplier = function() error('boom') end
         assert.same(base, ctx.mgr:speed(fish))
-        ctx.mgr.Ability = nil
+        ctx.mgr.Modifier = nil
         assert.same(base, ctx.mgr:speed(fish))
     end)
 
@@ -113,7 +115,7 @@ describe('TestPrizeGrowthPotion', function()
     before_each(function()
         ctx = { debug = GameCfg.Debug, oldREUtil = _G.REUtil, events = {}, growth = {}, bodyOnly = {} }
         local state = ctx
-        ctx.mgr = require('server.player_data_host')
+        ctx.mgr = require('server.host.player_data_host')
         GameCfg.Debug = { Enabled = false }
         _G.REUtil = { check_recd = function() return false end, get_re = function(_, name)
             if not state.events[name] then
@@ -130,9 +132,9 @@ describe('TestPrizeGrowthPotion', function()
         ctx.player = player
         ctx.mgr.Vitals = { can_eat = function() return true end, eat = function() end }
         ctx.mgr.Save = nil
-        ctx.mgr.Ability = {
-            apply_growth = function(_, p) state.growth[#state.growth + 1] = p; return { Ok = true } end,
-            apply_body_scale = function(_, p) state.bodyOnly[#state.bodyOnly + 1] = p; return { Ok = true } end,
+        ctx.mgr.runtime = {
+            get_player_tree = function() return nil end,
+            apply_player_growth = function(_, p) state.growth[#state.growth + 1] = p; return { Ok = true } end,
         }
         ctx.mgr:start()
         ctx.mgr:on_player_added(player)
@@ -143,7 +145,7 @@ describe('TestPrizeGrowthPotion', function()
     after_each(function()
         if not ctx then return end
         if ctx.player then ctx.mgr:on_player_removing(ctx.player) end
-        ctx.mgr.Vitals, ctx.mgr.Save, ctx.mgr.Ability = nil, nil, nil
+        ctx.mgr.Vitals, ctx.mgr.Save, ctx.mgr.runtime = nil, nil, nil
         _G.REUtil = ctx.oldREUtil
         GameCfg.Debug = ctx.debug
     end)

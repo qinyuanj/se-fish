@@ -3,7 +3,7 @@
 
 local Spoke = require("common.packages.spoke.api")
 local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.world_host.server_runtime")
+local ServerRuntime = require("server.server_runtime")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
@@ -36,11 +36,11 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         saved_game = rawget(_G, "game"),
         saved_re = rawget(_G, "REUtil"),
         saved_vec3 = rawget(_G, "Vector3"),
-        saved_pdh = package.loaded["server.player_data_host"],
-        saved_sh = package.loaded["server.save_host"],
+        saved_pdh = package.loaded["server.host.player_data_host"],
+        saved_sh = package.loaded["server.host.save_host"],
       }
-      package.loaded["server.player_data_host"] = nil
-      package.loaded["server.save_host"] = nil
+      package.loaded["server.host.player_data_host"] = nil
+      package.loaded["server.host.save_host"] = nil
       GameCfg.Debug = { Enabled = false, InitialGrants = env.saved_debug.InitialGrants }
       GameCfg.Save.QaSlot = ""
 
@@ -93,8 +93,8 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
 
       _G.REUtil = bus.re_util
 
-      env.player_data_host = require("server.player_data_host")
-      env.save_host = require("server.save_host")
+      env.player_data_host = require("server.host.player_data_host")
+      env.save_host = require("server.host.save_host")
       env.runtime = ServerRuntime.new({
         initial_now = env.now,
         remote = _G.REUtil,
@@ -214,8 +214,8 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       _G.game = env.saved_game
       _G.REUtil = env.saved_re
       _G.Vector3 = env.saved_vec3
-      package.loaded["server.player_data_host"] = env.saved_pdh
-      package.loaded["server.save_host"] = env.saved_sh
+      package.loaded["server.host.player_data_host"] = env.saved_pdh
+      package.loaded["server.host.save_host"] = env.saved_sh
       env = nil
     end)
 
@@ -459,17 +459,26 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
     end)
 
     it("条款 2-10 与 2-11：背包面板仅提供转入道具栏入口，主动作键提示药水达上限后由丢弃键从道具栏丢出", function()
+      local ClientHostAdapter = require("client.host_adapter")
       local sent = {}
       local notices = {}
-      _G.REUtil = {
-        get_re = function(_, name)
-          return {
-            FireServer = function(_, payload)
-              sent[#sent + 1] = { name = name, payload = payload }
-            end,
-          }
-        end,
-      }
+      local services = ClientHostAdapter.new({
+        remote = {
+          get_re = function(_, name)
+            return {
+              FireServer = function(_, payload)
+                sent[#sent + 1] = { name = name, payload = payload }
+              end,
+            }
+          end,
+        },
+      })
+      services.get_device_resolution = function()
+        return { x = 1920, y = 1080 }
+      end
+      services.notify = function(msg)
+        notices[#notices + 1] = msg
+      end
 
       local store, writer = ClientStore.new({ initial_now = 100 })
       local root_node = Eui.node({ Name = "UIRoot" })
@@ -498,14 +507,7 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
           nodes[node.Name] = node
           return node
         end,
-        services = {
-          get_device_resolution = function()
-            return { x = 1920, y = 1080 }
-          end,
-          notify = function(msg)
-            notices[#notices + 1] = msg
-          end,
-        },
+        services = services,
         hud = {
           MainHudActionButtonsView.spec({ backpack_open = backpack_open }),
           MainHudBackpackView.spec({ backpack_open = backpack_open }),

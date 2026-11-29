@@ -26,69 +26,6 @@ function AbilityAPI.cast_ability(unit, abilityIndex, releasePoint, releaseDir, r
     return packageCastAbility(unit, abilityIndex, releasePoint, releaseDir, releaseTarget)
 end
 
-local BodyScale = require("common.body_scale")
-local CarryMount = require("common.carry_mount")
-
-function AbilityAPI.set_body_scale(unit, factor)
-	if not unit then return { Ok = false, Error = 'no-unit' } end
-	local scale = BodyScale.sanitize(factor)
-	if type(unit.SetScale) ~= 'function' then return { Ok = false, Error = 'no-set-scale', Scale = scale } end
-	local ok, err = pcall(unit.SetScale, unit, Vector3.New(scale, scale, scale))
-	if not ok then
-		print('[AbilityAPI] SetScale 失败', tostring(err))
-		return { Ok = false, Error = tostring(err), Scale = scale }
-	end
-	return { Ok = true, Scale = scale, derived = BodyScale.derive(scale) }
-end
-
----挂点附着的落地接口：在宿主下建 SkeletalSocketMount。
----@param world any World 服务（业务侧注入，便于测试与复用）
----@param unit? any 被携带的单位（nil 表示只建挂点）
----@param host any 宿主单位（挂点的 Parent）
----@param socketName string 骨骼挂点名
----@param offset? table { x, y, z } 已净化的挂点位移
----@param rotation? any Quaternion 挂点旋转（缺省不写该字段，用预设默认）
----@return table { Ok, Mount?, Offset?, Error? }
-function AbilityAPI.attach_to_socket(world, unit, host, socketName, offset, rotation)
-	if not host then return { Ok = false, Error = 'no-host' } end
-	if type(socketName) ~= 'string' or socketName == '' then return { Ok = false, Error = 'no-socket' } end
-	world = world or game:GetService('World')
-	---@type { x: number, y: number, z: number }
-	local pos = CarryMount.safe_offset(offset or { x = 0, y = 0, z = 0 }, 0, 0).Offset
-	local options = {
-		Name = 'CarryMount_' .. tostring(host.Name or 'host'),
-		Parent = host,
-		SocketName = socketName,
-		SocketOffset = Vector3.New(pos.x, pos.y, pos.z),
-	}
-	if rotation ~= nil then options.SocketRotation = rotation end
-	local ok, mount = pcall(world.CreateUnit, world, 'SkeletalSocketMount', options)
-	if not ok or not mount then
-		print('[AbilityAPI] 挂点创建失败', tostring(mount))
-		return { Ok = false, Error = tostring(mount) }
-	end
-	if unit ~= nil then
-		local parentOk, parentErr = pcall(function() unit.Parent = mount end)
-		if not parentOk then
-			pcall(function() mount:Destroy() end)
-			print('[AbilityAPI] 挂点挂载失败', tostring(parentErr))
-			return { Ok = false, Error = tostring(parentErr) }
-		end
-	end
-	return { Ok = true, mount = mount, Offset = pos }
-end
-
----@return boolean
-function AbilityAPI.detach_from_socket(mount)
-	if not mount then return false end
-	local ok = pcall(function()
-		if mount.Parent then mount.Parent = nil end
-		mount:Destroy()
-	end)
-	if not ok then print('[AbilityAPI] 挂点销毁失败') end
-	return ok
-end
-
 local AnchorBehaviorLoaders = {
 	eel_discharge = function() return require("server.ability_behaviors.eel_discharge") end,
 	melee_hit = function() return require("server.ability_behaviors.melee_hit") end,

@@ -10,9 +10,10 @@ local SharkBehaviors = require('server.fish_behaviors.shark')
 local WalrusBehaviors = require('server.fish_behaviors.walrus')
 local OrcaBehaviors = require('server.fish_behaviors.orca')
 local GarBehaviors = require('server.fish_behaviors.gar')
+local EelBehaviors = require('server.fish_behaviors.eel')
 local modules = {
     ShrimpBehaviors, CrabBehaviors, SwordfishBehaviors,
-    SharkBehaviors, WalrusBehaviors, OrcaBehaviors, GarBehaviors,
+    SharkBehaviors, WalrusBehaviors, OrcaBehaviors, GarBehaviors, EelBehaviors,
 }
 for _, module in ipairs(modules) do
     for combat, behavior in pairs(module) do
