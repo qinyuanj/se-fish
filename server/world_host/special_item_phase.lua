@@ -6,29 +6,36 @@ local SpecialItem = require("common.special_item")
 local State = require("common.packages.spoke.api").State
 
 local SpecialItemPhase = {}
--- 特殊道具阶段行为表：拆分前都是 SpecialItemPhase.mount 体内的闭包，方法名、参数顺序与返回值不变。
--- 对外四个入口由 install 挂到玩家树上，调用方照旧 player_tree:method(...)；
--- 其余内部方法只在模块内以 SpecialItemBehavior.xxx(self, ...) 调用，不占树面。
--- 拆分前 mount 体内的状态与依赖统一放进 player_tree.special_item_env，字段名沿用拆分前的局部变量名。
 local SpecialItemBehavior = {}
+local B = SpecialItemBehavior
 
 local CLEANUP_RETRY_SEC = 1
 local CLEANUP_RETRIES = 5
 
-local function cfg()
-  return GameCfg.Ability.SpecialItem
+local function cfg() return GameCfg.Ability.SpecialItem end
+local function breath_cfg() return cfg().Godzilla.Breath end
+local function finite(value) return Number.is_finite_number(value) end
+local function now_of(env) return env.clock.now() end
+
+local function breath_notice_id(player)
+  local uid = player and player.UserId
+  return (finite(uid) and uid ~= 0) and -math.floor(math.abs(uid)) or -1
 end
 
-local function breath_cfg()
-  return cfg().Godzilla.Breath
+local function publish_breath_notice(env, payload)
+  if env.remote and type(env.remote.get_re) == "function" then
+    local ok, ev = pcall(env.remote.get_re, env.remote, "GarBiteNotice")
+    if ok and ev and type(ev.FireAllClients) == "function" then
+      pcall(ev.FireAllClients, ev, payload) -- 兼容离线替身无 FireAllClients
+    end
+  end
 end
 
-local function finite(value)
-  return Number.is_finite_number(value)
-end
-
-local function now_of(env)
-  return env.clock.now()
+local function clear_breath_notice(env, reason)
+  if env.breath_notice_id == nil then return end
+  local id = env.breath_notice_id
+  env.breath_notice_id = nil
+  publish_breath_notice(env, { kind = "clear", fishId = id, reason = reason or "end" })
 end
 
 local function flat_forward(rotation, user_id)
@@ -104,7 +111,7 @@ end
 
 -- ===== 引擎调用与下发 =====
 
-function SpecialItemBehavior.character_of(self)
+function B.character_of(self)
   local env = self.special_item_env
   local ch = env.cleanup_character or env.states.character:now()
   if ch then return ch end
@@ -112,14 +119,14 @@ function SpecialItemBehavior.character_of(self)
   return ok and current or nil
 end
 
-function SpecialItemBehavior.log_failure(self, key, object, err)
+function B.log_failure(self, key, object, err)
   local env = self.special_item_env
   if not env.failures[key] then
     print("[SpecialItemPhase] 引擎操作失败", key, tostring(object), tostring(err))
   end
 end
 
-function SpecialItemBehavior.engine_call(self, key, object, fn)
+function B.engine_call(self, key, object, fn)
   local env = self.special_item_env
   local failure = env.failures[key]
   if failure and now_of(env) < failure.next_at then return false end
@@ -128,12 +135,12 @@ function SpecialItemBehavior.engine_call(self, key, object, fn)
     env.failures[key] = nil
     return true, result
   end
-  SpecialItemBehavior.log_failure(self, key, object, result)
+  B.log_failure(self, key, object, result)
   env.failures[key] = { next_at = now_of(env) + CLEANUP_RETRY_SEC }
   return false
 end
 
-function SpecialItemBehavior.fire_client(self, name, payload)
+function B.fire_client(self, name, payload)
   local env = self.special_item_env
   EngineRead.fire_client(
     env.remote, name,
@@ -142,27 +149,27 @@ function SpecialItemBehavior.fire_client(self, name, payload)
   )
 end
 
-function SpecialItemBehavior.reply(self, payload)
-  SpecialItemBehavior.fire_client(self, "SpecialItemResult", payload)
+function B.reply(self, payload)
+  B.fire_client(self, "SpecialItemResult", payload)
 end
 
-function SpecialItemBehavior.fail(self, action, reason)
+function B.fail(self, action, reason)
   local env = self.special_item_env
   print("[SpecialItemPhase] 请求拒绝", env.player.UserId, action, tostring(reason))
-  SpecialItemBehavior.reply(self, { ok = false, action = action, reason = reason })
+  B.reply(self, { ok = false, action = action, reason = reason })
   return false
 end
 
 -- ===== 龙息冷却 =====
 
-function SpecialItemBehavior.anchor_breath(self, stored)
+function B.anchor_breath(self, stored)
   local env = self.special_item_env
   if type(env.breath_ready_at) == "number" then return end
   if type(stored) ~= "number" or stored <= 0 then return end
   env.breath_ready_at = now_of(env) + stored
 end
 
-function SpecialItemBehavior.stored_breath_remaining(self)
+function B.stored_breath_remaining(self)
   local env = self.special_item_env
   local mark = env.states.cooldowns:now()
   local stored = type(mark) == "table" and mark.godzillaBreath or nil
@@ -170,29 +177,29 @@ function SpecialItemBehavior.stored_breath_remaining(self)
   return stored
 end
 
-function SpecialItemBehavior.breath_remaining(self)
+function B.breath_remaining(self)
   local env = self.special_item_env
   local ready = env.breath_ready_at
   if type(ready) ~= "number" then
-    SpecialItemBehavior.anchor_breath(self, SpecialItemBehavior.stored_breath_remaining(self))
+    B.anchor_breath(self, B.stored_breath_remaining(self))
     ready = env.breath_ready_at
   end
   if type(ready) ~= "number" then return 0 end
   return SpecialItem.cooldown_remaining(ready - breath_cfg().CooldownSec, now_of(env), breath_cfg().CooldownSec)
 end
 
-function SpecialItemBehavior.publish(self)
+function B.publish(self)
   local env = self.special_item_env
-  local remaining = SpecialItemBehavior.breath_remaining(self)
+  local remaining = B.breath_remaining(self)
   env.published_breath = math.ceil(remaining - 1e-9)
-  SpecialItemBehavior.fire_client(self, "SpecialItemState", {
+  B.fire_client(self, "SpecialItemState", {
     effect = env.restoring and nil or env.effect,
     airborne = env.airborne,
     breathRemaining = remaining,
   })
 end
 
-function SpecialItemBehavior.write_cooldown(self, remaining)
+function B.write_cooldown(self, remaining)
   local env = self.special_item_env
   env.breath_ready_at = now_of(env) + remaining
   local mark = env.states.cooldowns:now()
@@ -204,10 +211,10 @@ function SpecialItemBehavior.write_cooldown(self, remaining)
   env.states.cooldowns:set(next_mark)
 end
 
-function SpecialItemBehavior.mirror_cooldown(self)
+function B.mirror_cooldown(self)
   local env = self.special_item_env
   if type(env.breath_ready_at) ~= "number" then return end
-  local remaining = SpecialItemBehavior.breath_remaining(self)
+  local remaining = B.breath_remaining(self)
   local mark = env.states.cooldowns:now()
   local stored = type(mark) == "table" and mark.godzillaBreath or 0
   if math.abs((stored or 0) - remaining) >= 0.05 then
@@ -219,15 +226,15 @@ function SpecialItemBehavior.mirror_cooldown(self)
     env.states.cooldowns:set(next_mark)
   end
   local shown = math.ceil(remaining - 1e-9)
-  if shown ~= env.published_breath then SpecialItemBehavior.publish(self) end
+  if shown ~= env.published_breath then B.publish(self) end
 end
 
 -- ===== 外观与重力 =====
 
-function SpecialItemBehavior.set_gravity(self, enabled)
+function B.set_gravity(self, enabled)
   local env = self.special_item_env
-  local character = env.gravity_character or SpecialItemBehavior.character_of(self)
-  local ok = SpecialItemBehavior.engine_call(self, "gravity", character, function()
+  local character = env.gravity_character or B.character_of(self)
+  local ok = B.engine_call(self, "gravity", character, function()
     local controller = character and character.Controller
     if not controller then error("no-controller") end
     controller.GravityEnabled = enabled
@@ -240,46 +247,47 @@ function SpecialItemBehavior.set_gravity(self, enabled)
   return ok
 end
 
-function SpecialItemBehavior.destroy_unit(self, key, unit)
+function B.destroy_unit(self, key, unit)
   if not unit then return true end
-  return SpecialItemBehavior.engine_call(self, key, unit, function()
+  return B.engine_call(self, key, unit, function()
     unit:Destroy()
     return true
   end)
 end
 
-function SpecialItemBehavior.restore(self)
+function B.restore(self)
   local env = self.special_item_env
   env.holding = false
   env.airborne = false
   env.flight_y = nil
   env.flight_ground_y = nil
   env.breath = nil
-  local character = SpecialItemBehavior.character_of(self)
+  clear_breath_notice(env, "cancel")
+  local character = B.character_of(self)
   local current_appearance = env.appearance or (character and character.EggyAppearance)
   if env.placeholder_model then
-    if SpecialItemBehavior.destroy_unit(self, "placeholderDestroy", env.placeholder_model) then env.placeholder_model = nil end
+    if B.destroy_unit(self, "placeholderDestroy", env.placeholder_model) then env.placeholder_model = nil end
   end
   if env.placeholder_mount and not env.placeholder_model then
-    if SpecialItemBehavior.destroy_unit(self, "placeholderUnmount", env.placeholder_mount) then env.placeholder_mount = nil end
+    if B.destroy_unit(self, "placeholderUnmount", env.placeholder_mount) then env.placeholder_mount = nil end
   end
   if env.wing_bind_id and current_appearance then
     local bind_id = env.wing_bind_id
-    if SpecialItemBehavior.engine_call(self, "unbind", current_appearance, function()
+    if B.engine_call(self, "unbind", current_appearance, function()
       return current_appearance:UnbindAppearance(bind_id)
     end) then
       env.wing_bind_id = nil
     end
   end
   if env.skin_applied and current_appearance then
-    if SpecialItemBehavior.engine_call(self, "reset", current_appearance, function()
+    if B.engine_call(self, "reset", current_appearance, function()
       current_appearance:ResetAppearance()
       return true
     end) then
       env.skin_applied = false
     end
   end
-  if env.gravity_off then SpecialItemBehavior.set_gravity(self, true) end
+  if env.gravity_off then B.set_gravity(self, true) end
   if env.wing_bind_id or env.skin_applied or env.gravity_off or env.placeholder_mount or env.placeholder_model then
     env.restoring = true
     env.cleanup_active:set(true)
@@ -292,13 +300,13 @@ function SpecialItemBehavior.restore(self)
   return true
 end
 
-function SpecialItemBehavior.apply_effect(self, desired)
+function B.apply_effect(self, desired)
   local env = self.special_item_env
-  local character = SpecialItemBehavior.character_of(self)
+  local character = B.character_of(self)
   local current_appearance = character and character.EggyAppearance
   if desired == "wings" and cfg().Wings.AppearanceAssetId then
     local wings = cfg().Wings
-    local ok, bind_id = SpecialItemBehavior.engine_call(self, "bind", current_appearance, function()
+    local ok, bind_id = B.engine_call(self, "bind", current_appearance, function()
       return current_appearance:BindAppearance(
         wings.AppearanceAssetId,
         Enums.SkeletalSocketType[wings.Socket],
@@ -310,7 +318,7 @@ function SpecialItemBehavior.apply_effect(self, desired)
     env.wing_bind_id = bind_id
     env.appearance = current_appearance
   elseif desired == "godzilla" and cfg().Godzilla.AppearanceAssetId then
-    if not SpecialItemBehavior.engine_call(self, "skin", current_appearance, function()
+    if not B.engine_call(self, "skin", current_appearance, function()
       current_appearance:SetAppearanceByAssetId(cfg().Godzilla.AppearanceAssetId)
       return true
     end) then
@@ -322,7 +330,7 @@ function SpecialItemBehavior.apply_effect(self, desired)
     local visual = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Special
       and GameCfg.PlaceholderAssets.Special[desired]
     if visual and type(env.create_unit) == "function" then
-      local ok, mount = SpecialItemBehavior.engine_call(self, "placeholderMount", character, function()
+      local ok, mount = B.engine_call(self, "placeholderMount", character, function()
         return env.create_unit("SkeletalSocketMount", {
           Name = "SpecialPlaceholderMount_" .. tostring(env.player.UserId),
           Parent = character,
@@ -331,7 +339,7 @@ function SpecialItemBehavior.apply_effect(self, desired)
         })
       end)
       if not ok or not mount then return false end
-      local model_ok, model = SpecialItemBehavior.engine_call(self, "placeholderModel", mount, function()
+      local model_ok, model = B.engine_call(self, "placeholderModel", mount, function()
         return env.create_unit("WorldUnit", {
           Name = "SpecialPlaceholder_" .. desired,
           Parent = mount,
@@ -345,7 +353,7 @@ function SpecialItemBehavior.apply_effect(self, desired)
         })
       end)
       if not model_ok or not model then
-        if SpecialItemBehavior.destroy_unit(self, "placeholderUnmount", mount) then
+        if B.destroy_unit(self, "placeholderUnmount", mount) then
           env.placeholder_mount = nil
         else
           env.placeholder_mount = mount
@@ -364,7 +372,7 @@ end
 
 -- ===== 选择与对账 =====
 
-function SpecialItemBehavior.current_selection(self)
+function B.current_selection(self)
   local env = self.special_item_env
   local record = self.data
   local data_part = type(record) == "table" and record.data or nil
@@ -375,11 +383,11 @@ function SpecialItemBehavior.current_selection(self)
   return selected_item_id(env.states.item_bar:now(), env.states.selected_slot:now())
 end
 
-function SpecialItemBehavior.desired_effect(self)
+function B.desired_effect(self)
   local env = self.special_item_env
   if (self.tree and self.tree.is_detached == true) or self.session_alive:now() == false then return nil end
   if env.memos.is_alive:now() ~= true then return nil end
-  local selected = SpecialItemBehavior.current_selection(self)
+  local selected = B.current_selection(self)
   if env.suspended and selected ~= env.suspended_item then
     env.suspended = false
     env.suspended_item = nil
@@ -388,26 +396,26 @@ function SpecialItemBehavior.desired_effect(self)
   return SpecialItem.desired(selected)
 end
 
-function SpecialItemBehavior.reconcile(self)
+function B.reconcile(self)
   local env = self.special_item_env
-  local desired = SpecialItemBehavior.desired_effect(self)
+  local desired = B.desired_effect(self)
   if desired == env.effect and not env.restoring then return end
-  if not SpecialItemBehavior.restore(self) then
-    SpecialItemBehavior.publish(self)
+  if not B.restore(self) then
+    B.publish(self)
     return
   end
-  if desired and SpecialItemBehavior.character_of(self) then
-    SpecialItemBehavior.apply_effect(self, desired)
+  if desired and B.character_of(self) then
+    B.apply_effect(self, desired)
   end
-  SpecialItemBehavior.publish(self)
+  B.publish(self)
 end
 
 -- ===== 飞行与龙息驱动 =====
 
-function SpecialItemBehavior.update_flight(self, dt)
+function B.update_flight(self, dt)
   local env = self.special_item_env
   if env.effect ~= "wings" or env.restoring then return end
-  local character = SpecialItemBehavior.character_of(self)
+  local character = B.character_of(self)
   local pos = read_position(character)
   if not pos then return end
   local wings = cfg().Wings
@@ -415,10 +423,10 @@ function SpecialItemBehavior.update_flight(self, dt)
     env.airborne = false
   end
   if not env.holding and not env.airborne then
-    if env.gravity_off then SpecialItemBehavior.set_gravity(self, true) end
+    if env.gravity_off then B.set_gravity(self, true) end
     env.flight_y = nil
     env.flight_ground_y = nil
-    SpecialItemBehavior.publish(self)
+    B.publish(self)
     return
   end
   local scene = GameCfg.zone_scene(env.states.zone_id:now())
@@ -427,7 +435,7 @@ function SpecialItemBehavior.update_flight(self, dt)
   if not env.flight_ground_y then env.flight_ground_y = pos.y end
   bounds.ground_y = env.flight_ground_y
   bounds.ceiling_y = math.min(bounds.ceiling_y, env.flight_ground_y + bounds.MaxHeight)
-  if not SpecialItemBehavior.set_gravity(self, false) then return end
+  if not B.set_gravity(self, false) then return end
   local y, next_airborne = SpecialItem.step_flight_y(wings, {
     Y = env.flight_y or pos.y,
     airborne = env.airborne,
@@ -437,11 +445,11 @@ function SpecialItemBehavior.update_flight(self, dt)
   env.flight_y = y
   env.airborne = next_airborne
   if not env.airborne then
-    SpecialItemBehavior.set_gravity(self, true)
+    B.set_gravity(self, true)
     env.flight_y = nil
     env.flight_ground_y = nil
   end
-  SpecialItemBehavior.publish(self)
+  B.publish(self)
 end
 
 --- 玩家目标：在线玩家中除自己以外、位置可读的那些。
@@ -520,7 +528,7 @@ local function append_breath_fish(self, env, player, fish, targets)
   end
 end
 
-function SpecialItemBehavior.breath_targets(self)
+function B.breath_targets(self)
   local env = self.special_item_env
   local player = env.player
   local targets = breath_player_targets(self, env, player)
@@ -528,14 +536,14 @@ function SpecialItemBehavior.breath_targets(self)
   return targets
 end
 
-function SpecialItemBehavior.update_breath(self, current)
+function B.update_breath(self, current)
   local env = self.special_item_env
   if not env.breath then return end
   local bc = breath_cfg()
   local plan = env.breath.ledger.plan
   while env.breath.tick <= #plan and current + 1e-9 >= env.breath.cast_at + (env.breath.tick - 1) * bc.TickSec do
     local tick = env.breath.tick
-    for _, target in ipairs(SpecialItemBehavior.breath_targets(self)) do
+    for _, target in ipairs(B.breath_targets(self)) do
       if in_corridor(env.breath.origin, env.breath.forward, target.pos, bc) then
         local amount = SpecialItem.breath_hit(env.breath.ledger, target.key, tick)
         if amount then target.apply(amount) end
@@ -545,52 +553,68 @@ function SpecialItemBehavior.update_breath(self, current)
   end
   if current + 1e-9 >= env.breath.cast_at + bc.DurationSec then
     env.breath = nil
-    SpecialItemBehavior.publish(self)
+    clear_breath_notice(env, "end")
+    B.publish(self)
   end
 end
 
-function SpecialItemBehavior.cast_breath(self)
+function B.cast_breath(self)
   local env = self.special_item_env
   local player = env.player
-  if env.restoring or env.effect ~= "godzilla" then return SpecialItemBehavior.fail(self, "breath", "not-godzilla") end
-  if env.memos.can_act:now() ~= true then return SpecialItemBehavior.fail(self, "breath", "not-alive") end
-  local character = SpecialItemBehavior.character_of(self)
+  if env.restoring or env.effect ~= "godzilla" then return B.fail(self, "breath", "not-godzilla") end
+  if env.memos.can_act:now() ~= true then return B.fail(self, "breath", "not-alive") end
+  local character = B.character_of(self)
   local pos = read_position(character)
-  if not pos then return SpecialItemBehavior.fail(self, "breath", "no-character") end
+  if not pos then return B.fail(self, "breath", "no-character") end
   local bc = breath_cfg()
-  if SpecialItemBehavior.breath_remaining(self) > 0 then return SpecialItemBehavior.fail(self, "breath", "cooldown") end
-  local rot_ok, rotation, rot_reason = EngineRead.read_field(
-    character, "Rotation", "SpecialItemPhase.cast_breath"
-  )
+  if B.breath_remaining(self) > 0 then return B.fail(self, "breath", "cooldown") end
+  local rot_ok, rotation, rot_reason = EngineRead.read_field(character, "Rotation", "SpecialItemPhase.cast_breath")
   if not rot_ok then
     print("[SpecialItemPhase] 角色旋转读取失败", tostring(player and player.UserId), tostring(rot_reason))
-    return SpecialItemBehavior.fail(self, "breath", "no-forward")
+    return B.fail(self, "breath", "no-forward")
   end
   local forward = flat_forward(rotation, player and player.UserId)
-  if not forward then return SpecialItemBehavior.fail(self, "breath", "no-forward") end
+  if not forward then return B.fail(self, "breath", "no-forward") end
   local current = now_of(env)
-  SpecialItemBehavior.write_cooldown(self, bc.CooldownSec)
+  B.write_cooldown(self, bc.CooldownSec)
+  local origin = { x = pos.x, y = pos.y, z = pos.z }
   env.breath = {
     cast_at = current,
     tick = 1,
     ledger = SpecialItem.new_breath_ledger(bc),
-    origin = { x = pos.x, y = pos.y, z = pos.z },
+    origin = origin,
     forward = forward,
   }
-  SpecialItemBehavior.reply(self, { ok = true, action = "breath", endsAt = current + bc.DurationSec })
-  SpecialItemBehavior.publish(self)
+  local nid = breath_notice_id(player)
+  local dur = math.max(bc.WindupSec or 0, bc.DurationSec or 0, 1.2)
+  env.breath_notice_id = nid
+  publish_breath_notice(env, {
+    kind = "lock",
+    fishId = nid,
+    position = origin,
+    yaw = math.atan(forward.x, forward.z),
+    range = bc.Range,
+    halfAngleDeg = 0,
+    duration = dur,
+    shape = "line",
+    width = bc.Width,
+    move = "playerBreath",
+    notice = "playerBreath",
+  })
+  B.reply(self, { ok = true, action = "breath", endsAt = current + bc.DurationSec })
+  B.publish(self)
   return true
 end
 
 -- ===== 请求入口 =====
 
-function SpecialItemBehavior.on_action(self, sender, payload)
+function B.on_action(self, sender, payload)
   local env = self.special_item_env
   local player = env.player
   if sender ~= player or (self.tree and self.tree.is_detached == true) then return end
   if self.session_alive:now() == false then return end
   if type(payload) ~= "table" then return end
-  SpecialItemBehavior.reconcile(self)
+  B.reconcile(self)
   if payload.action == "fly" then
     local release = payload.holding ~= true
     if not release and env.remote and type(env.remote.check_recd) == "function" then
@@ -599,7 +623,7 @@ function SpecialItemBehavior.on_action(self, sender, payload)
     end
     if env.restoring or env.effect ~= "wings" or env.memos.can_act:now() ~= true then
       env.holding = false
-      return SpecialItemBehavior.fail(self, "fly", "not-wings")
+      return B.fail(self, "fly", "not-wings")
     end
     env.holding = payload.holding == true
     return true
@@ -609,11 +633,11 @@ function SpecialItemBehavior.on_action(self, sender, payload)
       local limited = env.remote:check_recd(player, "SpecialItemAction", cfg().ReLimitSec)
       if limited then return end
     end
-    return SpecialItemBehavior.cast_breath(self)
+    return B.cast_breath(self)
   end
 end
 
-function SpecialItemBehavior.on_query(self, sender)
+function B.on_query(self, sender)
   local env = self.special_item_env
   local player = env.player
   if sender ~= player or (self.tree and self.tree.is_detached == true) or self.session_alive:now() == false then
@@ -622,13 +646,13 @@ function SpecialItemBehavior.on_query(self, sender)
   if env.remote and type(env.remote.check_recd) == "function" then
     if env.remote:check_recd(player, "SpecialItemStateRequest", cfg().ReLimitSec) then return false end
   end
-  SpecialItemBehavior.publish(self)
+  B.publish(self)
   return true
 end
 
 -- ===== Spoke 驱动与清理 =====
 
-function SpecialItemBehavior.drive(self, es)
+function B.drive(self, es)
   local env = self.special_item_env
   es:d(env.states.item_bar)
   es:d(env.states.selected_slot)
@@ -640,49 +664,49 @@ function SpecialItemBehavior.drive(self, es)
     env.seen_zone = zone_id
     if env.effect ~= nil or env.holding or env.airborne or env.gravity_off then
       env.suspended = true
-      env.suspended_item = SpecialItemBehavior.current_selection(self)
+      env.suspended_item = B.current_selection(self)
       env.holding = false
       env.airborne = false
       env.flight_y = nil
       env.flight_ground_y = nil
     end
   end
-  local desired = SpecialItemBehavior.desired_effect(self)
+  local desired = B.desired_effect(self)
   if env.selected_phase:now() ~= desired then
     env.selected_phase:set(desired)
   else
-    SpecialItemBehavior.reconcile(self)
+    B.reconcile(self)
   end
 end
 
-function SpecialItemBehavior.fly_frame(self, frame)
+function B.fly_frame(self, frame)
   local env = self.special_item_env
   if self.session_alive:now() == false then return end
   local current = frame and frame.now or now_of(env)
-  if env.restoring then SpecialItemBehavior.retry_cleanup(self, current) return end
+  if env.restoring then B.retry_cleanup(self, current) return end
   env.retries = 0
-  SpecialItemBehavior.reconcile(self)
-  SpecialItemBehavior.mirror_cooldown(self)
+  B.reconcile(self)
+  B.mirror_cooldown(self)
   local step = frame and frame.dt or 0
   while step > 1e-9 do
     local slice = math.min(step, cfg().Wings.MaxStepSec)
-    SpecialItemBehavior.update_flight(self, slice)
+    B.update_flight(self, slice)
     step = step - slice
   end
 end
 
-function SpecialItemBehavior.breath_frame(self, frame)
+function B.breath_frame(self, frame)
   local env = self.special_item_env
   if self.session_alive:now() == false then return end
   local current = frame and frame.now or now_of(env)
-  if env.restoring then SpecialItemBehavior.retry_cleanup(self, current) return end
+  if env.restoring then B.retry_cleanup(self, current) return end
   env.retries = 0
-  SpecialItemBehavior.reconcile(self)
-  SpecialItemBehavior.mirror_cooldown(self)
-  SpecialItemBehavior.update_breath(self, current)
+  B.reconcile(self)
+  B.mirror_cooldown(self)
+  B.update_breath(self, current)
 end
 
-function SpecialItemBehavior.retry_cleanup(self, current)
+function B.retry_cleanup(self, current)
   local env = self.special_item_env
   if current + 1e-9 >= env.retry_after and env.retries < CLEANUP_RETRIES then
     env.retries = env.retries + 1
@@ -690,24 +714,24 @@ function SpecialItemBehavior.retry_cleanup(self, current)
     for key, failure in pairs(env.failures) do
       if failure.next_at and failure.next_at <= current + 1e-9 then env.failures[key] = nil end
     end
-    SpecialItemBehavior.reconcile(self)
+    B.reconcile(self)
   end
-  SpecialItemBehavior.mirror_cooldown(self)
+  B.mirror_cooldown(self)
 end
 
 -- 作用域收尾：先记下角色再重试还原，最后补一次快照。
-function SpecialItemBehavior.special_release(self)
+function B.special_release(self)
   local env = self.special_item_env
-  env.cleanup_character = SpecialItemBehavior.character_of(self)
+  env.cleanup_character = B.character_of(self)
   for _ = 1, CLEANUP_RETRIES do
-    if SpecialItemBehavior.restore(self) then break end
+    if B.restore(self) then break end
   end
-  SpecialItemBehavior.publish(self)
+  B.publish(self)
 end
 
 -- 离场终镜像：把龙息剩余冷却写进玩家存档副本。
-function SpecialItemBehavior.write_leave_breath(self)
-  local remaining = SpecialItemBehavior.breath_remaining(self)
+function B.write_leave_breath(self)
+  local remaining = B.breath_remaining(self)
   if type(self.data) == "table" then
     if type(self.data.extra) ~= "table" then self.data.extra = {} end
     if type(self.data.extra.cooldowns) ~= "table" then
@@ -719,31 +743,31 @@ end
 
 -- ===== 对外入口（install 挂到玩家树上） =====
 
-function SpecialItemBehavior.handle_special_item_action(self, payload)
+function B.handle_special_item_action(self, payload)
   local env = self.special_item_env
   if not env.mounted then return false end
-  return SpecialItemBehavior.on_action(self, env.player, payload)
+  return B.on_action(self, env.player, payload)
 end
 
-function SpecialItemBehavior.handle_special_item_query(self)
+function B.handle_special_item_query(self)
   local env = self.special_item_env
   if not env.mounted then return false end
-  return SpecialItemBehavior.on_query(self, env.player)
+  return B.on_query(self, env.player)
 end
 
-function SpecialItemBehavior.suspend_special_item(self)
+function B.suspend_special_item(self)
   local env = self.special_item_env
   env.suspended = true
-  env.suspended_item = SpecialItemBehavior.current_selection(self)
+  env.suspended_item = B.current_selection(self)
   env.holding = false
   env.airborne = false
   env.flight_y = nil
   env.flight_ground_y = nil
-  SpecialItemBehavior.reconcile(self)
+  B.reconcile(self)
   return not env.restoring
 end
 
-function SpecialItemBehavior.special_item_effect(self)
+function B.special_item_effect(self)
   local env = self.special_item_env
   if env.restoring or self.session_alive:now() == false then return nil end
   return env.effect
@@ -785,6 +809,7 @@ local function build_env(player_tree, opts)
     placeholder_mount = nil,
     placeholder_model = nil,
     breath = nil,
+    breath_notice_id = nil,
     suspended = false,
     suspended_item = nil,
     seen_zone = nil,
@@ -802,7 +827,7 @@ local function build_env(player_tree, opts)
 end
 
 --- 把行为表挂到玩家树上；状态与依赖统一从 player_tree.special_item_env 读取。
-function SpecialItemBehavior.install(player_tree, env)
+function B.install(player_tree, env)
   player_tree.special_item_env = env
   for _, name in ipairs(TREE_METHODS) do
     player_tree[name] = SpecialItemBehavior[name]
@@ -810,7 +835,7 @@ function SpecialItemBehavior.install(player_tree, env)
 end
 
 -- Spoke 作用域接线：注册顺序与拆分前 mount 内的 on_cleanup / effect / memo / phase 一致。
-function SpecialItemBehavior.wire(ps, self)
+function B.wire(ps, self)
   local env = self.special_item_env
   local clock = env.clock
   ps:on_cleanup(function()
@@ -818,7 +843,7 @@ function SpecialItemBehavior.wire(ps, self)
   end)
 
   ps:effect("SpecialItemDrive", function(es)
-    SpecialItemBehavior.drive(self, es)
+    B.drive(self, es)
   end)
 
   local wings_selected = ps:memo("WingsSelected", function(ms)
@@ -832,35 +857,35 @@ function SpecialItemBehavior.wire(ps, self)
   end)
 
   ps:phase("WingsPhase", wings_selected, function(wings)
-    SpecialItemBehavior.reconcile(self)
+    B.reconcile(self)
     wings:subscribe(clock.on_frame, function(frame)
-      SpecialItemBehavior.fly_frame(self, frame)
+      B.fly_frame(self, frame)
     end)
     wings:on_cleanup(function()
-      SpecialItemBehavior.restore(self)
-      SpecialItemBehavior.publish(self)
+      B.restore(self)
+      B.publish(self)
     end)
   end)
 
   ps:phase("GodzillaPhase", godzilla_selected, function(godzilla)
-    SpecialItemBehavior.reconcile(self)
+    B.reconcile(self)
     godzilla:subscribe(clock.on_frame, function(frame)
-      SpecialItemBehavior.breath_frame(self, frame)
+      B.breath_frame(self, frame)
     end)
     godzilla:on_cleanup(function()
-      SpecialItemBehavior.restore(self)
-      SpecialItemBehavior.publish(self)
+      B.restore(self)
+      B.publish(self)
     end)
   end)
 
   ps:phase("CleanupPhase", cleanup_selected, function(cleanup)
     cleanup:subscribe(clock.on_frame, function(frame)
-      SpecialItemBehavior.retry_cleanup(self, frame and frame.now or now_of(env))
+      B.retry_cleanup(self, frame and frame.now or now_of(env))
     end)
   end)
 
   ps:on_cleanup(function()
-    SpecialItemBehavior.special_release(self)
+    B.special_release(self)
   end)
 end
 
@@ -868,12 +893,12 @@ end
 function SpecialItemPhase.mount(ps, player_tree, opts)
   opts = type(opts) == "table" and opts or {}
   local env = build_env(player_tree, opts)
-  SpecialItemBehavior.install(player_tree, env)
-  SpecialItemBehavior.wire(ps, player_tree)
+  B.install(player_tree, env)
+  B.wire(ps, player_tree)
 
-  SpecialItemBehavior.anchor_breath(player_tree, SpecialItemBehavior.stored_breath_remaining(player_tree))
+  B.anchor_breath(player_tree, B.stored_breath_remaining(player_tree))
   local leave_finalizer = function()
-    SpecialItemBehavior.write_leave_breath(player_tree)
+    B.write_leave_breath(player_tree)
   end
   if type(player_tree.register_leave_finalizer) == "function" then
     player_tree:register_leave_finalizer(leave_finalizer)
@@ -882,8 +907,8 @@ function SpecialItemPhase.mount(ps, player_tree, opts)
     player_tree._pending_leave_finalizers[#player_tree._pending_leave_finalizers + 1] = leave_finalizer
   end
 
-  SpecialItemBehavior.reconcile(player_tree)
-  SpecialItemBehavior.publish(player_tree)
+  B.reconcile(player_tree)
+  B.publish(player_tree)
 end
 
 return SpecialItemPhase

@@ -19,10 +19,16 @@ function GarBiteNotice.clear(fishId, reason)
 end
 
 function GarBiteNotice.valid(payload)
-    if type(payload) ~= 'table' or type(payload.fishId) ~= 'number' then return false end
+    if type(payload) ~= 'table' or not finite(payload.fishId)
+        or payload.fishId == 0 or payload.fishId ~= math.floor(payload.fishId) then
+        return false
+    end
     if payload.kind == 'clear' then return true end
     if payload.kind ~= 'lock' then return false end
     local p = payload.position
+    if payload.width ~= nil and (not finite(payload.width) or payload.width <= 0) then
+        return false
+    end
     return type(p) == 'table' and finite(p.x) and finite(p.y) and finite(p.z) and finite(payload.yaw)
         and finite(payload.range) and payload.range > 0
         and finite(payload.duration) and payload.duration > 0
