@@ -12,6 +12,42 @@ local PANEL_W = 928
 local PANEL_H = 640
 local PAD = Tokens.SPACE.PANEL_PAD
 
+---@class BlindboxSessionState
+---@field seq number
+---@field last_operation_id any
+---@field last_delivery_pending any
+
+-- 以 store 为弱键保存单次会话的盲盒状态，面板关闭重开不丢序号，重连时归零。
+---@type table<table, BlindboxSessionState|nil>
+local session_by_store = setmetatable({}, { __mode = "k" })
+
+---@param session BlindboxSessionState
+local function reset_session(session)
+  session.seq = 0
+  session.last_operation_id = nil
+  session.last_delivery_pending = nil
+end
+
+---@param store table|nil
+---@return BlindboxSessionState
+local function get_session(store)
+  if type(store) ~= "table" then
+    return { seq = 0, last_operation_id = nil, last_delivery_pending = nil }
+  end
+  local existing = session_by_store[store]
+  if existing then return existing end
+  ---@type BlindboxSessionState
+  local created = { seq = 0, last_operation_id = nil, last_delivery_pending = nil }
+  session_by_store[store] = created
+  local on_reconnect = store.on_reconnect
+  if type(on_reconnect) == "table" and type(on_reconnect.subscribe) == "function" then
+    on_reconnect:subscribe(function()
+      reset_session(created)
+    end)
+  end
+  return created
+end
+
 local function prize_names()
   local names = {}
   for _, key in ipairs(GameCfg.Blindbox.Pity.prizeItemKeys or {}) do
@@ -147,13 +183,14 @@ function BlindboxBehavior.draw(self, count)
     return
   end
   self.confirm_full = nil
-  self.seq = self.seq + 1
-  self.request_seq, self.request_id = self.seq, nil
+  self.session.seq = self.session.seq + 1
+  local next_seq = self.session.seq
+  self.request_seq, self.request_id = next_seq, nil
   self.awaiting, self.awaiting_elapsed = true, 0
   self:refresh_buttons()
   local services = self.services
   if type(services.send_blindbox) == "function" then
-    services.send_blindbox({ action = "Draw", count = count, seq = self.seq })
+    services.send_blindbox({ action = "Draw", count = count, seq = next_seq })
   end
 end
 
@@ -173,7 +210,7 @@ function BlindboxBehavior.on_result_projection(self, es)
   if result.action == "State" then
     if result.recovery then
       self.request_seq, self.request_id = result.recovery.seq, result.recovery.requestId
-      self.seq = math.max(self.seq, self.request_seq or 0)
+      self.session.seq = math.max(self.session.seq, tonumber(self.request_seq) or 0)
       self.awaiting, self.awaiting_elapsed = true, 0
       self:notify("购买结果待对账，请勿重复购买；真实订单由平台核对")
     end
@@ -203,12 +240,13 @@ function BlindboxBehavior.on_result_projection(self, es)
   end
   if result.deliveryPending then self:notify("奖品已记录，落地交付待恢复；请稍后查看，勿重复购买") end
   local operation_id = result.operation and result.operation.id
-  if operation_id and operation_id == self.last_operation_id and result.deliveryPending == self.last_delivery_pending then
+  if operation_id and operation_id == self.session.last_operation_id
+    and result.deliveryPending == self.session.last_delivery_pending then
     self.awaiting, self.awaiting_elapsed = false, 0
     self:refresh_buttons()
     return
   end
-  self.last_operation_id, self.last_delivery_pending = operation_id, result.deliveryPending
+  self.session.last_operation_id, self.session.last_delivery_pending = operation_id, result.deliveryPending
   self.awaiting, self.awaiting_elapsed = false, 0
   self.pity_count = tonumber(result.pityAfter) or self.pity_count
   self.result_label.Text = result_text(result)
@@ -244,7 +282,7 @@ local function mount(scope, ctx)
     scope = scope,
     ctx = ctx,
     services = ctx.services or {},
-    seq = 0,
+    session = get_session(ctx.store),
     request_seq = nil,
     request_id = nil,
     awaiting = false,
@@ -252,8 +290,6 @@ local function mount(scope, ctx)
     confirm_full = nil,
     snapshot = nil,
     pity_count = 0,
-    last_operation_id = nil,
-    last_delivery_pending = nil,
     panel = nil,
     pity = nil,
     result_label = nil,

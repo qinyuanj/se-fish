@@ -54,6 +54,7 @@ local DEFAULT_CHANNELS = {
   "PlatformResult",
   "GMResult",
   "DamageNotice",
+  "GarBiteNotice",
   "StoryNotice",
   "ReelInRE",
   "CloseReelIn",
@@ -409,42 +410,30 @@ function ClientStore.default_channels()
   return copy
 end
 
---- 造全部状态：字段名、初值与比较器沿用拆分前的内联构造。
----@return table<string, table>
+local NIL_STATE_KEYS = {
+  "item_bar", "cast", "special_item", "fish_combat", "quest", "story", "ferry", "grill",
+  "lottery_result", "blindbox_result", "platform_result", "compendium", "records", "message",
+  "gm_result", "zone_id", "zone_name", "local_character", "camera_distance", "active_modal", "modal_payload",
+}
+
 local function create_states()
-  return {
+  local states = {
     connected = State.new("ClientStore.connected", false),
-    item_bar = State.new("ClientStore.item_bar", nil),
     survival = State.new("ClientStore.survival", freeze_snapshot({ phase = "alive" }, 0, "ClientStore.survival")),
     party = State.new("ClientStore.party", freeze_snapshot({ state = "none", members = {} }, 0, "ClientStore.party")),
-    cast = State.new("ClientStore.cast", nil),
-    special_item = State.new("ClientStore.special_item", nil),
-    fish_combat = State.new("ClientStore.fish_combat", nil),
+    world_warnings = State.new("ClientStore.world_warnings", freeze_snapshot({}, 0, "ClientStore.world_warnings")),
     loot = State.new("ClientStore.loot", freeze_snapshot({}, 0, "ClientStore.loot")),
-    quest = State.new("ClientStore.quest", nil),
-    story = State.new("ClientStore.story", nil),
-    ferry = State.new("ClientStore.ferry", nil),
-    grill = State.new("ClientStore.grill", nil),
-    lottery_result = State.new("ClientStore.lottery_result", nil),
-    blindbox_result = State.new("ClientStore.blindbox_result", nil),
-    platform_result = State.new("ClientStore.platform_result", nil),
-    compendium = State.new("ClientStore.compendium", nil),
-    records = State.new("ClientStore.records", nil),
-    message = State.new("ClientStore.message", nil),
-    gm_result = State.new("ClientStore.gm_result", nil),
     position = State.new("ClientStore.position", nil, position_equals),
-    zone_id = State.new("ClientStore.zone_id", nil),
-    zone_name = State.new("ClientStore.zone_name", nil),
     vitals = State.new("ClientStore.vitals", default_vitals(), vitals_equals),
     coin = State.new("ClientStore.coin", 0),
     shop = State.new("ClientStore.shop", default_shop()),
-    local_character = State.new("ClientStore.local_character", nil),
-    camera_distance = State.new("ClientStore.camera_distance", nil),
     hud_visible = State.new("ClientStore.hud_visible", true),
-    active_modal = State.new("ClientStore.active_modal", nil),
-    modal_payload = State.new("ClientStore.modal_payload", nil),
     overlays = State.new("ClientStore.overlays", freeze_snapshot({}, 0, "ClientStore.overlays")),
   }
+  for _, key in ipairs(NIL_STATE_KEYS) do
+    states[key] = State.new("ClientStore." .. key, nil)
+  end
+  return states
 end
 
 --- 图鉴快照：三个集合字段必须是表，总数必须是有限数。
@@ -540,33 +529,83 @@ local function apply_shop_result(states, _, payload)
   end
 end
 
---- 快照频道登记表：归一化函数、目标状态与落地后的附加动作。
----@param states table<string, table>
----@return table<string, table>
+local function clone_vec3(v)
+  if type(v) == "table" and Number.is_finite_number(v.x) and Number.is_finite_number(v.y) and Number.is_finite_number(v.z) then
+    return { x = v.x, y = v.y, z = v.z }
+  end
+end
+
+local TABLE_SNAPSHOTS = {
+  CastState = "cast", SpecialItemState = "special_item", FishCombatState = "fish_combat",
+  LootState = "loot", FerryState = "ferry", GrillState = "grill",
+  LotteryResult = "lottery_result", BlindboxResult = "blindbox_result",
+  PlatformResult = "platform_result", GMResult = "gm_result",
+}
+
 local function snapshot_handlers_of(states)
-  return {
+  local map = {
     ItemBarState = { state = states.item_bar, normalize = normalize_table_snapshot, after = apply_item_bar_snapshot },
     SurvivalState = { state = states.survival, normalize = normalize_survival },
     PartyState = { state = states.party, normalize = normalize_party },
-    CastState = { state = states.cast, normalize = normalize_table_snapshot },
-    SpecialItemState = { state = states.special_item, normalize = normalize_table_snapshot },
-    FishCombatState = { state = states.fish_combat, normalize = normalize_table_snapshot },
-    LootState = { state = states.loot, normalize = normalize_table_snapshot },
     QuestState = { state = states.quest, normalize = normalize_table_snapshot, after = apply_quest_snapshot },
     StoryState = { state = states.story, normalize = normalize_table_snapshot, after = apply_story_snapshot },
-    FerryState = { state = states.ferry, normalize = normalize_table_snapshot },
-    GrillState = { state = states.grill, normalize = normalize_table_snapshot },
-    LotteryResult = { state = states.lottery_result, normalize = normalize_table_snapshot },
-    BlindboxResult = { state = states.blindbox_result, normalize = normalize_table_snapshot },
-    PlatformResult = { state = states.platform_result, normalize = normalize_table_snapshot },
     CompendiumState = { state = states.compendium, normalize = normalize_compendium, ordered_seq = true },
     RecordsState = { state = states.records, normalize = normalize_records, ordered_seq = true },
-    GMResult = { state = states.gm_result, normalize = normalize_table_snapshot },
   }
+  for channel, key in pairs(TABLE_SNAPSHOTS) do
+    map[channel] = { state = states[key], normalize = normalize_table_snapshot }
+  end
+  return map
+end
+
+local function valid_notice(p)
+  if type(p) ~= "table" or not Number.is_finite_number(p.fishId)
+      or p.fishId == 0 or p.fishId ~= math.floor(p.fishId) then
+    return false
+  end
+  if p.kind == "clear" then return true end
+  if p.kind ~= "lock" then return false end
+  if p.width ~= nil and (not Number.is_finite_number(p.width) or p.width <= 0) then return false end
+  return clone_vec3(p.position) ~= nil and Number.is_finite_number(p.yaw)
+    and Number.is_finite_number(p.range) and p.range > 0
+    and Number.is_finite_number(p.duration) and p.duration > 0
+end
+
+local function notice_expired(entry, now)
+  return type(entry) ~= "table" or not Number.is_finite_number(entry.expires_at)
+    or (Number.is_finite_number(now) and now >= entry.expires_at - 1e-9)
+end
+
+local function apply_gar_bite_notice(states, _, payload, now)
+  if not valid_notice(payload) then return end
+  local cur = states.world_warnings:now()
+  local key = tostring(payload.fishId)
+  if payload.kind == "clear" and cur[key] == nil then return end
+  local next_map = {}
+  for k, v in pairs(cur) do
+    if k ~= key and not notice_expired(v, now) then next_map[k] = v end
+  end
+  if payload.kind == "lock" then
+    local t = Number.is_finite_number(now) and now or 0
+    next_map[key] = {
+      id = payload.fishId, fishId = payload.fishId, kind = "lock",
+      position = clone_vec3(payload.position), yaw = payload.yaw, range = payload.range,
+      halfAngleDeg = Number.is_finite_number(payload.halfAngleDeg) and payload.halfAngleDeg or nil,
+      duration = payload.duration, shape = type(payload.shape) == "string" and payload.shape or nil,
+      width = Number.is_finite_number(payload.width) and payload.width or nil,
+      move = type(payload.move) == "string" and payload.move or nil,
+      notice = type(payload.notice) == "string" and payload.notice or nil,
+      landingPoint = clone_vec3(payload.landingPoint),
+      flightOrigin = clone_vec3(payload.flightOrigin),
+      started_at = t, expires_at = t + payload.duration,
+    }
+  end
+  states.world_warnings:set(freeze_snapshot(next_map, 0, "ClientStore.world_warnings"))
 end
 
 --- 离散回执频道。
 local DISCRETE_HANDLERS = {
+  GarBiteNotice = apply_gar_bite_notice,
   StoryNotice = apply_story_notice,
   ShopResult = apply_shop_result,
 }
@@ -578,42 +617,15 @@ local DISCRETE_HANDLERS = {
 ---@param on_reconnect table
 ---@return table
 local function build_store(states, clock, on_server_event, on_reconnect)
-  return freeze_table({
+  local fields = {
     clock = readonly_clock(clock),
-    connected = readonly_signal(states.connected, "ClientStore.connected"),
-    item_bar = readonly_signal(states.item_bar, "ClientStore.item_bar"),
-    survival = readonly_signal(states.survival, "ClientStore.survival"),
-    party = readonly_signal(states.party, "ClientStore.party"),
-    cast = readonly_signal(states.cast, "ClientStore.cast"),
-    special_item = readonly_signal(states.special_item, "ClientStore.special_item"),
-    fish_combat = readonly_signal(states.fish_combat, "ClientStore.fish_combat"),
-    loot = readonly_signal(states.loot, "ClientStore.loot"),
-    quest = readonly_signal(states.quest, "ClientStore.quest"),
-    story = readonly_signal(states.story, "ClientStore.story"),
-    ferry = readonly_signal(states.ferry, "ClientStore.ferry"),
-    grill = readonly_signal(states.grill, "ClientStore.grill"),
-    lottery_result = readonly_signal(states.lottery_result, "ClientStore.lottery_result"),
-    blindbox_result = readonly_signal(states.blindbox_result, "ClientStore.blindbox_result"),
-    platform_result = readonly_signal(states.platform_result, "ClientStore.platform_result"),
-    compendium = readonly_signal(states.compendium, "ClientStore.compendium"),
-    records = readonly_signal(states.records, "ClientStore.records"),
-    message = readonly_signal(states.message, "ClientStore.message"),
-    gm_result = readonly_signal(states.gm_result, "ClientStore.gm_result"),
-    position = readonly_signal(states.position, "ClientStore.position"),
-    zone_id = readonly_signal(states.zone_id, "ClientStore.zone_id"),
-    zone_name = readonly_signal(states.zone_name, "ClientStore.zone_name"),
-    vitals = readonly_signal(states.vitals, "ClientStore.vitals"),
-    coin = readonly_signal(states.coin, "ClientStore.coin"),
-    shop = readonly_signal(states.shop, "ClientStore.shop"),
-    local_character = readonly_signal(states.local_character, "ClientStore.local_character"),
-    camera_distance = readonly_signal(states.camera_distance, "ClientStore.camera_distance"),
-    hud_visible = readonly_signal(states.hud_visible, "ClientStore.hud_visible"),
-    active_modal = readonly_signal(states.active_modal, "ClientStore.active_modal"),
-    modal_payload = readonly_signal(states.modal_payload, "ClientStore.modal_payload"),
-    overlays = readonly_signal(states.overlays, "ClientStore.overlays"),
     on_server_event = readonly_trigger(on_server_event, "ClientStore.on_server_event"),
     on_reconnect = readonly_trigger(on_reconnect, "ClientStore.on_reconnect"),
-  }, "ClientStore")
+  }
+  for key, state in pairs(states) do
+    fields[key] = readonly_signal(state, "ClientStore." .. key)
+  end
+  return freeze_table(fields, "ClientStore")
 end
 
 -- 宿主绑定句柄：连接表、已绑玩家与销毁标记都留在绑定句柄上；
@@ -802,6 +814,21 @@ function WriterBehavior.set_connected(self, flag)
   self.states.connected:set(flag == true)
 end
 
+local function prune_world_warnings(self)
+  local cur, now = self.states.world_warnings:now(), self.clock.now()
+  if type(cur) ~= "table" or not Number.is_finite_number(now) then return end
+  local dirty = false
+  for _, v in pairs(cur) do
+    if notice_expired(v, now) then dirty = true break end
+  end
+  if not dirty then return end
+  local next_map = {}
+  for k, v in pairs(cur) do
+    if not notice_expired(v, now) then next_map[k] = v end
+  end
+  self.states.world_warnings:set(freeze_snapshot(next_map, 0, "ClientStore.world_warnings"))
+end
+
 ---@param self ClientStoreHandle
 ---@param dt any
 ---@param now any
@@ -809,12 +836,14 @@ function WriterBehavior.step_clock(self, dt, now)
   local safe_dt = (Number.is_finite_number(dt) and dt >= 0) and dt or 0
   local safe_now = Number.is_finite_number(now) and now or nil
   self.clock:step(safe_dt, safe_now)
+  prune_world_warnings(self)
 end
 
 ---@param self ClientStoreHandle
 ---@param seconds any
 function WriterBehavior.advance_clock(self, seconds)
   self.clock:advance(seconds)
+  prune_world_warnings(self)
 end
 
 --- 一条下行事件：登记表频道走快照落地，其余走离散回执。
@@ -857,7 +886,7 @@ function WriterBehavior.ingest_event(self, channel, payload)
   SpokeRuntime.batch(function()
     states.connected:set(true)
     if discrete ~= nil then
-      discrete(states, cloned, payload)
+      discrete(states, cloned, payload, self.clock.now())
     end
     self.on_server_event:invoke({ channel = channel, payload = cloned })
   end)
@@ -996,43 +1025,21 @@ function WriterBehavior.set_overlay(self, overlay_id, active)
   states.overlays:set(freeze_snapshot(next_overlays, 0, "ClientStore.overlays"))
 end
 
---- 重连/离场清场：状态复位、序号清空、发 reconnect 通知。
----@param self ClientStoreHandle
----@param reason any
 function WriterBehavior.reset_session(self, reason)
   local states = self.states
   SpokeRuntime.batch(function()
     states.connected:set(false)
     self.snapshot_seq = {}
-    states.item_bar:set(nil)
+    for _, k in ipairs(NIL_STATE_KEYS) do states[k]:set(nil) end
+    states.position:set(nil)
     states.survival:set(freeze_snapshot({ phase = "alive" }, 0, "ClientStore.survival"))
     states.party:set(freeze_snapshot({ state = "none", members = {} }, 0, "ClientStore.party"))
-    states.cast:set(nil)
-    states.special_item:set(nil)
-    states.fish_combat:set(nil)
+    states.world_warnings:set(freeze_snapshot({}, 0, "ClientStore.world_warnings"))
     states.loot:set(freeze_snapshot({}, 0, "ClientStore.loot"))
-    states.quest:set(nil)
-    states.story:set(nil)
-    states.ferry:set(nil)
-    states.grill:set(nil)
-    states.lottery_result:set(nil)
-    states.blindbox_result:set(nil)
-    states.platform_result:set(nil)
-    states.compendium:set(nil)
-    states.records:set(nil)
-    states.position:set(nil)
-    states.zone_id:set(nil)
-    states.zone_name:set(nil)
     states.vitals:set(default_vitals())
     states.coin:set(0)
     states.shop:set(default_shop())
-    states.local_character:set(nil)
-    states.camera_distance:set(nil)
     states.hud_visible:set(true)
-    states.active_modal:set(nil)
-    states.modal_payload:set(nil)
-    states.message:set(nil)
-    states.gm_result:set(nil)
     states.overlays:set(freeze_snapshot({}, 0, "ClientStore.overlays"))
     self.on_reconnect:invoke({ reason = reason or "reset" })
   end)

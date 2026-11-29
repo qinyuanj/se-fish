@@ -110,7 +110,7 @@ local function format_fish_detail(row, is_unlocked, bag, record)
     record_text = record_text .. "（数据可能过期）"
   end
   return string.format(
-    "%s｜品级：%s｜钓鱼区：%s\n\n个人最大钓取重量：%s\n\n全服纪录：%s",
+    "%s｜品级：%s｜钓鱼区：%s\n\n个人最大钓取重量：%s\n\n%s",
     is_unlocked and row.fish.Name or "？？？",
     GRADES[row.fish.Grade] or tostring(row.fish.Grade),
     zone_name(row.fish.ZoneId),

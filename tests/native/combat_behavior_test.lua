@@ -161,14 +161,14 @@ describe('TestMainCombatWiring', function()
         local src = readSource('server/main.lua') .. '\n' .. readSource('server/world_host/server_runtime.lua')
         for _, needle in ipairs({
             'opts.fish_ability.Vitals = runtime.life',
-            'function runtime:damage_fish',
+            'function RuntimeBehavior.damage_fish',
             'opts.fish_ability.behavior_services = {',
             'Vitals = runtime.life',
             'local fishHost = WorldRuntime.fish_host',
             'local FishTree = require("server.world_host.fish_tree")',
             'Modifier = modifier_service',
             'GM = PlayerGM',
-            'function runtime:receive_landed',
+            'function RuntimeBehavior.receive_landed',
         }) do
             assert.message('server/main.lua 缺接线：' .. needle).matches(needle, src, nil, true)
         end

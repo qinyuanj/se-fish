@@ -332,4 +332,77 @@ describe("武器攻击换弹与 PK 过滤宿主入口（#300）", function()
     runtime.clock:advance(1)
     assert.same(0, target:get_modifier_remaining("paralyze"))
   end)
+
+  it("远程武器弹量同步（#421）：切枪、开火、手动换弹与空匣自动换弹下发 ammo/maxAmmo/reloadSec", function()
+    boot({
+      weapons = { item136 = 1, item137 = 1 },
+      held = { kind = "weapon", id = "item136" },
+      upgrades = { magazine = 1 },
+    })
+    -- 切出远程武器时下发当前弹匣状态（10 * 1.5 = 15）
+    hold(runtime, player, data, "item137")
+    local state = last_result(events, player)
+    assert.is_true(state and state.ok)
+    assert.equals("ammo", state.action)
+    assert.equals("item137", state.weapon)
+    assert.equals(15, state.ammo)
+    assert.equals(15, state.maxAmmo)
+
+    -- 开火回包带 ammo 与 maxAmmo
+    runtime.clock:advance(1)
+    local shot = attack({ x = 0, y = 0, z = 1 })
+    assert.is_true(shot and shot.ok)
+    assert.equals(14, shot.ammo)
+    assert.equals(15, shot.maxAmmo)
+
+    -- 手动换弹回包带 ammo / maxAmmo / reloadSec
+    events.WeaponAction.OnServerEvent:Fire(player, { action = "reload" })
+    local reloaded = last_result(events, player)
+    assert.is_true(reloaded and reloaded.ok)
+    assert.equals("reload", reloaded.action)
+    assert.equals(14, reloaded.ammo)
+    assert.equals(15, reloaded.maxAmmo)
+    assert.equals(GameCfg.Ability.GunShared.ReloadSec, reloaded.reloadSec)
+
+    -- 换弹中切回枪械仍下发剩余换弹时间
+    hold(runtime, player, data, "item136")
+    runtime.clock:advance(0.5)
+    hold(runtime, player, data, "item137")
+    local mid = last_result(events, player)
+    assert.equals("ammo", mid.action)
+    assert.near(1.5, mid.reloadSec, 1e-6)
+  end)
+
+  it("爆炸物落点一致（#421）：投掷按客户端射程内指示落点精确结算，超距按 Throw.Range 钳制", function()
+    boot({ px = 10, pz = 20 })
+    data.data.containers[GameCfg.Items.ContainerId.ItemBar][1] = { itemId = "item144", count = 2 }
+    data.data.selected_slot = 1
+    runtime:get_player_tree(player.UserId):sync_from_data(data)
+
+    -- 射程内（距角色 10m <= 20m）：实际落点与传入 target 完全一致
+    events.WeaponAction.OnServerEvent:Fire(player, {
+      action = "throw",
+      slot = 1,
+      target = { x = 16, y = 2, z = 28 },
+    })
+    local near_res = last_result(events, player)
+    assert.is_true(near_res and near_res.ok)
+    assert.is_table(near_res.landing)
+    assert.near(16, near_res.landing.x, 1e-6)
+    assert.near(2, near_res.landing.y, 1e-6)
+    assert.near(28, near_res.landing.z, 1e-6)
+
+    -- 超射程（距角色 50m > 20m）：钳制在 20m 圆周上
+    events.WeaponAction.OnServerEvent:Fire(player, {
+      action = "throw",
+      slot = 1,
+      target = { x = 10 + 30, y = 2, z = 20 + 40 },
+    })
+    local far_res = last_result(events, player)
+    assert.is_true(far_res and far_res.ok)
+    assert.is_table(far_res.landing)
+    local range = GameCfg.Ability.Throw.Range
+    assert.near(10 + range * 0.6, far_res.landing.x, 1e-6)
+    assert.near(20 + range * 0.8, far_res.landing.z, 1e-6)
+  end)
 end)

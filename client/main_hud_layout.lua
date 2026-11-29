@@ -84,6 +84,7 @@ local CELL, SLOT_STEP, GROUP_GAP = 80, 84, 12
 local BACKPACK_W = 128
 local ATTACK = 176
 local ACTION_W, ACTION_H = 176, 84
+local RELOAD_W, RELOAD_H, AMMO_H = 112, 84, 44
 local BACKPACK_PANEL_W, BACKPACK_PANEL_H = 864, 692
 local POPUP_STEP = 88
 local CENTER_HALF_W, CENTER_HALF_H_RATIO = 280, 0.18
@@ -174,6 +175,10 @@ function MainHudLayout.compute(input)
         ACTION_W, ACTION_H)
     action.discard = rect(action.attack_control.x, top(action.attack_control) + GAP + ACTION_H / 2,
         ACTION_W, ACTION_H)
+    action.reload_button = rect(right(action.attack_control) + GAP + RELOAD_W / 2, action.attack_control.y,
+        RELOAD_W, RELOAD_H)
+    action.ammo_label = rect(action.reload_button.x, top(action.reload_button) + GAP + AMMO_H / 2,
+        RELOAD_W, AMMO_H)
     if input.reeling then
         action.reel_close = rect(action.item_action.x, top(action.item_action) + GAP + ACTION_H / 2,
             ACTION_W, ACTION_H)

@@ -26,19 +26,27 @@ local function is_downed_or_rescuing(phase)
   return phase == "downed" or phase == "rescuing"
 end
 
-local function read_player_user_id(player)
+function RescueView.read_player_user_id(player)
   local ok, user_id = EngineRead.read_user_id(player, "RescueView.read_player_user_id")
   return ok and user_id or nil
 end
 
-local function read_player_phase(player)
+function RescueView.read_player_phase(player)
   local ok, phase = EngineRead.read_attribute(player, "SurvivalPhase", "RescueView.read_player_phase")
   return ok and phase or nil
 end
 
-local function read_player_position(player)
+function RescueView.read_player_position(player)
   local ok, pos = EngineRead.read_player_position(player, "RescueView.read_player_position")
   return ok and pos or nil
+end
+
+local read_player_user_id = RescueView.read_player_user_id
+local read_player_phase = RescueView.read_player_phase
+local read_player_position = RescueView.read_player_position
+
+function RescueView.create_flag_state(label, initial)
+  return State.new(label, initial == true)
 end
 
 function RescueView.create_state(label, options)

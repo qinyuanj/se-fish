@@ -172,7 +172,22 @@ function SlotBehavior.on_slot_touch_began(self, touch, slot_index)
     long_press_sec = GameCfg.Ability.Throw.LongPressSec,
   })
   gesture:begin(now, began)
-  self.slot_press = { index = slot_index, gesture = gesture }
+  self.slot_press = { index = slot_index, gesture = gesture, pos = began, aiming = false }
+  if self:is_explosive_slot(slot_index) then
+    self.press_active:set(true)
+  end
+end
+
+--- 按住拖动：未进长按前交给手势容差，进入长按瞄准后实时更新世界地面落点指示。
+---@param self MainHudItemBarHandle
+---@param touch any
+---@param slot_index number
+function SlotBehavior.on_slot_touch_moved(self, touch, slot_index)
+  if self.ctx.store.hud_visible:now() == false then
+    return
+  end
+  local moved = ViewUtil.read_touch_xy(touch, "MovedPosition") or ViewUtil.read_touch_xy(touch, "Position")
+  self:handle_press_move(slot_index, moved)
 end
 
 --- 拖拽换格判定（支持道具栏内换格及跨容器拖入背包）。
@@ -209,8 +224,14 @@ function SlotBehavior.on_slot_touch_ended(self, touch, slot_index)
 
   local source = self.drag_source
   self.drag_source = nil
+  self.press_active:set(false)
   if self.ctx.store.hud_visible:now() == false then
     self.slot_press = nil
+    self.aim_slot:set(nil)
+    self.aim_target:set(nil)
+    return
+  end
+  if self:finish_aim_throw(slot_index, ended) then
     return
   end
   self:apply_drag_drop(source, slot_index, ended)
@@ -286,6 +307,12 @@ function SlotBehavior.mount_slot_node(self, cs, dock_key, slot_index, item_state
   ctx.connect(cs, background.OnTouchBegan, function(touch)
     self:on_slot_touch_began(touch, slot_index)
   end)
+
+  if background.OnTouchMoved ~= nil then
+    ctx.connect(cs, background.OnTouchMoved, function(touch)
+      self:on_slot_touch_moved(touch, slot_index)
+    end)
+  end
 
   ctx.connect(cs, background.OnTouchEnded, function(touch)
     self:on_slot_touch_ended(touch, slot_index)
@@ -383,7 +410,9 @@ function SlotBehavior.release(self)
   self.drag_source = nil
   self.slot_press = nil
   self.throw_handled = nil
+  self.press_active:set(false)
   self.aim_slot:set(nil)
+  self.aim_target:set(nil)
 end
 
 --- 造道具栏句柄：注入回调、状态信号、布局 memo 与格位容器都挂在句柄上。
@@ -407,7 +436,9 @@ local function new_view(s, ctx, options, resolution, clock_now)
     on_drop_resolver = options.on_drop_resolver,
     resolve_aim_target = options.resolve_aim_target or MainHudItemBarAim.default_resolve_aim_target,
     backpack_open = options.backpack_open or State.new("MainHudItemBarView.backpack_open", false),
+    press_active = State.new("MainHudItemBarView.press_active", false),
     aim_slot = State.new("MainHudItemBarView.aim_slot", nil),
+    aim_target = State.new("MainHudItemBarView.aim_target", nil),
     slot_dock = nil,
     slot_entries = {},
     slot_rects = {},
@@ -449,6 +480,7 @@ function MainHudItemBarView.mount(s, ctx, options)
   end)
 
   view:bind_slots_sync()
+  view:bind_press_phase()
   view:bind_aim_phase()
 
   return {

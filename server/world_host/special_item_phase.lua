@@ -6,10 +6,6 @@ local SpecialItem = require("common.special_item")
 local State = require("common.packages.spoke.api").State
 
 local SpecialItemPhase = {}
--- 特殊道具阶段行为表：拆分前都是 SpecialItemPhase.mount 体内的闭包，方法名、参数顺序与返回值不变。
--- 对外四个入口由 install 挂到玩家树上，调用方照旧 player_tree:method(...)；
--- 其余内部方法只在模块内以 SpecialItemBehavior.xxx(self, ...) 调用，不占树面。
--- 拆分前 mount 体内的状态与依赖统一放进 player_tree.special_item_env，字段名沿用拆分前的局部变量名。
 local SpecialItemBehavior = {}
 
 local CLEANUP_RETRY_SEC = 1
@@ -31,38 +27,71 @@ local function now_of(env)
   return env.clock.now()
 end
 
-local function flat_forward(rotation, user_id)
-  if not EngineRead.is_object(rotation) then
-    print("[SpecialItemPhase] 角色旋转读取失败", tostring(user_id), "no-rotation")
-    return nil
+local function reset_flight_state(env)
+  env.holding = false
+  env.airborne = false
+  env.flight_y = nil
+  env.flight_ground_y = nil
+end
+
+local function set_breath_cooldown(env, remaining)
+  local mark = env.states.cooldowns:now()
+  local next_mark = {}
+  if type(mark) == "table" then
+    for key, value in pairs(mark) do next_mark[key] = value end
   end
-  local ok_fwd, forward, fwd_reason = EngineRead.call_method(
-    rotation, "GetForward", "SpecialItemPhase.flat_forward"
+  next_mark.godzillaBreath = remaining
+  env.states.cooldowns:set(next_mark)
+end
+
+local function rate_limited(env, channel)
+  return env.remote and type(env.remote.check_recd) == "function"
+    and env.remote:check_recd(env.player, channel, cfg().ReLimitSec)
+end
+
+local function breath_notice_id(player)
+  local uid = player and player.UserId
+  return (finite(uid) and uid ~= 0) and -math.floor(math.abs(uid)) or -1
+end
+
+local function publish_breath_notice(env, payload)
+  if not env.remote then return end
+  local ok_ev, ev, reason_ev = EngineRead.call_method(
+    env.remote, "get_re", "SpecialItemPhase.publish_breath_notice", "GarBiteNotice"
   )
-  if not ok_fwd then
-    print(
-      "[SpecialItemPhase] 角色朝向读取失败",
-      tostring(user_id),
-      tostring(fwd_reason)
-    )
-    return nil
+  if not ok_ev or not ev then
+    print("[SpecialItemPhase] GarBiteNotice 获取通道失败", tostring(env.player and env.player.UserId), tostring(reason_ev or "missing"))
+    return
   end
-  local ok_v, vec, vec_reason = EngineRead.read_vec3(
-    forward, "SpecialItemPhase.flat_forward")
-  if not ok_v or not vec then
-    print("[SpecialItemPhase] 角色朝向读取失败", tostring(user_id), tostring(vec_reason))
-    return nil
+  local ok_send, _, reason_send = EngineRead.call_method(
+    ev, "FireAllClients", "SpecialItemPhase.publish_breath_notice", payload
+  )
+  if not ok_send then
+    print("[SpecialItemPhase] GarBiteNotice 广播失败", tostring(env.player and env.player.UserId), tostring(reason_send))
   end
+end
+
+local function clear_breath_notice(env, reason)
+  if env.breath_notice_id == nil then return end
+  local id = env.breath_notice_id
+  env.breath_notice_id = nil
+  publish_breath_notice(env, { kind = "clear", fishId = id, reason = reason or "end" })
+end
+
+local function fail_forward(user_id, label, reason)
+  print("[SpecialItemPhase] " .. label, tostring(user_id), tostring(reason))
+  return nil
+end
+
+local function flat_forward(rotation, user_id)
+  if not EngineRead.is_object(rotation) then return fail_forward(user_id, "角色旋转读取失败", "no-rotation") end
+  local ok_fwd, forward, fwd_reason = EngineRead.call_method(rotation, "GetForward", "SpecialItemPhase.flat_forward")
+  if not ok_fwd then return fail_forward(user_id, "角色朝向读取失败", fwd_reason) end
+  local ok_v, vec, vec_reason = EngineRead.read_vec3(forward, "SpecialItemPhase.flat_forward")
+  if not ok_v or not vec then return fail_forward(user_id, "角色朝向读取失败", vec_reason) end
   local fx, fz = vec.x, vec.z
   local len = math.sqrt(fx * fx + fz * fz)
-  if not finite(len) or len < 1e-6 then
-    print(
-      "[SpecialItemPhase] 角色水平朝向无效",
-      tostring(user_id),
-      "zero-flat-forward"
-    )
-    return nil
-  end
+  if not finite(len) or len < 1e-6 then return fail_forward(user_id, "角色水平朝向无效", "zero-flat-forward") end
   return { x = fx / len, z = fz / len }
 end
 
@@ -195,13 +224,7 @@ end
 function SpecialItemBehavior.write_cooldown(self, remaining)
   local env = self.special_item_env
   env.breath_ready_at = now_of(env) + remaining
-  local mark = env.states.cooldowns:now()
-  local next_mark = {}
-  if type(mark) == "table" then
-    for key, value in pairs(mark) do next_mark[key] = value end
-  end
-  next_mark.godzillaBreath = remaining
-  env.states.cooldowns:set(next_mark)
+  set_breath_cooldown(env, remaining)
 end
 
 function SpecialItemBehavior.mirror_cooldown(self)
@@ -211,12 +234,7 @@ function SpecialItemBehavior.mirror_cooldown(self)
   local mark = env.states.cooldowns:now()
   local stored = type(mark) == "table" and mark.godzillaBreath or 0
   if math.abs((stored or 0) - remaining) >= 0.05 then
-    local next_mark = {}
-    if type(mark) == "table" then
-      for key, value in pairs(mark) do next_mark[key] = value end
-    end
-    next_mark.godzillaBreath = remaining
-    env.states.cooldowns:set(next_mark)
+    set_breath_cooldown(env, remaining)
   end
   local shown = math.ceil(remaining - 1e-9)
   if shown ~= env.published_breath then SpecialItemBehavior.publish(self) end
@@ -250,11 +268,9 @@ end
 
 function SpecialItemBehavior.restore(self)
   local env = self.special_item_env
-  env.holding = false
-  env.airborne = false
-  env.flight_y = nil
-  env.flight_ground_y = nil
+  reset_flight_state(env)
   env.breath = nil
+  clear_breath_notice(env, "cancel")
   local character = SpecialItemBehavior.character_of(self)
   local current_appearance = env.appearance or (character and character.EggyAppearance)
   if env.placeholder_model then
@@ -444,11 +460,6 @@ function SpecialItemBehavior.update_flight(self, dt)
   SpecialItemBehavior.publish(self)
 end
 
---- 玩家目标：在线玩家中除自己以外、位置可读的那些。
----@param self table 特殊道具句柄
----@param env table 特殊道具环境
----@param player table 施放者
----@return table[] 目标列表
 local function breath_player_targets(self, env, player)
   local targets = {}
   local online_players = env.online_players
@@ -477,10 +488,6 @@ local function breath_player_targets(self, env, player)
   return targets
 end
 
---- 活鱼表：优先读环境回调，其次读句柄缓存。
----@param self table 特殊道具句柄
----@param env table 特殊道具环境
----@return table? 活鱼表
 local function breath_fish_list(self, env)
   local fish = env.fish_units
   if type(fish) == "function" then
@@ -491,12 +498,6 @@ local function breath_fish_list(self, env)
   return fish
 end
 
---- 鱼目标：按载体位置把活鱼追加进目标表。
----@param self table 特殊道具句柄
----@param env table 特殊道具环境
----@param player table 施放者
----@param fish table? 活鱼表
----@param targets table[] 目标列表
 local function append_breath_fish(self, env, player, fish, targets)
   if type(fish) ~= "table" then return end
   for _, entry in pairs(fish) do
@@ -545,6 +546,7 @@ function SpecialItemBehavior.update_breath(self, current)
   end
   if current + 1e-9 >= env.breath.cast_at + bc.DurationSec then
     env.breath = nil
+    clear_breath_notice(env, "end")
     SpecialItemBehavior.publish(self)
   end
 end
@@ -559,9 +561,7 @@ function SpecialItemBehavior.cast_breath(self)
   if not pos then return SpecialItemBehavior.fail(self, "breath", "no-character") end
   local bc = breath_cfg()
   if SpecialItemBehavior.breath_remaining(self) > 0 then return SpecialItemBehavior.fail(self, "breath", "cooldown") end
-  local rot_ok, rotation, rot_reason = EngineRead.read_field(
-    character, "Rotation", "SpecialItemPhase.cast_breath"
-  )
+  local rot_ok, rotation, rot_reason = EngineRead.read_field(character, "Rotation", "SpecialItemPhase.cast_breath")
   if not rot_ok then
     print("[SpecialItemPhase] 角色旋转读取失败", tostring(player and player.UserId), tostring(rot_reason))
     return SpecialItemBehavior.fail(self, "breath", "no-forward")
@@ -570,13 +570,30 @@ function SpecialItemBehavior.cast_breath(self)
   if not forward then return SpecialItemBehavior.fail(self, "breath", "no-forward") end
   local current = now_of(env)
   SpecialItemBehavior.write_cooldown(self, bc.CooldownSec)
+  local origin = { x = pos.x, y = pos.y, z = pos.z }
   env.breath = {
     cast_at = current,
     tick = 1,
     ledger = SpecialItem.new_breath_ledger(bc),
-    origin = { x = pos.x, y = pos.y, z = pos.z },
+    origin = origin,
     forward = forward,
   }
+  local nid = breath_notice_id(player)
+  local dur = math.max(bc.WindupSec or 0, bc.DurationSec or 0, 1.2)
+  env.breath_notice_id = nid
+  publish_breath_notice(env, {
+    kind = "lock",
+    fishId = nid,
+    position = origin,
+    yaw = math.atan(forward.x, forward.z),
+    range = bc.Range,
+    halfAngleDeg = 0,
+    duration = dur,
+    shape = "line",
+    width = bc.Width,
+    move = "playerBreath",
+    notice = "playerBreath",
+  })
   SpecialItemBehavior.reply(self, { ok = true, action = "breath", endsAt = current + bc.DurationSec })
   SpecialItemBehavior.publish(self)
   return true
@@ -593,10 +610,7 @@ function SpecialItemBehavior.on_action(self, sender, payload)
   SpecialItemBehavior.reconcile(self)
   if payload.action == "fly" then
     local release = payload.holding ~= true
-    if not release and env.remote and type(env.remote.check_recd) == "function" then
-      local limited = env.remote:check_recd(player, "SpecialItemAction", cfg().ReLimitSec)
-      if limited then return end
-    end
+    if not release and rate_limited(env, "SpecialItemAction") then return end
     if env.restoring or env.effect ~= "wings" or env.memos.can_act:now() ~= true then
       env.holding = false
       return SpecialItemBehavior.fail(self, "fly", "not-wings")
@@ -605,10 +619,7 @@ function SpecialItemBehavior.on_action(self, sender, payload)
     return true
   end
   if payload.action == "breath" then
-    if env.remote and type(env.remote.check_recd) == "function" then
-      local limited = env.remote:check_recd(player, "SpecialItemAction", cfg().ReLimitSec)
-      if limited then return end
-    end
+    if rate_limited(env, "SpecialItemAction") then return end
     return SpecialItemBehavior.cast_breath(self)
   end
 end
@@ -619,9 +630,7 @@ function SpecialItemBehavior.on_query(self, sender)
   if sender ~= player or (self.tree and self.tree.is_detached == true) or self.session_alive:now() == false then
     return false
   end
-  if env.remote and type(env.remote.check_recd) == "function" then
-    if env.remote:check_recd(player, "SpecialItemStateRequest", cfg().ReLimitSec) then return false end
-  end
+  if rate_limited(env, "SpecialItemStateRequest") then return false end
   SpecialItemBehavior.publish(self)
   return true
 end
@@ -641,10 +650,7 @@ function SpecialItemBehavior.drive(self, es)
     if env.effect ~= nil or env.holding or env.airborne or env.gravity_off then
       env.suspended = true
       env.suspended_item = SpecialItemBehavior.current_selection(self)
-      env.holding = false
-      env.airborne = false
-      env.flight_y = nil
-      env.flight_ground_y = nil
+      reset_flight_state(env)
     end
   end
   local desired = SpecialItemBehavior.desired_effect(self)
@@ -735,10 +741,7 @@ function SpecialItemBehavior.suspend_special_item(self)
   local env = self.special_item_env
   env.suspended = true
   env.suspended_item = SpecialItemBehavior.current_selection(self)
-  env.holding = false
-  env.airborne = false
-  env.flight_y = nil
-  env.flight_ground_y = nil
+  reset_flight_state(env)
   SpecialItemBehavior.reconcile(self)
   return not env.restoring
 end
@@ -785,6 +788,7 @@ local function build_env(player_tree, opts)
     placeholder_mount = nil,
     placeholder_model = nil,
     breath = nil,
+    breath_notice_id = nil,
     suspended = false,
     suspended_item = nil,
     seen_zone = nil,

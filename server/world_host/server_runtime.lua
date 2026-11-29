@@ -1,13 +1,6 @@
--- 服务端 Spoke 运行时总控与离场三步协议编排器（ADR-0032 §1、§2、§4 / #295）：
--- 负责：
---   1. 持有唯一 SpokeClock，接受宿主帧泵（step）驱动；
---   2. 拉起全局唯一 SharedWorldTree（7 个钓鱼区子域骨架 + 全局小队 Dock）；
---   3. 仅在存档加载就绪且服务启动后为在场玩家生成独立 Auto PlayerTree；
---   4. 编排离场三步协议：前置异步脏写 → Step 1 (session_alive=false 终镜像)
---      → Step 2 (同步 dispose 逆序拆资源与信号) → Step 3 (宿主持久化序列化 + 异步排空栅栏)；
---   5. 维护同账号重进排空栅栏（leaving.waiting），防止提前读旧档或覆盖正在落盘的数据。
--- 本模块归属 L2（server.world_host），零反向依赖存量旧债务模块；迁移过渡回调全部由 L1 入口注入。
--- new 只做归一化与装配；行为方法集中在模块级 RuntimeBehavior（方法名与签名不变），共享依赖经 runtime.runtime_env 读取。
+-- 服务端 Spoke 运行时总控与离场三步协议编排器（ADR-0032 / L2 server.world_host）：
+-- 持有唯一 SpokeClock、SharedWorldTree 与在线 PlayerTree，编排离场三步协议与重进排空栅栏。
+-- new 只做归一化与装配；行为集中在 RuntimeBehavior / RuntimeInternal，共享依赖存于 runtime_env。
 
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
@@ -29,6 +22,7 @@ local LifeFacade = require("server.world_host.life_facade")
 local ServerRuntime = {}
 local RuntimeBehavior = {}
 local RuntimeInternal = {}
+local WEAK_POSE_INTERVAL_SEC = 0.5
 local current_runtime = nil
 
 -- 玩家树转发方法的生成器：除交互（含救援分支）外，动作与状态查询都是
@@ -90,16 +84,6 @@ local function is_ready_data(player, data)
       and data.load_state == "ready"
 end
 
--- ===== 拆分前 ServerRuntime.new 体内的闭包：模块级行为表与内部辅助 =====
--- RuntimeBehavior 是 runtime 的方法表，方法名、参数顺序与返回值与拆分前完全一致；
--- 调用方照旧 `runtime:method(...)`，首个参数就是 runtime 本身。
--- RuntimeInternal 只在本模块内部调用（不挂到 runtime 上），对外方法面不变。
--- 拆分前从 new 的 upvalue 读取的依赖统一放进 runtime.runtime_env，字段名沿用拆分前的局部变量名。
-
---- 解析效果归属的玩家树：先按 UserId，再按玩家或角色对象回退匹配。
----@param env table 运行时环境
----@param target table 效果目标
----@return table? 玩家树
 local function modifier_player_tree(env, target)
   if not EngineRead.is_object(target) then return nil end
   local ok_uid, uid = EngineRead.read_user_id(target, { context = "ServerRuntime.player_tree_of", logger = env.opts.logger })
@@ -109,36 +93,22 @@ local function modifier_player_tree(env, target)
   end
   for _, candidate in pairs(env.player_trees) do
     if candidate and not candidate:is_disposed() then
-      if candidate.player == target or read_character(candidate.player) == target then
-        return candidate
-      end
+      if candidate.player == target or read_character(candidate.player) == target then return candidate end
     end
   end
   return nil
 end
 
---- 非玩家实体先解到载体身上，效果落在载体上。
----@param env table 运行时环境
----@param target table 效果目标
----@return table? 载体或原目标
 local function modifier_entity_target(env, target)
   if not target then return nil end
   local ok_carrier, carrier = EngineRead.read_field(target, "carrier", {
-    context = "ServerRuntime.entity_target",
-    logger = env.opts.logger,
+    context = "ServerRuntime.entity_target", logger = env.opts.logger,
   })
   if ok_carrier and carrier then return target end
   local carrier_host = env.opts.fish_carrier
-  local resolved = carrier_host and carrier_host.resolve_carrier and carrier_host:resolve_carrier(target)
-  return resolved or target
+  return (carrier_host and carrier_host.resolve_carrier and carrier_host:resolve_carrier(target)) or target
 end
 
---- 施加效果：玩家树优先，其次非玩家实体。
----@param env table 运行时环境
----@param source any 效果来源
----@param target table 效果目标
----@param kind string 效果类型
----@param seconds number 持续时长
 local function modifier_apply(env, source, target, kind, seconds)
   local tree = modifier_player_tree(env, target)
   if tree then return tree:apply_modifier(kind, { duration = seconds, source = source }) end
@@ -146,10 +116,6 @@ local function modifier_apply(env, source, target, kind, seconds)
   return false, "no-effect-owner"
 end
 
---- 剩余时长：玩家树优先，其次非玩家实体。
----@param env table 运行时环境
----@param target table 效果目标
----@param kind string 效果类型
 local function modifier_get_remaining(env, target, kind)
   local tree = modifier_player_tree(env, target)
   if tree then return tree:get_modifier_remaining(kind) end
@@ -157,9 +123,6 @@ local function modifier_get_remaining(env, target, kind)
   return 0
 end
 
---- 是否被控制：玩家树优先，其次非玩家实体。
----@param env table 运行时环境
----@param target table 效果目标
 local function modifier_is_controlled(env, target)
   local tree = modifier_player_tree(env, target)
   if tree then return tree.states.is_paralyzed:now() == true end
@@ -167,9 +130,6 @@ local function modifier_is_controlled(env, target)
   return false
 end
 
---- 移速倍率：玩家树优先，其次非玩家实体。
----@param env table 运行时环境
----@param target table 效果目标
 local function modifier_move_multiplier(env, target)
   local tree = modifier_player_tree(env, target)
   if tree then return tree.memos.move_multiplier:now() end
@@ -177,10 +137,6 @@ local function modifier_move_multiplier(env, target)
   return 1
 end
 
---- 清除某类效果：玩家树优先，其次非玩家实体。
----@param env table 运行时环境
----@param target table 效果目标
----@param kind string 效果类型
 local function modifier_clear(env, target, kind)
   local tree = modifier_player_tree(env, target)
   if tree then return tree:clear_modifier(kind) end
@@ -188,10 +144,6 @@ local function modifier_clear(env, target, kind)
   return false
 end
 
---- 清除目标身上的全部效果：玩家树优先，其次非玩家实体。
----@param env table 运行时环境
----@param target table 效果目标
----@param keepWeak boolean? 是否保留弱效果
 local function modifier_clear_target(env, target, keepWeak)
   local tree = modifier_player_tree(env, target)
   if tree then tree:clear_all_modifiers(keepWeak) return end
@@ -289,6 +241,8 @@ local function build_env(opts)
     re_conns = {},
     fish_dirty = false,
     last_fish_signature = "",
+    last_weak_pose_signature = "",
+    last_weak_pose_at = nil,
     carrier_died_handler = nil,
     bound_shop_action = nil,
     entity_modifiers = nil,
@@ -774,13 +728,20 @@ function RuntimeBehavior._publish_fish(self)
   RuntimeInternal.prune_faulted_fish(env)
   local list, warnings = {}, {}
   for _, fish in ipairs(RuntimeInternal.sorted_fish_list(env)) do
-    local row = RuntimeInternal.fish_row(fish)
+    local row = RuntimeInternal.fish_row(fish, opts.logger)
     list[#list + 1] = row
     if type(row.warning) == "table" then warnings[#warnings + 1] = row.warning end
   end
-  local sig = RuntimeInternal.fish_signature(list)
-  if not env.fish_dirty and sig == env.last_fish_signature then return true end
-  if sig == env.last_fish_signature then env.fish_dirty = false; return true end
+  local core_sig, weak_pose_sig = RuntimeInternal.fish_signature(list)
+  local now = env.clock.now()
+  local core_changed = core_sig ~= env.last_fish_signature
+  local pose_changed = weak_pose_sig ~= env.last_weak_pose_signature
+  local pose_due = pose_changed
+    and (env.last_weak_pose_at == nil or (now - env.last_weak_pose_at) >= WEAK_POSE_INTERVAL_SEC - 1e-9)
+  if not core_changed and not pose_due then
+    env.fish_dirty = false
+    return true
+  end
   local ctx = { context = "ServerRuntime._publish_fish", logger = opts.logger }
   local ok_ev, event, reason_ev = EngineRead.call_method(opts.remote, "get_re", ctx, "FishCombatState")
   if not ok_ev or not event then
@@ -794,7 +755,15 @@ function RuntimeBehavior._publish_fish(self)
     RuntimeInternal.report_error(env, "[ServerRuntime] _publish_fish 发送失败", tostring(reason_send))
     return false
   end
-  env.fish_dirty = false; env.last_fish_signature = sig; return true
+  env.fish_dirty = false
+  env.last_fish_signature = core_sig
+  env.last_weak_pose_signature = weak_pose_sig
+  if pose_changed or weak_pose_sig ~= "" then
+    env.last_weak_pose_at = now
+  else
+    env.last_weak_pose_at = nil
+  end
+  return true
 end
 
 ---@type fun(self: table, player: any, payload: any): any
@@ -1360,66 +1329,111 @@ function RuntimeInternal.prune_faulted_fish(env)
   end
 end
 
---- 单条鱼的下发行，字段名与拆分前一致。
----@param fish table
----@return table
-function RuntimeInternal.fish_row(fish)
+local function fish_pos_of(fish, logger)
+  local ctx = { context = "ServerRuntime.fish_pos_of", logger = logger }
+  local body = fish.carrier and fish.carrier.body
+  local pos = nil
+  if body ~= nil then
+    local ok_pos, body_pos = EngineRead.read_field(body, "Position", ctx)
+    if ok_pos then pos = body_pos end
+  end
+  local source = pos or fish.combat_position or fish.Anchor
+  if source == nil then return nil end
+  local ok_vec, vec = EngineRead.read_vec3(source, ctx)
+  return ok_vec and vec or nil
+end
+
+local function fish_yaw_of(fish)
+  local facing = fish.facing
+  if type(facing) == "table" and Number.is_finite_number(facing.x) and Number.is_finite_number(facing.z)
+      and (facing.x ~= 0 or facing.z ~= 0) then
+    return math.atan(facing.x, facing.z)
+  end
+  return Number.is_finite_number(fish.Yaw) and fish.Yaw or 0
+end
+
+local function fish_weak_zone(species)
+  local combat_cfg = species.Combat and GameCfg.FishCombat and GameCfg.FishCombat[species.Combat]
+  if type(combat_cfg) == "table" and type(combat_cfg.Warning) == "table"
+      and Number.is_finite_number(combat_cfg.BiteRange) and combat_cfg.BiteRange > 0
+      and Number.is_finite_number(combat_cfg.HeadHalfAngleDeg) then
+    return {
+      range = combat_cfg.BiteRange,
+      half_angle_deg = combat_cfg.HeadHalfAngleDeg,
+      ground_offset = combat_cfg.Warning.GroundOffset,
+    }
+  end
+  return nil
+end
+
+local function quantize_coord(value, scale)
+  return Number.is_finite_number(value) and tostring(math.floor(value * scale + 0.5)) or ""
+end
+
+function RuntimeInternal.fish_row(fish, logger)
   local species = GameCfg.Fish[fish.fish_id] or {}
   local state = fish.State
-  local phase = "lifted"
-  if state == FishTree.State.escaping then
-    phase = "escape"
-  elseif state == FishTree.State.wild then
-    phase = "wild"
-  elseif state ~= FishTree.State.await_lift and state ~= FishTree.State.held then
-    phase = "combat"
-  end
+  local lifted = state == FishTree.State.await_lift or state == FishTree.State.held
+  local phase = state == FishTree.State.escaping and "escape"
+    or (state == FishTree.State.wild and "wild" or (lifted and "lifted" or "combat"))
   local health = fish.carrier and fish.carrier.Health or species.Health
   local max_health = species.Health or 0
   local ratio = max_health > 0 and (health or 0) / max_health or 0
-  local bossPhase = nil
-  if fish.fish_id == "fish56Boss" then
-    bossPhase = ratio > 0.6 and "land" or (ratio > 0.2 and "water" or "enraged")
-  end
-  local lifted = state == FishTree.State.await_lift or state == FishTree.State.held
+  local boss_phase = fish.fish_id == "fish56Boss"
+    and (ratio > 0.6 and "land" or (ratio > 0.2 and "water" or "enraged")) or nil
+  local has_flee = (not lifted) and phase ~= "escape"
+    and (species.Grade == "elite" or species.Grade == "boss") and Number.is_finite_number(fish.flee_at)
+  local flee_sec = (has_flee and Number.is_finite_number(species.EscapeSec) and species.EscapeSec > 0)
+    and species.EscapeSec or nil
+  local label = fish.MoveName
+    or (state == FishTree.State.sleeping and "睡眠" or (phase == "combat" and "战斗" or (phase == "escape" and "逃脱" or "举鱼")))
   return {
     id = fish.Id,
     fishId = fish.fish_id,
     name = species.Name,
+    grade = species.Grade,
     mult = fish.mult,
     zoneId = species.ZoneId,
     phase = phase,
-    bossPhase = bossPhase,
+    state = state,
+    bossPhase = boss_phase,
     grounded = not lifted,
     health = health,
     max_health = max_health,
-    label = fish.MoveName or (phase == "combat" and "战斗" or (phase == "escape" and "逃脱" or "举鱼")),
+    flee_at = has_flee and fish.flee_at or nil,
+    flee_sec = flee_sec,
+    wake_at = (state == FishTree.State.sleeping and Number.is_finite_number(fish.wake_at)) and fish.wake_at or nil,
+    position = fish_pos_of(fish, logger),
+    yaw = fish_yaw_of(fish),
+    weak_zone = fish_weak_zone(species),
+    label = label,
     warning = fish.Warning,
     holderId = fish.holder and fish.holder.UserId or nil,
     ownerId = fish.Owner and fish.Owner.UserId or nil,
   }
 end
 
---- 快照签名：内容相同就不再重复下发。
----@param rows table
----@return string
 function RuntimeInternal.fish_signature(rows)
-  if #rows == 0 then return "" end
-  local parts = {}
+  if #rows == 0 then return "", "" end
+  local core_parts, weak_parts = {}, {}
   for i, row in ipairs(rows) do
-    parts[i] = table.concat({
-      tostring(row.id),
-      tostring(row.phase),
-      tostring(row.bossPhase),
-      tostring(row.grounded),
-      tostring(row.health),
-      tostring(row.label),
-      tostring(row.holderId),
-      tostring(row.ownerId),
-      tostring(row.warning),
+    core_parts[i] = table.concat({
+      tostring(row.id), tostring(row.phase), tostring(row.state), tostring(row.bossPhase),
+      tostring(row.grounded), tostring(row.health), tostring(row.max_health),
+      tostring(row.flee_at), tostring(row.flee_sec), tostring(row.wake_at),
+      tostring(row.label), tostring(row.holderId), tostring(row.ownerId), tostring(row.warning),
     }, "|")
+    if row.grounded and type(row.weak_zone) == "table" and type(row.position) == "table" then
+      weak_parts[#weak_parts + 1] = table.concat({
+        tostring(row.id),
+        quantize_coord(row.position.x, 4),
+        quantize_coord(row.position.y, 4),
+        quantize_coord(row.position.z, 4),
+        quantize_coord(row.yaw, 10),
+      }, ",")
+    end
   end
-  return table.concat(parts, ";")
+  return table.concat(core_parts, ";"), table.concat(weak_parts, ";")
 end
 
 --- 上报发布失败：有 logger 走 logger.error，否则退回 print（文本与拆分前一致）。
@@ -1496,6 +1510,8 @@ function RuntimeInternal.reset_state(self)
   env.ready_queue = {}
   env.fish_dirty = false
   env.last_fish_signature = ""
+  env.last_weak_pose_signature = ""
+  env.last_weak_pose_at = nil
   self._started = false
 end
 
@@ -1630,10 +1646,7 @@ local function wire_services(runtime, env)
   wire_fish_ability(runtime, env)
 end
 
---- 装配 runtime 表：字段名与拆分前一致，方法由 RuntimeBehavior 逐个挂上（对外方法面不变）。
---- 拆分前写作 function runtime:damage_fish(id, amount)、function runtime:receive_landed(player, catch)
---- 这类方法，现分别由 RuntimeBehavior.damage_fish / RuntimeBehavior.receive_landed 承载，
---- 挂载后 `runtime:damage_fish(...)` 的调用形式、参数顺序与返回值与拆分前完全一致。
+--- 装配 runtime 表并挂载 RuntimeBehavior 方法。
 ---@param env table
 ---@return table
 local function build_runtime(env)

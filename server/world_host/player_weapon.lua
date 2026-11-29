@@ -58,7 +58,9 @@ end
 local function magazine_size(data, base)
   if data and type(data.magazine_size) == "function" then
     local ok, size = pcall(data.magazine_size, data, base)
-    if ok and finite(size) then return size end; print("[PlayerWeapon] magazine_size 计算失败，回退基础弹匣", data.Player and data.Player.UserId, ok and ("invalid=" .. tostring(size)) or tostring(size))
+    if ok and finite(size) then return size end
+    print("[PlayerWeapon] magazine_size 计算失败，回退基础弹匣",
+      data.Player and data.Player.UserId, ok and ("invalid=" .. tostring(size)) or tostring(size))
   end
   return base
 end
@@ -75,46 +77,22 @@ local function character_of(player)
   return character
 end
 
+local function fail_fwd(uid, reason)
+  print("[PlayerWeapon] 角色朝向读取失败", tostring(uid), tostring(reason))
+  return nil
+end
+
 local function forward_of(character, user_id)
-  if not EngineRead.is_object(character) then
-    print("[PlayerWeapon] 角色朝向读取失败", tostring(user_id), "no-character")
-    return nil
-  end
-  local ok_rot, rotation, rot_reason = EngineRead.read_field(
-    character, "Rotation", "PlayerWeapon.forward_of"
-  )
-  if not ok_rot then
-    print(
-      "[PlayerWeapon] 角色朝向读取失败",
-      tostring(user_id),
-      tostring(rot_reason)
-    )
-    return nil
-  end
-  local ok_fwd, forward, fwd_reason = EngineRead.call_method(
-    rotation, "GetForward", "PlayerWeapon.forward_of"
-  )
-  if not ok_fwd then
-    print("[PlayerWeapon] 角色朝向读取失败", tostring(user_id), tostring(fwd_reason))
-    return nil
-  end
-  local ok_v, v, vec_reason = EngineRead.read_vec3(
-    forward,
-    "PlayerWeapon.forward_of"
-  )
-  if not ok_v or not v then
-    print(
-      "[PlayerWeapon] 角色朝向读取失败",
-      tostring(user_id), tostring(vec_reason)
-    )
-    return nil
-  end
+  if not EngineRead.is_object(character) then return fail_fwd(user_id, "no-character") end
+  local ok_rot, rotation, rot_reason = EngineRead.read_field(character, "Rotation", "PlayerWeapon.forward_of")
+  if not ok_rot then return fail_fwd(user_id, rot_reason) end
+  local ok_fwd, forward, fwd_reason = EngineRead.call_method(rotation, "GetForward", "PlayerWeapon.forward_of")
+  if not ok_fwd then return fail_fwd(user_id, fwd_reason) end
+  local ok_v, v, vec_reason = EngineRead.read_vec3(forward, "PlayerWeapon.forward_of")
+  if not ok_v or not v then return fail_fwd(user_id, vec_reason) end
   local fx, fy, fz = v.x, v.y, v.z
   local length = math.sqrt(fx * fx + fy * fy + fz * fz)
-  if not finite(length) or length < 1e-6 then
-    print("[PlayerWeapon] 角色朝向读取失败", tostring(user_id), "zero-forward")
-    return nil
-  end
+  if not finite(length) or length < 1e-6 then return fail_fwd(user_id, "zero-forward") end
   return fx / length, fy / length, fz / length
 end
 
@@ -161,7 +139,8 @@ local function service(name, injected)
   if injected ~= nil then return injected end
   local ok, value, reason = EngineRead.get_service(name, "PlayerWeapon.service:" .. tostring(name))
   if ok then return value end
-  print("[PlayerWeapon] 获取服务失败", tostring(name), tostring(reason)); return nil
+  print("[PlayerWeapon] 获取服务失败", tostring(name), tostring(reason))
+  return nil
 end
 
 local function melee_index(opts)
@@ -255,7 +234,12 @@ local function gun_hit(opts, player, aim)
   local params = nil
   if RaycastParams then
     local ok, created = pcall(RaycastParams.New)
-    if ok and created then created.FilterDescendantsInstances = { character }; params = created else print("[PlayerWeapon] RaycastParams.New 失败", player and player.UserId, tostring(created)) end
+    if ok and created then
+      created.FilterDescendantsInstances = { character }
+      params = created
+    else
+      print("[PlayerWeapon] RaycastParams.New 失败", player and player.UserId, tostring(created))
+    end
   end
   local ray_origin = vec(origin.x, origin.y, origin.z, "PlayerWeapon.gun_hit.origin")
   local ray_dir = vec(fx * range, fy * range, fz * range, "PlayerWeapon.gun_hit.dir")
@@ -425,22 +409,20 @@ local function step_flights(session, now)
       table.remove(session.flying, index)
       if flight.visual then
         local ok_d, _, reason_d = EngineRead.destroy_unit(flight.visual, "PlayerWeapon.step_flights")
-        if not ok_d then
-          print("[PlayerWeapon] 视觉销毁失败", flight.player and flight.player.UserId, flight.item_id, reason_d)
-        end
+        if not ok_d then print("[PlayerWeapon] 视觉销毁失败", flight.player and flight.player.UserId, flight.item_id, reason_d) end
       end
       detonate(session, flight)
     elseif flight.visual then
       local next_pos = flight_position(flight, math.max(0, t))
       local pos_vec = vec(next_pos.x, next_pos.y, next_pos.z, "PlayerWeapon.step_flights.pos")
       if not pos_vec then print("[PlayerWeapon] 投掷物视觉位姿构造失败", flight.player and flight.player.UserId, flight.item_id)
-      else local ok_pos, _, reason_pos = EngineRead.write_field(flight.visual, "Position", pos_vec, "PlayerWeapon.step_flights")
-        if not ok_pos then print("[PlayerWeapon] 投掷物视觉位姿更新失败", flight.player and flight.player.UserId, flight.item_id, tostring(reason_pos)) end end
+      else
+        local ok_pos, _, reason_pos = EngineRead.write_field(flight.visual, "Position", pos_vec, "PlayerWeapon.step_flights")
+        if not ok_pos then print("[PlayerWeapon] 投掷物视觉位姿更新失败", flight.player and flight.player.UserId, flight.item_id, tostring(reason_pos)) end
+      end
     end
   end
-  if #session.flying == 0 and session.has_flights then
-    session.has_flights:set(false)
-  end
+  if #session.flying == 0 and session.has_flights then session.has_flights:set(false) end
 end
 
 local function create_visual(session, player, flight)
@@ -465,13 +447,8 @@ local function launch(session, player, item_id, target, pre_landing, pre_zone)
   if not landing then return nil end
   local ok_pos, from_pos = EngineRead.read_player_position(player, "PlayerWeapon.launch")
   local flight = {
-    player = player,
-    item_id = item_id,
-    from = ok_pos and from_pos or nil,
-    landing = landing,
-    zone = zone,
-    start_at = session.now(),
-    flight_sec = ability().Throw.FlightSec or 0.8,
+    player = player, item_id = item_id, from = ok_pos and from_pos or nil,
+    landing = landing, zone = zone, start_at = session.now(), flight_sec = ability().Throw.FlightSec or 0.8,
   }
   flight.visual = create_visual(session, player, flight)
   session.flying[#session.flying + 1] = flight
@@ -495,6 +472,28 @@ local function refresh_mag(mag, size, now)
     mag.reload_until = nil
     mag.ammo = size
   end
+end
+
+local function gun_mag(session, weapon_id, cfg, now)
+  local size = magazine_size(session.tree.data, cfg.Magazine)
+  local mag = mag_of(session, weapon_id, size)
+  refresh_mag(mag, size, now)
+  return mag, size
+end
+
+local function ammo_extra(weapon_id, mag, size, now, extra)
+  local out = { weapon = weapon_id, ammo = mag.ammo, maxAmmo = size }
+  if mag.reload_until and now then out.reloadSec = math.max(0, mag.reload_until - now) end
+  if extra then for k, v in pairs(extra) do out[k] = v end end
+  return out
+end
+
+local function push_ammo(session, player, weapon_id)
+  local cfg = weapon_id and ability().Guns[weapon_id]
+  if not cfg then return end
+  local now = session.now()
+  local mag, size = gun_mag(session, weapon_id, cfg, now)
+  reply(session.remote, player, ammo_extra(weapon_id, mag, size, now, { ok = true, action = "ammo" }))
 end
 
 local function clear_reload(session, weapon_id)
@@ -548,28 +547,23 @@ end
 
 local function attack_gun(session, player, weapon_id, cfg, aim)
   local now = session.now()
-  local size = magazine_size(session.tree.data, cfg.Magazine)
-  local mag = mag_of(session, weapon_id, size)
-  refresh_mag(mag, size, now)
+  local mag, size = gun_mag(session, weapon_id, cfg, now)
   if mag.reload_until then
-    return fail(session.remote, player, "attack", "reloading", { weapon = weapon_id, ammo = mag.ammo })
+    return fail(session.remote, player, "attack", "reloading", ammo_extra(weapon_id, mag, size, now))
   end
   if now - (session.fire_at[weapon_id] or 0) < cfg.IntervalSec then
-    return fail(session.remote, player, "attack", "cooldown", { weapon = weapon_id })
+    return fail(session.remote, player, "attack", "cooldown", ammo_extra(weapon_id, mag, size))
   end
   if mag.ammo <= 0 then
     mag.reload_until = now + ability().GunShared.ReloadSec
     print("[PlayerWeapon] 空匣自动换弹", player.UserId, weapon_id)
-    return fail(session.remote, player, "attack", "empty", { weapon = weapon_id, autoReload = true })
+    return fail(session.remote, player, "attack", "empty", ammo_extra(weapon_id, mag, size, now, { autoReload = true }))
   end
   local fx, fy, fz
-  if aim then
-    fx, fy, fz = aim.x, aim.y, aim.z
+  if aim then fx, fy, fz = aim.x, aim.y, aim.z
   else
     fx, fy, fz = forward_of(character_of(player), player and player.UserId)
-    if not fx then
-      return fail(session.remote, player, "attack", "no-forward", { weapon = weapon_id })
-    end
+    if not fx then return fail(session.remote, player, "attack", "no-forward", { weapon = weapon_id }) end
   end
   mag.ammo = mag.ammo - 1
   session.fire_at[weapon_id] = now
@@ -577,8 +571,7 @@ local function attack_gun(session, player, weapon_id, cfg, aim)
   local scale = damage_scale(session.tree, "ranged")
   local dirs = pellet_directions(fx, fy, fz, cfg.Pellets or 1, cfg.SpreadDeg)
   local damage = cfg.Damage * scale
-  local hit_count = 0
-  local effect_targets = {}
+  local hit_count, effect_targets = 0, {}
   for _, dir in ipairs(dirs) do
     local target, hit_pos = gun_hit(session.opts, player, dir)
     if target then
@@ -593,18 +586,13 @@ local function attack_gun(session, player, weapon_id, cfg, aim)
     end
     if cfg.Splash and hit_pos then
       local splash_hit = session.opts.new_hit(player, "weapon")
-      local skipped = { player }
-      if target then skipped[#skipped + 1] = target end
-      radial_damage(session.opts, hit_pos, cfg.Splash.Radius, cfg.Splash.Damage * scale,
-        splash_hit, skipped)
+      local skipped = target and { player, target } or { player }
+      radial_damage(session.opts, hit_pos, cfg.Splash.Radius, cfg.Splash.Damage * scale, splash_hit, skipped)
     end
   end
-  if hit_count > 0 then
-    print("[PlayerWeapon] 枪击命中", player.UserId, weapon_id, "ammo=" .. tostring(mag.ammo))
-  else
-    print("[PlayerWeapon] 枪击未命中", player.UserId, weapon_id, "ammo=" .. tostring(mag.ammo))
-  end
-  return reply(session.remote, player, { ok = true, action = "attack", weapon = weapon_id, ammo = mag.ammo })
+  print(hit_count > 0 and "[PlayerWeapon] 枪击命中" or "[PlayerWeapon] 枪击未命中",
+    player.UserId, weapon_id, "ammo=" .. tostring(mag.ammo))
+  return reply(session.remote, player, ammo_extra(weapon_id, mag, size, nil, { ok = true, action = "attack" }))
 end
 
 local function selected_explosive(tree)
@@ -618,24 +606,21 @@ local function selected_explosive(tree)
   return nil
 end
 
--- 无存档：直接改内存容器，扣件成功后抛出。
 local function consume_without_save(session, player, slot, item_id, payload)
   local data = session.tree.data
-  local container = data.data and data.data.containers and data.data.containers[GameCfg.Items.ContainerId.ItemBar]
+  local bar_id = GameCfg.Items.ContainerId.ItemBar
+  local container = data.data and data.data.containers and data.data.containers[bar_id]
   local entry = container and container[slot]
   if not entry or (entry.count or 0) <= 0 or entry.itemId ~= item_id then
     return fail(session.remote, player, "throw", "empty", { slot = slot })
   end
   local landing, zone = resolve_landing(player, payload.target)
-  if not landing then
-    return fail(session.remote, player, "throw", "no-forward", { slot = slot })
-  end
+  if not landing then return fail(session.remote, player, "throw", "no-forward", { slot = slot }) end
   if entry.count > 1 then entry.count = entry.count - 1 else container[slot] = nil end
   launch(session, player, item_id, payload.target, landing, zone)
-  return reply(session.remote, player, { ok = true, action = "throw", itemId = item_id, slot = slot })
+  return reply(session.remote, player, { ok = true, action = "throw", itemId = item_id, slot = slot, landing = landing })
 end
 
--- 幂等重放：用一次空 transform 把上次结果回放出来。
 local function replay_throw(session, player, save, data, operation)
   return save:execute(player, data, operation, function() return nil, "expired" end, function(ok, result)
     if ok then
@@ -645,25 +630,23 @@ local function replay_throw(session, player, save, data, operation)
   end) == true
 end
 
--- 在隔离 draft 上扣件，写成功后回包并抛出。
 local function run_throw(session, player, slot, item_id, payload, save, data, operation)
   local landing, zone = resolve_landing(player, payload.target)
   if not landing then
     fail(session.remote, player, "throw", "no-forward", { slot = slot })
     return false
   end
+  local bar_id = GameCfg.Items.ContainerId.ItemBar
   return save:execute(player, data, operation, function(draft)
-    local container = draft.data.containers[GameCfg.Items.ContainerId.ItemBar]
-    local entry = container and container[slot]
+    local entry = draft.data.containers[bar_id] and draft.data.containers[bar_id][slot]
     if not entry or (entry.count or 0) <= 0 or entry.itemId ~= item_id then return nil, "empty" end
     if type(draft.UpdateData) == "function" then
       draft:UpdateData(function(stored)
-        local current = stored.containers[GameCfg.Items.ContainerId.ItemBar][slot]
-        if current and current.count > 1 then current.count = current.count - 1
-        else stored.containers[GameCfg.Items.ContainerId.ItemBar][slot] = nil end
+        local current = stored.containers[bar_id][slot]
+        if current and current.count > 1 then current.count = current.count - 1 else stored.containers[bar_id][slot] = nil end
       end, true)
     end
-    return { ok = true, action = "throw", itemId = item_id, slot = slot }
+    return { ok = true, action = "throw", itemId = item_id, slot = slot, landing = landing }
   end, function(written, result)
     if not written then
       fail(session.remote, player, "throw", result, { slot = slot })
@@ -701,7 +684,6 @@ local function consume_throwable(session, player, slot, item_id, payload)
   return consume_with_save(session, player, slot, item_id, payload, save, data)
 end
 
--- 攻击：瞄准校验 → 行动闸 → 按已装备武器分流枪/近战，未配置数值回落空手。
 local function handle_attack(session, player, payload)
   local aim, aim_ok = normalize_aim(payload.aim)
   if not aim_ok then
@@ -719,10 +701,8 @@ local function handle_attack(session, player, payload)
   end
   local weapon_id = equipped_weapon(session.tree)
   local guns, melee = ability().Guns, ability().MeleeWeapons
-  if weapon_id and guns[weapon_id] then
-    attack_gun(session, player, weapon_id, guns[weapon_id], aim)
-  elseif weapon_id and melee[weapon_id] then
-    attack_melee(session, player, weapon_id)
+  if weapon_id and guns[weapon_id] then attack_gun(session, player, weapon_id, guns[weapon_id], aim)
+  elseif weapon_id and melee[weapon_id] then attack_melee(session, player, weapon_id)
   else
     if weapon_id then print("[PlayerWeapon] 武器未配置攻击数值，回落空手", player.UserId, weapon_id) end
     attack_melee(session, player, nil)
@@ -730,7 +710,6 @@ local function handle_attack(session, player, payload)
   return true
 end
 
--- 换弹：行动闸 → 必须是枪 → 弹匣未满且不在换弹中才开换。
 local function handle_reload(session, player)
   if session.tree.memos.can_act:now() ~= true then
     fail(session.remote, player, "reload", "cannot-act")
@@ -740,20 +719,15 @@ local function handle_reload(session, player)
   local gun = weapon_id and ability().Guns[weapon_id]
   if not gun then return fail(session.remote, player, "reload", "not-a-gun", { weapon = weapon_id }) and true end
   local now = session.now()
-  local size = magazine_size(session.tree.data, gun.Magazine)
-  local mag = mag_of(session, weapon_id, size)
-  refresh_mag(mag, size, now)
-  if mag.reload_until then return fail(session.remote, player, "reload", "reloading", { weapon = weapon_id }) and true end
-  if mag.ammo >= size then return fail(session.remote, player, "reload", "mag-full", { weapon = weapon_id }) and true end
+  local mag, size = gun_mag(session, weapon_id, gun, now)
+  if mag.reload_until then return fail(session.remote, player, "reload", "reloading", ammo_extra(weapon_id, mag, size, now)) and true end
+  if mag.ammo >= size then return fail(session.remote, player, "reload", "mag-full", ammo_extra(weapon_id, mag, size)) and true end
   mag.reload_until = now + ability().GunShared.ReloadSec
   print("[PlayerWeapon] 手动换弹", player.UserId, weapon_id)
-  reply(session.remote, player, {
-    ok = true, action = "reload", weapon = weapon_id, reloadSec = ability().GunShared.ReloadSec,
-  })
+  reply(session.remote, player, ammo_extra(weapon_id, mag, size, now, { ok = true, action = "reload" }))
   return true
 end
 
--- 投掷：行动闸 → 槽位与选中物校验 → 目标点校验 → 扣件抛出。
 local function handle_throw(session, player, payload)
   if session.tree.memos.can_act:now() ~= true then
     fail(session.remote, player, "throw", "cannot-act")
@@ -820,8 +794,9 @@ function PlayerWeapon.mount(scope, tree, opts)
     local weapon_id = equipped_weapon(tree)
     if session.equipped ~= weapon_id then
       SwingRegistry.clear_swing(player.UserId)
+      session.equipped = weapon_id
+      push_ammo(session, player, weapon_id)
     end
-    session.equipped = weapon_id
   end)
 
   if tree.actions and tree.actions.weapon then
