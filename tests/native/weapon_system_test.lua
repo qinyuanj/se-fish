@@ -704,6 +704,27 @@ describe('TestMgrWeaponThrow', function()
         assert.same(slot, ctx.data:GetItemBarSnapshot().selectedSlot)
     end)
 
+    it('test_throw_succeeds_from_item_bar_without_preselecting_explosive_slot', function()
+        -- 客户端 MainHudItemBarView 对爆炸物格点按/长按直投并吞掉 SelectSlot；
+        -- 当玩家正手持远程武器或选中鱼竿格时，直接对爆炸物格发 throw(slot) 必须成功投出。
+        ctx.data:GrantWeapon('item137', 1)
+        assert.is_true(ctx.data:SelectWeapon('item137'))
+        assert.is_true(ctx.data:GrantItem('item143', 2))
+        local snap = ctx.data:GetItemBarSnapshot()
+        local bomb_slot
+        for index, entry in pairs(snap.slots) do
+            if entry.itemId == 'item143' then bomb_slot = index break end
+        end
+        assert.is_not_nil(bomb_slot)
+        assert.not_equals(bomb_slot, snap.selectedSlot)
+
+        local reply = ctx:throw(ctx.player, bomb_slot, { x = 0, y = 2, z = 6 })
+        assert.is_true(reply.ok)
+        assert.same('throw', reply.action)
+        assert.same('item143', reply.itemId)
+        assert.same(1, ctx.data:ItemCount('item143'))
+    end)
+
     it('test_throw_replay_does_not_consume_or_launch_again', function()
         local executions = 0
         local save = {
