@@ -8,7 +8,7 @@
 
 - **探索代码**：先读 `docs/agents/domain.md`，按其中指引读取领域资料；ADR 索引在 `docs/adr/README.md`。
 - **玩法与术语**：玩法与系统设计以 `docs/design/` 为准（策划案原文与数值表）；起名或写玩家可见文案前查 `GLOSSARY.md`。
-- **技术方案**：涉及平台能力、工具链或生命周期前，先查 `docs/adr/README.md` 读相关条目；长期边界见 [ADR-0045](docs/adr/0045-engine-undocumented-limits-and-self-managed-guards.md) 与[生产开关台账](docs/acceptance/production-switches.md)，待编辑器采样回填项见 [#323](https://github.com/qinyuanj/se-fish/issues/323)；[#397](https://github.com/qinyuanj/se-fish/issues/397) 已定案沉淀进 `docs/GameSpec.md` 与共享配置。
+- **技术方案**：涉及平台能力、工具链或生命周期前，先查 `docs/adr/README.md` 读相关条目；长期边界与引擎探针实测读值已收口沉淀在 [ADR-0045](docs/adr/0045-engine-undocumented-limits-and-self-managed-guards.md) 与[生产开关台账](docs/acceptance/production-switches.md)（[#323](https://github.com/qinyuanj/se-fish/issues/323) 已收口）；[#397](https://github.com/qinyuanj/se-fish/issues/397) 已定案沉淀进 `docs/GameSpec.md` 与共享配置。
 - **编码与审查**：编写或审查 SE 业务 Lua 前，读 `CODING_STANDARDS.md`。
 - **命名与改名**：批量改名（codemod）与旧名字符串键检查走 `lua tools/cli.lua naming [--recon|--apply|--check]`（#337），改名前先跑 `--recon` 看清单。
 - **开发工作流**：修改代码、运行测试、同步宿主或操作编辑器前，以及整理过程产物时，读 `docs/agents/workflow.md`；选测试先看[「按改动选测试」](docs/agents/workflow.md#按改动选测试)。

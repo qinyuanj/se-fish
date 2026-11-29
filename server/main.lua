@@ -209,7 +209,7 @@ WorldRuntime = ServerRuntime.new({
         end)
     end,
     bind_cast_action = function(dispatch)
-        bindRE("CastAction", GameCfg.Items.ActionCooldownSec, dispatch, true)
+        bindRE("CastAction", nil, dispatch, true)
         bindRE("RequestCastState", GameCfg.Items.ActionCooldownSec, function(player)
             dispatch(player, { action = "Request" })
         end)

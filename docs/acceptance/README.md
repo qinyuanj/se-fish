@@ -40,26 +40,26 @@
 
 | 节 | 标题 | 条款数 | evidenced | blocked | unverified | 缺口密度 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [1](01-overview-and-scope.md) | 概述与范围 | 19 | 3 | 5 | 11 | 84% |
-| [2](02-player-attributes.md) | 玩家属性 | 18 | 2 | 1 | 15 | 89% |
-| [3](03-inventory-and-controls.md) | 持有与操作 | 25 | 2 | 2 | 21 | 92% |
-| [4](04-fishing-system.md) | 钓鱼系统 | 31 | 3 | 3 | 25 | 90% |
+| [1](01-overview-and-scope.md) | 概述与范围 | 19 | 7 | 1 | 11 | 63% |
+| [2](02-player-attributes.md) | 玩家属性 | 18 | 3 | 0 | 15 | 83% |
+| [3](03-inventory-and-controls.md) | 持有与操作 | 25 | 3 | 1 | 21 | 88% |
+| [4](04-fishing-system.md) | 钓鱼系统 | 31 | 5 | 1 | 25 | 84% |
 | [5](05-zone-fish-data.md) | 七区鱼种完整数据 | 18 | 2 | 0 | 16 | 89% |
-| [6](06-combat-and-growth.md) | 战斗与成长 | 38 | 6 | 3 | 29 | 84% |
-| [7](07-economy-and-shop.md) | 经济与钓场商店 | 27 | 5 | 1 | 21 | 81% |
-| [8](08-npc-exchange-ferry.md) | NPC、兑换与摆渡 | 41 | 0 | 7 | 34 | 100% |
+| [6](06-combat-and-growth.md) | 战斗与成长 | 38 | 8 | 1 | 29 | 79% |
+| [7](07-economy-and-shop.md) | 经济与钓场商店 | 27 | 6 | 0 | 21 | 78% |
+| [8](08-npc-exchange-ferry.md) | NPC、兑换与摆渡 | 41 | 7 | 0 | 34 | 83% |
 | [9](09-multiplayer-rules.md) | 多人规则 | 25 | 20 | 3 | 2 | 20% |
-| [10](10-grilling.md) | 烧烤 | 28 | 11 | 2 | 15 | 61% |
-| [11](11-downed-death-revive.md) | 濒死、死亡与复活 | 42 | 17 | 3 | 22 | 60% |
-| [12](12-elite-boss-behavior.md) | 精英与首领行为 | 55 | 37 | 7 | 11 | 33% |
-| [13](13-compendium-achievements.md) | 图鉴与成就 | 18 | 9 | 1 | 8 | 50% |
-| [14](14-lottery.md) | 抽奖机 | 28 | 8 | 5 | 15 | 71% |
-| [15](15-map-blindbox.md) | 地图盲盒 | 21 | 5 | 3 | 13 | 76% |
+| [10](10-grilling.md) | 烧烤 | 28 | 13 | 0 | 15 | 54% |
+| [11](11-downed-death-revive.md) | 濒死、死亡与复活 | 42 | 20 | 0 | 22 | 52% |
+| [12](12-elite-boss-behavior.md) | 精英与首领行为 | 55 | 40 | 4 | 11 | 27% |
+| [13](13-compendium-achievements.md) | 图鉴与成就 | 18 | 10 | 0 | 8 | 44% |
+| [14](14-lottery.md) | 抽奖机 | 28 | 12 | 1 | 15 | 57% |
+| [15](15-map-blindbox.md) | 地图盲盒 | 21 | 8 | 0 | 13 | 62% |
 | [16](16-item-base-data.md) | 物品基础数据 | 17 | 3 | 0 | 14 | 82% |
 | [17](17-tutorial-story-platform.md) | 新手任务、剧情与平台边界 | 22 | 2 | 0 | 20 | 91% |
 | [18](18-save-and-recovery.md) | 存档与恢复契约 | 32 | 23 | 0 | 9 | 28% |
 | [19](19-acceptance-criteria.md) | 验收口径 | 20 | 2 | 6 | 12 | 90% |
-| 合计 | — | 525 | 160 | 52 | 313 | 70% |
+| 合计 | — | 525 | 194 | 18 | 313 | 63% |
 
-已取证 160 / 525；缺口密度 70% =（unverified + blocked）÷ 条款数。
+已取证 194 / 525；缺口密度 63% =（unverified + blocked）÷ 条款数。
 <!-- END GENERATED: acceptance-counts -->
