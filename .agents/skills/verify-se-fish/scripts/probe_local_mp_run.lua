@@ -30,13 +30,13 @@ function M.usage()
     "  --instance <id>             多编辑器实例时指定地图名、pid 或端口",
     "  --out <report.md>           将 Markdown 语义核查报告写入文件",
     "  --json                      以 JSON 输出完整结构化结果",
-    "  --wait-ms <ms>              exec 提交后等待日志落盘毫秒数（默认 800）",
+    "  --wait-ms <ms>              exec 提交后有界轮询 END 行的总超时毫秒数（默认 2000）",
     "  -h, --help                  显示帮助",
   }, "\n") .. "\n"
 end
 
 function M.parse_args(argv)
-  local opts = { mode = nil, instance = nil, out = nil, json = false, wait_ms = 800 }
+  local opts = { mode = nil, instance = nil, out = nil, json = false, wait_ms = 2000 }
   local i = 1
   while i <= #(argv or {}) do
     local a = argv[i]
@@ -90,11 +90,14 @@ function M.parse_kv_line(line, prefix)
   local pos = tostring(line or ""):find(prefix, 1, true)
   if not pos then return nil end
   local tail = tostring(line):sub(pos + #prefix)
+  local q = tail:find('"', 1, true)
+  if q then tail = tail:sub(1, q - 1) end
   local kind, rest = tail:match("^%s+(%u+)%s*(.*)$")
   if not kind then return nil end
   local fields = {}
-  for k, v in rest:gmatch("([%w_]+)=([^%s]+)") do
-    fields[k] = M.decode(v)
+  for token in rest:gmatch("%S+") do
+    local k, v = token:match("^([%w_]+)=(.*)$")
+    if k then fields[k] = M.decode(v) end
   end
   return kind, fields
 end
@@ -167,8 +170,10 @@ function M.evaluate(mode, server, client_runs, windows)
   local s = server and server.summary or nil
   local win_count = type(windows) == "table" and #windows or 0
 
-  if not s then
-    checks[#checks + 1] = item("server_probe", "服务端只读探针回读", "UNOBSERVED", "未从日志读取到 PROBE_MP_SRV SUMMARY")
+  if not s or server.complete == false then
+    local detail = not s and "未从日志读取到 PROBE_MP_SRV SUMMARY"
+      or "服务端探针日志未见配对 END 行（输出未完成或被截断，不判通过）"
+    checks[#checks + 1] = item("server_probe", "服务端只读探针回读", "UNOBSERVED", detail)
     return { mode = mode, checks = checks, server = server, client_runs = client_runs or {}, windows = windows or {} }
   end
 
@@ -256,14 +261,17 @@ function M.evaluate(mode, server, client_runs, windows)
     if #runs == 0 then
       checks[#checks + 1] = item("client_player_routing", "exec --platform client --player 定向路由", "UNOBSERVED", "未执行客户端定向探针")
     else
-      local matched, observed, pairs_desc = 0, 0, {}
+      local matched, observed, incomplete, pairs_desc = 0, 0, 0, {}
       for _, r in ipairs(runs) do
-        local actual = r.client and r.client.local_uid or nil
+        if r.complete == false then incomplete = incomplete + 1 end
+        local actual = (r.complete ~= false and r.client) and r.client.local_uid or nil
         if actual ~= nil then observed = observed + 1 end
         if actual ~= nil and tostring(actual) == tostring(r.target_uid) then matched = matched + 1 end
-        pairs_desc[#pairs_desc + 1] = tostring(r.target_uid) .. "->" .. tostring(actual or "nil")
+        local suffix = r.complete == false and "(incomplete)" or ""
+        pairs_desc[#pairs_desc + 1] = tostring(r.target_uid) .. "->" .. tostring(actual or "nil") .. suffix
       end
-      local status = observed == 0 and "UNOBSERVED" or (matched == #runs and "CONFIRMED" or "MISMATCH")
+      local status = (observed == 0 or incomplete > 0) and "UNOBSERVED"
+        or (matched == #runs and "CONFIRMED" or "MISMATCH")
       checks[#checks + 1] = item(
         "client_player_routing",
         "exec --platform client --player 定向路由",
@@ -279,17 +287,21 @@ function M.evaluate(mode, server, client_runs, windows)
     )
   else
     local first = runs[1]
-    if first and first.client then
+    if first and first.complete ~= false and first.client then
       checks[#checks + 1] = item(
         "client_local_player",
         "客户端 LocalPlayer 与 ClientStore 快照",
         "CONFIRMED",
-        string.format("local_uid=%s, name=%s, store=%s, zone=%s, pos=%s（切换AI前后各跑一次对照）",
+        string.format("local_uid=%s, name=%s, store=%s, zone=%s, pos=%s, modal=%s（切换AI前后各跑一次对照）",
           tostring(first.client.local_uid), tostring(first.client.local_name),
-          tostring(first.client.store), tostring(first.client.zone_id), tostring(first.client.pos))
+          tostring(first.client.store), tostring(first.client.zone_id), tostring(first.client.pos),
+          tostring(first.client.active_modal))
       )
     else
-      checks[#checks + 1] = item("client_local_player", "客户端 LocalPlayer 与 ClientStore 快照", "UNOBSERVED", "未读到客户端探针输出")
+      local detail = (first and first.complete == false)
+        and "客户端探针日志未见配对 END 行（输出未完成）"
+        or "未读到客户端探针输出"
+      checks[#checks + 1] = item("client_local_player", "客户端 LocalPlayer 与 ClientStore 快照", "UNOBSERVED", detail)
     end
     checks[#checks + 1] = item(
       "window_capture",
@@ -396,21 +408,40 @@ end
 local function run_probe_file(cli, instance, play_session, platform, target_uid, source_path, prefix, nonce, wait_ms)
   local body = assert(read_text(source_path), "无法读取探针文件: " .. source_path)
   local tmp_file = seam.normalize(REPO_ROOT) .. "/tmp/probe_mp_" .. platform .. "_" .. nonce .. ".lua"
-  write_text(tmp_file, "local PROBE_MP_NONCE = '" .. nonce .. "'\n" .. body)
-  local sub = { "exec", "--platform", platform, "--file", tmp_file, "--json" }
-  if target_uid and target_uid ~= "" then
-    table.insert(sub, 4, "--player")
-    table.insert(sub, 5, tostring(target_uid))
-  end
-  local exec_code, exec_out = run_cli(cli, instance, sub)
-  sleep_ms(wait_ms)
-  local grep_args = { "log", "grep", prefix .. nonce, "--max-matches", "500" }
-  if play_session and play_session ~= "" then
-    grep_args[#grep_args + 1] = "--play-session"
-    grep_args[#grep_args + 1] = play_session
-  end
-  local _, grep_out = run_cli(cli, nil, grep_args)
-  os.remove(tmp_file)
+  local tag = prefix .. nonce
+  local end_marker = tag .. " END"
+  local exec_code, exec_out, grep_out = 1, "", ""
+  local ok, run_err = pcall(function()
+    write_text(tmp_file, "local PROBE_MP_NONCE = '" .. nonce .. "'\n" .. body)
+    local sub = { "exec", "--platform", platform, "--file", tmp_file, "--json" }
+    if target_uid and target_uid ~= "" then
+      table.insert(sub, 4, "--player")
+      table.insert(sub, 5, tostring(target_uid))
+    end
+    exec_code, exec_out = run_cli(cli, instance, sub)
+    local grep_args = { "log", "grep", tag, "--max-matches", "500" }
+    if play_session and play_session ~= "" then
+      grep_args[#grep_args + 1] = "--play-session"
+      grep_args[#grep_args + 1] = play_session
+    end
+    local budget = math.max(0, tonumber(wait_ms) or 2000)
+    local step_ms = 200
+    local elapsed = 0
+    repeat
+      if budget > 0 then
+        local wait_now = math.min(step_ms, budget - elapsed)
+        if wait_now > 0 then
+          sleep_ms(wait_now)
+          elapsed = elapsed + wait_now
+        end
+      end
+      local _, out = run_cli(cli, instance, grep_args)
+      grep_out = out or ""
+      if grep_out:find(end_marker, 1, true) then break end
+    until elapsed >= budget
+  end)
+  pcall(os.remove, tmp_file)
+  if not ok then error(run_err) end
   return exec_code, exec_out, grep_out
 end
 

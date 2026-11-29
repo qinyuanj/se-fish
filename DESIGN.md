@@ -1,6 +1,6 @@
 # SE 界面设计规范
 
-通用 EUI API、坐标系、预设 ID、蛋仔默认金蓝配色、弹窗按钮选型与节点 `Name` 规范以 `.dsh/skills/eggy-se-lua-coding/references/features/eggy-se-lua-coding-eui/` 为准。本文件只规定本仓独有的设计收紧、架构覆盖与验收判据。
+通用 EUI API、坐标系、预设 ID、蛋仔默认金蓝配色、弹窗按钮选型与节点 `Name` 规范以 `.dsh/skills/eggy-se-ui-dev/`（运行时规范见其 `references/game/`）为准。本文件只规定本仓独有的设计收紧、架构覆盖与验收判据。
 
 ## 版式与层级
 
