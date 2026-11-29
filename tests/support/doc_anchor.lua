@@ -5,14 +5,105 @@ local seam = require('tools.seam')
 
 local M = {}
 local cache = {}
+local tracked_cache
+
+local NON_GIT_TREES = {
+  '.agents/skills/verify-se-fish',
+  '.dsh/skills/spoke',
+  '.github',
+  '.metrics',
+  'client',
+  'common',
+  'data',
+  'docs',
+  'evidence',
+  'server',
+  'tests',
+  'tools',
+  'types',
+}
+
+local NON_GIT_FILES = {
+  '.agents/skills.json',
+  '.vscode/launch.json',
+}
+
+local IGNORED_ROOT_NAMES = {
+  ['.DS_Store'] = true,
+  ['Thumbs.db'] = true,
+  ['desktop.ini'] = true,
+  ['log.txt'] = true,
+  ['luacov.report.out'] = true,
+  ['luacov.stats.out'] = true,
+}
+
+local function is_ignored_rel(rel)
+  return rel:find('/__pycache__/', 1, true) ~= nil
+    or rel:match('^__pycache__/') ~= nil
+    or rel:match('%.py[co]$') ~= nil
+    or rel:match('%.log$') ~= nil
+    or rel:match('%.swp$') ~= nil
+    or rel:sub(-1) == '~'
+end
+
+-- mutator 在 Windows 上以无 .git 的隔离副本运行 fast 车道；此时回退受控目录枚举，保持文档守卫可用。
+local function list_without_git(root)
+  local list = {}
+  for _, entry in ipairs(seam.list_entries(root)) do
+    if not entry.dir and not IGNORED_ROOT_NAMES[entry.name] and not is_ignored_rel(entry.name) then
+      list[#list + 1] = entry.name
+    end
+  end
+  for _, file in ipairs(NON_GIT_FILES) do
+    if fs.exists(root .. '/' .. file) then list[#list + 1] = file end
+  end
+  for _, tree in ipairs(NON_GIT_TREES) do
+    for _, rel in ipairs(seam.list_files(root .. '/' .. tree) or {}) do
+      local path = tree .. '/' .. rel
+      if not is_ignored_rel(path) then list[#list + 1] = path end
+    end
+  end
+  table.sort(list)
+  return list
+end
+
+local function has_git_repo(root)
+  if fs.exists(root .. '/.git/HEAD') then return true end
+  local head = fs.slurp(root .. '/.git')
+  return type(head) == 'string' and head:match('^gitdir:') ~= nil
+end
+
+function M.tracked_files()
+  if tracked_cache then return tracked_cache end
+  local root = fs.repo_root()
+  if not has_git_repo(root) then
+    tracked_cache = list_without_git(root)
+    return tracked_cache
+  end
+  local git = assert(seam.which('git'), 'PATH 上找不到 git')
+  local code, output = seam.capture({
+    argv = { git, '-c', 'core.quotepath=false', 'ls-files' },
+    cwd = root,
+  })
+  assert(code == 0, 'git ls-files 失败: ' .. tostring(output))
+  local list = {}
+  for line in (output .. '\n'):gmatch('([^\n]+)\n') do
+    local path = line:gsub('\r$', '')
+    if path ~= '' then list[#list + 1] = path end
+  end
+  tracked_cache = list
+  return list
+end
 
 local function index()
   local entries = {}
+  local root = fs.repo_root()
+  if not has_git_repo(root) then return entries end
   local git = seam.which('git')
   if not git then return entries end
   local code, listing = seam.capture({
     argv = { git, '-c', 'core.quotepath=false', 'ls-files', '-s' },
-    cwd = fs.repo_root(),
+    cwd = root,
   })
   if code ~= 0 then return entries end
   for line in (listing .. '\n'):gmatch('([^\n]+)\n') do

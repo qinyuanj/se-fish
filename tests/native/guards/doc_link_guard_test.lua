@@ -1,6 +1,5 @@
 -- Markdown 相对链接必须在当前 checkout 可定位，锚点必须能在目标文档里解析；外部 URL 与显式 gitignored 路径不查。
 local fs = require('tests.support.fs_fixture')
-local seam = require('tools.seam')
 local doc_anchor = require('tests.support.doc_anchor')
 
 local function normalize(path)
@@ -17,19 +16,12 @@ local function normalize(path)
 end
 
 -- Windows CI 的 LuaFileSystem 走系统 ANSI 代码页，不能稳定打开 UTF-8 中文路径；
--- 以 Git index 为仓库事实，同时拒绝未提交、大小写不一致或遗漏的链接目标。
+-- 有 .git 时以 Git index 为仓库事实，无 .git 的隔离副本（如 mutator）由 doc_anchor 回退受控目录枚举。
 local tracked_memo
 local function tracked_paths()
   if tracked_memo then return tracked_memo end
-  local git = assert(seam.which('git'), 'PATH 上找不到 git')
-  local code, output = seam.capture({
-    argv = { git, '-c', 'core.quotepath=false', 'ls-files' },
-    cwd = fs.repo_root(),
-  })
-  assert(code == 0, 'git ls-files 失败: ' .. tostring(output))
   local files, dirs = {}, {}
-  for line in (output .. '\n'):gmatch('([^\n]+)\n') do
-    local tracked = line:gsub('\r$', '')
+  for _, tracked in ipairs(doc_anchor.tracked_files()) do
     files[tracked] = true
     local parent = tracked:match('^(.*)/[^/]+$')
     while parent do

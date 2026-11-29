@@ -1,23 +1,14 @@
 -- 代码里的文档锚点必须可解析：`GameSpec.md#8.1-鱼塘`、`GLOSSARY.md#船票`、`GameSpec.md#16-物品基础数据` 这类字符串。
 -- 失败方式先列：改名或改题号后锚点静默失效，`DecisionSource` 与 `source` 指向一个不存在的位置，没人发现。
 -- 口径见 #351 的 P2。Markdown 链接的锚点由 doc_link_guard_test 负责，这里只管 Lua 源码里的字符串。
-local fs = require('tests.support.fs_fixture')
-local seam = require('tools.seam')
 local doc_anchor = require('tests.support.doc_anchor')
 
 local SCAN_ROOTS = { 'common/', 'client/', 'server/' }
 
 -- 返回两个索引：文档名 -> 全部同名文档路径，扫描范围内的 Lua 文件。
 local function track()
-  local git = assert(seam.which('git'), 'PATH 上找不到 git')
-  local code, output = seam.capture({
-    argv = { git, '-c', 'core.quotepath=false', 'ls-files' },
-    cwd = fs.repo_root(),
-  })
-  assert(code == 0, 'git ls-files 失败: ' .. tostring(output))
   local by_name, lua_files = {}, {}
-  for line in (output .. '\n'):gmatch('([^\n]+)\n') do
-    local path = line:gsub('\r$', '')
+  for _, path in ipairs(doc_anchor.tracked_files()) do
     if path:match('%.md$') then
       local name = path:match('([^/]+)$')
       by_name[name] = by_name[name] or {}
