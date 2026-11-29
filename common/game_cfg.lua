@@ -96,7 +96,7 @@ GameCfg.Vitals = {
     RingBg = 'official://image/30014',
     HealthColor = { 230, 60, 60, 255 },
     HungerColor = { 240, 170, 40, 255 },
-    FlashImage = 'official://image/11081',
+    FlashImage = 'official://image/11017',
     FlashColor = { 255, 0, 0, 150 },
     FlashThickness = 40,
 }

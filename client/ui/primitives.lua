@@ -1,27 +1,17 @@
 -- 统一 UI 底层安全原语（归属 L3 client.ui）：
--- 经实机取证与原型验证确立的硬不变量：
+-- 经实机取证与资产真源核验确立的硬不变量：
 --   1. 全屏透明点击收起层必须用 EUILayout（零图像渲染，杜绝 EUIButton 空图 / Color.a=0 黑屏）；
 --   2. 模态半透明遮罩统一用 EUIImage + official://image/14588 + 显式 Opacity（绝不靠 Color.a）；
 --   3. 所有 EUITextLabel 只写 TextColor（绝不写 Color），统一内置圆体 Font，显式禁用 ShadowEnabled，
 --      纯展示节点强制 TouchEnabled = false, SwallowTouchEnabled = false；
---   4. 面板开关与过渡统一 0.16~0.24s + override = true（在无 Tween 的离线测试环境安全跳过）；
---   5. 方案 A 蛋仔原生质感：根据长宽比自动匹配官方立体底框、品质底板与深蓝造型标签，弃用素面 11081。
+--   4. 所有带九宫格的贴图均经 Primitives.safe_stretch 按实际宽高自动钳制（top+bottom < h, left+right < w），
+--      数学上杜绝九宫格折叠爆裂变形；
+--   5. HUD 轻文字条采用横向羽化渐变 15009（零硬圆角框），HUD 浮层采用深海玻璃平铺 11017（零拉伸变形）。
 
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 
 local Primitives = {}
-
-local DEFAULT_STRETCH = {
-  [Tokens.ASSET.MODAL_MEDIUM] = { 64, 64, 64, 64 },
-  [Tokens.ASSET.MODAL_SMALL] = { 56, 56, 56, 56 },
-  [Tokens.ASSET.MODAL_COMPACT] = { 36, 36, 36, 36 },
-  [Tokens.ASSET.CARD_WHITE] = { 28, 28, 28, 28 },
-  [Tokens.ASSET.CARD_GRAY] = { 28, 28, 28, 28 },
-  [Tokens.ASSET.CARD_ORANGE] = { 28, 28, 28, 28 },
-  [Tokens.ASSET.CARD_RED] = { 28, 28, 28, 28 },
-  [Tokens.ASSET.CARD_SELECTED] = { 24, 24, 24, 24 },
-}
 
 function Primitives.safe_write(node, key, value)
   if node == nil or value == nil then
@@ -30,6 +20,32 @@ function Primitives.safe_write(node, key, value)
   pcall(function() node[key] = value end) -- 兼容离线测试替身缺少部分引擎专属字段
 end
 local safe_write = Primitives.safe_write
+
+--- 按资产元信息与控件实际宽高计算安全的九宫格 StretchArea（严格满足 top+bottom < h、left+right < w）。
+---@param asset_uri string|nil
+---@param w number|nil
+---@param h number|nil
+---@param custom_stretch table|nil { top, bottom, left, right }
+---@return any
+function Primitives.safe_stretch(asset_uri, w, h, custom_stretch)
+  local raw = custom_stretch
+  if raw == nil and asset_uri ~= nil then
+    local meta = Tokens.ASSET_META[asset_uri]
+    raw = meta and meta.stretch or nil
+  end
+  if type(raw) ~= "table" then
+    return nil
+  end
+  local cw = (type(w) == "number" and w > 0) and w or 0
+  local ch = (type(h) == "number" and h > 0) and h or 0
+  local max_v = ch > 0 and math.max(0, math.floor(ch * 0.40)) or raw[1]
+  local max_h = cw > 0 and math.max(0, math.floor(cw * 0.40)) or raw[3]
+  local top = math.min(raw[1] or 0, max_v)
+  local bottom = math.min(raw[2] or 0, max_v)
+  local left = math.min(raw[3] or 0, max_h)
+  local right = math.min(raw[4] or 0, max_h)
+  return Tokens.vec4(top, bottom, left, right)
+end
 
 local function easing_out_quad()
   local dir = Enums and Enums.EasingDirection and Enums.EasingDirection.Out or nil
@@ -226,7 +242,7 @@ function Primitives.container(scope, ctx, opts)
   return node
 end
 
---- 静态图片 / 官方贴图表面（按素材自动匹配安全九宫格，默认禁止触控，显式 Opacity）。
+--- 静态图片 / 官方贴图表面（按 ASSET_META 与实际宽高自动钳制安全九宫格，默认禁止触控）。
 ---@param scope table
 ---@param ctx table
 ---@param opts table { name, parent?, rect, image?, color?, opacity?, stretch?, z_order?, visible?, touch?, swallow? }
@@ -253,37 +269,69 @@ function Primitives.image(scope, ctx, opts)
   node.SwallowTouchEnabled = opts.swallow == true
   node.LocalZOrder = opts.z_order or 0
   if opts.stretch ~= nil then
-    safe_write(node, "StretchArea", opts.stretch)
+    local st = type(opts.stretch) == "table" and Primitives.safe_stretch(img, r.w, r.h, opts.stretch) or opts.stretch
+    safe_write(node, "StretchArea", st)
   else
-    local preset = DEFAULT_STRETCH[img]
-    if preset ~= nil then
-      safe_write(node, "StretchArea", Tokens.vec4(preset[1], preset[2], preset[3], preset[4]))
+    local auto_st = Primitives.safe_stretch(img, r.w, r.h)
+    if auto_st ~= nil then
+      safe_write(node, "StretchArea", auto_st)
     end
   end
   return node
 end
 
---- HUD 造型底条 / 卡片托盘（方案 A：横条用 11140 深蓝造型标签，卡片用 31008 蓝卡，弃用素面 11081）。
+--- HUD 横向羽化渐变文字条（15009 + 深海半透染色，无硬圆角框，文字自然融入 3D 场景）。
 ---@param scope table
 ---@param ctx table
----@param opts table { name, parent?, rect, image?, z_order?, opacity?, visible?, color? }
+---@param opts table { name, parent?, rect, color?, opacity?, z_order?, visible? }
 ---@return any
-function Primitives.capsule(scope, ctx, opts)
-  local r = opts.rect
-  local is_wide_strip = (r.h > 0) and ((r.w / r.h) >= 2.2)
-  local default_img = is_wide_strip and Tokens.ASSET.TAG_DARK_BLUE or Tokens.ASSET.CARD_BLUE
+function Primitives.strip(scope, ctx, opts)
   return Primitives.image(scope, ctx, {
     name = opts.name,
     parent = opts.parent,
-    rect = r,
-    image = opts.image or default_img,
-    color = opts.color or Tokens.COLOR.HUD_CAPSULE,
-    opacity = opts.opacity or Tokens.OPACITY.HUD_CAPSULE,
+    rect = opts.rect,
+    image = opts.image or Tokens.ASSET.GRADIENT_H,
+    color = opts.color or Tokens.COLOR.HUD_STRIP,
+    opacity = opts.opacity or Tokens.OPACITY.HUD_STRIP,
     z_order = opts.z_order or Tokens.Z.HUD_BG,
     visible = opts.visible,
     touch = false,
     swallow = false,
   })
+end
+
+--- HUD 深海玻璃态轻量浮层底板（11017 纯平铺 + 深海半透色，任意长宽比零变形）。
+---@param scope table
+---@param ctx table
+---@param opts table { name, parent?, rect, color?, opacity?, z_order?, visible?, touch?, swallow? }
+---@return any
+function Primitives.hud_panel(scope, ctx, opts)
+  return Primitives.image(scope, ctx, {
+    name = opts.name,
+    parent = opts.parent,
+    rect = opts.rect,
+    image = opts.image or Tokens.ASSET.BLOCK,
+    color = opts.color or Tokens.COLOR.HUD_PANEL,
+    opacity = opts.opacity or Tokens.OPACITY.HUD_SURFACE,
+    z_order = opts.z_order or Tokens.Z.HUD_BG,
+    visible = opts.visible,
+    touch = opts.touch == true,
+    swallow = opts.swallow == true,
+  })
+end
+
+--- HUD 轻底条 / 浮层底板兼容入口：矮条委托羽化渐变 strip，厚面板委托深海玻璃 hud_panel（弃用 11140 / 31008）。
+---@param scope table
+---@param ctx table
+---@param opts table { name, parent?, rect, image?, z_order?, opacity?, visible?, color?, touch?, swallow? }
+---@return any
+function Primitives.capsule(scope, ctx, opts)
+  local r = opts.rect
+  local is_strip = (r.h <= 64) and (r.h > 0) and ((r.w / r.h) >= 2.2)
+  if is_strip then
+    return Primitives.strip(scope, ctx, opts)
+  end
+  return Primitives.hud_panel(scope, ctx, opts)
 end
 
 --- 规范化文本标签（圆体、TextColor、无阴影、按需轻量描边、强制穿透触控）。

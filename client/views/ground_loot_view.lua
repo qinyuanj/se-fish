@@ -131,7 +131,7 @@ function GroundLootView.aim_toggle_spec(options)
       scope:phase("GroundLootAimTogglePhase", has_nearby, function(ps)
         local res = Primitives.resolution(ctx, options) or { x = 1920, y = 1080 }
         local layout = MainHudLayout.compute({ width = res.x, height = res.y })
-        local action_rect = layout.rects.item_action or Layout.rect(res.x - 416, 544, 176, 84)
+        local action_rect = layout.rects.item_action or Layout.rect(res.x - 416, 544, 176, 64)
         local btn_x = Layout.snap4(action_rect.x - action_rect.w / 2 - Tokens.SPACE.MD - TOGGLE_W / 2)
         local btn_y = Layout.snap4(action_rect.y)
         Controls.button(ps, ctx, {

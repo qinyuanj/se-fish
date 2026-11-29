@@ -47,7 +47,7 @@ function GuideView.mount(scope, ctx, options)
     return
   end
 
-  local background = Primitives.capsule(scope, ctx, {
+  local background = Primitives.hud_panel(scope, ctx, {
     name = "QuestBackground",
     parent = ctx.root_node,
     rect = panel,

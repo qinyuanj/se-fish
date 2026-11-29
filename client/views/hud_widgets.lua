@@ -31,29 +31,40 @@ function HudWidgets.place(node, rect)
   Layout.apply(node, rect)
 end
 
---- HUD 按钮（方案 A：默认采用海岛实木物品格 11089，严禁写 ButtonText，文字独立于同级高 ZOrder 标签）。
+--- HUD 按钮（1:1 物品格默认 11089 实木格，非正方形动作键显式传入胶囊贴图或纯色块；
+--- 自动按尺寸钳制安全九宫格，严禁写 ButtonText，文字独立于同级高 ZOrder 标签）。
 ---@param ctx table RootView 上下文
 ---@param scope table EffectBuilder
----@param spec table { name, x, y, w, h, parent?, image?, normal?, press?, disabled?, touch?, swallow?, visible?, z_order? }
+---@param spec table { name, x, y, w, h, parent?, image?, press_image?, disable_image?, stretch?, normal?, press?, disabled?, touch?, swallow?, visible?, z_order? }
 ---@return table button
 function HudWidgets.button(ctx, scope, spec)
   local img = spec.image or BUTTON_IMAGE
-  local btn = ctx.create_node(scope, "EUIButton", {
+  local press_img = spec.press_image or img
+  local disable_img = spec.disable_image or img
+  local stretch = spec.stretch ~= false and Primitives.safe_stretch(img, spec.w, spec.h, spec.stretch) or nil
+  local props = {
     Name = spec.name,
     Parent = spec.parent or ctx.root_node,
     Position = Tokens.vec2(spec.x, spec.y),
     Size = Tokens.vec2(spec.w, spec.h),
     ButtonText = "",
     NormalImage = img,
-    PressImage = img,
-    DisableImage = img,
-  })
+    PressImage = press_img,
+    DisableImage = disable_img,
+  }
+  if stretch ~= nil then
+    props.StretchArea = stretch
+  end
+  local btn = ctx.create_node(scope, "EUIButton", props)
   btn.TouchEnabled = spec.touch ~= false
   btn.SwallowTouchEnabled = spec.swallow ~= false
   btn.ButtonText = ""
   btn.NormalImage = img
-  btn.PressImage = img
-  btn.DisableImage = img
+  btn.PressImage = press_img
+  btn.DisableImage = disable_img
+  if stretch ~= nil then
+    btn.StretchArea = stretch
+  end
   local normal = spec.normal or HudWidgets.BUTTON_COLORS.NORMAL
   local press = spec.press or HudWidgets.BUTTON_COLORS.PRESS
   local disable = spec.disabled or HudWidgets.BUTTON_COLORS.DISABLED

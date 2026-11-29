@@ -5,17 +5,23 @@
 local GameCfg = require("common.game_cfg")
 local MainHudLayout = require("client.main_hud_layout")
 local Tokens = require("client.ui.tokens")
+local Layout = require("client.ui.layout")
 local ViewUtil = require("client.views.view_util")
 local HudWidgets = require("client.views.hud_widgets")
 
 local MainHudActionButtonsProjection = {}
 
 local LABEL_FONT_SIZE = Tokens.FONT_SIZE.BUTTON
+local LABEL_INSET_X = Tokens.SPACE.LG
+local LABEL_INSET_Y = 8
 
 local COLORS = {
   WHITE = Tokens.COLOR.WHITE,
-  NORMAL = Tokens.COLOR.HUD_SLOT,
-  PRESS = Tokens.COLOR.HUD_SLOT_PRESS,
+  TEXT_DARK = Tokens.COLOR.TEXT_DARK,
+  NORMAL = Tokens.COLOR.TINT_WHITE,
+  PRESS = Tokens.COLOR.GOLD_PRESS,
+  DANGER = Tokens.COLOR.DANGER,
+  DANGER_PRESS = Tokens.COLOR.DANGER_PRESS,
   DISABLED = Tokens.COLOR.DISABLED,
 }
 
@@ -118,18 +124,22 @@ local SPECIAL_ITEM_HINTS = {
 local ProjectionBehavior = {}
 
 --- 建 ItemDiscard / ItemAction2 按钮与同级高 ZOrder 圆体描边文案标签（全部由 ctx.create_node 托管）。
+--- ItemAction2 用暖金胶囊 10049（匹配 176×64 比例），ItemDiscard 用珊瑚红平铺色块，彻底停用横拉 11089 实木格。
 ---@param self MainHudActionButtonsHandle
 function ProjectionBehavior.create_nodes(self)
   local ctx, s = self.ctx, self.s
   local layout = self.initial_layout
+  local discard_label_rect = Layout.inset(layout.rects.discard, LABEL_INSET_X, LABEL_INSET_Y, 0)
+  local action_label_rect = Layout.inset(layout.rects.item_action, LABEL_INSET_X, LABEL_INSET_Y, 2)
   self.btn_discard = HudWidgets.button(ctx, s, {
     name = "ItemDiscard",
     x = layout.rects.discard.x,
     y = layout.rects.discard.y,
     w = layout.rects.discard.w,
     h = layout.rects.discard.h,
-    normal = COLORS.NORMAL,
-    press = COLORS.PRESS,
+    image = Tokens.ASSET.BLOCK,
+    normal = COLORS.DANGER,
+    press = COLORS.DANGER_PRESS,
     disabled = COLORS.DISABLED,
     touch = false,
     visible = false,
@@ -137,10 +147,10 @@ function ProjectionBehavior.create_nodes(self)
   })
   self.label_discard = HudWidgets.label(ctx, s, {
     name = "BtnDiscardLabel",
-    x = layout.rects.discard.x,
-    y = layout.rects.discard.y,
-    w = layout.rects.discard.w,
-    h = layout.rects.discard.h,
+    x = discard_label_rect.x,
+    y = discard_label_rect.y,
+    w = discard_label_rect.w,
+    h = discard_label_rect.h,
     text = "丢弃选中物",
     font_size = LABEL_FONT_SIZE,
     bold = true,
@@ -155,6 +165,9 @@ function ProjectionBehavior.create_nodes(self)
     y = layout.rects.item_action.y,
     w = layout.rects.item_action.w,
     h = layout.rects.item_action.h,
+    image = Tokens.ASSET.BTN_PILL_GOLD,
+    press_image = Tokens.ASSET.BTN_PILL_GOLD_PRESS,
+    disable_image = Tokens.ASSET.BTN_DISABLED,
     normal = COLORS.NORMAL,
     press = COLORS.PRESS,
     disabled = COLORS.DISABLED,
@@ -164,28 +177,29 @@ function ProjectionBehavior.create_nodes(self)
   })
   self.label_action = HudWidgets.label(ctx, s, {
     name = "BtnItemActionLabel",
-    x = layout.rects.item_action.x,
-    y = layout.rects.item_action.y,
-    w = layout.rects.item_action.w,
-    h = layout.rects.item_action.h,
+    x = action_label_rect.x,
+    y = action_label_rect.y,
+    w = action_label_rect.w,
+    h = action_label_rect.h,
     text = "抛竿",
     font_size = LABEL_FONT_SIZE,
     bold = true,
     outline = true,
+    outline_color = Tokens.COLOR.OUTLINE_GOLD,
     text_color = make_color(COLORS.WHITE),
     z_order = Tokens.Z.HUD_ACCENT,
     visible = false,
   })
 end
 
---- 按投影结果排四块位置。
+--- 按投影结果排四块位置（文案严格内缩安全留白）。
 ---@param self MainHudActionButtonsHandle
 ---@param layout table
 function ProjectionBehavior.place_buttons(self, layout)
   HudWidgets.place(self.btn_discard, layout.rects.discard)
-  HudWidgets.place(self.label_discard, layout.rects.discard)
+  HudWidgets.place(self.label_discard, Layout.inset(layout.rects.discard, LABEL_INSET_X, LABEL_INSET_Y, 0))
   HudWidgets.place(self.btn_action, layout.rects.item_action)
-  HudWidgets.place(self.label_action, layout.rects.item_action)
+  HudWidgets.place(self.label_action, Layout.inset(layout.rects.item_action, LABEL_INSET_X, LABEL_INSET_Y, 2))
 end
 
 --- 被遮挡（背包展开）或主 HUD 隐藏时整体熄灯。

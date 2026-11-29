@@ -9,6 +9,9 @@ local Tokens = require("client.ui.tokens")
 
 local Layout = {}
 
+-- 弱表缓存按钮文字安全内边距配置（不往引擎 userdata 写自定义字段）。
+local button_label_metrics = setmetatable({}, { __mode = "k" })
+
 --- 对齐到 4px 栅格（四舍五入，保留至少 min_val）。
 ---@param value number
 ---@param min_val number|nil
@@ -29,6 +32,45 @@ end
 ---@return { x: number, y: number, w: number, h: number }
 function Layout.rect(x, y, w, h)
   return { x = x, y = y, w = w, h = h }
+end
+
+--- 按水平/垂直安全内边距与可选光学纵向微调内缩矩形（杜绝文字贴靠边框或圆角弧线）。
+---@param r { x: number, y: number, w: number, h: number }
+---@param pad_x number
+---@param pad_y number
+---@param offset_y number|nil
+---@return { x: number, y: number, w: number, h: number }
+function Layout.inset(r, pad_x, pad_y, offset_y)
+  local ix = math.max(0, math.min(pad_x or 0, math.floor(r.w * 0.35)))
+  local iy = math.max(0, math.min(pad_y or 0, math.floor(r.h * 0.35)))
+  local dy = offset_y or 0
+  local max_dy = math.max(0, iy)
+  if dy > max_dy then dy = max_dy elseif dy < -max_dy then dy = -max_dy end
+  return Layout.rect(r.x, r.y + dy, math.max(4, r.w - ix * 2), math.max(4, r.h - iy * 2))
+end
+
+--- 计算按钮内部子标签局部居中安全矩形（相对按钮左下角原点）。
+---@param w number
+---@param h number
+---@param pad_x number|nil
+---@param pad_y number|nil
+---@param offset_y number|nil
+---@return { x: number, y: number, w: number, h: number }
+function Layout.button_label_rect(w, h, pad_x, pad_y, offset_y)
+  local px = pad_x ~= nil and pad_x or (w >= 96 and 16 or 8)
+  local py = pad_y ~= nil and pad_y or (h >= 40 and 6 or 4)
+  return Layout.inset(Layout.rect(w / 2, h / 2, w, h), px, py, offset_y or 0)
+end
+
+--- 记录按钮节点对应的子标签安全内边距（供 Layout.apply 重排时保持一致）。
+---@param node any
+---@param pad_x number
+---@param pad_y number
+---@param offset_y number|nil
+function Layout.set_button_label_metrics(node, pad_x, pad_y, offset_y)
+  if node ~= nil then
+    button_label_metrics[node] = { x = pad_x, y = pad_y, dy = offset_y or 0 }
+  end
 end
 
 --- 返回矩形四条边：left, right, bottom, top。
@@ -175,7 +217,7 @@ function Layout.centered_row(parent_w, y_center, count, btn_w, btn_h, gap)
   return rects
 end
 
---- 把矩形应用到 EUI 节点（同时同步按钮内部托管的子标签，保持零错位）。
+--- 把矩形应用到 EUI 节点（同时同步按钮内部托管的子标签安全区，保持零错位）。
 ---@param node any
 ---@param r { x: number, y: number, w: number, h: number }
 ---@return any
@@ -189,10 +231,16 @@ function Layout.apply(node, r)
     return node.FindFirstChild and node:FindFirstChild("LabelButtonText", false) or nil
   end) -- 兼容测试替身与引擎节点
   if ok_find and sub ~= nil then
-    local pad_x = r.w >= 48 and 8 or 4
-    local pad_y = r.h >= 32 and 4 or 0
-    sub.Position = Tokens.vec2(r.w / 2, r.h / 2)
-    sub.Size = Tokens.vec2(math.max(4, r.w - pad_x * 2), math.max(4, r.h - pad_y * 2))
+    local m = button_label_metrics[node]
+    local sub_r = Layout.button_label_rect(
+      r.w,
+      r.h,
+      m and m.x or nil,
+      m and m.y or nil,
+      m and m.dy or 0
+    )
+    sub.Position = Tokens.vec2(sub_r.x, sub_r.y)
+    sub.Size = Tokens.vec2(sub_r.w, sub_r.h)
   end
   return node
 end

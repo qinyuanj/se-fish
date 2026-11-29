@@ -51,11 +51,11 @@ end
 local function place_slot(nodes, cell)
   local x, y, w, h = cell.x, cell.y, cell.w, cell.h
   local icon_w, icon_h = Layout.snap4(w * 0.6, 16), Layout.snap4(h * 0.6, 16)
-  local label_h = Layout.snap4(h * 0.3, 16)
+  local label_w, label_h = Layout.snap4(w - 12, 24), Layout.snap4(h * 0.3, 16)
   local count_w, count_h = Layout.snap4(w * 0.35, 16), Layout.snap4(h * 0.3, 16)
   Layout.apply(nodes.background, cell)
   Layout.apply(nodes.icon, Layout.rect(x, y + Layout.snap4(h * 0.1), icon_w, icon_h))
-  Layout.apply(nodes.label, Layout.rect(x, y - Layout.snap4(h * 0.35), w, label_h))
+  Layout.apply(nodes.label, Layout.rect(x, y - Layout.snap4(h * 0.32), label_w, label_h))
   Layout.apply(nodes.count, Layout.rect(x + Layout.snap4(w * 0.3), y + Layout.snap4(h * 0.3), count_w, count_h))
 end
 
@@ -128,7 +128,7 @@ function SlotBehavior.create_slot_nodes(self, cs, init_cell, index)
     name = "ItemBarLabel" .. tostring(index),
     x = init_cell.x,
     y = init_cell.y,
-    w = init_cell.w,
+    w = Layout.snap4(init_cell.w - 12, 24),
     h = Layout.snap4(init_cell.h * 0.3, 16),
     text = "",
     font_size = Tokens.FONT_SIZE.MICRO,

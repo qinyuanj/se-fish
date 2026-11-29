@@ -54,7 +54,7 @@ function ShopPanelNodes.create_nodes(self, shop_text)
       rect = Layout.from_top_left(PANEL_H, left, 84, 136, 40),
       text = name,
       label_name = "LabelShopPage" .. index,
-      variant = index == 1 and "primary" or "surface",
+      variant = index == 1 and "tab_active" or "tab",
       font_size = Tokens.FONT_SIZE.CAPTION,
       z_order = 2,
       on_click = function() self:select_page(name) end,
@@ -180,7 +180,7 @@ function ShopPanelNodes.create_nodes(self, shop_text)
   self.buy_label = buy_lbl
 end
 
---- 建一行商品卡片（324×36）：零 ButtonText 双字、4px 栅格横向无重叠，单页可容 24+ 项。
+--- 建一行商品卡片（324×36）：单层纯色平铺底板（消除双层爆裂九宫格）、4px 栅格横向无重叠、上下留白不贴边。
 ---@param self table ShopPanelHandle
 ---@param es table
 ---@param row table
@@ -193,7 +193,7 @@ function ShopPanelNodes.create_row(self, es, row, index, is_selected)
     name = "ShopRow" .. index,
     parent = self.list,
     rect = cell,
-    variant = is_selected and "card" or "surface",
+    variant = is_selected and "selected" or "card",
     icon_only = true,
     touch = row.selectable,
     z_order = 2,
@@ -205,14 +205,14 @@ function ShopPanelNodes.create_row(self, es, row, index, is_selected)
     name = "ShopRowBackground" .. index,
     parent = button,
     rect = Layout.center_in(ROW_W, ROW_H, ROW_W, ROW_H),
-    image = is_selected and Tokens.ASSET.CARD_ORANGE or Tokens.ASSET.CARD_WHITE,
-    color = Tokens.COLOR.WHITE,
+    image = Tokens.ASSET.BLOCK,
+    color = is_selected and Tokens.COLOR.MODAL_CARD_ACTIVE or Tokens.COLOR.MODAL_CARD,
     z_order = 0,
   })
   local icon = Primitives.image(es, ctx, {
     name = "ShopRowIcon" .. index,
     parent = button,
-    rect = Layout.from_top_left(ROW_H, 4, 4, 28, 28),
+    rect = Layout.from_top_left(ROW_H, 6, 4, 28, 28),
     image = (row.icon ~= nil and row.icon ~= "") and row.icon or Tokens.ASSET.SLOT_WOOD_BG,
     visible = row.icon ~= nil and row.icon ~= "",
     z_order = 1,
@@ -221,7 +221,7 @@ function ShopPanelNodes.create_row(self, es, row, index, is_selected)
   Primitives.label(es, ctx, {
     name = "ShopRowName" .. index,
     parent = button,
-    rect = Layout.from_top_left(ROW_H, 36, 4, 128, 28),
+    rect = Layout.from_top_left(ROW_H, 38, 6, 122, 24),
     text = row.name,
     font_size = Tokens.FONT_SIZE.MICRO,
     bold = true,
@@ -233,14 +233,14 @@ function ShopPanelNodes.create_row(self, es, row, index, is_selected)
   Primitives.image(es, ctx, {
     name = "ShopRowCoin" .. index,
     parent = button,
-    rect = Layout.from_top_left(ROW_H, 168, 8, 20, 20),
+    rect = Layout.from_top_left(ROW_H, 164, 8, 20, 20),
     image = Tokens.ASSET.COIN,
     z_order = 1,
   })
   Primitives.label(es, ctx, {
     name = "ShopRowPrice" .. index,
     parent = button,
-    rect = Layout.from_top_left(ROW_H, 192, 4, 48, 28),
+    rect = Layout.from_top_left(ROW_H, 188, 6, 48, 24),
     text = row.priceText,
     font_size = Tokens.FONT_SIZE.MICRO,
     bold = true,
@@ -249,27 +249,31 @@ function ShopPanelNodes.create_row(self, es, row, index, is_selected)
     align_y = 1,
     z_order = 1,
   })
+  local has_new = row.newText ~= nil and row.newText ~= ""
+  local has_state = row.stateText ~= nil and row.stateText ~= ""
   Primitives.label(es, ctx, {
     name = "ShopRowNew" .. index,
     parent = button,
-    rect = Layout.from_top_left(ROW_H, 244, 0, 76, 16),
+    rect = Layout.from_top_left(ROW_H, 236, 6, 32, 24),
     text = row.newText,
     font_size = Tokens.FONT_SIZE.MICRO,
     bold = true,
     color = Tokens.COLOR.DANGER,
     align_x = 2,
     align_y = 1,
+    visible = has_new,
     z_order = 1,
   })
   Primitives.label(es, ctx, {
     name = "ShopRowState" .. index,
     parent = button,
-    rect = Layout.from_top_left(ROW_H, 244, 16, 76, 20),
+    rect = Layout.from_top_left(ROW_H, 272, 6, 48, 24),
     text = row.stateText,
     font_size = Tokens.FONT_SIZE.MICRO,
     color = Tokens.COLOR.TEXT_MUTED,
     align_x = 2,
     align_y = 1,
+    visible = has_state,
     z_order = 1,
   })
 end

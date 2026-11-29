@@ -13,8 +13,9 @@ local LEAVE_BTN_WIDTH = 88
 local LEAVE_BTN_HEIGHT = 36
 local LEAVE_BTN_GAP = 8
 local LEAVE_BTN_TEXT = "离队"
-local ZONE_BADGE_WIDTH = 256
-local ZONE_BADGE_HEIGHT = 36
+local ZONE_BADGE_WIDTH_WIDE = 296
+local ZONE_BADGE_WIDTH_NARROW = 256
+local ZONE_BADGE_HEIGHT = 40
 local ZONE_NOTICE_ENTER_PK = "已进入可PK区：非同队玩家可互相攻击"
 local ZONE_NOTICE_ENTER_SAFE = "已回到鱼塘安全免伤区"
 local INVITE_BUBBLE_HEIGHT = 2.0
@@ -101,19 +102,21 @@ function SquadView.hud_spec()
         end,
       })
 
+      local zone_badge_w = screen.x >= 1600 and ZONE_BADGE_WIDTH_WIDE or ZONE_BADGE_WIDTH_NARROW
       local zone_badge_rect = Layout.from_top_right(
         screen.x,
         screen.y,
         Tokens.SPACE.SAFE_EDGE,
         Tokens.SPACE.SAFE_EDGE,
-        ZONE_BADGE_WIDTH,
+        zone_badge_w,
         ZONE_BADGE_HEIGHT
       )
-      local zone_badge = Primitives.capsule(scope, ctx, {
+      local zone_badge = Primitives.strip(scope, ctx, {
         name = "ZonePvpBadge",
         parent = ctx.root_node,
         rect = zone_badge_rect,
-        opacity = Tokens.OPACITY.HUD_SURFACE,
+        color = Tokens.COLOR.ZONE_SAFE_BG,
+        opacity = Tokens.OPACITY.HUD_CAPSULE,
         z_order = Tokens.Z.HUD_CONTENT,
         visible = false,
       })
@@ -121,9 +124,9 @@ function SquadView.hud_spec()
         name = "ZonePvpBadgeText",
         parent = zone_badge,
         rect = Layout.rect(
-          ZONE_BADGE_WIDTH / 2,
+          zone_badge_w / 2,
           ZONE_BADGE_HEIGHT / 2,
-          ZONE_BADGE_WIDTH - Tokens.SPACE.LG,
+          zone_badge_w - Tokens.SPACE.XXL,
           ZONE_BADGE_HEIGHT - Tokens.SPACE.SM
         ),
         text = "",
@@ -138,7 +141,7 @@ function SquadView.hud_spec()
         visible = false,
       })
 
-      local invite = Primitives.capsule(scope, ctx, {
+      local invite = Primitives.hud_panel(scope, ctx, {
         name = "PartyInvite",
         rect = Layout.top_center(screen.x, screen.y, hud.InviteTop, hud.InviteWidth, hud.InviteHeight),
         z_order = Tokens.Z.HUD_POPUP_BG,

@@ -57,9 +57,9 @@ function FishermanView.bubble_spec(options)
       Controls.button(scope, ctx, {
         name = "BtnFishermanTalk" .. suffix,
         parent = node,
-        rect = Layout.rect(52, 24, 96, 44),
+        rect = Layout.rect(56, 24, 112, 48),
         text = "对话",
-        variant = "blue",
+        variant = "hud",
         font_size = Tokens.FONT_SIZE.CAPTION,
         z_order = 2,
         on_click = function()
@@ -69,9 +69,9 @@ function FishermanView.bubble_spec(options)
       Controls.button(scope, ctx, {
         name = "BtnFishermanFeed" .. suffix,
         parent = node,
-        rect = Layout.rect(156, 24, 96, 44),
+        rect = Layout.rect(180, 24, 112, 48),
         text = "喂食",
-        variant = "gold",
+        variant = "hud_gold",
         font_size = Tokens.FONT_SIZE.CAPTION,
         z_order = 2,
         on_click = function()

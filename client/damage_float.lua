@@ -1,4 +1,5 @@
 local GameCfg = require('common.game_cfg')
+local Tokens = require('client.ui.tokens')
 local DamageFloat = { active = {}, pool = {}, sequence = {}, pending_cleanup = {} }
 local cfg = GameCfg.DamageFloat
 
@@ -54,9 +55,16 @@ function DamageFloat:show(payload)
     if not x then return end
     local node = table.remove(self.pool)
     if not node then
+        local outline = Tokens.COLOR.OUTLINE_DARK
         node = game:GetService('World'):CreateUnit('EUITextLabel', {
             Parent = self.root, Name = 'DamageFloat',
             Position = Vector2.New(0, 0), Size = Vector2.New(cfg.Width, cfg.Height),
+            Font = Tokens.font(true),
+            FontBold = true,
+            FontOutLine = true,
+            OutLineColor = Color.New(outline[1], outline[2], outline[3], outline[4]),
+            TextAlignmentX = 1,
+            TextAlignmentY = 1,
         })
     end
     if not node then return end

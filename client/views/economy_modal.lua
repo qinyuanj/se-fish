@@ -75,7 +75,7 @@ function EconomyModal.surface(scope, ctx, parent, name, rect, opts)
     name = name,
     parent = parent,
     rect = rect,
-    image = opts.image or Tokens.ASSET.CARD_GRAY,
+    image = opts.image or Tokens.ASSET.BLOCK,
     color = opts.color or Tokens.COLOR.MODAL_SURFACE,
     opacity = opts.opacity or Tokens.OPACITY.SOLID,
     stretch = opts.stretch,

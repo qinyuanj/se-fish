@@ -109,11 +109,12 @@ describe("Spoke 主 HUD 武器栏/鱼饵栏与展开浮层视图（#297-B3a）",
       selectedBait = ids.Worm,
     })
 
+    local Layout = require("client.ui.layout")
     local layout = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 5 })
     assert_at(env.nodes.WeaponBar, layout.rects.WeaponBar, "WeaponBar")
-    assert_at(env.nodes.WeaponBarLabel, layout.rects.WeaponBar, "WeaponBarLabel")
+    assert_at(env.nodes.WeaponBarLabel, Layout.inset(layout.rects.WeaponBar, 8, 8, 0), "WeaponBarLabel")
     assert_at(env.nodes.BaitBar, layout.rects.BaitBar, "BaitBar")
-    assert_at(env.nodes.BaitBarLabel, layout.rects.BaitBar, "BaitBarLabel")
+    assert_at(env.nodes.BaitBarLabel, Layout.inset(layout.rects.BaitBar, 8, 8, 0), "BaitBarLabel")
 
     local pistol_name = GameCfg.Items.Definitions[WEAPON_PISTOL].Name
     local worm_name = GameCfg.Items.Definitions[ids.Worm].Name

@@ -1,13 +1,16 @@
 -- UI 契约与几何守卫（静态源码红线 + 多分辨率运行期全态节点树巡检）：
 -- 锁定根因修复永不回潮：
 --   1. 静态红线：禁全屏 EUIButton 透明收起层、禁空贴图、禁 Color(0,0,0,0)/(0,0,0,1)、
---      禁 EUITextLabel 写 .Color/.FontType、禁非法类名 EUIFrame、禁非空 ButtonText；
+--      禁 EUITextLabel 写 .Color/.FontType、禁非法类名 EUIFrame、禁任意非空 ButtonText（含变量传参）、
+--      禁臆造/废弃/爆裂资产 ID 回流、全量官方 UI 贴图必须登记在 Tokens.ASSET_META（本机含预设文档时交叉实证）；
 --   2. 运行期全态巡检（1920x1080 与 1920x886）：
 --      - 预置旧画布（ScreenMain/ScreenShop/DialogNoticeConfirm/ScreenMsg）启动必隐藏且不销毁；
 --      - 零未声明全屏暗色遮挡（大面积节点只许 EUILayout 或 14588 且 0 < Opacity <= 0.72）；
 --      - 同层可见文本 AABB 零重叠、零越界；
 --      - 所有可见文本字号为 4 的倍数、使用圆体、强制 TouchEnabled=false & SwallowTouchEnabled=false；
---      - 所有可见按钮 ButtonText == ""；
+--      - 所有可见按钮 ButtonText == ""，带子标签的按钮强制满足安全呼吸内边距与字号不超净高；
+--      - 所有带 StretchArea 的可见节点满足 top+bottom < h 且 left+right < w（零九宫格折叠爆裂）；
+--      - 所有非 free_aspect 且无 StretchArea 的节点长宽比相对原图偏差 <= 1.65x（防拉伸压扁）；
 --      - 切弹窗与重连 reset_session 后零残留节点。
 
 local fs = require("tests.support.fs_fixture")
@@ -56,39 +59,131 @@ local function strip_comments(line)
   return (line:gsub("%-%-.*$", ""))
 end
 
-local function scan_static_violations(dirs)
+local FORBIDDEN_IMAGE_IDS = {
+  ["11081"] = "素面 11081 圆角矩形",
+  ["11082"] = "素面 11082 空心圆角框",
+  ["11140"] = "低质感重边胶囊 11140（已由 15009 羽化渐变条替代）",
+  ["31008"] = "竖版弹窗卡片 31008（已由 11017 深海玻璃板替代）",
+  ["15922"] = "高圆角九宫格卡片 15922（矮行易折叠爆裂）",
+  ["15925"] = "高圆角九宫格卡片 15925（矮行易折叠爆裂）",
+  ["15930"] = "高圆角九宫格卡片 15930（矮行易折叠爆裂）",
+  ["15931"] = "高圆角九宫格卡片 15931（矮行易折叠爆裂）",
+  ["15376"] = "废弃装饰框 15376",
+  ["16345"] = "废弃标签底框 16345",
+  ["16346"] = "废弃标签底框 16346",
+  ["10072"] = "臆造不存在的按钮 ID 10072",
+  ["10088"] = "臆造不存在的按钮 ID 10088",
+  ["10089"] = "臆造不存在的按钮 ID 10089",
+  ["10090"] = "臆造不存在的按钮 ID 10090",
+  ["10091"] = "臆造不存在的按钮 ID 10091",
+  ["10092"] = "臆造不存在的按钮 ID 10092",
+  ["10093"] = "臆造不存在的按钮 ID 10093",
+  ["10094"] = "臆造不存在的按钮 ID 10094",
+  ["10095"] = "臆造不存在的按钮 ID 10095",
+  ["10096"] = "臆造不存在的按钮 ID 10096",
+  ["10097"] = "臆造不存在的按钮 ID 10097",
+}
+
+local function load_official_preset_ids()
+  local lfs = require("lfs")
+  local candidates = {
+    ".agents/skills/eggy-se-ui-dev/references/game/presets/eui_img_presets",
+    ".dsh/skills/eggy-se-ui-dev/references/game/presets/eui_img_presets",
+  }
+  for _, dir in ipairs(candidates) do
+    local attr = lfs.attributes(dir)
+    if attr and attr.mode == "directory" then
+      local ids = {}
+      local count = 0
+      for name in lfs.dir(dir) do
+        if name:match("%.md$") then
+          local content = fs.slurp(dir .. "/" .. name)
+          if content then
+            for id in content:gmatch("`(%d%d%d%d%d+)`") do
+              if not ids[id] then
+                ids[id] = true
+                count = count + 1
+              end
+            end
+          end
+        end
+      end
+      if count > 0 then
+        return ids, dir
+      end
+    end
+  end
+  return nil, nil
+end
+
+local function scan_static_violations(dirs, extra_files)
   local violations = {}
+  local files = {}
   for _, dir in ipairs(dirs) do
     for _, path in ipairs(list_lua_files(dir)) do
-      local body = assert(fs.slurp(path), "读不到 " .. path)
-      local line_no = 0
-      for raw in (body .. "\n"):gmatch("(.-)\n") do
-        line_no = line_no + 1
-        local code = strip_comments(raw)
-        if code:find('"EUIFrame"', 1, true) or code:find("'EUIFrame'", 1, true) then
-          violations[#violations + 1] = string.format("%s:%d 使用了非法类名 EUIFrame", path, line_no)
-        end
-        if code:find('NormalImage%s*=%s*""') or code:find('PressImage%s*=%s*""')
-            or code:find('DisableImage%s*=%s*""') or code:find('Image%s*=%s*""') then
-          violations[#violations + 1] = string.format("%s:%d 写了空贴图路径（会导致白块或黑块）", path, line_no)
-        end
-        if code:find("Color%.New%s*%(%s*0%s*,%s*0%s*,%s*0%s*,%s*[01]%s*%)")
-            or code:find("{%s*0%s*,%s*0%s*,%s*0%s*,%s*[01]%s*}") then
-          violations[#violations + 1] = string.format("%s:%d 使用了危险黑底色 (0,0,0,0/1)", path, line_no)
-        end
-        if code:find("%.FontType%s*=") then
-          violations[#violations + 1] = string.format("%s:%d 错写 .FontType（引擎属性应为 .Font）", path, line_no)
-        end
-        local bt = code:match('ButtonText%s*=%s*"([^"]+)"') or code:match("ButtonText%s*=%s*'([^']+)'")
-        if bt ~= nil then
-          violations[#violations + 1] = string.format("%s:%d 写了非空 ButtonText=%q（会导致双字重影）", path, line_no, bt)
-        end
-        if code:find("official://image/11081", 1, true) or code:find("ASSET%.ROUND_RECT") then
-          violations[#violations + 1] = string.format("%s:%d 禁止使用素面 11081 圆角矩形，请用蛋仔官方质感框架/按钮/物品格", path, line_no)
+      files[#files + 1] = path
+    end
+  end
+  for _, path in ipairs(extra_files or {}) do
+    files[#files + 1] = path
+  end
+
+  local official_ids = load_official_preset_ids()
+
+  for _, path in ipairs(files) do
+    local body = assert(fs.slurp(path), "读不到 " .. path)
+    local is_client_ui_file = path:sub(1, 7) == "client/"
+    local line_no = 0
+    for raw in (body .. "\n"):gmatch("(.-)\n") do
+      line_no = line_no + 1
+      local code = strip_comments(raw)
+      if code:find('"EUIFrame"', 1, true) or code:find("'EUIFrame'", 1, true) then
+        violations[#violations + 1] = string.format("%s:%d 使用了非法类名 EUIFrame", path, line_no)
+      end
+      if code:find('NormalImage%s*=%s*""') or code:find('PressImage%s*=%s*""')
+          or code:find('DisableImage%s*=%s*""') or code:find('Image%s*=%s*""') then
+        violations[#violations + 1] = string.format("%s:%d 写了空贴图路径（会导致白块或黑块）", path, line_no)
+      end
+      if code:find("Color%.New%s*%(%s*0%s*,%s*0%s*,%s*0%s*,%s*[01]%s*%)")
+          or code:find("{%s*0%s*,%s*0%s*,%s*0%s*,%s*[01]%s*}") then
+        violations[#violations + 1] = string.format("%s:%d 使用了危险黑底色 (0,0,0,0/1)", path, line_no)
+      end
+      if code:find("%.FontType%s*=") or code:find("FontType%s*=") then
+        violations[#violations + 1] = string.format("%s:%d 错写 FontType（引擎属性应为 Font）", path, line_no)
+      end
+      local bt_expr = code:match("ButtonText%s*=%s*([^,%}%s]+)")
+      if bt_expr ~= nil and bt_expr ~= '""' and bt_expr ~= "''" then
+        violations[#violations + 1] = string.format("%s:%d 写了非空 ButtonText=%s（会导致双字重影）", path, line_no, bt_expr)
+      end
+      if code:find("ASSET%.ROUND_RECT") then
+        violations[#violations + 1] = string.format("%s:%d 禁止使用废弃 ASSET.ROUND_RECT", path, line_no)
+      end
+      for id in code:gmatch("official://image/(%d+)") do
+        local reason = FORBIDDEN_IMAGE_IDS[id]
+        if reason then
+          violations[#violations + 1] = string.format("%s:%d 禁止使用 %s（official://image/%s）", path, line_no, reason, id)
+        elseif is_client_ui_file then
+          local uri = "official://image/" .. id
+          if Tokens.ASSET_META[uri] == nil then
+            violations[#violations + 1] = string.format("%s:%d 未在 Tokens.ASSET_META 登记的 UI 贴图 %s", path, line_no, uri)
+          end
+          if official_ids ~= nil and not official_ids[id] then
+            violations[#violations + 1] = string.format("%s:%d 贴图 %s 不存在于官方 eui_img_presets 表中", path, line_no, uri)
+          end
         end
       end
     end
   end
+
+  if official_ids ~= nil then
+    for uri in pairs(Tokens.ASSET_META) do
+      local id = uri:match("^official://image/(%d+)$")
+      if id == nil or not official_ids[id] then
+        violations[#violations + 1] = string.format("Tokens.ASSET_META 包含官方预设表不存在的贴图 %s", tostring(uri))
+      end
+    end
+  end
+
   return violations
 end
 
@@ -275,9 +370,53 @@ local function audit_state(env, label)
       end
     end
 
+    -- 九宫格折叠爆裂守卫（StretchArea 分量顺序: x=top, y=bottom, z=left, w=right）
+    if (n.Kind == "EUIImage" or n.Kind == "EUIButton") and type(n.StretchArea) == "table" then
+      local s = n.StretchArea
+      local top, bottom, left, right = tonumber(s.x) or 0, tonumber(s.y) or 0, tonumber(s.z) or 0, tonumber(s.w) or 0
+      assert.is_true(top >= 0 and bottom >= 0 and left >= 0 and right >= 0,
+        string.format("[%s] 节点 %s 的 StretchArea 含负值", label, tostring(n.Name)))
+      assert.is_true(top + bottom < it.h and left + right < it.w,
+        string.format("[%s] 节点 %s 九宫格折叠爆裂: StretchArea=(%.1f,%.1f,%.1f,%.1f) vs %.1fx%.1f",
+          label, tostring(n.Name), top, bottom, left, right, it.w, it.h))
+    end
+
+    -- 长宽比防拉伸变形守卫（非 free_aspect 且无九宫格的贴图，渲染比例不得偏离原图超 1.65x）
+    if (n.Kind == "EUIImage" or n.Kind == "EUIButton") and n.StretchArea == nil then
+      local img_uri = n.Kind == "EUIButton" and n.NormalImage or n.Image
+      local meta = img_uri ~= nil and Tokens.ASSET_META[img_uri] or nil
+      if meta ~= nil and not meta.free_aspect and meta.w > 0 and meta.h > 0 then
+        local src_ratio = meta.w / meta.h
+        local dst_ratio = it.w / it.h
+        local distortion = math.max(dst_ratio / src_ratio, src_ratio / dst_ratio)
+        assert.is_true(distortion <= 1.65,
+          string.format("[%s] 节点 %s 无九宫格硬拉变形: %s 原图 %dx%d 渲染 %.0fx%.0f (失真 %.2fx)",
+            label, tostring(n.Name), tostring(img_uri), meta.w, meta.h, it.w, it.h, distortion))
+      end
+    end
+
     if n.Kind == "EUIButton" then
       assert.is_true(n.ButtonText == nil or n.ButtonText == "",
         string.format("[%s] 按钮 %s 违规写入 ButtonText=%q", label, tostring(n.Name), tostring(n.ButtonText)))
+      -- 带子标签的按钮必须满足安全呼吸内边距与字号不超净高
+      for _, ch in pairs(n.children or {}) do
+        if ch.Kind == "EUITextLabel" and ch.Destroyed ~= true and ch.Visible ~= false then
+          local csize = ch.Size or { x = 0, y = 0 }
+          local cw, ch_h = tonumber(csize.x) or 0, tonumber(csize.y) or 0
+          local min_pad_x = it.w <= 64 and 8 or 16
+          local min_pad_y = 8
+          assert.is_true(it.w - cw >= min_pad_x - 0.5,
+            string.format("[%s] 按钮 %s 子标签 %s 水平留白不足: 按钮宽=%.0f 标签宽=%.0f (需>=%d)",
+              label, tostring(n.Name), tostring(ch.Name), it.w, cw, min_pad_x))
+          assert.is_true(it.h - ch_h >= min_pad_y - 0.5,
+            string.format("[%s] 按钮 %s 子标签 %s 垂直留白不足: 按钮高=%.0f 标签高=%.0f (需>=%d)",
+              label, tostring(n.Name), tostring(ch.Name), it.h, ch_h, min_pad_y))
+          local cfs = tonumber(ch.FontSize) or 0
+          assert.is_true(cfs <= ch_h + 0.5,
+            string.format("[%s] 按钮 %s 子标签 %s 字号 %d 超过标签净高 %.0f",
+              label, tostring(n.Name), tostring(ch.Name), cfs, ch_h))
+        end
+      end
     elseif n.Kind == "EUITextLabel" then
       assert.is_false(n.TouchEnabled == true,
         string.format("[%s] 文本 %s 必须 TouchEnabled=false", label, tostring(n.Name)))
@@ -341,8 +480,11 @@ describe("UI 契约与全态几何守卫", function()
     _G.Vector4 = oldVector4
   end)
 
-  it("静态源码红线：全仓 client/ui 与 client/views 无黑屏/双字/非法属性写法", function()
-    local violations = scan_static_violations({ "client/ui", "client/views" })
+  it("静态源码红线：全仓 client 与 GameCfg 无黑屏/双字/非法属性/臆造与废弃资产 ID", function()
+    local violations = scan_static_violations(
+      { "client/ui", "client/views" },
+      { "client/interaction_bubble.lua", "client/damage_float.lua", "common/game_cfg.lua" }
+    )
     assert.same({}, violations)
   end)
 

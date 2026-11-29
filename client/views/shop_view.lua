@@ -4,7 +4,6 @@ local Spoke = require("common.packages.spoke.api")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
-local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local Modal = require("client.views.economy_modal")
 local ShopPanelNodes = require("client.views.shop_panel_nodes")
@@ -72,24 +71,12 @@ function ShopView.bubble_spec(options)
       local key = "shop:" .. tostring(entry.name or entry.stand.AnchorName)
       local fallback_name = "SceneNodeShop_" .. tostring(entry.name or entry.stand.AnchorName)
       local node = ViewUtil.create_anchor_scene_node(scope, ctx, entry, GameCfg.Shop.BubbleHeight, "shop", fallback_name)
-      Primitives.label(scope, ctx, {
-        name = "LabelShopTitle",
-        parent = node,
-        rect = Layout.rect(80, 68, 160, 28),
-        text = GameCfg.Shop.HintText,
-        font_size = Tokens.FONT_SIZE.CAPTION,
-        bold = true,
-        color = Tokens.COLOR.WHITE,
-        outline = true,
-        outline_color = Tokens.COLOR.OUTLINE_DARK,
-        z_order = 1,
-      })
       Controls.button(scope, ctx, {
         name = "BtnShopEnter_" .. tostring(entry.name or entry.stand.AnchorName),
         parent = node,
-        rect = Layout.rect(80, 24, 160, 44),
+        rect = Layout.rect(84, 28, 168, 52),
         text = GameCfg.Shop.HintText,
-        variant = "gold",
+        variant = "hud_gold",
         font_size = Tokens.FONT_SIZE.CAPTION,
         z_order = 2,
         on_click = function()
@@ -258,7 +245,7 @@ function ShopBehavior.on_rows_and_detail(self, es)
   for index, name in ipairs(self.pages) do
     local is_active = name == current_page
     if self.tab_buttons[index] then
-      Controls.set_button_style(self.tab_buttons[index], is_active and "primary" or "surface")
+      Controls.set_button_style(self.tab_buttons[index], is_active and "tab_active" or "tab")
     end
     if self.tab_indicators[index] then
       self.tab_indicators[index].Visible = is_active

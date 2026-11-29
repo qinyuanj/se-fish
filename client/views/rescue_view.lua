@@ -1,6 +1,9 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Spoke = require("common.packages.spoke.api")
+local Tokens = require("client.ui.tokens")
+local Layout = require("client.ui.layout")
+local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
 
 local State = Spoke.State
@@ -173,32 +176,37 @@ function RescueView.bubble_spec(shared, config)
       local node = ViewUtil.create_anchor_scene_node(
         scope, ctx, row, GameCfg.Rescue.BubbleHeight, scene_kind, scene_prefix .. tostring(row.userId)
       )
-      local ok, button = pcall(ctx.create_node, scope, "EUIButton", {
-        Name = button_prefix .. tostring(row.userId),
-        Parent = node,
-        ButtonText = GameCfg.Rescue.PromptText,
-        TouchEnabled = true,
-      })
+      local ok, err = pcall(function()
+        Controls.button(scope, ctx, {
+          name = button_prefix .. tostring(row.userId),
+          parent = node,
+          rect = Layout.rect(72, 24, 144, 48),
+          text = GameCfg.Rescue.PromptText,
+          variant = "hud_gold",
+          font_size = Tokens.FONT_SIZE.BODY,
+          z_order = Tokens.Z.HUD_CONTENT,
+          on_click = function()
+            local latest = item_signal:now() or row
+            local next_seq = ctx.services and ctx.services.next_seq
+            local send = ctx.services and ctx.services.send_interact
+            if type(send) == "function" then
+              send({
+                target = GameCfg.Rescue.Target,
+                action = GameCfg.Rescue.Action,
+                targetUserId = latest.userId,
+                seq = type(next_seq) == "function" and next_seq() or 1,
+              })
+            end
+          end,
+        })
+      end)
       if not ok then
         if node ~= nil then
           EngineRead.destroy_unit(node, "RescueView.bubble_spec.cleanup")
         end
-        print(log_tag .. " " .. fail_label, tostring(button))
+        print(log_tag .. " " .. fail_label, tostring(err))
         return
       end
-      ctx.connect(scope, button.OnClicked, function()
-        local latest = item_signal:now() or row
-        local next_seq = ctx.services and ctx.services.next_seq
-        local send = ctx.services and ctx.services.send_interact
-        if type(send) == "function" then
-          send({
-            target = GameCfg.Rescue.Target,
-            action = GameCfg.Rescue.Action,
-            targetUserId = latest.userId,
-            seq = type(next_seq) == "function" and next_seq() or 1,
-          })
-        end
-      end)
     end,
   }
 end
