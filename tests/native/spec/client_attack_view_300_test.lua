@@ -1,4 +1,5 @@
 
+local Spoke = require("common.packages.spoke.api")
 local GameCfg = require("common.game_cfg")
 local MainHudLayout = require("client.main_hud_layout")
 local Tokens = require("client.ui.tokens")
@@ -11,12 +12,13 @@ local function mount(store, sent, notices, opts)
   opts = opts or {}
   local root = Eui.node({ Name = "UIRoot" })
   local view = RootView.mount(root, store, {
-    hud = { AttackView.spec() },
+    hud = { AttackView.spec({ backpack_open = opts.backpack_open }) },
     services = {
       send_weapon = function(payload) sent[#sent + 1] = payload end,
       notify = function(text) notices[#notices + 1] = text end,
       aim_direction = opts.aim_direction or function() return { x = 0, y = 0.6, z = 0.8 } end,
       get_device_resolution = opts.get_device_resolution or function() return { x = 1920, y = 1080 } end,
+      backpack_open = opts.service_backpack_open,
     },
     create_node = function(kind, props)
       local node = Eui.node({
@@ -166,6 +168,103 @@ describe("客户端攻击与瞄准投影宿主入口（#300）", function()
     writer:advance_clock(GameCfg.Ability.Throw.LongPressSec + 0.1)
     button.OnTouchEnded:Fire()
     assert.equals("reload", sent[#sent].action)
+    root:Destroy()
+  end)
+
+  it("远程武器（#421）：手持枪械显示独立换弹键与实时弹量，满弹/换弹中正确反馈，切近战或展开背包隐藏", function()
+    local store, writer = ClientStore.new({ initial_now = 100 })
+    local backpack_open = Spoke.State.new("Test.attack_backpack_open", false)
+    local sent, notices = {}, {}
+    local root = mount(store, sent, notices, { backpack_open = backpack_open })
+
+    -- 近战武器不显示换弹键与弹量
+    writer:ingest_event("ItemBarState", {
+      weapons = { item136 = 1, item137 = 1 },
+      held = { kind = "weapon", id = "item136" },
+      slots = {},
+    })
+    assert.is_nil(child(root, "BtnReload"))
+    assert.is_nil(child(root, "AmmoLabel"))
+
+    -- 切到枪械 item137（基础 10 发）显示独立换弹键与弹量，坐标按 MainHudLayout
+    writer:ingest_event("ItemBarState", {
+      weapons = { item136 = 1, item137 = 1 },
+      held = { kind = "weapon", id = "item137" },
+      slots = {},
+    })
+    local expected = MainHudLayout.compute({ width = 1920, height = 1080 }).rects
+    local reload_ctrl = child(root, "ReloadControl")
+    local btn_reload = child(root, "BtnReload")
+    local ammo_hud = child(root, "AmmoHud")
+    local ammo_label = child(root, "AmmoLabel")
+    assert.is_not_nil(reload_ctrl)
+    assert.is_not_nil(btn_reload)
+    assert.is_not_nil(ammo_hud)
+    assert.is_not_nil(ammo_label)
+    assert.same({ x = expected.reload_button.x, y = expected.reload_button.y },
+      { x = reload_ctrl.Position.x, y = reload_ctrl.Position.y })
+    assert.same({ x = expected.ammo_label.x, y = expected.ammo_label.y },
+      { x = ammo_hud.Position.x, y = ammo_hud.Position.y })
+    assert.equals("10/10", ammo_label.Text)
+    assert.is_true(btn_reload.Disabled)
+    assert.is_false(btn_reload.TouchEnabled)
+
+    -- 商店升级弹容量 1 级（10 -> 15），开火回包同步 14/15，换弹键可点
+    writer:ingest_event("ShopResult", { ok = true, kind = "magazine", level = 1 })
+    assert.equals("15/15", ammo_label.Text)
+    writer:ingest_event("WeaponResult", {
+      ok = true, action = "attack", weapon = "item137", ammo = 14, maxAmmo = 15,
+    })
+    assert.equals("14/15", ammo_label.Text)
+    assert.is_false(btn_reload.Disabled)
+    assert.is_true(btn_reload.TouchEnabled)
+
+    -- 点击独立换弹键发送 reload，回包后显示换弹中倒计时并禁用按钮，2 秒后回满
+    assert.is_true(Eui.click(btn_reload))
+    assert.same({ action = "reload" }, sent[#sent])
+    writer:ingest_event("WeaponResult", {
+      ok = true, action = "reload", weapon = "item137", ammo = 14, maxAmmo = 15, reloadSec = 2,
+    })
+    assert.truthy(ammo_label.Text:find("换弹", 1, true))
+    assert.is_true(btn_reload.Disabled)
+    assert.is_false(btn_reload.TouchEnabled)
+
+    writer:advance_clock(1.0)
+    assert.truthy(ammo_label.Text:find("换弹", 1, true))
+    writer:advance_clock(1.1)
+    assert.equals("15/15", ammo_label.Text)
+    assert.is_true(btn_reload.Disabled)
+
+    -- 空匣自动换弹回包同步 0/15 -> 换弹中 -> 2 秒后恢复 15/15
+    writer:ingest_event("WeaponResult", {
+      ok = false, action = "attack", reason = "empty", weapon = "item137",
+      ammo = 0, maxAmmo = 15, autoReload = true, reloadSec = 2,
+    })
+    assert.truthy(ammo_label.Text:find("换弹", 1, true))
+    assert.is_true(btn_reload.Disabled)
+    writer:advance_clock(2.1)
+    assert.equals("15/15", ammo_label.Text)
+
+    -- 背包展开时隐藏/卸载换弹键与弹量；收起后恢复
+    backpack_open:set(true)
+    assert.is_nil(child(root, "BtnReload"))
+    assert.is_nil(child(root, "AmmoLabel"))
+    backpack_open:set(false)
+    assert.is_not_nil(child(root, "BtnReload"))
+    assert.is_not_nil(child(root, "AmmoLabel"))
+
+    -- 切回近战武器后彻底销毁且信号连接归零
+    local reload_btn_before = child(root, "BtnReload")
+    writer:ingest_event("ItemBarState", {
+      weapons = { item136 = 1, item137 = 1 },
+      held = { kind = "weapon", id = "item136" },
+      slots = {},
+    })
+    assert.is_nil(child(root, "BtnReload"))
+    assert.is_nil(child(root, "AmmoLabel"))
+    assert.is_true(reload_btn_before.Destroyed)
+    assert.equals(0, reload_btn_before.OnClicked:Count())
+
     root:Destroy()
   end)
 end)

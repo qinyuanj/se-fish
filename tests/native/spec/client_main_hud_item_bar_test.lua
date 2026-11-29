@@ -3,9 +3,9 @@
 --   1. 动态槽数（2..8）未按 MainHudLayout 排版、扩容未保留旧格并增挂新格、缩容未销毁多余格或 EUIButton 误写 Color；
 --   2. 点击选槽未发送 SelectSlot、选中态高亮错误、烤熟前缀/图标/数量渲染错误；
 --   3. 拖拽跨格未按几何命中发送 MoveSlot，或短距离微动/拖回自身误发 MoveSlot；
---   4. 爆炸物槽点按未直投、长按未弹出 ThrowAimOverlay 或选点未携带目标落点投掷、投掷后误发 SelectSlot；
---   5. backpack_open 展开未隐藏底部道具栏与取消瞄准遮罩；
---   6. 重连重置或根 UI 销毁后遗留槽位/瞄准节点，或 OnClicked/OnTouchBegan/OnTouchEnded 连接未归零；
+--   4. 爆炸物槽点按未直投、长按期间未实时显示世界地面落点指示 ThrowLandingIndicator 或松手未按指示坐标直投、投掷后误发 SelectSlot；
+--   5. backpack_open 展开未隐藏底部道具栏与取消长按落点指示；
+--   6. 重连重置或根 UI 销毁后遗留槽位/落点指示节点，或 OnClicked/OnTouchBegan/OnTouchMoved/OnTouchEnded 连接未归零；
 --   7. 爆炸物选点落点在宿主相机或物理服务缺失/抛错时冒泡中断，或把缺 Position、非有限数的命中点当落点投掷。
 
 local spoke = require("common.packages.spoke.api")
@@ -63,6 +63,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
         TouchEnabled = props.TouchEnabled,
       })
       node.OnTouchBegan = Eui.Signal()
+      node.OnTouchMoved = Eui.Signal()
       node.OnTouchEnded = Eui.Signal()
       for k, v in pairs(props) do
         if k ~= "Parent" and k ~= "Name" then
@@ -74,12 +75,33 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       return node
     end
 
+    local scene_nodes = {}
+    local services = {}
+    if opts.with_scene_node then
+      services.create_scene_node_at = function(position, name)
+        local node = Eui.node({
+          Name = name,
+          Kind = "EUISceneNode",
+          Position = position,
+          Visible = true,
+        })
+        node.OnTouchBegan = Eui.Signal()
+        node.OnTouchMoved = Eui.Signal()
+        node.OnTouchEnded = Eui.Signal()
+        nodes[name] = node
+        scene_nodes[#scene_nodes + 1] = node
+        created[#created + 1] = node
+        return node
+      end
+    end
+
     local resolution_fn = opts.get_resolution or function()
       return { x = 1920, y = opts.height or 1080 }
     end
 
     local view = RootView.mount(root_node, store, {
       create_node = create_node,
+      services = services,
       hud = {
         MainHudItemBarView.spec({
           get_resolution = resolution_fn,
@@ -99,6 +121,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       root_node = root_node,
       view = view,
       nodes = nodes,
+      scene_nodes = scene_nodes,
       created = created,
     }
   end
@@ -255,12 +278,13 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     env.view:dispose()
   end)
 
-  it("爆炸物点按直投且消费后续 OnClicked，长按弹出瞄准遮罩选点投掷", function()
+  it("爆炸物长按投掷（#421）：点按直投；长按期间实时显示地面落点指示并钳制射程，松手按指示坐标直投且销毁零残留", function()
     local actions = {}
     local throws = {}
     local notices = {}
     local env = mount_hud({
       height = 1080,
+      with_scene_node = true,
       send_action = function(action, value)
         actions[#actions + 1] = { action = action, value = value }
       end,
@@ -268,13 +292,14 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
         throws[#throws + 1] = { slot = slot, target = target }
       end,
       resolve_aim_target = function(pos)
-        return { x = pos.x, y = 0, z = pos.y }
+        return { x = pos.x, y = 2, z = pos.y }
       end,
       notify = function(msg)
         notices[#notices + 1] = msg
       end,
     })
 
+    env.writer:update_spatial({ x = 100, y = 2, z = 100 }, {})
     env.writer:ingest_event("ItemBarState", {
       slotCount = 3,
       slots = {
@@ -294,34 +319,44 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     assert.equals(1, #throws)
     assert.same({ slot = 1, target = nil }, throws[1])
     assert.equals(0, #actions)
+    assert.is_nil(env.nodes.ThrowLandingIndicator)
 
-    -- 2. 长按爆炸物槽（0.5s >= LongPressSec）：挂载 ThrowAimOverlay 并提示落点，消费 OnClicked
-    env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
+    -- 2. 长按爆炸物槽（0.5s >= LongPressSec）：按住期间立即挂载世界地面落点指示器，不需等松手
+    env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = 106, y = 108 } })
     env.writer:advance_clock(0.5)
-    env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = c1.x, y = c1.y } })
+
+    local indicator = env.nodes.ThrowLandingIndicator
+    local ring = env.nodes.ThrowLandingRing
+    local label = env.nodes.ThrowLandingLabel
+    local banner = env.nodes.ThrowAimBanner
+    assert.is_not_nil(indicator)
+    assert.equals("EUISceneNode", indicator.Kind)
+    assert.is_not_nil(ring)
+    assert.is_not_nil(label)
+    assert.is_not_nil(banner)
+    assert.is_nil(env.nodes.ThrowAimOverlay)
+    assert.near(106, indicator.Position.x, 1e-6)
+    assert.near(108, indicator.Position.z, 1e-6)
+
+    -- 按住拖动超过最大射程（距角色 50m > 20m）：指示器实时钳制在 Throw.Range (20m) 圆周上
+    env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 130, y = 140 } })
+    local range = GameCfg.Ability.Throw.Range
+    assert.near(100 + range * 0.6, indicator.Position.x, 1e-6)
+    assert.near(100 + range * 0.8, indicator.Position.z, 1e-6)
+
+    -- 松开手指直接按当前指示器锁定坐标投出，并同步销毁指示器与提示胶囊（不要求二次点击屏幕）
+    env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = 130, y = 140 } })
     assert.is_true(Eui.click(env.nodes.ItemBarSlot1))
     assert.equals(0, #actions)
-
-    local overlay = env.nodes.ThrowAimOverlay
-    local banner = env.nodes.ThrowAimBanner
-    local banner_label = env.nodes.ThrowAimBannerLabel
-    assert.is_not_nil(overlay)
-    assert.equals("EUILayout", overlay.Kind)
-    assert.equals(Tokens.Z.HUD_POPUP_MASK, overlay.LocalZOrder)
-    assert.is_nil(overlay.Color)
-    assert.is_not_nil(banner)
-    assert.equals(Tokens.Z.HUD_POPUP_BG, banner.LocalZOrder)
-    assert.equals("点击屏幕选择投掷落点", banner_label.Text)
-    assert.equals("点击屏幕选择投掷落点", notices[#notices])
-
-    -- 点击遮罩选点：卸载 ThrowAimOverlay 与提示胶囊（节点销毁、连接归零）并按目标落点投掷
-    overlay.OnTouchEnded:Fire({ EndedPosition = { x = 640, y = 360 } })
-    assert.is_true(overlay.Destroyed)
+    assert.is_true(indicator.Destroyed)
+    assert.is_true(ring.Destroyed)
+    assert.is_true(label.Destroyed)
     assert.is_true(banner.Destroyed)
-    assert.is_true(banner_label.Destroyed)
-    assert.equals(0, overlay.OnTouchEnded:Count())
     assert.equals(2, #throws)
-    assert.same({ slot = 1, target = { x = 640, y = 0, z = 360 } }, throws[2])
+    assert.equals(1, throws[2].slot)
+    assert.near(100 + range * 0.6, throws[2].target.x, 1e-6)
+    assert.near(2, throws[2].target.y, 1e-6)
+    assert.near(100 + range * 0.8, throws[2].target.z, 1e-6)
 
     -- 3. 非爆炸物槽短按不触发投掷，正常发 SelectSlot
     local c2 = layout.ItemBarSlots[2]
@@ -394,13 +429,12 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
           slots = { [1] = { itemId = ITEM_GRENADE, count = 1 } },
         })
         local c1 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 3 }).ItemBarSlots[1]
-        -- 长按爆炸物槽弹出瞄准遮罩，点遮罩选点后才走落点解析
+        -- 长按进入落点指示态后拖动并松手直投，走默认落点解析
         env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
         env.writer:advance_clock(0.5)
-        env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = c1.x, y = c1.y } })
-        local overlay = env.nodes.ThrowAimOverlay
-        assert.is_not_nil(overlay, case.name)
-        overlay.OnTouchEnded:Fire({ EndedPosition = { x = 640, y = 360 } })
+        assert.is_not_nil(env.nodes.ThrowLandingIndicator, case.name)
+        env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 640, y = 360 } })
+        env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = 640, y = 360 } })
 
         assert.equals(1, #throws, case.name)
         observed[#observed + 1] = { name = case.name, target = throws[1].target }
@@ -416,7 +450,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     end
   end)
 
-  it("backpack_open 展开时保留底部道具栏可见并取消瞄准遮罩；hud_visible=false 关屏时全隐藏", function()
+  it("backpack_open 展开时保留底部道具栏可见并取消长按落点指示；hud_visible=false 关屏时全隐藏", function()
     local backpack_open = State.new("Test.itembar_backpack_open", false)
     local env = mount_hud({
       height = 1080,
@@ -431,18 +465,17 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       },
     })
 
-    -- 先长按进入瞄准态
+    -- 按住达到长按阈值进入落点指示态
     local layout = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 3 })
     local c1 = layout.ItemBarSlots[1]
     env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
     env.writer:advance_clock(0.5)
-    env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = c1.x, y = c1.y } })
-    local overlay = env.nodes.ThrowAimOverlay
-    assert.is_not_nil(overlay)
+    local indicator = env.nodes.ThrowLandingIndicator
+    assert.is_not_nil(indicator)
 
-    -- 展开背包：取消瞄准遮罩，同时保留底部道具栏可见可交互（支持道具栏↔背包双向拖拽）
+    -- 展开背包：取消落点指示器，同时保留底部道具栏可见可交互（支持道具栏↔背包双向拖拽）
     backpack_open:set(true)
-    assert.is_true(overlay.Destroyed)
+    assert.is_true(indicator.Destroyed)
     for i = 1, 3 do
       assert.is_true(env.nodes["ItemBarSlot" .. i].Visible)
       assert.is_true(env.nodes["ItemBarSlot" .. i].TouchEnabled)
@@ -476,9 +509,10 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     env.view:dispose()
   end)
 
-  it("重连重置与根 UI 销毁后全部槽位、瞄准节点及信号连接归零", function()
+  it("重连重置与根 UI 销毁后全部槽位、落点指示节点及信号连接归零", function()
     local env = mount_hud({
       height = 1080,
+      with_scene_node = true,
       notify = function() end,
     })
 
@@ -489,13 +523,12 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       },
     })
 
-    -- 进入瞄准态，确保重连时连同 ThrowAimOverlay 一并清理
+    -- 按住达到长按阈值进入落点指示态，确保重连时连同 ThrowLandingIndicator 一并清理
     local layout = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 4 })
     local c1 = layout.ItemBarSlots[1]
     env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
     env.writer:advance_clock(0.5)
-    env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = c1.x, y = c1.y } })
-    assert.is_not_nil(env.nodes.ThrowAimOverlay)
+    assert.is_not_nil(env.nodes.ThrowLandingIndicator)
 
     local first_batch = {}
     for i = 1, #env.created do
@@ -509,6 +542,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       assert.is_true(node.Destroyed, "重连后旧节点必须销毁: " .. tostring(node.Name))
       assert.equals(0, node.OnClicked:Count(), "重连后 OnClicked 连接必须归零: " .. tostring(node.Name))
       assert.equals(0, node.OnTouchBegan:Count(), "重连后 OnTouchBegan 连接必须归零: " .. tostring(node.Name))
+      assert.equals(0, node.OnTouchMoved:Count(), "重连后 OnTouchMoved 连接必须归零: " .. tostring(node.Name))
       assert.equals(0, node.OnTouchEnded:Count(), "重连后 OnTouchEnded 连接必须归零: " .. tostring(node.Name))
     end
     assert.is_nil(env.nodes.ItemBarSlot1.Destroyed)
@@ -520,6 +554,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       assert.is_true(node.Destroyed, "根 UI 销毁后节点不得残留: " .. tostring(node.Name))
       assert.equals(0, node.OnClicked:Count(), "根 UI 销毁后 OnClicked 连接必须归零: " .. tostring(node.Name))
       assert.equals(0, node.OnTouchBegan:Count(), "根 UI 销毁后 OnTouchBegan 连接必须归零: " .. tostring(node.Name))
+      assert.equals(0, node.OnTouchMoved:Count(), "根 UI 销毁后 OnTouchMoved 连接必须归零: " .. tostring(node.Name))
       assert.equals(0, node.OnTouchEnded:Count(), "根 UI 销毁后 OnTouchEnded 连接必须归零: " .. tostring(node.Name))
     end
   end)

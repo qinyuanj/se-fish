@@ -269,6 +269,40 @@ describe('主界面布局模块', function()
         end)
     end)
 
+    it('test_ranged_reload_and_ammo_clear_of_actions_and_reserved', function()
+        each_case(function(layout, case, input)
+            local reload = layout.rects.reload_button
+            local ammo = layout.rects.ammo_label
+            assert.is_not_nil(reload, case .. ' 缺少 reload_button')
+            assert.is_not_nil(ammo, case .. ' 缺少 ammo_label')
+            assert.equals(reload, layout.regions.ActionRight.controls.reload_button, case)
+            assert.equals(ammo, layout.regions.ActionRight.controls.ammo_label, case)
+            assert.equals(0, reload.w % 4, case .. ' reload_button 宽须为 4 的倍数')
+            assert.equals(0, reload.h % 4, case .. ' reload_button 高须为 4 的倍数')
+            assert.equals(0, ammo.w % 4, case .. ' ammo_label 宽须为 4 的倍数')
+            assert.equals(0, ammo.h % 4, case .. ' ammo_label 高须为 4 的倍数')
+            assert.is_false(overlaps(reload, ammo), case .. ' reload_button 与 ammo_label 重叠')
+            local screen = { x = 960, y = input.height / 2, w = 1920 - 2 * EDGE, h = input.height - 2 * EDGE }
+            assert.is_true(inside(reload, screen), case .. ' reload_button 出屏')
+            assert.is_true(inside(ammo, screen), case .. ' ammo_label 出屏')
+            for _, other_name in ipairs({ 'attack_control', 'item_action', 'discard', 'reel_close' }) do
+                local other = layout.rects[other_name]
+                if other ~= nil then
+                    assert.is_false(overlaps(reload, other), case .. ' reload_button 与 ' .. other_name .. ' 重叠')
+                    assert.is_false(overlaps(ammo, other), case .. ' ammo_label 与 ' .. other_name .. ' 重叠')
+                end
+            end
+            for _, zone in ipairs(layout.reserved) do
+                assert.is_false(overlaps(reload, zone.rect), case .. ' reload_button 进入保留区 ' .. zone.name)
+                assert.is_false(overlaps(ammo, zone.rect), case .. ' ammo_label 进入保留区 ' .. zone.name)
+            end
+            assert.is_false(overlaps(reload, layout.regions.CenterClear.bounds), case .. ' reload_button 压中央留空区')
+            assert.is_false(overlaps(ammo, layout.regions.CenterClear.bounds), case .. ' ammo_label 压中央留空区')
+            assert.is_false(overlaps(reload, layout.regions.EquipBottom.bounds), case .. ' reload_button 压底部装备栏')
+            assert.is_false(overlaps(ammo, layout.regions.EquipBottom.bounds), case .. ' ammo_label 压底部装备栏')
+        end)
+    end)
+
     it('test_entries_collapse_into_single_menu_and_drawer', function()
         each_case(function(layout, case, input)
             local entry = layout.regions.EntriesTopRight.controls.MenuEntry
