@@ -595,15 +595,11 @@ local function attack_gun(session, player, weapon_id, cfg, aim)
   return reply(session.remote, player, ammo_extra(weapon_id, mag, size, nil, { ok = true, action = "attack" }))
 end
 
-local function selected_explosive(tree)
+local function explosive_at_slot(tree, slot)
   local snapshot = tree.get_item_bar_snapshot and tree:get_item_bar_snapshot() or nil
-  local slot = snapshot and snapshot.selectedSlot
-  local entry = slot and snapshot.slots and snapshot.slots[slot]
-  local definition = entry and GameCfg.Items.Definitions[entry.itemId]
-  if definition and definition.Type == "爆炸物" then
-    return { slot = slot, item_id = entry.itemId }
-  end
-  return nil
+  local entry = snapshot and snapshot.slots and snapshot.slots[slot]
+  local definition = entry and (entry.count or 0) > 0 and GameCfg.Items.Definitions[entry.itemId]
+  return (definition and definition.Type == "爆炸物") and entry.itemId or nil
 end
 
 local function consume_without_save(session, player, slot, item_id, payload)
@@ -738,8 +734,8 @@ local function handle_throw(session, player, payload)
     fail(session.remote, player, "throw", "bad-slot")
     return true
   end
-  local selected = selected_explosive(session.tree)
-  if not selected or selected.slot ~= slot then
+  local item_id = explosive_at_slot(session.tree, slot)
+  if not item_id then
     fail(session.remote, player, "throw", "bad-throwable", { slot = slot })
     return true
   end
@@ -748,7 +744,7 @@ local function handle_throw(session, player, payload)
     fail(session.remote, player, "throw", "bad-target")
     return true
   end
-  consume_throwable(session, player, slot, selected.item_id, payload)
+  consume_throwable(session, player, slot, item_id, payload)
   return true
 end
 
