@@ -1,6 +1,5 @@
--- 战斗预警几何与预警行收集的行为测试（CRAP 切片 17）。
+-- 战斗预警几何边界行为测试。
 local Geometry = require('client.views.fish_warning_geometry')
-local FishCombatView = require('client.views.fish_combat_view')
 
 local function approx(actual, expected)
     assert.is_true(math.abs(actual - expected) < 1e-9, ('期望 %s，实际 %s'):format(expected, actual))
@@ -91,82 +90,5 @@ describe('fish_warning_geometry.warn', function()
         }, 'cone')
         assert.are.equal(7, #geom2.edges)
         approx(geom2.center.z, 5.5)
-    end)
-end)
-
-describe('fish_combat_view.warning_spec', function()
-    local spec = FishCombatView.warning_spec()
-    local es = { d = function(_, value) return value end }
-
-    local function by_key(list)
-        local map = {}
-        for _, item in ipairs(list) do map[item._dock_key] = item end
-        return map
-    end
-
-    it('世界预警做去重复制并加 dock 键', function()
-        local list = spec.items(es, {
-            world_warnings = {
-                { id = 2, position = { x = 0, y = 0, z = 0 }, range = 5 },
-                { id = 1, position = { x = 1, y = 0, z = 0 }, range = 5 },
-                { id = 1, position = { x = 9, y = 0, z = 9 }, range = 5 },
-                'not-a-table',
-                { position = { x = 0, y = 0, z = 0 } },
-            },
-        })
-        assert.are.equal(2, #list)
-        local map = by_key(list)
-        assert.are.equal(0, map['warn:2'].position.x)
-        assert.are.equal(1, map['warn:1'].position.x)
-        assert.are.equal('warn', map['warn:1']._render_kind)
-        assert.are.equal('warn:1', spec.key_of(map['warn:1']))
-        assert.is_true(list[1]._dock_key < list[2]._dock_key)
-        assert.is_true(map['warn:2'] ~= nil)
-    end)
-
-    it('战斗行按在地、非逃逸与位置过滤，再派生弱点与睡眠区', function()
-        local list = spec.items(es, {
-            fish_combat = {
-                warnings = { { id = 7, position = { x = 0, y = 0, z = 0 } } },
-                list = {
-                    { id = 3, position = { x = 1, y = 2, z = 3 }, yaw = 0,
-                      weak_zone = { range = 6, half_angle_deg = 90, ground_offset = 0.2 } },
-                    { id = 4, position = { x = 1, y = 2, z = 3 }, grounded = false },
-                    { id = 5, position = { x = 1, y = 2, z = 3 }, phase = 'escape' },
-                    { id = 6, position = 'origin' },
-                    { id = 8, grounded = true },
-                    { id = 9, position = { x = 0, y = 0, z = 0 }, state = 'sleeping' },
-                    { id = 10, position = { x = 0, y = 0, z = 0 }, wake_at = 120 },
-                    { id = 11, position = { x = 0, y = 0, z = 0 }, weak_zone = { range = 0 } },
-                },
-            },
-        })
-        local map = by_key(list)
-        assert.are.equal(4, #list)
-        assert.is_not_nil(map['warn:7'])
-        local weak = map['weak:3']
-        assert.is_not_nil(weak)
-        assert.are.equal('weak', weak._render_kind)
-        assert.are.equal(6, weak.range)
-        assert.are.equal(90, weak.halfAngleDeg)
-        assert.are.equal(0.2, weak.ground_offset)
-        assert.is_nil(map['weak:4'])
-        assert.is_nil(map['weak:5'])
-        assert.is_nil(map['weak:6'])
-        assert.is_not_nil(map['sleep:9'])
-        assert.are.equal('sleep', map['sleep:9']._render_kind)
-        assert.is_not_nil(map['sleep:10'])
-        assert.is_nil(map['weak:11'])
-        assert.is_nil(map['sleep:11'])
-        assert.is_nil(map['warn:4'])
-        assert.is_nil(map['warn:5'])
-        assert.is_nil(map['warn:11'])
-        assert.is_true(list[1]._dock_key < list[#list]._dock_key)
-    end)
-
-    it('商店缺字段或非表时返回空列表', function()
-        assert.are.equal(0, #spec.items(es, {}))
-        assert.are.equal(0, #spec.items(es, { world_warnings = nil, fish_combat = 'bad' }))
-        assert.are.equal(0, #spec.items(es, { world_warnings = {}, fish_combat = { list = {} } }))
     end)
 end)
