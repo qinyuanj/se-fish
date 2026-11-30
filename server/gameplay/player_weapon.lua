@@ -44,14 +44,23 @@ local function fail(remote, player, action, reason, extra)
   return reply(remote, player, payload)
 end
 
+-- 读取单个 Spoke State 的当前值；状态缺失或值为假时回退到 fallback。
+local function state_value(state, fallback)
+  return (state and state:now()) or fallback
+end
+
+local function owned_weapon(weapons, id)
+  return id ~= nil and (weapons[id] or 0) > 0
+end
+
 local function equipped_weapon(tree)
-  local held = tree.states.held and tree.states.held:now() or nil
-  local weapons = tree.states.weapons and tree.states.weapons:now() or {}
-  if type(held) == "table" and held.kind == "weapon" and (weapons[held.id] or 0) > 0 then
+  local held = state_value(tree.states.held, nil)
+  local weapons = state_value(tree.states.weapons, {})
+  if type(held) == "table" and held.kind == "weapon" and owned_weapon(weapons, held.id) then
     return held.id
   end
-  local selected = tree.states.selected_weapon and tree.states.selected_weapon:now() or nil
-  if selected and (weapons[selected] or 0) > 0 then return selected end
+  local selected = state_value(tree.states.selected_weapon, nil)
+  if owned_weapon(weapons, selected) then return selected end
   return nil
 end
 
@@ -175,93 +184,139 @@ local function apply_effect(opts, source, target, effect)
   end
 end
 
-local function radial_damage(opts, center, radius, amount, hit, skip)
-  if not hit or not center or type(opts.apply_hit) ~= "function" then return 0 end
-  local damaged = 0
+-- 在线玩家列表；服务不可用返回空表，读取异常按原语义记录日志。
+local function online_players(opts)
   local players = opts.players_service or service("Players", nil)
-  local list = {}
-  if players and type(players.GetPlayers) == "function" then
-    local ok, got = pcall(players.GetPlayers, players)
-    if ok and type(got) == "table" then list = got else print("[PlayerWeapon] radial_damage 读取在线玩家失败", ok and ("invalid=" .. type(got)) or tostring(got)) end
+  if not players or type(players.GetPlayers) ~= "function" then return {} end
+  local ok, got = pcall(players.GetPlayers, players)
+  if not ok then
+    print("[PlayerWeapon] radial_damage 读取在线玩家失败", tostring(got))
+    return {}
   end
-  for _, target in ipairs(list) do
-    local skipped = false
-    if type(skip) == "table" and skip[1] ~= nil then
-      for _, entry in ipairs(skip) do
-        if entry == target then skipped = true break end
-      end
-    else
-      skipped = target == skip
+  if type(got) ~= "table" then
+    print("[PlayerWeapon] radial_damage 读取在线玩家失败", "invalid=" .. type(got))
+    return {}
+  end
+  return got
+end
+
+-- skip 既支持单个豁免对象，也支持非空数组形式。
+local function skipped_target(skip, target)
+  if type(skip) == "table" and skip[1] ~= nil then
+    for _, entry in ipairs(skip) do
+      if entry == target then return true end
     end
-    if not skipped then
+    return false
+  end
+  return target == skip
+end
+
+-- 位置已知且落在半径内时结算一次伤害，返回计入的命中数。
+local function apply_radial_hit(opts, center, radius, amount, hit, target, pos)
+  if not pos or distance2d(center, pos) > radius then return 0 end
+  if opts.apply_hit(hit, target, amount) == true then return 1 end
+  return 0
+end
+
+local function damage_players_in_radius(opts, center, radius, amount, hit, skip)
+  local damaged = 0
+  for _, target in ipairs(online_players(opts)) do
+    if not skipped_target(skip, target) then
       local ok_pos, pos = EngineRead.read_player_position(target, "PlayerWeapon.radial_damage")
-      if ok_pos and pos and distance2d(center, pos) <= radius then
-        if opts.apply_hit(hit, target, amount) == true then damaged = damaged + 1 end
-      end
-    end
-  end
-  local fish = opts.fish_unit
-  if fish and type(fish.Fish) == "table" then
-    for _, entry in pairs(fish.Fish) do
-      local body = entry.carrier and entry.carrier.body
-      local ok_pos, pos = EngineRead.read_position(body, "PlayerWeapon.radial_damage.fish")
-      if ok_pos and pos and distance2d(center, pos) <= radius then
-        if opts.apply_hit(hit, entry.carrier, amount) == true then
-          damaged = damaged + 1
-        end
-      end
+      damaged = damaged + apply_radial_hit(opts, center, radius, amount, hit, target, ok_pos and pos or nil)
     end
   end
   return damaged
+end
+
+local function damage_fish_in_radius(opts, center, radius, amount, hit)
+  local fish = opts.fish_unit
+  if not fish or type(fish.Fish) ~= "table" then return 0 end
+  local damaged = 0
+  for _, entry in pairs(fish.Fish) do
+    local body = entry.carrier and entry.carrier.body
+    local ok_pos, pos = EngineRead.read_position(body, "PlayerWeapon.radial_damage.fish")
+    damaged = damaged + apply_radial_hit(opts, center, radius, amount, hit, entry.carrier, ok_pos and pos or nil)
+  end
+  return damaged
+end
+
+local function radial_damage(opts, center, radius, amount, hit, skip)
+  if not hit or not center or type(opts.apply_hit) ~= "function" then return 0 end
+  return damage_players_in_radius(opts, center, radius, amount, hit, skip)
+    + damage_fish_in_radius(opts, center, radius, amount, hit)
+end
+
+-- 射线方向：优先客户端 aim，否则取角色前向。
+local function gun_aim_direction(player, character, aim)
+  if aim then return aim end
+  local _, uid = EngineRead.read_user_id(player, "PlayerWeapon.gun_hit")
+  local fx, fy, fz = forward_of(character, uid)
+  if not fx then return nil end
+  return { x = fx, y = fy, z = fz }
+end
+
+-- 过滤自身角色的射线参数；引擎未提供或构造失败时退回 nil，由调用方继续以无参数射线结算。
+local function new_raycast_params(player, character)
+  if not RaycastParams then return nil end
+  local ok, created = pcall(RaycastParams.New)
+  if not ok or not created then
+    print("[PlayerWeapon] RaycastParams.New 失败", player and player.UserId, tostring(created))
+    return nil
+  end
+  created.FilterDescendantsInstances = { character }
+  return created
+end
+
+-- 发起一次射线检测；服务不可用、向量构造失败或调用异常都按未命中处理。
+local function cast_weapon_ray(opts, player, character, origin, dir, range)
+  local physics = service("PhysicsService", opts.physics)
+  if not physics or type(physics.Raycast) ~= "function" then return nil end
+  local params = new_raycast_params(player, character)
+  local ray_origin = vec(origin.x, origin.y, origin.z, "PlayerWeapon.gun_hit.origin")
+  local ray_dir = vec(dir.x * range, dir.y * range, dir.z * range, "PlayerWeapon.gun_hit.dir")
+  if not ray_origin or not ray_dir then return nil end
+  -- 仅使用 SE 引擎 PhysicsService:Raycast 冒号签名
+  local ok, hit = pcall(function() return physics:Raycast(ray_origin, ray_dir, params) end)
+  if not ok then
+    print("[PlayerWeapon] 射线检测失败", player and player.UserId, tostring(hit))
+    return nil
+  end
+  return hit
+end
+
+-- 命中实例先按玩家角色解析，再退回鱼携带者。
+local function resolve_gun_target(opts, hit_inst)
+  local players = service("Players", opts.players_service)
+  if players and type(players.GetPlayerFromCharacter) == "function" then
+    local target = players:GetPlayerFromCharacter(hit_inst)
+    if target then return target end
+  end
+  if opts.fish_carrier and type(opts.fish_carrier.resolve_carrier) == "function" then
+    return opts.fish_carrier:resolve_carrier(hit_inst)
+  end
+  return nil
+end
+
+local function gun_hit_result(opts, hit, end_pos)
+  local ok_inst, hit_inst = EngineRead.read_field(hit, "Instance", "PlayerWeapon.gun_hit")
+  if not ok_inst or not hit_inst then return nil, end_pos end
+  local hit_pos = select(2, EngineRead.read_position(hit, "PlayerWeapon.gun_hit")) or end_pos
+  return resolve_gun_target(opts, hit_inst), hit_pos
 end
 
 local function gun_hit(opts, player, aim)
   local character = character_of(player)
   local ok_pos, pos = EngineRead.read_position(character, "PlayerWeapon.gun_hit")
   if not ok_pos or not pos then return nil, nil end
-  local fx, fy, fz
-  if aim then fx, fy, fz = aim.x, aim.y, aim.z
-  else
-    local _, uid = EngineRead.read_user_id(player, "PlayerWeapon.gun_hit")
-    fx, fy, fz = forward_of(character, uid)
-    if not fx then return nil, nil end
-  end
+  local dir = gun_aim_direction(player, character, aim)
+  if not dir then return nil, nil end
   local range = ability().GunShared.Range or 30
   local origin = { x = pos.x, y = pos.y + 1, z = pos.z }
-  local end_pos = { x = origin.x + fx * range, y = origin.y + fy * range, z = origin.z + fz * range }
-  local physics = service("PhysicsService", opts.physics)
-  if not physics or type(physics.Raycast) ~= "function" then return nil, end_pos end
-  local params = nil
-  if RaycastParams then
-    local ok, created = pcall(RaycastParams.New)
-    if ok and created then
-      created.FilterDescendantsInstances = { character }
-      params = created
-    else
-      print("[PlayerWeapon] RaycastParams.New 失败", player and player.UserId, tostring(created))
-    end
-  end
-  local ray_origin = vec(origin.x, origin.y, origin.z, "PlayerWeapon.gun_hit.origin")
-  local ray_dir = vec(fx * range, fy * range, fz * range, "PlayerWeapon.gun_hit.dir")
-  if not ray_origin or not ray_dir then return nil, end_pos end
-  -- 仅使用 SE 引擎 PhysicsService:Raycast 冒号签名
-  local ok, hit = pcall(function() return physics:Raycast(ray_origin, ray_dir, params) end)
-  if not ok then
-    print("[PlayerWeapon] 射线检测失败", player and player.UserId, tostring(hit))
-    return nil, end_pos
-  end
-  local ok_inst, hit_inst = EngineRead.read_field(hit, "Instance", "PlayerWeapon.gun_hit")
-  if not ok_inst or not hit_inst then return nil, end_pos end
-  local hit_pos = select(2, EngineRead.read_position(hit, "PlayerWeapon.gun_hit")) or end_pos
-  local players = service("Players", opts.players_service)
-  local target = players and type(players.GetPlayerFromCharacter) == "function"
-    and players:GetPlayerFromCharacter(hit_inst) or nil
-  if target then return target, hit_pos end
-  if opts.fish_carrier and type(opts.fish_carrier.resolve_carrier) == "function" then
-    local carrier = opts.fish_carrier:resolve_carrier(hit_inst)
-    if carrier then return carrier, hit_pos end
-  end
-  return nil, hit_pos
+  local end_pos = { x = origin.x + dir.x * range, y = origin.y + dir.y * range, z = origin.z + dir.z * range }
+  local hit = cast_weapon_ray(opts, player, character, origin, dir, range)
+  if not hit then return nil, end_pos end
+  return gun_hit_result(opts, hit, end_pos)
 end
 
 local function water_zone_at(x, z)
@@ -271,54 +326,85 @@ local function water_zone_at(x, z)
   return nil
 end
 
+-- 投掷落点要么是 nil（由角色朝向推算），要么是三个分量都有限的坐标表。
+local function valid_throw_target(target)
+  return type(target) == "table" and finite(target.x) and finite(target.y) and finite(target.z)
+end
+
+local function valid_slot(slot)
+  return finite(slot) and slot == math.floor(slot) and slot >= 1
+end
+
+-- 角色水平朝向的单位向量；读取失败或长度退化时返回 nil 并记录日志。
+local function horizontal_forward(character, uid)
+  local fx, _, fz = forward_of(character, uid)
+  if not fx or not fz then return nil end
+  local len = math.sqrt(fx * fx + fz * fz)
+  if not finite(len) or len < 1e-6 then
+    print("[PlayerWeapon] 角色水平朝向无效，取消投掷落点计算", tostring(uid))
+    return nil
+  end
+  return fx / len, fz / len
+end
+
+local function forward_landing(player, character, pos, throw_cfg)
+  local fx, fz = horizontal_forward(character, player and player.UserId)
+  if not fx then return nil end
+  local ox, oy, oz = 0, 0, 0
+  if pos then ox, oy, oz = pos.x, pos.y, pos.z end
+  return ox + fx * throw_cfg.Range, oy, oz + fz * throw_cfg.Range
+end
+
+local function clamp_throw_range(pos, tx, tz, range)
+  if not pos then return tx, tz end
+  local dx, dz = tx - pos.x, tz - pos.z
+  local dist = math.sqrt(dx * dx + dz * dz)
+  if dist > range then
+    local scale = range / dist
+    return pos.x + dx * scale, pos.z + dz * scale
+  end
+  return tx, tz
+end
+
 local function resolve_landing(player, target)
   local character = character_of(player)
   local ok_pos, raw_pos = EngineRead.read_position(character, "PlayerWeapon.resolve_landing")
   local pos = ok_pos and raw_pos or nil
   local throw_cfg = ability().Throw
   local tx, ty, tz
-  if type(target) == "table" and finite(target.x) and finite(target.y) and finite(target.z) then
+  if valid_throw_target(target) then
     tx, ty, tz = target.x, target.y, target.z
   else
-    local fx, _, fz = forward_of(character, player and player.UserId)
-    if not fx or not fz then return nil, nil end
-    local len = math.sqrt(fx * fx + fz * fz)
-    if not finite(len) or len < 1e-6 then
-      print("[PlayerWeapon] 角色水平朝向无效，取消投掷落点计算", tostring(player and player.UserId))
-      return nil, nil
-    end
-    fx, fz = fx / len, fz / len
-    tx = (pos and pos.x or 0) + fx * throw_cfg.Range
-    ty = pos and pos.y or 0
-    tz = (pos and pos.z or 0) + fz * throw_cfg.Range
+    tx, ty, tz = forward_landing(player, character, pos, throw_cfg)
+    if not tx then return nil, nil end
   end
-  if pos then
-    local dx, dz = tx - pos.x, tz - pos.z
-    local dist = math.sqrt(dx * dx + dz * dz)
-    if dist > throw_cfg.Range then
-      local scale = throw_cfg.Range / dist
-      tx, tz = pos.x + dx * scale, pos.z + dz * scale
-    end
-  end
+  tx, tz = clamp_throw_range(pos, tx, tz, throw_cfg.Range)
   local zone = water_zone_at(tx, tz)
   if zone then ty = zone.SurfaceY end
   return { x = tx, y = ty, z = tz }, zone
 end
 
+-- 鱼条目的有效鱼饵：条目自带优先，否则退回鱼种配置。
+local function summon_bait(row, species)
+  return row.Bait ~= nil and row.Bait or (species and species.Bait)
+end
+
+local function boss_map_matches(map, bait, has_bait, row_id)
+  if type(map) ~= "table" then return false end
+  if has_bait and map[bait] ~= nil then return true end
+  for _, boss_id in pairs(map) do
+    if boss_id == row_id then return true end
+  end
+  return false
+end
+
 local function is_boss_summon_row(row, species)
   local casting = GameCfg.Casting
   if not casting then return false end
-  local bait = row.Bait ~= nil and row.Bait or (species and species.Bait)
+  local bait = summon_bait(row, species)
   local has_bait = bait ~= nil and bait ~= 0
-  for _, map in ipairs({ casting.BossBait or false, casting.BossBaitCatalog or false }) do
-    if type(map) == "table" then
-      if has_bait and map[bait] ~= nil then return true end
-      for _, boss_id in pairs(map) do
-        if boss_id == row.Id then return true end
-      end
-    end
-  end
-  return false
+  return boss_map_matches(casting.BossBait, bait, has_bait, row.Id)
+    or boss_map_matches(casting.BossBaitCatalog, bait, has_bait, row.Id)
 end
 
 local function blast_candidates(rows)
@@ -334,13 +420,22 @@ local function blast_candidates(rows)
   return out
 end
 
-local function pick_blast_fish(candidates, random)
+local function blast_weight(candidate)
+  return candidate.weight or 1
+end
+
+local function total_blast_weight(candidates)
   local total = 0
-  for _, candidate in ipairs(candidates) do total = total + (candidate.weight or 1) end
+  for _, candidate in ipairs(candidates) do total = total + blast_weight(candidate) end
+  return total
+end
+
+local function pick_blast_fish(candidates, random)
+  local total = total_blast_weight(candidates)
   if total <= 0 then return nil end
   local roll = (random or math.random)() * total
   for _, candidate in ipairs(candidates) do
-    roll = roll - (candidate.weight or 1)
+    roll = roll - blast_weight(candidate)
     if roll <= 0 then return candidate.id end
   end
   local last = candidates[#candidates]
@@ -401,25 +496,35 @@ local function flight_position(flight, t)
   }
 end
 
+-- 飞行结束：先移出在飞表并销毁视觉，再按原顺序结算落地爆炸。
+local function finish_flight(session, index, flight)
+  table.remove(session.flying, index)
+  if flight.visual then
+    local ok_d, _, reason_d = EngineRead.destroy_unit(flight.visual, "PlayerWeapon.step_flights")
+    if not ok_d then print("[PlayerWeapon] 视觉销毁失败", flight.player and flight.player.UserId, flight.item_id, reason_d) end
+  end
+  detonate(session, flight)
+end
+
+local function move_flight_visual(flight, t)
+  local next_pos = flight_position(flight, math.max(0, t))
+  local pos_vec = vec(next_pos.x, next_pos.y, next_pos.z, "PlayerWeapon.step_flights.pos")
+  if not pos_vec then
+    print("[PlayerWeapon] 投掷物视觉位姿构造失败", flight.player and flight.player.UserId, flight.item_id)
+    return
+  end
+  local ok_pos, _, reason_pos = EngineRead.write_field(flight.visual, "Position", pos_vec, "PlayerWeapon.step_flights")
+  if not ok_pos then print("[PlayerWeapon] 投掷物视觉位姿更新失败", flight.player and flight.player.UserId, flight.item_id, tostring(reason_pos)) end
+end
+
 local function step_flights(session, now)
   for index = #session.flying, 1, -1 do
     local flight = session.flying[index]
     local t = (now - flight.start_at) / (flight.flight_sec or 0.8)
     if t >= 1 then
-      table.remove(session.flying, index)
-      if flight.visual then
-        local ok_d, _, reason_d = EngineRead.destroy_unit(flight.visual, "PlayerWeapon.step_flights")
-        if not ok_d then print("[PlayerWeapon] 视觉销毁失败", flight.player and flight.player.UserId, flight.item_id, reason_d) end
-      end
-      detonate(session, flight)
+      finish_flight(session, index, flight)
     elseif flight.visual then
-      local next_pos = flight_position(flight, math.max(0, t))
-      local pos_vec = vec(next_pos.x, next_pos.y, next_pos.z, "PlayerWeapon.step_flights.pos")
-      if not pos_vec then print("[PlayerWeapon] 投掷物视觉位姿构造失败", flight.player and flight.player.UserId, flight.item_id)
-      else
-        local ok_pos, _, reason_pos = EngineRead.write_field(flight.visual, "Position", pos_vec, "PlayerWeapon.step_flights")
-        if not ok_pos then print("[PlayerWeapon] 投掷物视觉位姿更新失败", flight.player and flight.player.UserId, flight.item_id, tostring(reason_pos)) end
-      end
+      move_flight_visual(flight, t)
     end
   end
   if #session.flying == 0 and session.has_flights then session.has_flights:set(false) end
@@ -505,16 +610,25 @@ local function clear_reload(session, weapon_id)
   if mag then mag.reload_until = nil end
 end
 
+local function melee_config(weapon_id)
+  return weapon_id and ability().MeleeWeapons[weapon_id] or ability().Unarmed
+end
+
+-- 徒手不吃近战伤害加成。
+local function melee_scale(tree, weapon_id)
+  if not weapon_id then return 1 end
+  return damage_scale(tree, "melee")
+end
+
 local function attack_melee(session, player, weapon_id)
-  local cfg = weapon_id and ability().MeleeWeapons[weapon_id] or ability().Unarmed
+  local cfg = melee_config(weapon_id)
   if not cfg then return fail(session.remote, player, "attack", "bad-weapon", { weapon = weapon_id }) end
   local now = session.now()
   local key = weapon_id or "unarmed"
   if now - (session.melee_at[key] or 0) < cfg.IntervalSec then
     return fail(session.remote, player, "attack", "cooldown", { weapon = weapon_id })
   end
-  local scale = weapon_id and damage_scale(session.tree, "melee") or 1
-  local damage = cfg.Damage * scale
+  local damage = cfg.Damage * melee_scale(session.tree, weapon_id)
   if not SwingRegistry.stage_swing(player.UserId, { damage = damage, range = cfg.Range, effect = cfg.Effect }) then
     return fail(session.remote, player, "attack", "swing-unavailable", { weapon = weapon_id })
   end
@@ -524,7 +638,7 @@ local function attack_melee(session, player, weapon_id)
     return fail(session.remote, player, "attack", "cast-failed", { weapon = weapon_id })
   end
   play_anim(session.tracks, player, cfg.Anim)
-  print("[PlayerWeapon] 挥砍发起", player.UserId, tostring(weapon_id or "unarmed"),
+  print("[PlayerWeapon] 挥砍发起", player.UserId, tostring(key),
     "damage=" .. tostring(damage), "range=" .. tostring(cfg.Range))
   return reply(session.remote, player, {
     ok = true, action = "attack", weapon = weapon_id, damage = damage, range = cfg.Range,
@@ -545,74 +659,118 @@ local function pellet_directions(fx, fy, fz, pellets, spread_deg)
   return dirs
 end
 
+-- 换弹中、冷却中、空匣三类拒绝；空匣同时启动自动换弹。第一个返回值表示是否拦截。
+local function gun_block(session, player, weapon_id, cfg, now, mag, size)
+  if mag.reload_until then
+    return true, fail(session.remote, player, "attack", "reloading", ammo_extra(weapon_id, mag, size, now))
+  end
+  if now - (session.fire_at[weapon_id] or 0) < cfg.IntervalSec then
+    return true, fail(session.remote, player, "attack", "cooldown", ammo_extra(weapon_id, mag, size))
+  end
+  if mag.ammo > 0 then return false, nil end
+  mag.reload_until = now + ability().GunShared.ReloadSec
+  print("[PlayerWeapon] 空匣自动换弹", player.UserId, weapon_id)
+  return true, fail(session.remote, player, "attack", "empty",
+    ammo_extra(weapon_id, mag, size, now, { autoReload = true }))
+end
+
+local function attack_aim_direction(player, aim)
+  if aim then return aim end
+  local fx, fy, fz = forward_of(character_of(player), player and player.UserId)
+  if not fx then return nil end
+  return { x = fx, y = fy, z = fz }
+end
+
+-- 同一发子弹的效果只对每个目标挂一次。
+local function apply_gun_effect(session, player, cfg, target, effect_targets)
+  if not cfg.Effect or effect_targets[target] then return end
+  effect_targets[target] = true
+  apply_effect(session.opts, player, target, cfg.Effect)
+end
+
+local function gun_splash(session, player, cfg, target, hit_pos, scale)
+  if not cfg.Splash or not hit_pos then return end
+  local splash_hit = session.opts.new_hit(player, "weapon")
+  local skipped = target and { player, target } or { player }
+  radial_damage(session.opts, hit_pos, cfg.Splash.Radius, cfg.Splash.Damage * scale, splash_hit, skipped)
+end
+
+-- 单颗弹丸：直射命中结算一次伤害与效果，落点另算溅射。
+local function fire_pellet(session, player, cfg, dir, damage, scale, effect_targets)
+  local target, hit_pos = gun_hit(session.opts, player, dir)
+  local hits = 0
+  if target then
+    local hit = session.opts.new_hit(player, "weapon")
+    if session.opts.apply_hit(hit, target, damage) == true then
+      hits = 1
+      apply_gun_effect(session, player, cfg, target, effect_targets)
+    end
+  end
+  gun_splash(session, player, cfg, target, hit_pos, scale)
+  return hits
+end
+
 local function attack_gun(session, player, weapon_id, cfg, aim)
   local now = session.now()
   local mag, size = gun_mag(session, weapon_id, cfg, now)
-  if mag.reload_until then
-    return fail(session.remote, player, "attack", "reloading", ammo_extra(weapon_id, mag, size, now))
-  end
-  if now - (session.fire_at[weapon_id] or 0) < cfg.IntervalSec then
-    return fail(session.remote, player, "attack", "cooldown", ammo_extra(weapon_id, mag, size))
-  end
-  if mag.ammo <= 0 then
-    mag.reload_until = now + ability().GunShared.ReloadSec
-    print("[PlayerWeapon] 空匣自动换弹", player.UserId, weapon_id)
-    return fail(session.remote, player, "attack", "empty", ammo_extra(weapon_id, mag, size, now, { autoReload = true }))
-  end
-  local fx, fy, fz
-  if aim then fx, fy, fz = aim.x, aim.y, aim.z
-  else
-    fx, fy, fz = forward_of(character_of(player), player and player.UserId)
-    if not fx then return fail(session.remote, player, "attack", "no-forward", { weapon = weapon_id }) end
-  end
+  local blocked, response = gun_block(session, player, weapon_id, cfg, now, mag, size)
+  if blocked then return response end
+  local dir = attack_aim_direction(player, aim)
+  if not dir then return fail(session.remote, player, "attack", "no-forward", { weapon = weapon_id }) end
   mag.ammo = mag.ammo - 1
   session.fire_at[weapon_id] = now
   play_anim(session.tracks, player, cfg.Anim)
   local scale = damage_scale(session.tree, "ranged")
-  local dirs = pellet_directions(fx, fy, fz, cfg.Pellets or 1, cfg.SpreadDeg)
+  local dirs = pellet_directions(dir.x, dir.y, dir.z, cfg.Pellets or 1, cfg.SpreadDeg)
   local damage = cfg.Damage * scale
   local hit_count, effect_targets = 0, {}
-  for _, dir in ipairs(dirs) do
-    local target, hit_pos = gun_hit(session.opts, player, dir)
-    if target then
-      local hit = session.opts.new_hit(player, "weapon")
-      if session.opts.apply_hit(hit, target, damage) == true then
-        hit_count = hit_count + 1
-        if cfg.Effect and not effect_targets[target] then
-          effect_targets[target] = true
-          apply_effect(session.opts, player, target, cfg.Effect)
-        end
-      end
-    end
-    if cfg.Splash and hit_pos then
-      local splash_hit = session.opts.new_hit(player, "weapon")
-      local skipped = target and { player, target } or { player }
-      radial_damage(session.opts, hit_pos, cfg.Splash.Radius, cfg.Splash.Damage * scale, splash_hit, skipped)
-    end
+  for _, d in ipairs(dirs) do
+    hit_count = hit_count + fire_pellet(session, player, cfg, d, damage, scale, effect_targets)
   end
   print(hit_count > 0 and "[PlayerWeapon] 枪击命中" or "[PlayerWeapon] 枪击未命中",
     player.UserId, weapon_id, "ammo=" .. tostring(mag.ammo))
   return reply(session.remote, player, ammo_extra(weapon_id, mag, size, nil, { ok = true, action = "attack" }))
 end
 
+local function item_bar_entry(tree, slot)
+  if not tree.get_item_bar_snapshot then return nil end
+  local snapshot = tree:get_item_bar_snapshot()
+  if not snapshot or not snapshot.slots then return nil end
+  return snapshot.slots[slot]
+end
+
 local function explosive_at_slot(tree, slot)
-  local snapshot = tree.get_item_bar_snapshot and tree:get_item_bar_snapshot() or nil
-  local entry = snapshot and snapshot.slots and snapshot.slots[slot]
-  local definition = entry and (entry.count or 0) > 0 and GameCfg.Items.Definitions[entry.itemId]
-  return (definition and definition.Type == "爆炸物") and entry.itemId or nil
+  local entry = item_bar_entry(tree, slot)
+  if not entry or (entry.count or 0) <= 0 then return nil end
+  local definition = GameCfg.Items.Definitions[entry.itemId]
+  if not definition or definition.Type ~= "爆炸物" then return nil end
+  return entry.itemId
+end
+
+local function item_bar_container(data)
+  return data.data and data.data.containers and data.data.containers[GameCfg.Items.ContainerId.ItemBar]
+end
+
+-- 槽位中确有指定投掷物且数量大于 0。
+local function usable_throwable(entry, item_id)
+  return entry ~= nil and (entry.count or 0) > 0 and entry.itemId == item_id
+end
+
+-- 扣掉一个槽位道具；扣完移除该槽位。
+local function decrement_slot(container, slot)
+  local current = container[slot]
+  if current and current.count > 1 then current.count = current.count - 1 else container[slot] = nil end
 end
 
 local function consume_without_save(session, player, slot, item_id, payload)
-  local data = session.tree.data
-  local bar_id = GameCfg.Items.ContainerId.ItemBar
-  local container = data.data and data.data.containers and data.data.containers[bar_id]
+  local container = item_bar_container(session.tree.data)
   local entry = container and container[slot]
-  if not entry or (entry.count or 0) <= 0 or entry.itemId ~= item_id then
+  if not usable_throwable(entry, item_id) then
     return fail(session.remote, player, "throw", "empty", { slot = slot })
   end
   local landing, zone = resolve_landing(player, payload.target)
   if not landing then return fail(session.remote, player, "throw", "no-forward", { slot = slot }) end
-  if entry.count > 1 then entry.count = entry.count - 1 else container[slot] = nil end
+  decrement_slot(container, slot)
   launch(session, player, item_id, payload.target, landing, zone)
   return reply(session.remote, player, { ok = true, action = "throw", itemId = item_id, slot = slot, landing = landing })
 end
@@ -635,11 +793,10 @@ local function run_throw(session, player, slot, item_id, payload, save, data, op
   local bar_id = GameCfg.Items.ContainerId.ItemBar
   return save:execute(player, data, operation, function(draft)
     local entry = draft.data.containers[bar_id] and draft.data.containers[bar_id][slot]
-    if not entry or (entry.count or 0) <= 0 or entry.itemId ~= item_id then return nil, "empty" end
+    if not usable_throwable(entry, item_id) then return nil, "empty" end
     if type(draft.UpdateData) == "function" then
       draft:UpdateData(function(stored)
-        local current = stored.containers[bar_id][slot]
-        if current and current.count > 1 then current.count = current.count - 1 else stored.containers[bar_id][slot] = nil end
+        decrement_slot(stored.containers[bar_id], slot)
       end, true)
     end
     return { ok = true, action = "throw", itemId = item_id, slot = slot, landing = landing }
@@ -730,7 +887,7 @@ local function handle_throw(session, player, payload)
     return true
   end
   local slot = payload.slot
-  if not finite(slot) or slot ~= math.floor(slot) or slot < 1 then
+  if not valid_slot(slot) then
     fail(session.remote, player, "throw", "bad-slot")
     return true
   end
@@ -740,7 +897,7 @@ local function handle_throw(session, player, payload)
     return true
   end
   local target = payload.target
-  if target ~= nil and (type(target) ~= "table" or not finite(target.x) or not finite(target.y) or not finite(target.z)) then
+  if target ~= nil and not valid_throw_target(target) then
     fail(session.remote, player, "throw", "bad-target")
     return true
   end
@@ -754,6 +911,33 @@ local function on_action(session, player, payload)
   if payload.action == "reload" then return handle_reload(session, player) end
   if payload.action == "throw" then return handle_throw(session, player, payload) end
   return false
+end
+
+local function cleanup_session(session, player)
+  clear_reload(session)
+  SwingRegistry.clear_swing(player.UserId)
+  session.cleaned = true
+  for index = #session.flying, 1, -1 do
+    local flight = session.flying[index]
+    if flight.visual then
+      EngineRead.destroy_unit(flight.visual, "PlayerWeapon.on_cleanup")
+    end
+    session.flying[index] = nil
+  end
+  session.has_flights:set(false)
+end
+
+-- 近战施法门卫：只对近战槽位生效，且要求命中单位的所属玩家有已登记挥砍。
+local function swing_guard(opts, player, unit, index)
+  if index ~= melee_index(opts) then return true end
+  local owner = nil
+  local players = service("Players", opts.players_service)
+  if players and type(players.GetPlayerFromCharacter) == "function" then
+    owner = players:GetPlayerFromCharacter(unit)
+  end
+  if owner == nil and character_of(player) == unit then owner = player end
+  if owner == nil then return true end
+  return SwingRegistry.peek_swing(owner.UserId) ~= nil
 end
 
 function PlayerWeapon.mount(scope, tree, opts)
@@ -802,31 +986,13 @@ function PlayerWeapon.mount(scope, tree, opts)
   end
 
   scope:on_cleanup(function()
-    clear_reload(session)
-    SwingRegistry.clear_swing(player.UserId)
-    session.cleaned = true
-    for index = #session.flying, 1, -1 do
-      local flight = session.flying[index]
-      if flight.visual then
-        EngineRead.destroy_unit(flight.visual, "PlayerWeapon.on_cleanup")
-      end
-      session.flying[index] = nil
-    end
-    has_flights:set(false)
+    cleanup_session(session, player)
   end)
 
   return {
     handle = function(_, payload) return on_action(session, player, payload) end,
     guard = function(_, unit, index)
-      if index ~= melee_index(opts) then return true end
-      local owner = nil
-      local players = service("Players", opts.players_service)
-      if players and type(players.GetPlayerFromCharacter) == "function" then
-        owner = players:GetPlayerFromCharacter(unit)
-      end
-      if owner == nil and character_of(player) == unit then owner = player end
-      if owner == nil then return true end
-      return SwingRegistry.peek_swing(owner.UserId) ~= nil
+      return swing_guard(opts, player, unit, index)
     end,
   }
 end

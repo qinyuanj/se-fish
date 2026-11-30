@@ -58,9 +58,9 @@ function M:set_up()
             return true
         end,
     }
-    ctx.physics = { Raycast = function(self, origin, direction, _)
+    ctx.physics = { Raycast = function(self, origin, direction, params)
         assert(self == ctx.physics, 'PhysicsService:Raycast 必须使用冒号调用')
-        ctx.lastRay = { o = origin, d = direction }
+        ctx.lastRay = { o = origin, d = direction, params = params }
         ctx.rays[#ctx.rays + 1] = ctx.lastRay
         if type(ctx.rayHit) == 'function' then
             return ctx.rayHit(origin, direction, #ctx.rays)

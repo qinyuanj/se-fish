@@ -10,9 +10,20 @@ local function logFailure(operation, fish, unit, player, err)
 end
 
 -- 官方 AI 包的两个入口模块：加载失败只记录、不缓存失败（下次调用重试），成功后按 key 缓存。
+-- 用字面量 require 包装成 loader，保证架构图能解析静态依赖，同时保持按需加载。
 local MODULES = {
-    api = { name = 'server.packages.official_ai_feature.api', operation = 'RequireOfficialAPI' },
-    runtime = { name = 'server.packages.official_ai_feature.behavior_runtime', operation = 'RequireOfficialRuntime' },
+    api = {
+        operation = 'RequireOfficialAPI',
+        load = function()
+            return require('server.packages.official_ai_feature.api')
+        end,
+    },
+    runtime = {
+        operation = 'RequireOfficialRuntime',
+        load = function()
+            return require('server.packages.official_ai_feature.behavior_runtime')
+        end,
+    },
 }
 local loaded_modules = {}
 
@@ -20,7 +31,7 @@ local function load_module(key, fish, unit)
     local module = loaded_modules[key]
     if module == nil then
         local entry = MODULES[key]
-        local ok, required = pcall(require, entry.name)
+        local ok, required = pcall(entry.load)
         if not ok then
             logFailure(entry.operation, fish, unit, nil, required)
             return nil
