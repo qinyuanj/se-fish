@@ -336,8 +336,10 @@ end
 
 ---@param target table 句柄
 ---@param source table 行为方法表
+---@return table
 function ViewUtil.merge_methods(target, source)
   for name, method in pairs(source) do target[name] = method end
+  return target
 end
 
 ---@param scope table EffectBuilder
