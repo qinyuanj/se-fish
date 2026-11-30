@@ -259,17 +259,12 @@ function M.for_fish(fishKey)
     return rows
 end
 
--- 平伤与接触伤都直接取 Damage.Value；抽出来让招式组装只剩分派。
-local function is_flat_damage(kind)
-    return kind == 'flat' or kind == 'contact'
-end
-
 function M.attack_table(fishKey)
     local attacks = {}
     for _, row in ipairs(M.for_fish(fishKey)) do
         local attack = { Range = row.Range }
         if type(row.Schedule.Sec) == 'number' then attack.IntervalSec = row.Schedule.Sec end
-        if is_flat_damage(row.Damage.Kind) then
+        if row.Damage.Kind == 'flat' or row.Damage.Kind == 'contact' then
             attack.Damage = row.Damage.Value
         elseif row.Damage.Kind == 'lethal' then
             attack.OneShot = true
@@ -305,15 +300,14 @@ local COMBAT_FIELDS = {
     ['fish48Boss.dive'] = { DiveRadius = 'Range', DiveDamage = 'Damage', DiveIntervalSec = 'Sec' },
 }
 
-local function column(row, name)
-    if name == 'Range' then return row.Range end
-    if name == 'Damage' then return row.Damage.Value end
-    if name == 'Sec' then return row.Schedule.Sec end
-    if name == 'DurationSec' then return row.Schedule.DurationSec end
-    if name == 'Distance' then return row.Schedule.Distance end
-    if name == 'StunSec' then return row.Schedule.StunSec end
-    return nil
-end
+local COLUMN_READERS = {
+    Range = function(row) return row.Range end,
+    Damage = function(row) return row.Damage.Value end,
+    Sec = function(row) return row.Schedule.Sec end,
+    DurationSec = function(row) return row.Schedule.DurationSec end,
+    Distance = function(row) return row.Schedule.Distance end,
+    StunSec = function(row) return row.Schedule.StunSec end,
+}
 
 function M.combat_params(params, fishKey)
     local out = {}
@@ -322,7 +316,8 @@ function M.combat_params(params, fishKey)
         local fields = row.Fish == fishKey and COMBAT_FIELDS[row.Fish .. '.' .. row.Move] or nil
         if fields then
             for target, source in pairs(fields) do
-                local value = column(row, source)
+                local reader = COLUMN_READERS[source]
+                local value = reader and reader(row) or nil
                 if value ~= nil then out[target] = value end
             end
         end
