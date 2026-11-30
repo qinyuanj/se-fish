@@ -111,6 +111,7 @@ local function chase_via_body(mgr, fish, pos, tpos, dt, params, label, skip_idle
 end
 
 function FishBehaviorKit.chase_step(mgr, fish, pos, tpos, dt, params, label, skip_idle, plain_id)
+    if mgr.set_anim_state then mgr:set_anim_state(fish, 'move') end
     if mgr.ai then
         return chase_via_ai(mgr, fish, pos, tpos, params)
     end
@@ -135,6 +136,7 @@ function FishBehaviorKit.engage_or_chase(mgr, fish, now, pos, params, dt, name, 
     local target, tpos = mgr:choose_target(fish, pos, params)
     if not target then
         if mgr.ai then mgr.ai:custom(fish) end
+        if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle', now) end
         return false
     end
     if FishBehaviorKit.within_bite(pos, tpos, params) then

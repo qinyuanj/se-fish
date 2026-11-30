@@ -4,12 +4,14 @@ local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local Number = require("common.number")
 local DamageNotice = require("common.damage_notice")
 local CarryMount = require("common.carry_mount")
+local FishAnimation = require("server.host.fish_animation")
 
 ---@class FishCarrierHost
 ---@field RECEIVER_NAME string
 ---@field BODY_NAME_PREFIX string
 ---@field body_seq integer
 ---@field DEFAULT_MAX_HEALTH number
+---@field ANIM_STATE table
 ---@field carriers table<any, any>
 ---@field subscribers table<any, any>
 ---@field damage_publisher any
@@ -21,6 +23,7 @@ Mgr.BODY_NAME_PREFIX = "FishCarrier"
 Mgr.body_seq = 0
 
 Mgr.DEFAULT_MAX_HEALTH = 100
+Mgr.ANIM_STATE = FishAnimation.STATE
 
 Mgr.carriers = {}
 Mgr.subscribers = {}
@@ -53,8 +56,20 @@ local function resolveMesh(opts, cfg)
 	return nil
 end
 
+--- 有骨骼动画的 A/B 组（31 种）使用单层 AnimatedUnit，C 组与官方占位使用 WorldUnit（ADR-0030）。
+---@param fish_id string?
+---@return 'AnimatedUnit'|'WorldUnit'
+local function resolve_body_unit_type(fish_id)
+	local entry = FishCustomAssets.get_species_asset(fish_id)
+	if entry and (entry.AnimGroup == 'A' or entry.AnimGroup == 'B') then
+		return 'AnimatedUnit'
+	end
+	return 'WorldUnit'
+end
+
 Mgr.resolve_max_health = resolveMaxHealth
 Mgr.resolve_mesh = resolveMesh
+Mgr.resolve_body_unit_type = resolve_body_unit_type
 
 
 local function readPosition(unit)
@@ -262,12 +277,13 @@ function Mgr:attach(body, opts)
 	if body.AddNoCollisionPairWithUnit then
 		pcall(body.AddNoCollisionPairWithUnit, body, receiver)
 	end
+	FishAnimation.register(carrier, opts.fish_id, opts.now)
 	self.carriers[body.UnitId] = carrier
 	return carrier
 end
 
----建一条鱼载体：鱼本体（WorldUnit + 官方鱼模型）+ 伤害接口
----@param opts Table { Position, Rotation, fish_id, MaxHealth, RenderMeshId, PhysicsMeshId, model_id, Mass, BodyType, GravityEnabled, LinearDamping, AngularDamping, receiver_offset, Player }
+---建一条鱼载体：鱼本体（A/B 组为 AnimatedUnit，其余为 WorldUnit）+ 伤害接口
+---@param opts Table { Position, Rotation, fish_id, MaxHealth, RenderMeshId, PhysicsMeshId, model_id, Mass, BodyType, GravityEnabled, LinearDamping, AngularDamping, receiver_offset, Player, now }
 ---@return Table? carrier, string? 失败原因
 function Mgr:spawn(opts)
 	opts = opts or {}
@@ -302,7 +318,7 @@ function Mgr:spawn(opts)
 		local tint = species and species.VisualColor
 		if tint then values.ModelColor1 = Color.New(tint[1], tint[2], tint[3], tint[4]) end
 	end
-	local body = createUnit("WorldUnit", values)
+	local body = createUnit(resolve_body_unit_type(opts.fish_id), values)
 	if not body then return nil, "body-create-failed" end
 	local carrier = self:attach(body, opts)
 	if not carrier then
@@ -339,10 +355,23 @@ function Mgr:damage(carrier, damage, hit)
 	return true, actual
 end
 
+function Mgr.set_anim_state(_self, carrier, state, now)
+	return FishAnimation.set_state(carrier, state, now)
+end
+
+function Mgr.trigger_attack_anim(_self, carrier, now)
+	return FishAnimation.trigger_attack(carrier, now)
+end
+
+function Mgr.update_animation(_self, carrier, now, dt)
+	return FishAnimation.update(carrier, now, dt)
+end
+
 function Mgr:despawn(carrier)
 	if not carrier then
 		return
 	end
+	FishAnimation.cleanup(carrier)
 	if carrier.health_conn then
 		carrier.health_conn:Disconnect()
 	end

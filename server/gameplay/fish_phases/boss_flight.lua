@@ -102,6 +102,7 @@ function BossFlight.start_air_attack(self, fish, kind, pos, now)
         payload.landingPoint = center
     end
     env.publishBite(self, payload)
+    if self.trigger_attack_anim then self:trigger_attack_anim(fish, now) end
     print('[FishTree] 空战预警', fish.fish_id, kind, attack.Id, attack.Damage)
     return attack
 end

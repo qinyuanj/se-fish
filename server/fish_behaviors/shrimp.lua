@@ -16,6 +16,7 @@ local function resume_from_stun(mgr, fish, now, params, dt)
     if now < (fish.wake_at or math.huge) then return nil end
     fish.State, fish.wake_at = mgr.State.Combat, nil
     fish.ActiveUntil, fish.combo = now + (params.ActiveSec or params.SpecialSec), 0
+    if mgr.set_anim_state then mgr:set_anim_state(fish, 'move', now) end
     mgr:publish_combat(fish)
     return 0
 end
@@ -119,6 +120,7 @@ local function chase_target(mgr, fish, pos, params, dt, target, tp)
     local body = fish.carrier.body
     local fx, fz = FishBehaviorKit.flat_direction(tp.x - pos.x, tp.z - pos.z)
     mgr:face(fish, fx, fz, params)
+    if mgr.set_anim_state then mgr:set_anim_state(fish, 'move') end
     if mgr.ai then
         mgr.ai:chase(fish, target.Character, mgr:speed(fish), params.BiteRange, params.AggroRange)
         return
@@ -140,6 +142,7 @@ local function approach_target(combat, mgr, fish, now, pos, params, dt)
     if not target then
         if mgr.ai then mgr.ai:custom(fish) end
         body.LinearVelocity = Vector3.New(0, 0, 0)
+        if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle', now) end
         return
     end
     if FishBehaviorKit.within_bite(pos, tp, params) then
