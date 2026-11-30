@@ -535,4 +535,80 @@ describe("服务端烧烤点宿主入口（#310）", function()
     assert.same("burnt", player.grill_state.state)
     assert.same(baseline, active_frame_subs, "烤糊结算后须退订 on_frame")
   end)
+
+  it("烤架整鱼写入自定义网格与缩略缩放并去染色，未导入占位鱼写入官方网格与染色且无空白方块与极品特效（#440）", function()
+    local FishCustomAssets = require("common.cfg.fish_custom_assets")
+    local saved_v3, saved_color = rawget(_G, "Vector3"), rawget(_G, "Color")
+    _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
+    _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
+    local ok_run, err_run = pcall(function()
+      local max_scale = FishCustomAssets.Scale.GrillMaxScale
+      local function latest_grill_unit()
+        local latest = nil
+        for _, unit in pairs(ctx.units) do
+          if not unit.Destroyed and type(unit.Name) == "string" and unit.Name:sub(1, 9) == "GrillFish" then
+            if latest == nil or unit.id > latest.id then latest = unit end
+          end
+        end
+        return latest
+      end
+
+      -- 1. 已导入普通整鱼（鲤鱼 carp）：自定义网格、缩略缩放、位于锚点上方、无 ModelColor1
+      local p1, d1 = join(9601)
+      give_selected(d1, "carp", 1.0)
+      local seq_before = ctx.unit_seq
+      assert.is_true(act(p1, { action = "Start" }).ok)
+      assert.same(seq_before + 1, ctx.unit_seq, "只建一个静态 WorldUnit，不叠挂特效单位")
+      local u1 = latest_grill_unit()
+      assert.is_not_nil(u1)
+      assert.same("WorldUnit", u1.kind)
+      assert.same(FishCustomAssets.get_species_asset("carp").Mesh, u1.props.RenderMeshId)
+      assert.is_nil(u1.props.ModelColor1)
+      assert.is_true(u1.props.Scale.x > 0 and u1.props.Scale.x <= max_scale)
+      assert.near(FishCustomAssets.Scale.GrillScale, u1.props.Scale.x, 1e-4)
+      assert.is_true(u1.props.Position.y > ctx.anchor.y, "烤鱼应置于烤架锚点上方")
+      assert.is_false(u1.props.PhysicsActive)
+      assert.is_false(u1.props.GravityEnabled)
+      assert.is_false(u1.props.CanCollide)
+      assert.is_false(u1.props.Liftable)
+      advance(2)
+      assert.is_true(act(p1, { action = "Takeout" }).ok)
+      assert.is_true(u1.Destroyed)
+
+      -- 2. 已导入极品巨型整鱼（极品鱼龙 item106）：自定义网格、按 GrillMaxScale 截断、无 ModelColor1、不叠挂极品特效
+      local p2, d2 = join(9602)
+      give_selected(d2, "item106", 2.0)
+      seq_before = ctx.unit_seq
+      assert.is_true(act(p2, { action = "Start" }).ok)
+      assert.same(seq_before + 1, ctx.unit_seq, "极品整鱼上烤架不叠挂金色特效")
+      local u2 = latest_grill_unit()
+      assert.is_not_nil(u2)
+      assert.same(FishCustomAssets.get_species_asset("item106").Mesh, u2.props.RenderMeshId)
+      assert.is_nil(u2.props.ModelColor1)
+      assert.is_true(u2.props.Scale.x > 0 and u2.props.Scale.x <= max_scale)
+      assert.near(max_scale, u2.props.Scale.x, 1e-4)
+      advance(GameCfg.Grill.BurnSec)
+      assert.same("burnt", p2.grill_state.state)
+      assert.is_true(u2.Destroyed)
+
+      -- 3. 未导入官方占位鱼（极品巨脉蜻蜓 item87）：写入官方 RenderMeshId（非空白方块）与原 VisualColor
+      local p3, d3 = join(9603)
+      give_selected(d3, "item87", 1.2)
+      assert.is_true(act(p3, { action = "Start" }).ok)
+      local u3 = latest_grill_unit()
+      local sp3 = GameCfg.Fish["item87"]
+      assert.is_not_nil(u3)
+      assert.same(FishCustomAssets.resolve_mesh(sp3), u3.props.RenderMeshId)
+      assert.is_not_nil(u3.props.ModelColor1)
+      assert.same(sp3.VisualColor[1], u3.props.ModelColor1.r)
+      assert.same(sp3.VisualColor[2], u3.props.ModelColor1.g)
+      assert.same(sp3.VisualColor[3], u3.props.ModelColor1.b)
+      assert.is_true(u3.props.Scale.x > 0 and u3.props.Scale.x <= max_scale)
+      ctx.runtime:on_player_removing(p3)
+      drain()
+      assert.is_true(u3.Destroyed)
+    end)
+    _G.Vector3, _G.Color = saved_v3, saved_color
+    if not ok_run then error(err_run, 0) end
+  end)
 end)
