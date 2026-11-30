@@ -19,7 +19,7 @@ local function classify(err)
     return 'unknown'
 end
 
-function Adapter:key(fishId) return cfg().KeyPrefix .. fishId end
+function Adapter.key(_, fishId) return cfg().KeyPrefix .. fishId end
 
 -- 读一条鱼的全服纪录。返回 (ok, 三元组或 nil, 错误类别)：
 --   ok = true 且值为 nil → 服务可用，这条鱼还没有纪录（"missing"）；
@@ -37,7 +37,7 @@ end
 -- 提交候选：decide(current) 在 CAS 变换里执行。返回 (ok, won, 当前值, 错误类别)：
 --   won = true  → 本次候选已写入，第三个返回的是写入后的三元组；
 --   won = false → 候选没赢（已有更大纪录，或同重量按 UserID 决胜输了），第三个返回的是当时看到的当前值。
-function Adapter:Submit(fishId, decide)
+function Adapter:submit(fishId, decide)
     local store = StoreHandle.get(self, STORE_CACHE, cfg().Store, STORE_LOG)
     if not store then return false, nil, nil, 'unavailable' end
     local key = self:key(fishId)

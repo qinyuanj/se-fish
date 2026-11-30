@@ -167,7 +167,7 @@ describe('平台适配层（MgrPlatform）', function()
     local shop = EconomyWorld.new()
     assert.is_true(shop:platform_action({ action = 'Purchase', goods = 'adrenaline5', seq = 1 }))
     shop:resolve_platform('success')
-    assert.same(5, shop.data:ItemCount(GameCfg.Survival.AdrenalineItemId))
+    assert.same(5, shop.data:item_count(GameCfg.Survival.AdrenalineItemId))
     shop:tear_down()
   end)
 
@@ -178,7 +178,7 @@ describe('平台适配层（MgrPlatform）', function()
     assert.is_true(shop:platform_action({ action = 'Purchase', goods = 'adrenaline1', seq = 1 }))
     shop:resolve_platform('success')
     shop:reconnect()
-    assert.same(1, shop.data:ItemCount(GameCfg.Survival.AdrenalineItemId))
+    assert.same(1, shop.data:item_count(GameCfg.Survival.AdrenalineItemId))
     shop:tear_down()
   end)
 
@@ -210,7 +210,7 @@ describe('平台适配层（MgrPlatform）', function()
     env.goodsSignal:Fire('goodsAdr1', 1, env.player)
     env.goodsSignal:Fire('goodsAdr1', 1, env.player)
     drain()
-    assert.same(0, env.data:ItemCount(GameCfg.Survival.AdrenalineItemId))
+    assert.same(0, env.data:item_count(GameCfg.Survival.AdrenalineItemId))
     assert.same({}, env.purchasePanels)
   end)
 
@@ -279,7 +279,7 @@ describe('平台适配层（MgrPlatform）', function()
     env.goodsSignal:Fire('goodsAdr1', 1, env.player)
     assert.same({ 'timeout' }, outcomes)
     assert.is_true(env.platform:has_flow(env.player))
-    assert.same(0, env.data:ItemCount(GameCfg.Survival.AdrenalineItemId))
+    assert.same(0, env.data:item_count(GameCfg.Survival.AdrenalineItemId))
   end)
 
   -- 玩家离开清理在飞 flow；重进后旧 flow 不复活
@@ -366,7 +366,7 @@ describe('平台适配层（MgrPlatform）', function()
     persist_ready()
     env.goodsSignal:Fire('goodsAdr1', 1, env.player) -- adrenaline1.goodsId 未配置
     drain()
-    assert.same(0, env.data:ItemCount(GameCfg.Survival.AdrenalineItemId))
+    assert.same(0, env.data:item_count(GameCfg.Survival.AdrenalineItemId))
   end)
 
   -- 测试 flow 开 / 关通知客户端驱动按钮；真实平台 flow 不发（生产也就看不到驱动入口）
@@ -431,10 +431,10 @@ describe('平台适配层（MgrPlatform）', function()
     persist_ready()
     env.goodsSignal:Fire('goodsAdr1', 1, env.player)
     drain()
-    assert.same(0, env.data:ItemCount(GameCfg.Survival.AdrenalineItemId))
+    assert.same(0, env.data:item_count(GameCfg.Survival.AdrenalineItemId))
     env.goodsSignal:Fire('goodsAdr1', 1, env.player) -- 第二笔真实购买：仍不发货
     drain()
-    assert.same(0, env.data:ItemCount(GameCfg.Survival.AdrenalineItemId))
+    assert.same(0, env.data:item_count(GameCfg.Survival.AdrenalineItemId))
   end)
 
   -- 缺 epoch 的遗留待交付记录被拒绝派发并记录日志，同时不阻塞当前 epoch 记录

@@ -129,7 +129,7 @@ describe('条款 10：烧烤倍率与会话规则', function()
           end } } }
     function player:SetAttribute(key, value) self.attrs[key] = value end
     local data = ctx.player_data.new(player)
-    data:Init(true)
+    data:init(true)
     ctx.save:load_into(player, data)
     drain()
     ctx.datas[id] = data
@@ -155,8 +155,8 @@ describe('条款 10：烧烤倍率与会话规则', function()
   end
 
   local function giveSelected(data, itemId, mult, cooked)
-    assert.is_true(data:AddItem(itemId, mult, cooked))
-    assert.is_true(data:SelectSlot(1))
+    assert.is_true(data:add_item(itemId, mult, cooked))
+    assert.is_true(data:select_slot(1))
     local owner = nil
     for _, player in ipairs(ctx.list) do
       if ctx.datas[player.UserId] == data then owner = player break end

@@ -64,8 +64,8 @@ function GrillBehavior.render_progress(self, snapshot)
   ---@type number
   local elapsed = type(snapshot.startedAt) == "number" and math.max(0, self.ctx.clock.now() - snapshot.startedAt) or 0
   local rate = snapshot.rate ~= nil and snapshot.rate or (GrillCurve.rate(elapsed, g) or 0)
-  local time_text = "已烤 " .. GrillCurve.Format(elapsed) .. " 秒"
-  local rate_text = "倍率 " .. GrillCurve.Format(rate)
+  local time_text = "已烤 " .. GrillCurve.format(elapsed) .. " 秒"
+  local rate_text = "倍率 " .. GrillCurve.format(rate)
   if time_text ~= self.last_time_text then self.last_time_text = time_text; self.time_label.Text = time_text end
   if rate_text ~= self.last_rate_text then self.last_rate_text = rate_text; self.rate_label.Text = rate_text end
   if self.progress ~= nil then
@@ -192,7 +192,7 @@ function GrillBehavior.on_server_event(self, event)
       self.shared.panel_hidden:set(false)
     elseif result.action == "Takeout" then
       ViewUtil.notify(self.ctx, GameCfg.Grill.CookedPrefix .. item_name(result.itemId)
-        .. "（倍率 " .. GrillCurve.Format(result.rate or 1) .. "）")
+        .. "（倍率 " .. GrillCurve.format(result.rate or 1) .. "）")
     end
     return
   end

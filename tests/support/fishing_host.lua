@@ -73,16 +73,16 @@ function Host.new(opts)
   for _, name in ipairs({ "CastAction", "ReelInRE", "CloseReelIn", "CastState", "RequestCastState" }) do channel(name) end
   env.player = make_player(opts.user_id or 1, opts)
   env.data = PlayerData.new(env.player)
-  env.data:Init()
-  assert(env.data:SelectSlot(1))
+  env.data:init()
+  assert(env.data:select_slot(1))
   if opts.bait and GameCfg.Casting.BossBait[opts.bait] then
-    for _ = 1, opts.bait_count or 1 do assert(env.data:AddItem(opts.bait)) end
-    assert(env.data:SelectBait(opts.bait))
+    for _ = 1, opts.bait_count or 1 do assert(env.data:add_item(opts.bait)) end
+    assert(env.data:select_bait(opts.bait))
   elseif opts.bait == false then
-    env.data:SelectBait(nil)
+    env.data:select_bait(nil)
   else
-    assert(env.data:AddBait(opts.bait or WORM, opts.bait_count or 3))
-    assert(env.data:SelectBait(opts.bait or WORM))
+    assert(env.data:add_bait(opts.bait or WORM, opts.bait_count or 3))
+    assert(env.data:select_bait(opts.bait or WORM))
   end
   local seq = 0
   local function create_unit(kind, props)

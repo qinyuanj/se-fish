@@ -61,7 +61,7 @@ function BlindboxBehavior.settle(self, draft, count, key)
         if drop.ItemId == draw.itemKey then draft.extra.collection.unlocked[fishId] = true end
       end
     end
-    draw.landed = not draft:AddItem(draw.itemKey, 1)
+    draw.landed = not draft:add_item(draw.itemKey, 1)
     if draw.landed then
       grounded = grounded + 1
       value.deliveries[key .. ":" .. index] = { itemId = draw.itemKey, epoch = env.opts.delivery_epoch, intent = key }

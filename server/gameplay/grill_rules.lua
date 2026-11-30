@@ -77,8 +77,8 @@ end
 
 function GrillRules.place(data, item_id, mult, rate, select_slot)
   local pairs_ = {
-    { ITEM_BAR, data:ItemBarCapacity() },
-    { BACKPACK, data:BackpackCapacity() },
+    { ITEM_BAR, data:item_bar_capacity() },
+    { BACKPACK, data:backpack_capacity() },
   }
   for _, pair in ipairs(pairs_) do
     local items = data.data.containers[pair[1]]

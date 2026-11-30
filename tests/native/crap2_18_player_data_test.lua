@@ -21,13 +21,13 @@ end
 
 local function fresh_data()
     local data = new_data()
-    data:Init()
+    data:init()
     return data
 end
 
 -- 往指定格位放一件物品（GM 补丁是唯一合法的写入入口）。
 local function place(data, container, index, itemId, mult)
-    return data:ApplyGMPatch({ slots = { [1] = {
+    return data:apply_gm_patch({ slots = { [1] = {
         container = container, index = index, itemId = itemId, count = 1, mult = mult,
     } } })
 end
@@ -61,27 +61,27 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
 
     -- 恢复选中只认「物品栏里那件初始鱼竿」。
     it('test_restore_slot_requires_starter_rod_in_slot', function()
-        assert.is_false(new_data():RestoreSlot(1), '未初始化不得恢复')
+        assert.is_false(new_data():restore_slot(1), '未初始化不得恢复')
 
         local data = fresh_data()
-        assert.is_false(data:RestoreSlot(1), '空格不得恢复')
-        assert.is_false(data:RestoreSlot('1'), '非数字格号不得恢复')
-        assert.is_false(data:RestoreSlot(nil), '缺格号不得恢复')
+        assert.is_false(data:restore_slot(1), '空格不得恢复')
+        assert.is_false(data:restore_slot('1'), '非数字格号不得恢复')
+        assert.is_false(data:restore_slot(nil), '缺格号不得恢复')
         assert.is_nil(data.data.selected_slot)
 
         assert.is_true(place(data, 'itemBar', 1, 'carp'))
-        assert.is_false(data:RestoreSlot(1), '非初始鱼竿不得恢复')
+        assert.is_false(data:restore_slot(1), '非初始鱼竿不得恢复')
         assert.is_nil(data.data.selected_slot)
 
         assert.is_true(place(data, 'itemBar', 2, 'starterRod'))
         data.data.containers.itemBar[2].count = 0
-        assert.is_false(data:RestoreSlot(2), '件数为 0 不得恢复')
+        assert.is_false(data:restore_slot(2), '件数为 0 不得恢复')
         assert.is_nil(data.data.selected_slot)
 
         data.data.containers.itemBar[2].count = 1
-        assert.is_true(data:RestoreSlot(2))
+        assert.is_true(data:restore_slot(2))
         assert.same(2, data.data.selected_slot)
-        assert.is_false(data:RestoreSlot(9), '越界格号不得恢复')
+        assert.is_false(data:restore_slot(9), '越界格号不得恢复')
         assert.same(2, data.data.selected_slot, '恢复失败不得改动选中态')
     end)
 
@@ -121,7 +121,7 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
     -- 格位操作的形状校验：定义、件数、键、重复、越界、清空标记。
     it('test_gm_patch_slot_edits_reject_bad_shape', function()
         local data = fresh_data()
-        local function patch(slots) return data:ApplyGMPatch({ slots = slots }) end
+        local function patch(slots) return data:apply_gm_patch({ slots = slots }) end
 
         local ok, reason = patch({ [1] = { container = 'itemBar', index = 1, itemId = 'worm', count = 1 } })
         assert.is_false(ok)
@@ -166,34 +166,34 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
 
     -- 金币/等级区间、格位表形状、缩容与清空收敛。
     it('test_gm_patch_amounts_and_shrink_slots', function()
-        assert.is_false(new_data():ApplyGMPatch({ coin = 1 }), '未初始化不得打补丁')
+        assert.is_false(new_data():apply_gm_patch({ coin = 1 }), '未初始化不得打补丁')
 
         local data = fresh_data()
-        local ok, reason = data:ApplyGMPatch({ coin = -1 })
+        local ok, reason = data:apply_gm_patch({ coin = -1 })
         assert.is_false(ok)
         assert.same('金币或扩容等级无效', reason)
 
-        ok, reason = data:ApplyGMPatch({ upgrade_level = 99 })
+        ok, reason = data:apply_gm_patch({ upgrade_level = 99 })
         assert.is_false(ok)
         assert.same('金币或扩容等级无效', reason)
 
-        ok, reason = data:ApplyGMPatch({ coin = 1.5 })
+        ok, reason = data:apply_gm_patch({ coin = 1.5 })
         assert.is_false(ok)
         assert.same('金币或扩容等级无效', reason, '金币必须是整数')
 
-        ok, reason = data:ApplyGMPatch({ slots = 5 })
+        ok, reason = data:apply_gm_patch({ slots = 5 })
         assert.is_false(ok)
         assert.same('格位操作无效', reason)
 
-        assert.is_true(data:ApplyGMPatch({ upgrade_level = 1, coin = 0 }))
-        assert.same(10, data:BackpackCapacity())
+        assert.is_true(data:apply_gm_patch({ upgrade_level = 1, coin = 0 }))
+        assert.same(10, data:backpack_capacity())
         assert.is_true(place(data, 'backpack', 10, 'carp'))
-        ok, reason = data:ApplyGMPatch({ upgrade_level = 0 })
+        ok, reason = data:apply_gm_patch({ upgrade_level = 0 })
         assert.is_false(ok)
         assert.same('缩容将挤掉已有物品', reason)
 
         -- 清空按旧容量收敛格号：缩到 0 级时仍能清掉第 10 格
-        assert.is_true(data:ApplyGMPatch({ upgrade_level = 0, slots = {
+        assert.is_true(data:apply_gm_patch({ upgrade_level = 0, slots = {
             [1] = { container = 'backpack', index = 10, clear = true },
         } }))
         assert.is_nil(data.data.containers.backpack[10])
@@ -233,63 +233,63 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
 
     -- 移动：越界/同格/空格拒绝，移走或移入选中格都要清选中态。
     it('test_move_slot_rejections_and_selection_clearing', function()
-        assert.is_false(new_data():MoveSlot('itemBar', 1, 'backpack', 1), '未初始化不得移动')
+        assert.is_false(new_data():move_slot('itemBar', 1, 'backpack', 1), '未初始化不得移动')
 
         local data = fresh_data()
-        assert.is_false(data:MoveSlot('bogus', 1, 'backpack', 1), '未知源容器')
-        assert.is_false(data:MoveSlot('itemBar', 1, 'backpack', 1), '空格不得移动')
+        assert.is_false(data:move_slot('bogus', 1, 'backpack', 1), '未知源容器')
+        assert.is_false(data:move_slot('itemBar', 1, 'backpack', 1), '空格不得移动')
         assert.is_true(place(data, 'itemBar', 1, 'carp', 1.2))
-        assert.is_false(data:MoveSlot('itemBar', 1, 'itemBar', 1), '同格不得移动')
-        assert.is_false(data:MoveSlot('itemBar', 1, 'backpack', 99), '目标越界')
-        assert.is_false(data:MoveSlot('itemBar', 9, 'backpack', 1), '源越界')
+        assert.is_false(data:move_slot('itemBar', 1, 'itemBar', 1), '同格不得移动')
+        assert.is_false(data:move_slot('itemBar', 1, 'backpack', 99), '目标越界')
+        assert.is_false(data:move_slot('itemBar', 9, 'backpack', 1), '源越界')
 
-        assert.is_true(data:SelectSlot(1))
+        assert.is_true(data:select_slot(1))
         assert.same(1, data.data.selected_slot)
-        assert.is_true(data:MoveSlot('itemBar', 1, 'backpack', 2))
+        assert.is_true(data:move_slot('itemBar', 1, 'backpack', 2))
         assert.is_nil(data.data.selected_slot, '移走选中格要清选中态')
         assert.same('carp', data.data.containers.backpack[2].itemId)
         assert.same(1.2, data.data.containers.backpack[2].mult)
 
         -- 移入选中格同样清选中态
         data.data.selected_slot = 2
-        assert.is_true(data:MoveSlot('backpack', 2, 'itemBar', 2))
+        assert.is_true(data:move_slot('backpack', 2, 'itemBar', 2))
         assert.is_nil(data.data.selected_slot)
         assert.same('itemBar', data.data.containers.itemBar[2].containerId)
     end)
 
     -- 发放与兑换的前置校验：件数、定义、满格。
     it('test_can_grant_and_exchange_guards', function()
-        assert.is_false(new_data():CanGrant('carp', 1), '未初始化不得发放')
+        assert.is_false(new_data():can_grant('carp', 1), '未初始化不得发放')
 
         local data = fresh_data()
         for _, case in ipairs({ { 'no_such_item', 1 }, { 'carp', 0 }, { 'carp', 1.5 }, { 'carp', '2' } }) do
-            local ok, reason = data:CanGrant(case[1], case[2])
+            local ok, reason = data:can_grant(case[1], case[2])
             assert.is_false(ok, '非法发放应拒：' .. tostring(case[1]) .. '/' .. tostring(case[2]))
             assert.same('bad', reason)
         end
-        assert.is_true(data:CanGrant('worm', 5), '鱼饵不占格位')
+        assert.is_true(data:can_grant('worm', 5), '鱼饵不占格位')
 
-        for index = 1, data:ItemBarCapacity() do
+        for index = 1, data:item_bar_capacity() do
             assert.is_true(place(data, 'itemBar', index, 'carp'))
         end
-        for index = 1, data:BackpackCapacity() do
+        for index = 1, data:backpack_capacity() do
             assert.is_true(place(data, 'backpack', index, 'carp'))
         end
-        local ok, reason = data:CanGrant('carp', 1)
+        local ok, reason = data:can_grant('carp', 1)
         assert.is_false(ok)
         assert.same('full', reason)
 
-        assert.is_false(new_data():ExchangeSlot(1, 'carp'), '未初始化不得兑换')
+        assert.is_false(new_data():exchange_slot(1, 'carp'), '未初始化不得兑换')
         local blank = fresh_data()
-        assert.is_false(blank:ExchangeSlot(1, 'carp'), '空格不得兑换')
-        assert.is_false(blank:ExchangeSlot('1', 'carp'), '非数字格号不得兑换')
+        assert.is_false(blank:exchange_slot(1, 'carp'), '空格不得兑换')
+        assert.is_false(blank:exchange_slot('1', 'carp'), '非数字格号不得兑换')
 
         local target = fresh_data()
         assert.is_true(place(target, 'itemBar', 1, 'carp', 1.35))
-        local exchanged, why = target:ExchangeSlot(1, 'no_such_item')
+        local exchanged, why = target:exchange_slot(1, 'no_such_item')
         assert.is_false(exchanged)
         assert.same('full', why, '产物无定义按发放失败处理')
-        assert.is_true(target:ExchangeSlot(1, 'bass'))
+        assert.is_true(target:exchange_slot(1, 'bass'))
         assert.same('bass', target.data.containers.itemBar[1].itemId)
         assert.same(1, target.data.containers.itemBar[1].count)
     end)
@@ -300,28 +300,28 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
 
         -- 选中格被清空：GM 补丁后选中态归位
         assert.is_true(place(data, 'itemBar', 1, 'carp'))
-        assert.is_true(data:SelectSlot(1))
+        assert.is_true(data:select_slot(1))
         assert.same(1, data.data.selected_slot)
-        assert.is_true(data:ApplyGMPatch({ slots = { [1] = { container = 'itemBar', index = 1, clear = true } } }))
+        assert.is_true(data:apply_gm_patch({ slots = { [1] = { container = 'itemBar', index = 1, clear = true } } }))
         assert.is_nil(data.data.selected_slot, '格位清空后不得留着选中态')
 
         -- 选中格件数归零同样归位
         assert.is_true(place(data, 'itemBar', 1, 'carp'))
-        assert.is_true(data:SelectSlot(1))
+        assert.is_true(data:select_slot(1))
         data.data.containers.itemBar[1].count = 0
-        data:UpdateData(function() end, false)
+        data:update_data(function() end, false)
         assert.is_nil(data.data.selected_slot)
 
         -- 选中鱼饵耗尽：归位；仍有存量则保留
-        assert.is_true(data:AddBait('worm', 1))
-        assert.is_true(data:SelectBait('worm'))
+        assert.is_true(data:add_bait('worm', 1))
+        assert.is_true(data:select_bait('worm'))
         assert.same('worm', data.data.selected_bait)
         data.data.Bait.worm = 0
-        data:UpdateData(function() end, false)
+        data:update_data(function() end, false)
         assert.is_nil(data.data.selected_bait, '鱼饵耗尽后不得留着选中态')
-        assert.is_true(data:AddBait('worm', 2))
-        assert.is_true(data:SelectBait('worm'))
-        data:UpdateData(function() end, false)
+        assert.is_true(data:add_bait('worm', 2))
+        assert.is_true(data:select_bait('worm'))
+        data:update_data(function() end, false)
         assert.same('worm', data.data.selected_bait)
     end)
 
@@ -346,13 +346,13 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
     -- 迁移分段：基础字段/鱼饵/物品实例/扩展字段/队伍/不可序列化各段的拒绝原因。
     it('test_migrate_rejects_broken_sections_with_reasons', function()
         local data = fresh_data()
-        assert.is_true(data:AddItem('carp', 1.2))
-        assert.is_true(data:IsValidSave(data:Serialize()))
+        assert.is_true(data:add_item('carp', 1.2))
+        assert.is_true(data:is_valid_save(data:serialize()))
 
         local function reason_with(mutate)
-            local snap = data:Serialize()
+            local snap = data:serialize()
             mutate(snap)
-            local migrated, reason = data:Migrate(snap)
+            local migrated, reason = data:migrate(snap)
             assert.is_nil(migrated, '损坏档不得通过迁移')
             return reason
         end
@@ -379,9 +379,9 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
         assert.same('持久身份损坏', reason_with(function(c) c.extra = nil end))
 
         -- 队伍分区缺省时按默认值补齐，不算损坏
-        local patched = data:Serialize()
+        local patched = data:serialize()
         patched.extra.party = nil
-        local migrated = data:Migrate(patched)
+        local migrated = data:migrate(patched)
         assert.is_true(migrated ~= nil)
         assert.same(2, migrated.v)
         assert.is_true(type(migrated.extra.party) == 'table')

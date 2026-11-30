@@ -16,7 +16,11 @@ local function swingClock()
         local ok, now = pcall(clock_now)
         if clock_value_ok(ok, now) then return now end
     end
-    local ok, now = pcall(function() return game:GetService('World'):GetServerTime() end)
+    local ok, now = pcall(function()
+        local world = game:GetService('World') ---@cast world World?
+        if not world then error('World service unavailable') end
+        return world:GetServerTime()
+    end)
     if clock_value_ok(ok, now) then return now end
     print('[SwingRegistry] 读取服务端时钟失败', tostring(now))
 end

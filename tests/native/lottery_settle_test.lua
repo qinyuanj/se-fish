@@ -28,7 +28,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
 
   it("test_consecutive_draws_settle_independently", function()
     give("item7", 1.5)
-    assert.is_true(world.data:AddItem("item31"))
+    assert.is_true(world.data:add_item("item31"))
     world:persist_ready()
     world.rolls = { 1, 22, 23 }
     assert.is_true(world:lottery_draw(1, 1))
@@ -38,8 +38,8 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
     assert.same(2, #results)
     assert.same(1000, results[2].coins)
     assert.same(1008, world.data.data.FishCoin)
-    assert.same(0, world.data:ItemCount("item7"))
-    assert.same(0, world.data:ItemCount("item31"))
+    assert.same(0, world.data:item_count("item7"))
+    assert.same(0, world.data:item_count("item31"))
   end)
 
   it("test_duplicate_seq_and_operation_replay_return_the_unique_result", function()
@@ -59,7 +59,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
     assert.same(first.coins, replayed[1].coins)
     assert.same(first.operation.id, replayed[1].operation.id)
     assert.same(6, world.data.data.FishCoin)
-    assert.same(0, world.data:ItemCount("item7"))
+    assert.same(0, world.data:item_count("item7"))
   end)
 
   it("test_failed_write_never_publishes_success_or_mutates_live_inventory", function()
@@ -92,9 +92,9 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
 
   it("test_non_premium_cooked_and_grilled_token_are_rejected", function()
     world.data.data.upgrade_level = 1
-    assert.is_true(world.data:AddItem("carp"))
-    assert.is_true(world.data:AddItem("item7", nil, 1.5))
-    assert.is_true(world.data:AddItem("item31"))
+    assert.is_true(world.data:add_item("carp"))
+    assert.is_true(world.data:add_item("item7", nil, 1.5))
+    assert.is_true(world.data:add_item("item31"))
     world.data.data.containers[ITEM_BAR][3].saved = { cooked = true }
     world:persist_ready()
     for slot, reason in ipairs({ "not-premium", "cooked", "cooked" }) do
@@ -103,11 +103,11 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
       assert.is_false(result.ok)
       assert.same(reason, result.reason)
     end
-    assert.same(1, world.data:ItemCount("carp"))
-    assert.same(1, world.data:ItemCount("item7"))
-    assert.same(1, world.data:ItemCount("item31"))
+    assert.same(1, world.data:item_count("carp"))
+    assert.same(1, world.data:item_count("item7"))
+    assert.same(1, world.data:item_count("item31"))
     assert.same(0, world.data.data.FishCoin)
-    assert.same(0, world.data:Serialize().meta.sequence)
+    assert.same(0, world.data:serialize().meta.sequence)
   end)
 
   it("test_pair_pays_actual_bet_value_times_multiplier_and_consumes_one", function()
@@ -146,14 +146,14 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
     local range = world:messages("LotteryResult")[1]
     assert.is_false(range.ok)
     assert.same("range", range.reason)
-    assert.same(1, world.data:ItemCount("item7"))
+    assert.same(1, world.data:item_count("item7"))
     world.inRange = true
     for _, slot in ipairs({ 0, 100, 2, "x", 1.5 }) do
       assert.is_false(world:lottery_action({ action = "Draw", slot = slot, seq = 10 }))
     end
-    assert.same(1, world.data:ItemCount("item7"))
+    assert.same(1, world.data:item_count("item7"))
     assert.same(0, world.data.data.FishCoin)
-    assert.same(0, world.data:Serialize().meta.sequence)
+    assert.same(0, world.data:serialize().meta.sequence)
   end)
 
   for _, entry in ipairs({ "on_player_added", "state_request" }) do
@@ -174,8 +174,8 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
       assert.is_true(recovered[1].recovered)
       assert.same(settled.axes, recovered[1].axes)
       assert.same(settled.prize, recovered[1].prize)
-      assert.same(1, world.data:ItemCount("item167"))
-      assert.same(0, world.data:ItemCount("item31"))
+      assert.same(1, world.data:item_count("item167"))
+      assert.same(0, world.data:item_count("item31"))
       assert.same(0, world.data.data.FishCoin)
     end)
   end

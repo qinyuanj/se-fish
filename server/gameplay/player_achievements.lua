@@ -50,7 +50,7 @@ function Mgr:confirm(player,data,key)
     if self.player_data:get_data_inst(player)~=data or self.busy[player.UserId] then return end
     if not self.Save then
         mark_delivered(data,key)
-        data:UpdateData(function() end,true)
+        data:update_data(function() end,true)
         return
     end
     local operation=self.Save:next_operation(player,'achievement-confirm')

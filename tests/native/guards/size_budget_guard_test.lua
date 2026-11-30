@@ -44,14 +44,19 @@ describe("token 预算门禁", function()
     assert.is_false(budget.in_scope("tools/size_budget.lua"))
   end)
 
-  it("test_parse_baseline_skips_comments_and_blank_lines", function()
-    local set = budget.parse_baseline("-- 文件头\n\nclient/big.lua:6000\nserver/big.lua:9000\n")
+  it("test_parse_baseline_skips_comments_and_rejects_bad_or_duplicate_lines", function()
+    local set, err = budget.parse_baseline("-- 文件头\n\nclient/big.lua:6000\nserver/big.lua:9000\n")
+    assert.is_nil(err)
     assert.are.equal(6000, set["client/big.lua"])
     assert.are.equal(9000, set["server/big.lua"])
     assert.is_nil(set["-- 文件头"])
     local count = 0
     for _ in pairs(set) do count = count + 1 end
     assert.are.equal(2, count)
+
+    assert.is_nil((budget.parse_baseline("malformed_entry\n")))
+    assert.is_nil((budget.parse_baseline("client/big.lua:0\n")))
+    assert.is_nil((budget.parse_baseline("client/big.lua:6000\nclient/big.lua:7000\n")))
   end)
 
   it("test_check_only_flags_new_offenders", function()
@@ -74,5 +79,35 @@ describe("token 预算门禁", function()
       if command.name == "size" then found = true end
     end
     assert.is_true(found)
+  end)
+
+  it("test_repo_baseline_has_only_centralized_cfg_tables_and_no_stale_entries", function()
+    local ALLOWED_CFG_TABLES = {
+      ["common/cfg/boss_moves.lua"] = true,
+      ["common/cfg/fish.lua"] = true,
+      ["common/cfg/items.lua"] = true,
+      ["common/game_cfg.lua"] = true,
+    }
+    local rows = assert(budget.measure("."))
+    local baseline, missing = budget.read_baseline(".")
+    assert.is_false(missing, "缺少 tools/size_baseline.txt")
+    local measured = {}
+    for _, row in ipairs(rows) do
+      measured[row.path] = row.tokens
+    end
+    local stale = {}
+    for path in pairs(baseline) do
+      local actual = measured[path]
+      if not ALLOWED_CFG_TABLES[path] then
+        stale[#stale + 1] = path .. "（运行期模块禁止进入体积豁免基线，须拆至 <= 5500 tokens）"
+      elseif not budget.in_scope(path) or actual == nil then
+        stale[#stale + 1] = path .. "（文件不存在或不在受管范围）"
+      elseif actual <= budget.LIMIT then
+        stale[#stale + 1] = string.format("%s（当前 %d <= %d，请运行 lua tools/cli.lua size --update-baseline 收紧）",
+          path, actual, budget.LIMIT)
+      end
+    end
+    table.sort(stale)
+    assert.same({}, stale)
   end)
 end)

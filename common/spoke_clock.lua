@@ -42,7 +42,7 @@ function SpokeClock.new(initial_now)
 
   ---@param dt number
   ---@param now number|nil
-  function clock:step(dt, now)
+  function clock.step(_, dt, now)
     assert_non_negative_finite(dt, "SpokeClock:step dt")
     local target_now
     if now == nil then

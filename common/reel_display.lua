@@ -25,7 +25,7 @@ function ReelDisplay:pending_clicks()
     return count
 end
 
-function ReelDisplay:Target(now)
+function ReelDisplay:target(now)
     return clamp(self.auth - self.cfg.DecayPerSec * (now - self.auth_at)
         + self:pending_clicks() * self.cfg.ClickGain)
 end
@@ -35,10 +35,10 @@ function ReelDisplay:value(now)
     if chase then
         local alpha = (now - chase.Start) / self.cfg.ChaseSec
         if alpha < 1 then
-            return clamp(chase.From + (self:Target(now) - chase.From) * math.max(0, alpha))
+            return clamp(chase.From + (self:target(now) - chase.From) * math.max(0, alpha))
         end
         self.Chase = nil
-        self.local_slot, self.local_at = self:Target(now), now
+        self.local_slot, self.local_at = self:target(now), now
     end
     return clamp(self.local_slot - self.cfg.DecayPerSec * (now - self.local_at))
 end
@@ -69,7 +69,7 @@ function ReelDisplay:authority(now, progress, q)
     end
     self.in_flight = kept
     self.auth, self.auth_at = clamp(progress), now
-    if math.abs(shown - self:Target(now)) > self.cfg.Tolerance then
+    if math.abs(shown - self:target(now)) > self.cfg.Tolerance then
         self.Chase = { From = shown, Start = now }
     end
 end

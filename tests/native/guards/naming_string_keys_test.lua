@@ -89,8 +89,9 @@ local quoted = "{ board = \"Board\" }"
   it("test_honors_exemption_for_gm_protocol_action", function()
     local src = [[local Actions = { GetState = 'GetState' }]]
     assert.equals(1, #guard.scan_source("server/gameplay/player_gm.lua", src, {}))
-    local exemptions = guard.load_exemptions(fs.repo_root())
+    local exemptions = { ["server/gameplay/player_gm.lua\0GetState"] = "test" }
     assert.equals(0, #guard.scan_source("server/gameplay/player_gm.lua", src, exemptions))
+    assert.same({}, guard.list_exemptions(fs.repo_root()))
   end)
 
   it("test_reports_file_and_line_for_repo_violation", function()
@@ -111,6 +112,33 @@ local Actions = { board = "Board" }
       for _, item in ipairs(bad) do lines[#lines + 1] = item.where .. " " .. item.literal .. " -> " .. item.new_name end
       assert.equals(0, #bad, "旧名字符串键：\n" .. table.concat(lines, "\n"))
     end
+  end)
+
+  it("test_repo_exemptions_are_all_live", function()
+    local entries = guard.list_exemptions(fs.repo_root())
+    local stale = {}
+    for _, item in ipairs(entries) do
+      local src = guard.in_scope(item.path) and fs.slurp(item.path) or nil
+      if not guard.in_scope(item.path) then
+        stale[#stale + 1] = item.path .. "\t" .. item.literal .. "（不在三端受管业务范围内）"
+      elseif not src then
+        stale[#stale + 1] = item.path .. "\t" .. item.literal .. "（文件不存在）"
+      else
+        local hits = guard.scan_source(item.path, src, {})
+        local matched = false
+        for _, hit in ipairs(hits) do
+          if hit.literal == item.literal then
+            matched = true
+            break
+          end
+        end
+        if not matched then
+          stale[#stale + 1] = item.path .. "\t" .. item.literal .. "（去掉豁免后已零命中，请删除死豁免）"
+        end
+      end
+    end
+    table.sort(stale)
+    assert.same({}, stale)
   end)
 
   it("test_empty_scan_root_is_not_a_green_pass", function()
@@ -147,7 +175,7 @@ local t = fish["ActiveUntil"]
     assert.same({ "x" }, conflicts)
     assert.equals(449, #names.l3a)
     assert.equals(45, #names.l3b)
-    assert.equals(33, #names.post_l3)
+    assert.equals(71, #names.post_l3)
     assert.equals(0, #guard.find_duplicate_old_names(names))
     assert.equals(0, #guard.find_duplicate_new_names(names))
     for _, layer in ipairs({ "l3a", "l3b", "post_l3" }) do

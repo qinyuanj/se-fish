@@ -120,17 +120,46 @@ function M.find_duplicate_new_names(names)
   return duplicates
 end
 
+function M.in_scope(path)
+  local normalized = normalize(path)
+  local root = normalized:match("^([^/]+)/")
+  local in_root = false
+  for _, candidate in ipairs(ROOTS) do
+    if root == candidate then
+      in_root = true
+      break
+    end
+  end
+  if not in_root or not normalized:match("%.lua$") then return false end
+  for segment in normalized:gmatch("[^/]+") do
+    if SKIP_DIR_NAMES[segment] then return false end
+  end
+  return true
+end
+
 -- 豁免格式：path<TAB>旧名<TAB>理由。不加行号：行号会随无关改动漂移，这里按「文件 + 字面量」放行。
-function M.load_exemptions(root)
+function M.list_exemptions(root)
   local body = slurp(join(root, DATA_DIR .. "/string_key_exemptions.txt")) or ""
-  local set = {}
+  local entries, seen = {}, {}
   for line in (body .. "\n"):gmatch("([^\n]*)\n") do
     local trimmed = line:gsub("^%s+", ""):gsub("%s+$", "")
     if trimmed ~= "" and trimmed:sub(1, 1) ~= "#" then
-      local path, literal, reason = trimmed:match("^(%S+)\t([^\t]+)\t(.+)$")
-      assert(path, "豁免行格式不对：" .. line)
-      set[normalize(path) .. "\0" .. literal] = reason
+      local raw_path, literal, reason = trimmed:match("^(%S+)\t([^\t]+)\t(.+)$")
+      assert(raw_path, "豁免行格式不对：" .. line)
+      local path = normalize(raw_path)
+      local key = path .. "\0" .. literal
+      assert(not seen[key], "重复豁免行：" .. line)
+      seen[key] = true
+      entries[#entries + 1] = { path = path, literal = literal, reason = reason }
     end
+  end
+  return entries
+end
+
+function M.load_exemptions(root)
+  local set = {}
+  for _, item in ipairs(M.list_exemptions(root)) do
+    set[item.path .. "\0" .. item.literal] = item.reason
   end
   return set
 end

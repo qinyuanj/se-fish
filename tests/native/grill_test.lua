@@ -43,7 +43,7 @@ describe("烤制值的存档字段", function()
         GameCfg.Debug = { Enabled = false }
         ctx.player = { UserId = 73001, SetAttribute = function() end }
         ctx.data = PlayerData.new(ctx.player)
-        ctx.data:Init()
+        ctx.data:init()
     end)
 
     after_each(function()
@@ -52,11 +52,11 @@ describe("烤制值的存档字段", function()
 
     -- PlayerData 存档往返契约：曲线下降段取出的倍率 <1，序列化往返不丢、不被 Migrate 拒收
     it("test_sub_one_rate_survives_save_roundtrip", function()
-        assert.is_true(ctx.data:AddItem('bass', 1.5, 0.75))
-        local snapshot = ctx.data:Serialize()
+        assert.is_true(ctx.data:add_item('bass', 1.5, 0.75))
+        local snapshot = ctx.data:serialize()
         local restored = PlayerData.new(ctx.player)
-        restored:Init()
-        assert.is_true(restored:ApplySave(snapshot))
+        restored:init()
+        assert.is_true(restored:apply_save(snapshot))
         local entry = restored.data.containers[GameCfg.Items.ContainerId.ItemBar][1]
         assert.same(0.75, entry.cooked)
         assert.same(0.75, entry.saved.k)
@@ -64,13 +64,13 @@ describe("烤制值的存档字段", function()
 
     -- 倍率 0（烤糊）与负数永远是坏档：烤糊物品根本不进入库存
     it("test_zero_or_negative_rate_is_rejected", function()
-        assert.is_true(ctx.data:AddItem('bass', 1.5, 0.75))
-        local snapshot = ctx.data:Serialize()
+        assert.is_true(ctx.data:add_item('bass', 1.5, 0.75))
+        local snapshot = ctx.data:serialize()
         snapshot.bar[1].k = 0
-        assert.is_false(ctx.data:ApplySave(snapshot))
-        local snapshot2 = ctx.data:Serialize()
+        assert.is_false(ctx.data:apply_save(snapshot))
+        local snapshot2 = ctx.data:serialize()
         snapshot2.bar[1].k = -0.5
-        assert.is_false(ctx.data:ApplySave(snapshot2))
+        assert.is_false(ctx.data:apply_save(snapshot2))
     end)
 end)
 
@@ -120,7 +120,7 @@ describe("吃通道传递烤制倍率", function()
 
     -- #137 审查修复：吃通道走 cook_rate 统一口径，#127 之前的旧布尔档 saved.cooked==true 按烤熟价倍率恢复
     it("test_operate_eat_legacy_boolean_archive_passes_scale", function()
-        assert.is_true(ctx.data:AddItem('carp', 1.5))
+        assert.is_true(ctx.data:add_item('carp', 1.5))
         local entry = ctx.data.data.containers[GameCfg.Items.ContainerId.ItemBar][1]
         entry.saved = { [GameCfg.Items.CookedFlag] = true }
         operate({ action = 'Operate', op = 'eat', slot = 1 })
@@ -130,7 +130,7 @@ describe("吃通道传递烤制倍率", function()
     end)
 
     it("test_operate_eat_passes_cook_rate", function()
-        assert.is_true(ctx.data:AddItem('carp', 1.5, 1.5))
+        assert.is_true(ctx.data:add_item('carp', 1.5, 1.5))
         operate({ action = 'Operate', op = 'eat', slot = 1 })
         local second = operate({ action = 'Operate', op = 'eat', slot = 1 })
         assert.same(true, second.ok)
@@ -140,7 +140,7 @@ describe("吃通道传递烤制倍率", function()
     end)
 
     it("test_operate_eat_plain_fish_passes_no_rate", function()
-        assert.is_true(ctx.data:AddItem('carp', 1.5))
+        assert.is_true(ctx.data:add_item('carp', 1.5))
         operate({ action = 'Operate', op = 'eat', slot = 1 })
         operate({ action = 'Operate', op = 'eat', slot = 1 })
         assert.same(1, #ctx.eaten)
@@ -230,19 +230,19 @@ describe("回收烤鱼的金币结算", function()
 
     -- 数值烤制倍率的鱼获按当时倍率结金币（不再只看布尔标记）
     it("test_numeric_cooked_fish_sells_at_rate", function()
-        assert.is_true(ctx.data:AddItem('bass', 2, 0.75))
-        assert.is_true(ctx.data:SelectSlot(1))
+        assert.is_true(ctx.data:add_item('bass', 2, 0.75))
+        assert.is_true(ctx.data:select_slot(1))
         assert.is_true(feed())
         assert.same(9, ctx.data.data.FishCoin) -- floor(6 × 2 × 0.75)
     end)
 
     -- 数值标记的烤过信物不能走兑换链，只按倍率售卖
     it("test_numeric_cooked_token_never_exchanges", function()
-        assert.is_true(ctx.data:AddItem('eelHead', nil, 1.2))
-        assert.is_true(ctx.data:SelectSlot(1))
+        assert.is_true(ctx.data:add_item('eelHead', nil, 1.2))
+        assert.is_true(ctx.data:select_slot(1))
         assert.is_true(feed())
-        assert.same(0, ctx.data:ItemCount('eelHead'))
-        assert.same(0, ctx.data:ItemCount('duck'), '烤过的精英信物不能再换首领饵')
+        assert.same(0, ctx.data:item_count('eelHead'))
+        assert.same(0, ctx.data:item_count('duck'), '烤过的精英信物不能再换首领饵')
         assert.same(12, ctx.data.data.FishCoin) -- floor(10 × 1 × 1.2)
         assert.is_nil(last_reply().exchange)
     end)

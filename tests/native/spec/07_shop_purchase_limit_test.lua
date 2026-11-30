@@ -15,7 +15,7 @@ describe("条款 7-11 商店限购在原子结算内生效", function()
   before_each(function()
     host = Host.start()
     player, data = host:join(7001, GameCfg.Shop.Stands[1].AnchorName, function(d)
-      assert.is_true(d:AddCoin(1000, nil, "test"))
+      assert.is_true(d:add_coin(1000, nil, "test"))
     end)
   end)
 

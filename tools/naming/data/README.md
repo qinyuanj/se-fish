@@ -6,13 +6,13 @@
 | --- | --- | --- |
 | `l3a_renames.txt` | 449 个「旧标识符 新标识符」 | L3a 提交 `b3a1855` 的改名清单；含注释/docs 口径 |
 | `l3b_renames.txt` | 45 个方法名「旧 新」 | L3b 提交 `9685b9e` 的改名清单 |
-| `post_l3_renames.txt` | 33 个 L3 之后迁移或纳入字符串守卫的「旧 新」 | PR #345 与 ADR-0037 L4d 收尾键（仅用于旧名字符串守卫，不参与 L3a/L3b 历史重放） |
+| `post_l3_renames.txt` | 71 个 L3 之后迁移或纳入字符串守卫的「旧 新」 | PR #345、ADR-0037 L4d 与 L3 64 方法归零收尾键（仅用于旧名字符串守卫，不参与 L3a/L3b 历史重放） |
 | `l3b_keydefs.txt` | L3b 逐处字符串键/官方词定义清单（文件:行 + 上下文） | `tools/naming` 提升前的 `l3b_keydefs.txt`，保留作 grep 索引 |
-| `string_key_exemptions.txt` | 旧名字符串守卫的逐条豁免（path<TAB>旧名<TAB>理由） | #337 逐条确认的官方/协议点 |
+| `string_key_exemptions.txt` | 旧名字符串守卫的逐条豁免（当前已归零，0 条） | `player_gm` 协议分支下沉后已清空全部豁免 |
 
 ## 范围
 
-本单只搬「工具 + 守卫」：#337 不继续改业务代码。`tests/native/guards/data/legacy_pascal_names_baseline.txt` 里冻结的 107 个名字与 ADR-0034 的 L4（文档 571 处）都另开一层做，避免把工具验证和一次新的业务改名混在同一个 diff 里。
+本单只搬「工具 + 守卫」：#337 不继续改业务代码。`tests/native/guards/data/legacy_pascal_names_baseline.txt` 里冻结的存量名字与 ADR-0034 的 L4（文档）都另开一层做，避免把工具验证和一次新的业务改名混在同一个 diff 里。
 
 ## 口径
 

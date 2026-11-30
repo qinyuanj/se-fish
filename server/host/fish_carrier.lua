@@ -125,12 +125,12 @@ function Mgr:unsubscribe_died(fn)
 	return false
 end
 
-function Mgr:sync_position(carrier, targetPosition)
+function Mgr.sync_position(_self, carrier, targetPosition)
 	carrier.skip_next_auto_sync = targetPosition ~= nil
 	syncReceiver(carrier, targetPosition)
 end
 
-function Mgr:sync_ai_position(carrier)
+function Mgr.sync_ai_position(_self, carrier)
 	if not carrier or not carrier.ai_owns_movement then return true end
 	local ok, err = pcall(function()
 		local p = carrier.receiver.Position
@@ -294,6 +294,7 @@ function Mgr:spawn(opts)
 	}
 	if opts.GravityEnabled == nil then values.GravityEnabled = true end
 	local species = GameCfg.Fish[opts.fish_id]
+	---@cast species { VisualColor?: { [1]: number, [2]: number, [3]: number, [4]: number } }?
 	local tint = species and species.VisualColor
 	if tint then values.ModelColor1 = Color.New(tint[1], tint[2], tint[3], tint[4]) end
 	local body = createUnit("WorldUnit", values)
@@ -307,7 +308,7 @@ function Mgr:spawn(opts)
 end
 
 ---单点造成的伤害；业务调用必须带 MgrVitals 颁发的命中身份
-function Mgr:Damage(carrier, damage, hit)
+function Mgr:damage(carrier, damage, hit)
 	if carrier == nil or carrier.dead or carrier.Controller == nil
 		or type(hit) ~= 'table' or type(hit.id) ~= 'number' or not isPositiveNumber(damage) then
 		return false
@@ -409,13 +410,13 @@ function Mgr.detach_from_socket(mount)
 	return ok
 end
 
-function Mgr:start()
+function Mgr.start(_self)
 end
 
-function Mgr:on_player_added(_player)
+function Mgr.on_player_added(_self, _player)
 end
 
-function Mgr:on_player_removing(_player)
+function Mgr.on_player_removing(_self, _player)
 end
 
 function Mgr:update(_deltaTime)

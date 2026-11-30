@@ -194,9 +194,9 @@ function M.new(opts)
         local squad = env.lifeHost and env.lifeHost.runtime.world.squad
         return squad and squad:same_party(a, b) or false
     end
-    function mgr.Party:Count(player)
+    function mgr.Party:count(player)
         local squad = env.lifeHost and env.lifeHost.runtime.world.squad
-        return squad and squad:Count(player) or 0
+        return squad and squad:count(player) or 0
     end
     -- #255 生产接线：统一伤害入口的过滤函数由 MgrPkFilter 工厂实例化，只读注入的权威队伍与区域入口。
     env.lifeHost = require('tests.support.life_host').start({
@@ -375,7 +375,7 @@ function M:online(player)
     return player ~= nil and self.active[player.UserId] == player
 end
 
-function M:Count()
+function M:count()
     local count = 0
     for _, player in pairs(self.online_players) do
         if self.active[player.UserId] == player then count = count + 1 end
@@ -436,9 +436,9 @@ function M:stored(userId) return self.values[self.managers.Save:key(userId)] end
 
 function M:data(player) return self.managers.PlayerData:get_data_inst(player) end
 
-function M:Save(player)
+function M:save(player)
     local data = self:data(player)
-    local ok = self.managers.Save:Save(player.UserId, data:Serialize(), 'test')
+    local ok = self.managers.Save:save(player.UserId, data:serialize(), 'test')
     self:tick()
     return ok
 end

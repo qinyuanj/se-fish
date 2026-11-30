@@ -116,7 +116,7 @@ function M.start(opts)
       function player:GetAttribute(key) return self.attrs[key] end
     end
     data = data or PlayerData.new(player)
-    if not data.inited then data:Init() end
+    if not data.inited then data:init() end
     data.load_state = "ready"
     data.Player = player
     data_of[player.UserId] = data

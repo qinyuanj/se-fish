@@ -78,7 +78,7 @@ local function chase_via_ai(mgr, fish, pos, tpos, params)
     local previous = fish.official_roll_from
     fish.official_roll_from = { x = pos.x, y = pos.y, z = pos.z }
     fish.roll_from = previous
-    mgr.ai:Chase(fish, target.Character, mgr:speed(fish), params.BiteRange, params.AggroRange)
+    mgr.ai:chase(fish, target.Character, mgr:speed(fish), params.BiteRange, params.AggroRange)
     return roll_moved(previous, pos)
 end
 

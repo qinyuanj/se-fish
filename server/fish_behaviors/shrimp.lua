@@ -120,7 +120,7 @@ local function chase_target(mgr, fish, pos, params, dt, target, tp)
     local fx, fz = FishBehaviorKit.flat_direction(tp.x - pos.x, tp.z - pos.z)
     mgr:face(fish, fx, fz, params)
     if mgr.ai then
-        mgr.ai:Chase(fish, target.Character, mgr:speed(fish), params.BiteRange, params.AggroRange)
+        mgr.ai:chase(fish, target.Character, mgr:speed(fish), params.BiteRange, params.AggroRange)
         return
     end
     local distance = math.sqrt((tp.x - pos.x)^2 + (tp.z - pos.z)^2)

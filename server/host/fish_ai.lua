@@ -138,7 +138,7 @@ function Mgr:move_direction(fish, direction, speed)
     return self:command(fish, 'direction', nil, direction, speed)
 end
 
-function Mgr:Chase(fish, target, speed, distance, range)
+function Mgr:chase(fish, target, speed, distance, range)
     return self:command(fish, 'chase', target, nil, speed, distance, range)
 end
 
@@ -184,7 +184,7 @@ function Mgr:cast_fish(fish)
     return started
 end
 
-function Mgr:attach(fish)
+function Mgr.attach(_self, fish)
     local carrier = fish and fish.carrier
     if not carrier or not carrier.receiver or not carrier.receiver.Controller then
         print('[FishAi] operation=Attach', 'fish=' .. tostring(fish and fish.Id), 'missing-receiver')

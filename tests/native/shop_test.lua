@@ -66,7 +66,7 @@ describe("钓场商店购买", function()
 
     -- 客户端带的价格不采用（编号路径同样忽略）
     it("test_buy_number_ignores_client_price", function()
-        ctx.data:AddCoin(100, nil, 'test')
+        ctx.data:add_coin(100, nil, 'test')
         assert.is_true(buyNumber(51, { price = 1 }))
         assert.same(50, ctx.data.data.FishCoin)
     end)
@@ -75,7 +75,7 @@ describe("钓场商店购买", function()
     it("test_buy_number_respects_level_and_excluded_rows", function()
         assert.is_false(buyNumber(1)) -- 科技假饵要求 7 级摊位
         assert.same('item', lastReason())
-        ctx.data:AddCoin(100, nil, 'test')
+        ctx.data:add_coin(100, nil, 'test')
         assert.is_false(buyNumber(27)) -- 作废编号不在货架
         assert.same('item', lastReason())
         assert.same(100, ctx.data.data.FishCoin)
@@ -84,7 +84,7 @@ describe("钓场商店购买", function()
     -- 编号购买普通商品（鱼饵进计数库存），响应带名称与编号
     it("test_buy_regular_goods_by_number", function()
         local worms = ctx.data.data.Bait.worm
-        ctx.data:AddCoin(10, nil, 'test')
+        ctx.data:add_coin(10, nil, 'test')
         assert.is_true(buyNumber(13)) -- 蚯蚓 1 金
         assert.same(worms + 1, ctx.data.data.Bait.worm)
         assert.same(9, ctx.data.data.FishCoin)
@@ -97,23 +97,23 @@ describe("钓场商店购买", function()
 
     it("test_buy_rod_and_worm_into_their_containers", function()
         local synced = ctx.host.sync_counts and ctx.host.sync_counts[1] or 0
-        ctx.data:AddCoin(6, nil, 'test')
+        ctx.data:add_coin(6, nil, 'test')
         local worms = ctx.data.data.Bait.worm
         assert.is_true(buy('starterRod'))
         assert.same(1, ctx.data.data.FishCoin)
-        local slots = ctx.data:GetItemBarSnapshot().slots
+        local slots = ctx.data:get_item_bar_snapshot().slots
         assert.same('starterRod', slots[2].itemId)
         assert.is_true(buy('worm'))
         assert.same(0, ctx.data.data.FishCoin)
         assert.same(worms + 1, ctx.data.data.Bait.worm)
-        assert.is_nil(ctx.data:GetItemBarSnapshot().slots[3])
+        assert.is_nil(ctx.data:get_item_bar_snapshot().slots[3])
         assert.is_true(ctx.replies[#ctx.replies].ok)
         assert.same(synced + 2, ctx.host.sync_counts[1])
     end)
 
     -- 升级行购买：扣款 + 逐级生效 + 响应带名称；重复购买走限购拒绝且不扣钱
     it("test_buy_upgrade_row_by_number_settles_once", function()
-        ctx.data:AddCoin(1000, nil, 'test')
+        ctx.data:add_coin(1000, nil, 'test')
         assert.is_true(buyNumber(51)) -- 近战武器升级1，50 金
         assert.same(950, ctx.data.data.FishCoin)
         assert.same(1, ctx.data:shop_upgrade_level('melee'))
@@ -132,15 +132,15 @@ describe("钓场商店购买", function()
 
     -- 新档 5 金币可买 5 金新手鱼竿（#130 验收）；失败方式：定价错或余额校验错导致买不了/扣错
     it("test_five_coin_profile_buys_starter_rod", function()
-        ctx.data:AddCoin(5, nil, 'test')
+        ctx.data:add_coin(5, nil, 'test')
         assert.is_true(buy('starterRod'))
         assert.same(0, ctx.data.data.FishCoin)
         assert.is_true(ctx.replies[#ctx.replies].ok)
     end)
 
     it("test_full_item_bar_keeps_coin", function()
-        ctx.data:AddCoin(20, nil, 'test')
-        for _ = 1, 7 do ctx.data:AddItem('carp', 1) end
+        ctx.data:add_coin(20, nil, 'test')
+        for _ = 1, 7 do ctx.data:add_item('carp', 1) end
         assert.is_false(buy('starterRod'))
         assert.same('full', lastReason())
         assert.same(20, ctx.data.data.FishCoin)
@@ -154,7 +154,7 @@ describe("钓场商店购买", function()
         ctx.cfg.Shop = setmetatable({ Stands = { { AnchorName = 'Z7_Shop', Level = 7 } } },
             { __index = ctx.savedShop })
         ctx.me.Character.Position.x = ctx.host.anchors.Z7_Shop.Position.x
-        ctx.data:AddCoin(35000, nil, 'test')
+        ctx.data:add_coin(35000, nil, 'test')
         for _, number in ipairs({ 51, 50, 49, 48, 47, 46, 45 }) do assert.is_true(buyNumber(number)) end
         assert.same(7, ctx.data:shop_upgrade_level('melee'))
         assert.near(1.7, ctx.data:weapon_damage_scale('melee'), 1e-9)
@@ -177,22 +177,22 @@ describe("钓场商店购买", function()
     end)
 
     it("test_insufficient_coin_changes_nothing", function()
-        ctx.data:AddCoin(4, nil, 'test')
+        ctx.data:add_coin(4, nil, 'test')
         assert.is_false(buy('starterRod'))
         assert.same('coin', lastReason())
         assert.same(4, ctx.data.data.FishCoin)
-        assert.is_nil(ctx.data:GetItemBarSnapshot().slots[2])
+        assert.is_nil(ctx.data:get_item_bar_snapshot().slots[2])
     end)
 
     -- #130 code-review：旧 UpgradeStorage 通道与新升级行同口径（逐级一次、摊位最低等级、限购计数），
     -- 失败方式：旧通道绕过等级门槛任意摊位扩容；绕过限购重复扩容；越级/满级提示错。
     it("test_legacy_upgrade_respects_level_gate_limit_and_note_purchase", function()
-        ctx.data:AddCoin(10000, nil, 'test')
+        ctx.data:add_coin(10000, nil, 'test')
         -- 1 级摊位逐级扩容成功，且把行 33（背包升级1）计入购买次数
         ctx.seq = ctx.seq + 1
         assert.is_true(send({ action = 'UpgradeStorage', seq = ctx.seq }))
         assert.same(1, ctx.data.data.upgrade_level)
-        assert.same(1, ctx.data:PurchaseCount(33))
+        assert.same(1, ctx.data:purchase_count(33))
         assert.same(9900, ctx.data.data.FishCoin)
         -- 限购：级别回滚后行 33 仍计数 1/1 → 'limit' 且不扣钱
         ctx.data.data.upgrade_level = 0
@@ -222,7 +222,7 @@ describe("钓场商店购买", function()
     end)
 
     it("test_malformed_requests_are_rejected", function()
-        ctx.data:AddCoin(5, nil, 'test')
+        ctx.data:add_coin(5, nil, 'test')
         assert.is_false(send('Buy'))
         assert.is_false(send({ action = 'Sell', itemId = 'worm', seq = 100 }))
         assert.is_false(send({ action = 'Buy', itemId = 'worm', seq = 1.5 }))
@@ -231,7 +231,7 @@ describe("钓场商店购买", function()
     end)
 
     it("test_out_of_range_is_rejected", function()
-        ctx.data:AddCoin(5, nil, 'test')
+        ctx.data:add_coin(5, nil, 'test')
         ctx.me.Character.Position.x = 100000
         assert.is_false(buy('starterRod'))
         assert.same('range', lastReason())
@@ -239,7 +239,7 @@ describe("钓场商店购买", function()
     end)
 
     it("test_replay_settles_once_and_new_request_buys_again", function()
-        ctx.data:AddCoin(15, nil, 'test')
+        ctx.data:add_coin(15, nil, 'test')
         assert.is_true(buy('starterRod'))
         local replay = { action = 'Buy', itemId = 'starterRod', seq = ctx.seq }
         assert.is_true(send(replay), '同操作重放返回原成功结果但不重复结算')
@@ -248,10 +248,10 @@ describe("钓场商店购买", function()
         assert.is_true(buy('starterRod'))
         assert.same(5, ctx.data.data.FishCoin)
         local rods = 0
-        for _, slot in pairs(ctx.data:GetItemBarSnapshot().slots) do
+        for _, slot in pairs(ctx.data:get_item_bar_snapshot().slots) do
             if slot.itemId == 'starterRod' then rods = rods + 1 end
         end
-        for _, slot in pairs(ctx.data:GetItemBarSnapshot().backpack) do
+        for _, slot in pairs(ctx.data:get_item_bar_snapshot().backpack) do
             if slot.itemId == 'starterRod' then rods = rods + 1 end
         end
         assert.same(3, rods)
@@ -275,15 +275,15 @@ describe("钓场商店购买", function()
     end)
 
     it("test_upgrade_is_authoritative_and_replay_does_not_charge_again", function()
-        ctx.data:AddCoin(100, nil, 'test')
+        ctx.data:add_coin(100, nil, 'test')
         ctx.seq = ctx.seq + 1
         local request = { action = 'UpgradeStorage', seq = ctx.seq, price = 0 }
         assert.is_true(send(request))
         assert.same(0, ctx.data.data.FishCoin)
-        assert.same(3, ctx.data:GetItemBarSnapshot().slotCount)
-        assert.same(10, ctx.data:GetItemBarSnapshot().backpackCount)
+        assert.same(3, ctx.data:get_item_bar_snapshot().slotCount)
+        assert.same(10, ctx.data:get_item_bar_snapshot().backpackCount)
         assert.is_true(send(request), '扩容重放返回原成功结果但不重复扣款')
-        assert.same(3, ctx.data:GetItemBarSnapshot().slotCount)
+        assert.same(3, ctx.data:get_item_bar_snapshot().slotCount)
         assert.same(0, ctx.data.data.FishCoin)
     end)
 
@@ -296,7 +296,7 @@ describe("钓场商店购买", function()
         ctx.seq = ctx.seq + 1
         assert.is_false(send({ action = 'UpgradeStorage', seq = ctx.seq }))
         assert.same('coin', lastReason())
-        assert.same(2, ctx.data:GetItemBarSnapshot().slotCount)
+        assert.same(2, ctx.data:get_item_bar_snapshot().slotCount)
     end)
 
     -- 越级购买拒绝且不扣钱
@@ -304,7 +304,7 @@ describe("钓场商店购买", function()
         ctx.cfg.Shop = setmetatable({ Stands = { { AnchorName = 'Z7_Shop', Level = 7 } } },
             { __index = ctx.savedShop })
         ctx.me.Character.Position.x = ctx.host.anchors.Z7_Shop.Position.x
-        ctx.data:AddCoin(1000, nil, 'test')
+        ctx.data:add_coin(1000, nil, 'test')
         assert.is_false(buyNumber(50)) -- 近战 2 级，未买过 1 级
         assert.same('level', lastReason())
         assert.same(1000, ctx.data.data.FishCoin)
@@ -313,10 +313,10 @@ describe("钓场商店购买", function()
 
     -- 武器不占格：满格也能买（#130 修正 CanGrant）
     it("test_weapon_buy_when_slots_full", function()
-        ctx.data:AddCoin(1000, nil, 'test')
-        while ctx.data:AddItem('carp', 1) do end
+        ctx.data:add_coin(1000, nil, 'test')
+        while ctx.data:add_item('carp', 1) do end
         assert.is_true(buy('item134'))
-        assert.same(1, ctx.data:WeaponCount('item134'))
+        assert.same(1, ctx.data:weapon_count('item134'))
         assert.same(976, ctx.data.data.FishCoin)
         local last = ctx.replies[#ctx.replies]
         assert.same('指虎', last.name)
@@ -324,7 +324,7 @@ describe("钓场商店购买", function()
     end)
 
     it("test_whitelist_level_and_client_price_are_ignored", function()
-        ctx.data:AddCoin(5, nil, 'test')
+        ctx.data:add_coin(5, nil, 'test')
         for _, itemId in ipairs({ 'carp', 'gold', 42 }) do
             assert.is_false(buy(itemId))
             assert.same('item', lastReason())
@@ -336,7 +336,7 @@ describe("钓场商店购买", function()
         ctx.cfg.Shop = setmetatable({ Stands = { { AnchorName = 'Z1_Shop', Level = 1 } }, Goods = {
             { ItemId = 'worm', Price = 1, Page = '钓具', MinShopLevel = 2, PurchaseLimit = 0 },
         } }, { __index = ctx.savedShop })
-        ctx.data:AddCoin(1, nil, 'test')
+        ctx.data:add_coin(1, nil, 'test')
         assert.is_false(buy('worm'))
         assert.same('item', lastReason())
         assert.same(1, ctx.data.data.FishCoin)

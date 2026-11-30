@@ -47,7 +47,7 @@ local function receiver(fish)
     return carrier and carrier.receiver or nil
 end
 
-function Mgr:state(fish)
+function Mgr.state(_, fish)
     local unit = receiver(fish)
     if not unit then
         logFailure('ReadOfficialState', fish, nil, nil, 'official AI receiver unavailable')
@@ -96,7 +96,7 @@ local function register_focus(funcs, runtime, unit, config, target, ranked)
     end
 end
 
-function Mgr:set_focus(fish, player, ranked)
+function Mgr.set_focus(_, fish, player, ranked)
     local unit = receiver(fish)
     if not unit then
         logFailure('SetFocus', fish, nil, player, 'official AI receiver unavailable')
@@ -125,6 +125,6 @@ function Mgr:select(fish, candidates)
     return ranked
 end
 
-function Mgr:start() end
+function Mgr.start(_) end
 
 return Mgr

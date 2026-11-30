@@ -101,7 +101,7 @@ end)
 -- 武器购买被背包满格误拒（武器独立库存不占格）；损坏的 growth 存档被静默接受。
 local function new_data(userId)
     local data = PlayerData.new({ UserId = userId, SetAttribute = function() end })
-    data:Init()
+    data:init()
     return data
 end
 
@@ -119,32 +119,32 @@ describe("商店成长与限购", function()
         local melee1, melee2 = upgradeRow(51).Upgrade, upgradeRow(50).Upgrade -- 近战 1/2 级
         assert.same('melee', melee1.kind)
         -- 越级：0 级直接买 2 级拒绝
-        local ok, reason = data:CanShopUpgrade(melee2)
+        local ok, reason = data:can_shop_upgrade(melee2)
         assert.is_false(ok)
         assert.same('level', reason)
         -- 逐级：1 级生效
-        assert.is_true(data:CanShopUpgrade(melee1))
-        assert.is_true(data:ApplyShopUpgrade(melee1))
+        assert.is_true(data:can_shop_upgrade(melee1))
+        assert.is_true(data:apply_shop_upgrade(melee1))
         assert.same(1, data:shop_upgrade_level('melee'))
         assert.near(1.1, data:weapon_damage_scale('melee'), 1e-9)
         -- 重复：再买 1 级拒绝
-        local okRepeat, reasonRepeat = data:CanShopUpgrade(melee1)
+        local okRepeat, reasonRepeat = data:can_shop_upgrade(melee1)
         assert.is_false(okRepeat)
         assert.same('level', reasonRepeat)
         -- 2 级生效后伤害 1.2
-        assert.is_true(data:ApplyShopUpgrade(melee2))
+        assert.is_true(data:apply_shop_upgrade(melee2))
         assert.near(1.2, data:weapon_damage_scale('melee'), 1e-9)
     end)
 
     it("test_backpack_upgrade_drives_storage_level", function()
         local data = new_data(104)
-        assert.is_true(data:ApplyShopUpgrade(upgradeRow(33).Upgrade)) -- 背包升级 1
+        assert.is_true(data:apply_shop_upgrade(upgradeRow(33).Upgrade)) -- 背包升级 1
         assert.same(1, data:shop_upgrade_level('backpack'))
         assert.same(1, data.data.upgrade_level)
-        assert.same(3, data:ItemBarCapacity())
-        assert.same(10, data:BackpackCapacity())
+        assert.same(3, data:item_bar_capacity())
+        assert.same(10, data:backpack_capacity())
         -- 跳级买背包 3 拒绝
-        local ok, reason = data:CanShopUpgrade(upgradeRow(31).Upgrade)
+        local ok, reason = data:can_shop_upgrade(upgradeRow(31).Upgrade)
         assert.is_false(ok)
         assert.same('level', reason)
     end)
@@ -152,73 +152,73 @@ describe("商店成长与限购", function()
     it("test_max_level_reports_max", function()
         local data = new_data(103)
         for level = 1, 3 do
-            assert.is_true(data:ApplyShopUpgrade(upgradeRow(({ 41, 40, 39 })[level]).Upgrade)) -- 弹容 1/2/3
+            assert.is_true(data:apply_shop_upgrade(upgradeRow(({ 41, 40, 39 })[level]).Upgrade)) -- 弹容 1/2/3
         end
         assert.same(3, data:shop_upgrade_level('magazine'))
         assert.same(13, data:magazine_size(5))
-        local ok, reason = data:CanShopUpgrade({ kind = 'magazine', level = 3, increment = 0.5 })
+        local ok, reason = data:can_shop_upgrade({ kind = 'magazine', level = 3, increment = 0.5 })
         assert.is_false(ok)
         assert.same('max', reason)
     end)
 
     it("test_migrate_rejects_corrupt_growth", function()
         local data = new_data(109)
-        data:NotePurchase(13)
-        assert.is_true(data:ApplyShopUpgrade(upgradeRow(51).Upgrade))
-        local snapshot = data:Serialize()
+        data:note_purchase(13)
+        assert.is_true(data:apply_shop_upgrade(upgradeRow(51).Upgrade))
+        local snapshot = data:serialize()
         -- 升级等级超上限
-        local corrupt1 = data:Migrate(snapshot)
+        local corrupt1 = data:migrate(snapshot)
         assert.is_not_nil(corrupt1)
         corrupt1.extra.growth.upgrades.melee = 99
         local restored = new_data(109)
-        assert.is_false(restored:ApplySave(corrupt1))
+        assert.is_false(restored:apply_save(corrupt1))
         -- 购买次数非整数
-        local corrupt2 = data:Migrate(snapshot)
+        local corrupt2 = data:migrate(snapshot)
         corrupt2.extra.growth.purchases['13'] = 1.5
-        assert.is_false(restored:ApplySave(corrupt2))
+        assert.is_false(restored:apply_save(corrupt2))
         -- upgrades/purchases 子表缺失
-        local corrupt3 = data:Migrate(snapshot)
+        local corrupt3 = data:migrate(snapshot)
         corrupt3.extra.growth.upgrades = nil
-        assert.is_false(restored:ApplySave(corrupt3))
+        assert.is_false(restored:apply_save(corrupt3))
         -- 完好快照仍能恢复
-        assert.is_true(restored:ApplySave(data:Migrate(snapshot)))
+        assert.is_true(restored:apply_save(data:migrate(snapshot)))
         assert.same(1, restored:shop_upgrade_level('melee'))
-        assert.same(1, restored:PurchaseCount(13))
+        assert.same(1, restored:purchase_count(13))
     end)
 
     it("test_purchase_count_persists_across_save", function()
         local data = new_data(106)
-        assert.same(0, data:PurchaseCount(13))
-        data:NotePurchase(13)
-        data:NotePurchase(13)
-        data:NotePurchase(51)
-        assert.same(2, data:PurchaseCount(13))
+        assert.same(0, data:purchase_count(13))
+        data:note_purchase(13)
+        data:note_purchase(13)
+        data:note_purchase(51)
+        assert.same(2, data:purchase_count(13))
         local restored = new_data(106)
-        assert.is_true(restored:ApplySave(data:Serialize()))
-        assert.same(2, restored:PurchaseCount(13))
-        assert.same(1, restored:PurchaseCount(51))
-        assert.same(0, restored:PurchaseCount(14))
+        assert.is_true(restored:apply_save(data:serialize()))
+        assert.same(2, restored:purchase_count(13))
+        assert.same(1, restored:purchase_count(51))
+        assert.same(0, restored:purchase_count(14))
     end)
 
     it("test_unknown_or_bad_upgrade_rejected", function()
         local data = new_data(105)
-        local ok, reason = data:CanShopUpgrade({ kind = 'gold', level = 1 })
+        local ok, reason = data:can_shop_upgrade({ kind = 'gold', level = 1 })
         assert.is_false(ok)
         assert.same('bad', reason)
-        assert.is_false(data:CanShopUpgrade(nil))
+        assert.is_false(data:can_shop_upgrade(nil))
     end)
 
     it("test_upgrade_levels_persist_across_save", function()
         local data = new_data(107)
-        assert.is_true(data:ApplyShopUpgrade(upgradeRow(51).Upgrade)) -- 近战 1
-        assert.is_true(data:ApplyShopUpgrade(upgradeRow(50).Upgrade)) -- 近战 2
-        assert.is_true(data:ApplyShopUpgrade(upgradeRow(33).Upgrade)) -- 背包 1
+        assert.is_true(data:apply_shop_upgrade(upgradeRow(51).Upgrade)) -- 近战 1
+        assert.is_true(data:apply_shop_upgrade(upgradeRow(50).Upgrade)) -- 近战 2
+        assert.is_true(data:apply_shop_upgrade(upgradeRow(33).Upgrade)) -- 背包 1
         local restored = new_data(107)
-        assert.is_true(restored:ApplySave(data:Serialize()))
+        assert.is_true(restored:apply_save(data:serialize()))
         assert.same(2, restored:shop_upgrade_level('melee'))
         assert.same(1, restored:shop_upgrade_level('backpack'))
         assert.near(1.2, restored:weapon_damage_scale('melee'), 1e-9)
-        assert.same(3, restored:ItemBarCapacity())
+        assert.same(3, restored:item_bar_capacity())
     end)
     it("test_upgrade_levels_start_at_zero", function()
         local data = new_data(101)
@@ -232,12 +232,12 @@ describe("商店成长与限购", function()
     -- 武器进独立库存（#124），购买不受道具栏/背包满格影响
     it("test_weapon_purchase_not_blocked_by_full_slots", function()
         local data = new_data(108)
-        while data:AddItem('carp') do end -- 填满道具栏与背包
-        assert.is_true(data:CanGrant('item134', 1), '武器不占格，满格不应拒绝')
-        assert.is_true(data:GrantItem('item134', 1))
-        assert.same(1, data:WeaponCount('item134'))
+        while data:add_item('carp') do end -- 填满道具栏与背包
+        assert.is_true(data:can_grant('item134', 1), '武器不占格，满格不应拒绝')
+        assert.is_true(data:grant_item('item134', 1))
+        assert.same(1, data:weapon_count('item134'))
         -- 普通物品仍受满格限制
-        local ok, reason = data:CanGrant('starterRod', 1)
+        local ok, reason = data:can_grant('starterRod', 1)
         assert.is_false(ok)
         assert.same('full', reason)
     end)

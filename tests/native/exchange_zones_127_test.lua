@@ -30,7 +30,7 @@ describe("TestExchangeZones", function()
   -- seq 不重置：同会话序号严格递增是客户端契约，重放/旧序号一律拒绝
   local function resetInventory()
     local fresh = PlayerData.new(t.player)
-    fresh:Init()
+    fresh:init()
     local save_meta = t.data.save_meta
     t.data.data, t.data.extra = fresh.data, fresh.extra
     t.data.save_meta = save_meta
@@ -54,9 +54,9 @@ describe("TestExchangeZones", function()
   end
 
   local function give(itemId, mult)
-    assert.is_true(t.data:AddItem(itemId, mult))
+    assert.is_true(t.data:add_item(itemId, mult))
     local bar = t.data.data.containers[t.cfg.Items.ContainerId.ItemBar]
-    for index = 1, t.data:ItemBarCapacity() do
+    for index = 1, t.data:item_bar_capacity() do
       if bar[index] and bar[index].itemId == itemId and bar[index].mult == mult then return index end
     end
   end
@@ -100,7 +100,7 @@ describe("TestExchangeZones", function()
   it("test_cooked_token_is_sold_only", function()
     local slot = give('garHead')
     t.data.data.containers.itemBar[slot].saved = { [t.cfg.Items.CookedFlag] = true }
-    assert.is_true(t.data:SelectSlot(slot))
+    assert.is_true(t.data:select_slot(slot))
     assert.is_true(feed())
     assert.are.equal(0, countItem('garHead'))
     assert.are.equal(0, countItem('shrimpTicket'), '烤过的首领信物不能再换船票')
@@ -114,7 +114,7 @@ describe("TestExchangeZones", function()
       resetInventory()
       standAt(index)
       local eliteSlot = give(chain.EliteToken)
-      assert.is_true(t.data:SelectSlot(eliteSlot))
+      assert.is_true(t.data:select_slot(eliteSlot))
       assert.is_true(feed(), '第' .. index .. '区精英信物应兑换')
       assert.are.equal(0, countItem(chain.EliteToken))
       assert.are.equal(1, countItem(chain.BossBait))
@@ -125,7 +125,7 @@ describe("TestExchangeZones", function()
       assert.same(1, t.host.sync_counts[1], '兑换成功后要推一次库存')
 
       local bossSlot = give(chain.BossToken)
-      assert.is_true(t.data:SelectSlot(bossSlot))
+      assert.is_true(t.data:select_slot(bossSlot))
       assert.is_true(feed(), '第' .. index .. '区首领信物应兑换')
       assert.are.equal(0, countItem(chain.BossToken))
       if chain.Result == 'achievement.final' then
@@ -144,10 +144,10 @@ describe("TestExchangeZones", function()
   it("test_final_achievement_refuses_another_head_without_consuming_it", function()
     standAt(7)
     local first = give('item112')
-    t.data:SelectSlot(first)
+    t.data:select_slot(first)
     assert.is_true(feed())
     local second = give('item112')
-    t.data:SelectSlot(second)
+    t.data:select_slot(second)
     assert.is_false(feed())
     assert.are.equal(1, countItem('item112'))
     assert.is_true(t.data.extra.achievements.final)
@@ -182,9 +182,9 @@ describe("TestExchangeZones", function()
   -- 满格：先交付选中格再校验容量，产物落进释放出来的那一格
   it("test_full_storage_exchanges_using_the_released_slot", function()
     local slot = give('garHead')
-    assert.is_true(t.data:SelectSlot(slot))
-    while t.data:AddItem('tilapia') do end
-    assert.is_false(t.data:AddItem('tilapia'), '前置：道具栏与背包都满了')
+    assert.is_true(t.data:select_slot(slot))
+    while t.data:add_item('tilapia') do end
+    assert.is_false(t.data:add_item('tilapia'), '前置：道具栏与背包都满了')
     assert.is_true(feed())
     local bar = t.data.data.containers.itemBar
     assert.are.equal('shrimpTicket', bar[slot] and bar[slot].itemId)
@@ -196,8 +196,8 @@ describe("TestExchangeZones", function()
   -- 信物扣掉后它自己的格就是第一个空格，产物落在那里（与 AddItem「优先填道具栏」一致）
   it("test_product_lands_in_first_free_slot", function()
     local slot = give('eelHead')
-    assert.is_true(t.data:AddItem('tilapia')) -- 道具栏第二格占满
-    assert.is_true(t.data:SelectSlot(slot))
+    assert.is_true(t.data:add_item('tilapia')) -- 道具栏第二格占满
+    assert.is_true(t.data:select_slot(slot))
     assert.is_true(feed())
     local bar = t.data.data.containers[t.cfg.Items.ContainerId.ItemBar]
     assert.is_not_nil(bar[slot])
@@ -210,8 +210,8 @@ describe("TestExchangeZones", function()
   it("test_selected_token_wins_over_selected_bait", function()
     t.data.data.Bait.worm = 5
     local slot = give('eelHead')
-    assert.is_true(t.data:SelectSlot(slot))
-    assert.is_true(t.data:SelectBait('worm'))
+    assert.is_true(t.data:select_slot(slot))
+    assert.is_true(t.data:select_bait('worm'))
     assert.is_true(feed())
     assert.are.equal(1, countItem('duck'))
     assert.are.equal(5, t.data.data.Bait.worm)
@@ -222,7 +222,7 @@ describe("TestExchangeZones", function()
   it("test_unselected_token_does_not_block_normal_coin_feed", function()
     give('eelHead')
     local fishSlot = give('carp')
-    assert.is_true(t.data:SelectSlot(fishSlot))
+    assert.is_true(t.data:select_slot(fishSlot))
     assert.is_true(feed())
     assert.are.equal(t.cfg.Fish.carp.BasePrice, t.data.data.FishCoin)
     assert.are.equal(1, countItem('eelHead'))
@@ -233,7 +233,7 @@ describe("TestExchangeZones", function()
   it("test_other_zone_token_is_recycled_not_exchanged", function()
     standAt(2)
     local slot = give('eelHead')
-    assert.is_true(t.data:SelectSlot(slot))
+    assert.is_true(t.data:select_slot(slot))
     assert.is_true(feed())
     assert.are.equal(0, countItem('eelHead'))
     assert.are.equal(0, countItem('duck'), '别区信物不能换首领饵')
@@ -244,7 +244,7 @@ describe("TestExchangeZones", function()
   -- 超出范围（含站在别的区）不结算，也不误伤库存
   it("test_out_of_range_never_settles", function()
     local slot = give('garHead')
-    assert.is_true(t.data:SelectSlot(slot))
+    assert.is_true(t.data:select_slot(slot))
     t.player.Character.Position = vec(9999, 0, 9999)
     assert.is_false(feed())
     assert.are.equal(1, countItem('garHead'))
@@ -255,24 +255,24 @@ describe("TestExchangeZones", function()
   -- 普通物品回收：鱼竿、船票、鱼获都按基础价 × 实例倍率，烤过的按烤熟价
   it("test_plain_items_are_recycled_at_base_price_times_mult", function()
     local rodSlot = give('normalRod')          -- 基础价 25、无倍率
-    assert.is_true(t.data:SelectSlot(rodSlot))
+    assert.is_true(t.data:select_slot(rodSlot))
     assert.is_true(feed())
     assert.are.equal(25, t.data.data.FishCoin)
     assert.are.equal(0, countItem('normalRod'))
 
     local fishSlot = give('bass', 1.99)        -- 6 × 1.99 = 11
-    assert.is_true(t.data:SelectSlot(fishSlot))
+    assert.is_true(t.data:select_slot(fishSlot))
     assert.is_true(feed())
     assert.are.equal(36, t.data.data.FishCoin)
 
     local cookedSlot = give('bass', 1.99)
     t.data.data.containers.itemBar[cookedSlot].saved = { [t.cfg.Items.CookedFlag] = true }
-    assert.is_true(t.data:SelectSlot(cookedSlot))
+    assert.is_true(t.data:select_slot(cookedSlot))
     assert.is_true(feed())                      -- floor(6 × 1.99 × 1.5) = 17
     assert.are.equal(53, t.data.data.FishCoin)
 
     local ticketSlot = give('item147')         -- 蟹湖船票，基础价 1
-    assert.is_true(t.data:SelectSlot(ticketSlot))
+    assert.is_true(t.data:select_slot(ticketSlot))
     assert.is_true(feed())
     assert.are.equal(54, t.data.data.FishCoin)
     assert.are.equal('item', last_reply().category)

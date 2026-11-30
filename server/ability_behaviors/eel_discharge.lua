@@ -11,7 +11,9 @@ function M.discharge(owner, radius, damage, hit)
     hit = hit or Vitals:new_hit(FishCarrier:resolve_carrier(owner) or owner, 'fishAttack')
     local position = owner.Position
     local hits = 0
-    for _, player in ipairs(game:GetService('Players'):GetPlayers()) do
+    local players = game:GetService('Players') ---@cast players Players?
+    local player_list = players and players:GetPlayers() or {}
+    for _, player in ipairs(player_list) do
         local character = player.Character
         local controller = character and character.Controller
         if controller and controller.Health > 0 then

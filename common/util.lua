@@ -1,10 +1,13 @@
 local Util = {}
 local Task = game:GetService("Task")
+---@cast Task Task?
 local RunService = game:GetService("RunService")
+---@cast RunService RunService?
 local World = game:GetService("World")
+---@cast World World
 local REUtil = require("common.re_util")
 
-function Util:wait_for_child(rootObj, childName, waitTime)
+function Util.wait_for_child(_, rootObj, childName, waitTime)
 	if not rootObj then
 		return 
 	end
@@ -15,7 +18,7 @@ function Util:wait_for_child(rootObj, childName, waitTime)
 		if childObj then 
 			return childObj
 		 end
-		Task:Wait(0.033) 
+		if Task then Task:Wait(0.033) end
 		costTime = costTime + 0.033
 	end
 
@@ -23,8 +26,8 @@ function Util:wait_for_child(rootObj, childName, waitTime)
 	return
 end	
 
-function Util:msg_notice(player, msg, duration, textColor)
-	if RunService:IsServer() then
+function Util.msg_notice(_, player, msg, duration, textColor)
+	if RunService and RunService:IsServer() then
 		REUtil:get_re("MsgNoticeRE"):FireClient(player, msg, duration, textColor)
 		return
 	end
@@ -37,8 +40,8 @@ function Util:msg_notice(player, msg, duration, textColor)
 	_G.local_msg_notice(msg, duration, textColor)
 end
 
-function Util:global_msg_notice(msg, duration, textColor)
-	if RunService:IsClient() then
+function Util.global_msg_notice(_, msg, duration, textColor)
+	if RunService and RunService:IsClient() then
 		print("GlobalMsgNotice 只在服务端调用")
 		return
 	end
@@ -46,15 +49,16 @@ function Util:global_msg_notice(msg, duration, textColor)
 	REUtil:get_re("MsgNoticeRE"):FireAllClients(msg, duration, textColor)
 end
 
-if RunService:IsClient() then
+if RunService and RunService:IsClient() then
 	local Players = game:GetService("Players")
-	local LocalPlayer = Players.LocalPlayer
+	---@cast Players Players?
+	local LocalPlayer = Players and Players.LocalPlayer or nil
 	REUtil:get_re("MsgNoticeRE").OnClientEvent:Connect(function(msg, duration, textColor) 
 		Util:msg_notice(LocalPlayer, msg, duration, textColor)
 	end)
 end
 
-function Util:split_string(inputstr, sep) 
+function Util.split_string(_, inputstr, sep) 
 	if sep == nil then
         sep = "%s"
     end
@@ -68,7 +72,7 @@ function Util:split_string(inputstr, sep)
 	return t
 end
 
-function Util:random_direction(detailRange, ignoreY)
+function Util.random_direction(_, detailRange, ignoreY)
 	if not detailRange then
 		detailRange = 10
 	end
@@ -78,7 +82,7 @@ function Util:random_direction(detailRange, ignoreY)
 	local x = math.random(-detailRange, detailRange)
 	local y = ignoreY and 0 or math.random(-detailRange, detailRange)
 	local z = math.random(-detailRange, detailRange)
-	return Vector3(x, y, z).Unit
+	return Vector3.New(x, y, z).Unit
 end
 
 local NumWithStrMap = {
@@ -96,7 +100,7 @@ local NumWithStrMap = {
 	},
 }
 
-function Util:design_number(value, keepNum)
+function Util.design_number(_, value, keepNum)
 	if value < 0 then return tostring(value) end
 
 	local curNumInfo = nil

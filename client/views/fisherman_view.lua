@@ -79,7 +79,7 @@ function FishermanView.modal_spec()
       close_name = "BtnFishermanClose", width = DIALOG_W, height = DIALOG_H,
       on_close = function() Modal.close_modal(ctx, "fisherman") end,
     })
-    local lines = Dialogue.Lines(payload.zoneId) or { GameCfg.Interact.Fisherman.DialogText }
+    local lines = Dialogue.lines(payload.zoneId) or { GameCfg.Interact.Fisherman.DialogText }
     local count = math.max(1, #lines)
     local area_top, area_h, gap = 84, DIALOG_H - 84 - PAD, count > 1 and 4 or 0
     local line_h = math.max(20, math.floor((area_h - gap * (count - 1)) / count / 4) * 4)

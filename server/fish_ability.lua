@@ -1,5 +1,5 @@
 
-local World = game:GetService("World")
+local World = game:GetService("World") ---@cast World World?
 
 local GameCfg = require("common.game_cfg")
 local AbilityAPI = require("server.ability_api")
@@ -18,7 +18,7 @@ local EQUIP_RETRY_INTERVAL = 0.1
 local EQUIP_RETRY_COUNT = 50
 
 local function create_manager(character, preset_key)
-	local assets = World:CreateAsset(preset_key)
+	local assets = World and World:CreateAsset(preset_key)
 	local manager = assets and assets[1]
 	if not manager then
 		print("[FishAbility] 技能管理器预设创建失败: " .. tostring(preset_key))
@@ -49,7 +49,7 @@ local function apply_anchor_attributes(anchor, attrs, preset_key)
 end
 
 local function create_anchor(ability_script, entry)
-	local assets = World:CreateAsset(entry.Anchor)
+	local assets = World and World:CreateAsset(entry.Anchor)
 	local anchor = assets and assets[1]
 	if not anchor then
 		print("[FishAbility] 锚点预设创建失败: " .. tostring(entry.Anchor))

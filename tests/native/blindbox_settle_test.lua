@@ -40,7 +40,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
   end)
 
   it("test_delivery_confirmation_rejected_then_reconnect_does_not_duplicate", function()
-    while world.data:AddItem("carp") do
+    while world.data:add_item("carp") do
     end
     world:persist_ready()
     local execute = world.save.execute
@@ -65,7 +65,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
   end)
 
   it("test_failed_ground_delivery_survives_reconnect", function()
-    while world.data:AddItem("carp") do
+    while world.data:add_item("carp") do
     end
     world:persist_ready()
     world.failDeliveries = true
@@ -91,7 +91,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
 
   it("test_full_inventory_lands_on_ground", function()
     -- 满格按区落地：道具栏+背包全满时抽中物落地（Loot:SpawnItem），回包带 landed 标记
-    while world.data:AddItem("carp") do
+    while world.data:add_item("carp") do
     end
     world:persist_ready()
     world.rolls = { 1000 }
@@ -152,11 +152,11 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world:blindbox_action({ action = "Query", count = 1, seq = 1, requestId = key })
     assert.is_true(world:last_result("BlindboxResult").ok)
     assert.same(1, world:last_result("BlindboxResult").seq)
-    assert.same(1, world.data:ItemCount("item7"))
+    assert.same(1, world.data:item_count("item7"))
   end)
 
   it("test_no_character_preserves_delivery_and_unlocks_without_record", function()
-    while world.data:AddItem("carp") do
+    while world.data:add_item("carp") do
     end
     world.data.extra.collection.unlocked.item7 = true
     world.data.extra.collection.weights.item7 = 12.34
@@ -215,7 +215,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world:blindbox_state()
     world:pump()
     world:drain()
-    assert.same(1, world.data:ItemCount("item7"))
+    assert.same(1, world.data:item_count("item7"))
   end)
 
   it("test_payment_wait_does_not_reserve_sequence", function()
@@ -235,7 +235,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world:drain()
     world:pump()
     world:drain()
-    assert.same(1, world.data:ItemCount("item7"))
+    assert.same(1, world.data:item_count("item7"))
     assert.is_true(world:last_result("BlindboxResult").ok)
   end)
 
@@ -270,7 +270,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     local result = world:last_result("BlindboxResult")
     assert.is_false(result.ok)
     assert.same("unavailable", result.reason)
-    assert.same(0, world.data:ItemCount("item7"))
+    assert.same(0, world.data:item_count("item7"))
     assert.same(0, world.data.extra.lottery.pity)
     assert.is_false(world.platform:has_flow(world.player))
   end)
@@ -286,12 +286,12 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world:drain()
     assert.is_false(world.platform:handle_test_action(world.player,
       { action = "ResolveFlow", outcome = "success" }))
-    assert.same(0, world.data:ItemCount("item7"))
+    assert.same(0, world.data:item_count("item7"))
     assert.is_true(world.platform:has_flow(world.player))
     assert.is_true(world.platform:handle_action(world.player,
       { action = "PlaceholderOutcome", outcome = "success" }))
     world:drain()
-    assert.same(1, world.data:ItemCount("item7"))
+    assert.same(1, world.data:item_count("item7"))
     assert.is_false(world.platform:has_flow(world.player))
   end)
 
@@ -312,7 +312,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world.failWrites = true
     world.platform:handle_test_action(world.player, { action = "ResolveFlow", outcome = "success" })
     world:drain()
-    assert.same(0, world.data:ItemCount("item7"))
+    assert.same(0, world.data:item_count("item7"))
     local key = next(world.data.extra.lottery.intents)
     assert.same("awaiting", world.data.extra.lottery.intents[key].state)
     world.failWrites = false
@@ -320,16 +320,16 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world:drain()
     world:pump()
     world:drain()
-    assert.same(1, world.data:ItemCount("item7"))
+    assert.same(1, world.data:item_count("item7"))
     world:reconnect()
-    assert.same(1, world.data:ItemCount("item7"))
+    assert.same(1, world.data:item_count("item7"))
   end)
 
   it("test_real_write_failure_prevents_payment_open", function()
     world.failWrites = true
     world:blindbox_draw(1, 1)
     assert.is_false(world.platform:has_flow(world.player))
-    assert.same(0, world.data:ItemCount("item7"))
+    assert.same(0, world.data:item_count("item7"))
     world.failWrites = false
   end)
 
@@ -347,7 +347,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     assert.is_true(world.platform:handle_test_action(world.player,
       { action = "ResolveFlow", outcome = "success" }))
     world:drain()
-    assert.same(1, world.data:ItemCount("item7")) -- 只有第一抽发货
+    assert.same(1, world.data:item_count("item7")) -- 只有第一抽发货
     assert.same(1, world.data.extra.lottery.pity)
   end)
 
@@ -386,7 +386,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
   end)
 
   it("test_unknown_previous_world_delivery_requires_reconciliation", function()
-    while world.data:AddItem("carp") do
+    while world.data:add_item("carp") do
     end
     world:persist_ready()
     world.failDeliveries = true

@@ -1,9 +1,9 @@
 -- 视图颜色入口收拢守卫（#415）：
--- 6 个视图各自重造的本地 make_color 收拢到 client/views/view_util.lua 的 ViewUtil.color，
--- hud_widgets.lua 的 3 处内联 Color.New(...) 也改走同一函数。失败方式先列：
---   1. 某个视图重新长出 `local function make_color` 或重新导出/引用 `.make_color` → 复制品回潮，
+-- client/views/ 全目录视图禁止私建本地 make_color 或直接调用 Color.New(...)。
+-- 失败方式先列：
+--   1. 任一视图出现 `local function make_color` 或导出/引用 `.make_color` → 复制品回潮，
 --      各文件「alpha 缺省 / Color 缺失」的处理再次分叉；
---   2. hud_widgets.lua 重新出现内联 `Color.New(` → 按钮三色绕开共享件；
+--   2. 任一视图出现内联 `Color.New(` → 绕开共享件；
 --   3. 收拢后的视图不再引用 `ViewUtil.color` → 名义收拢、实际各写各的；
 --   4. 视图颜色来源出现 3 元素表（缺 alpha）→ ViewUtil.color 补 255，旧本地实现传 nil，
 --      玩家看到的颜色会变；这是本票「行为差异不可接受」的边界；
@@ -12,12 +12,14 @@
 -- 第 4 条的证据是逐个调用点核对：本地 COLORS 常量、GameCfg.Vitals、道具 IconColor 恒为 4 元素；
 -- 第 5 条把票面接受的两处语义差（rgba[4] 为 nil 才补 255、Color 缺失回退原表）写成可执行断言。
 
+local lfs = require("lfs")
 local fs = require("tests.support.fs_fixture")
 local GameCfg = require("common.game_cfg")
 local PlaceholderAssets = require("common.cfg.placeholder_assets")
 local ViewUtil = require("client.views.view_util")
 
 local DIRECT_COLOR_VIEWS = {
+  "client/views/cast_source_view.lua",
   "client/views/main_hud_action_buttons_projection.lua",
   "client/views/main_hud_action_buttons_view.lua",
   "client/views/main_hud_backpack_panel.lua",
@@ -33,7 +35,7 @@ for _, path in ipairs(DIRECT_COLOR_VIEWS) do
 end
 
 -- economy_modal.lua 迁移到 Primitives + Tokens.COLOR 后不再直接构造 Color（删除原死别名 EconomyModal.color）；
--- 仍留在 VIEW_FILES 中由「禁止本地 make_color、内联 Color.New 与 3 元素颜色表」继续守卫。
+-- 仍留在 VIEW_FILES 中由「禁止 3 元素颜色表」继续守卫。
 local VIEW_FILES = {
   "client/views/economy_modal.lua",
   table.unpack(DIRECT_COLOR_VIEWS),
@@ -45,8 +47,22 @@ local COLOR_SOURCE_FILES = {
   "common/cfg/placeholder_assets.lua",
 }
 
-local HUD_WIDGETS = "client/views/hud_widgets.lua"
 local THREE_NUMBERS = "%{%s*%d+%s*,%s*%d+%s*,%s*%d+%s*}"
+
+local function all_view_files(dir, out)
+  out = out or {}
+  for _, name in ipairs(fs.list_dir(dir)) do
+    local full = dir .. "/" .. name
+    local mode = lfs.attributes(full, "mode")
+    if mode == "directory" then
+      all_view_files(full, out)
+    elseif mode == "file" and name:match("%.lua$") then
+      out[#out + 1] = full
+    end
+  end
+  table.sort(out)
+  return out
+end
 
 local function read(path)
   local body = fs.slurp(path)
@@ -75,9 +91,11 @@ local function three_element_tables(path)
 end
 
 describe("视图颜色入口收拢（#415）", function()
-  it("视图不再有本地 make_color 或内联 Color.New，直接取色视图都引用 ViewUtil.color", function()
+  it("client/views 全目录禁止本地 make_color 与内联 Color.New", function()
+    local files = all_view_files("client/views")
+    assert.is_true(#files > 20, "视图目录扫描口径失效")
     local offenders = {}
-    for _, path in ipairs(VIEW_FILES) do
+    for _, path in ipairs(files) do
       local body = read(path)
       if count(body, "local%s+function%s+make_color%s*%(") > 0 then
         offenders[#offenders + 1] = path .. " 仍有本地 make_color 定义"
@@ -85,19 +103,15 @@ describe("视图颜色入口收拢（#415）", function()
       if count(body, "%.[Mm]ake_color") > 0 then
         offenders[#offenders + 1] = path .. " 仍有 .make_color 导出或引用"
       end
-      if count(body, "Color%.New%s*%(") > 0 then
-        offenders[#offenders + 1] = path .. " 仍有内联 Color.New"
+      local color_new_hits = count(body, "Color%.New%s*%(")
+      if color_new_hits > 0 then
+        offenders[#offenders + 1] = string.format("%s 仍有内联 Color.New（%d 处）", path, color_new_hits)
       end
       if DIRECT_COLOR_SET[path] and not body:find("ViewUtil.color", 1, true) then
         offenders[#offenders + 1] = path .. " 未引用 ViewUtil.color"
       end
     end
     assert.same({}, offenders)
-  end)
-
-  it("hud_widgets 的按钮三色不再内联 Color.New", function()
-    local body = read(HUD_WIDGETS)
-    assert.equals(0, count(body, "Color%.New%s*%("), "hud_widgets.lua 仍有内联 Color.New")
   end)
 
   it("视图颜色来源恒为 4 元素（缺 alpha 会从 nil 变 255）", function()

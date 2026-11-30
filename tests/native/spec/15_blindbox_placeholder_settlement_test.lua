@@ -111,7 +111,7 @@ describe('条款 15-21 / 15-01 / 15-09 / 15-10 / 15-11 盲盒占位支付通道�
     it('确认前不发奖，确认后一次结算：发奖与推进保底同时落地', function()
         world.rolls = { MISS_ROLL }
         draw(1, 1)
-        assert.same(0, world.data:ItemCount(LAST_ITEM), '确认前不得发奖')
+        assert.same(0, world.data:item_count(LAST_ITEM), '确认前不得发奖')
         assert.same(0, world.data.extra.lottery.pity, '确认前不得推进保底计数')
         assert.is_true(settle('success'))
         local result = world:last_result('BlindboxResult')
@@ -119,7 +119,7 @@ describe('条款 15-21 / 15-01 / 15-09 / 15-10 / 15-11 盲盒占位支付通道�
         assert.same(1, #result.draws)
         assert.same(LAST_ITEM, result.draws[1].itemKey)
         assert.same(1, result.pityAfter)
-        assert.same(1, world.data:ItemCount(LAST_ITEM), '确认后必须真的发奖')
+        assert.same(1, world.data:item_count(LAST_ITEM), '确认后必须真的发奖')
         assert.same(1, world.data.extra.lottery.pity)
     end)
 
@@ -131,7 +131,7 @@ describe('条款 15-21 / 15-01 / 15-09 / 15-10 / 15-11 盲盒占位支付通道�
         result = world:last_result('BlindboxResult')
         assert.is_false(result.ok)
         assert.same('cancel', result.reason)
-        assert.same(0, world.data:ItemCount(LAST_ITEM), '取消不得发奖')
+        assert.same(0, world.data:item_count(LAST_ITEM), '取消不得发奖')
         assert.same(0, world.data.extra.lottery.pity, '取消不得推进保底')
         assert.is_false(world.platform:has_flow(world.player))
         -- 不残留半截状态：下一次抽取仍能开通道
@@ -149,7 +149,7 @@ describe('条款 15-21 / 15-01 / 15-09 / 15-10 / 15-11 盲盒占位支付通道�
         local result = world:last_result('BlindboxResult')
         assert.is_false(result.ok)
         assert.same('timeout', result.reason)
-        assert.same(0, world.data:ItemCount(LAST_ITEM), '超时不得发奖')
+        assert.same(0, world.data:item_count(LAST_ITEM), '超时不得发奖')
         assert.same(0, world.data.extra.lottery.pity, '超时不得推进保底')
         assert.is_false(world.platform:has_flow(world.player))
     end)
@@ -158,9 +158,9 @@ describe('条款 15-21 / 15-01 / 15-09 / 15-10 / 15-11 盲盒占位支付通道�
         world.rolls = { MISS_ROLL }
         draw(1, 1)
         assert.is_true(settle('success'))
-        assert.same(1, world.data:ItemCount(LAST_ITEM))
+        assert.same(1, world.data:item_count(LAST_ITEM))
         assert.is_false(settle('success'), '没有在飞通道时确认必须被拒')
-        assert.same(1, world.data:ItemCount(LAST_ITEM), '重复确认不得重复发奖')
+        assert.same(1, world.data:item_count(LAST_ITEM), '重复确认不得重复发奖')
         assert.same(0, #grants()) -- 盲盒到账走抽数，不发金币
     end)
 

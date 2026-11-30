@@ -64,6 +64,7 @@ local function in_scope(path)
   if path:find("/tests/", 1, true) then return false end
   return true
 end
+M.in_scope = in_scope
 
 -- 文本输出形如：--- common/foo.lua [1 error] / error: 消息 [code] /   --> common/foo.lua:12:3。
 -- 按「相对路径:诊断码」聚合计数（同行同码去重），并保留明细供失败定位。
@@ -104,14 +105,19 @@ function M.read_baseline(root)
   local counts, total = {}, 0
   for line in file:lines() do
     local entry = trim(line)
-    if entry ~= "" and entry:sub(1, 1) ~= "-" then
-      local bucket, n_str = entry:match("^(.+):(%d+)$")
+    if entry ~= "" and entry:sub(1, 2) ~= "--" then
+      local path, code, n_str = entry:match("^(.+%.lua):([%w_-]+):(%d+)$")
       local n = tonumber(n_str)
-      if not bucket or not n then
+      if not path or not code or not n or n <= 0 then
         file:close()
-        return nil, "基线文件格式无效（期望 相对路径:诊断码:计数）: " .. entry
+        return nil, "基线文件格式无效（期望 相对路径:诊断码:正整数）: " .. entry
       end
-      counts[bucket] = (counts[bucket] or 0) + n
+      local bucket = path .. ":" .. code
+      if counts[bucket] then
+        file:close()
+        return nil, "基线文件存在重复桶: " .. bucket
+      end
+      counts[bucket] = n
       total = total + n
     end
   end

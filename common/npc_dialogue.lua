@@ -80,7 +80,7 @@ local function appendRuleLines(lines)
     lines[#lines + 1] = '满格取不出烤鱼时留在烧烤点，先腾出格位再取。'
 end
 
-function Dialogue.Lines(zoneId)
+function Dialogue.lines(zoneId)
     local zone = findByZone(GameCfg.Zones, zoneId, 'Id')
     local npc = findByZone(GameCfg.Interact.Fishermen, zoneId, 'ZoneId')
     local chain = findByZone(GameCfg.Content.Exchanges, zoneId, 'ZoneId')
@@ -94,7 +94,7 @@ function Dialogue.Lines(zoneId)
 end
 
 function Dialogue.describe(zoneId)
-    local lines = Dialogue.Lines(zoneId)
+    local lines = Dialogue.lines(zoneId)
     return lines and table.concat(lines, '\n') or nil
 end
 

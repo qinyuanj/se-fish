@@ -131,11 +131,11 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
       GetAttribute = function(self, k) return self.attrs[k] end,
     }
     local data = PlayerData.new(player)
-    data:Init()
-    assert.is_true(data:AddItem(GameCfg.Items.Id.StarterRod, 1))
-    assert.is_true(data:SelectSlot(1))
-    assert.is_true(data:AddBait(GameCfg.Items.Id.Worm, 3))
-    assert.is_true(data:SelectBait(GameCfg.Items.Id.Worm))
+    data:init()
+    assert.is_true(data:add_item(GameCfg.Items.Id.StarterRod, 1))
+    assert.is_true(data:select_slot(1))
+    assert.is_true(data:add_bait(GameCfg.Items.Id.Worm, 3))
+    assert.is_true(data:select_bait(GameCfg.Items.Id.Worm))
 
     local pd_host = require("server.host.player_data_host")
     pd_host.get_data_inst = function(_, target) if target == player then return data end end

@@ -71,7 +71,7 @@ function M.speed(state)
     return state.profile.Speed or state.cfg.Speed
 end
 
-function M.CruiseHeight(state)
+function M.cruise_height(state)
     return state.profile.CruiseHeight or state.cfg.CruiseHeight
 end
 
@@ -96,7 +96,7 @@ local function clampToBounds(state)
 end
 
 local function updateCruise(state, dt, now, events)
-    local cruiseY = state.bounds.ground_y + M.CruiseHeight(state)
+    local cruiseY = state.bounds.ground_y + M.cruise_height(state)
     local speed = M.speed(state)
     local target = state.Target
     local dx, dz
@@ -148,7 +148,7 @@ end
 
 local function updateClimb(state)
     local speed = M.speed(state)
-    local cruiseY = state.bounds.ground_y + M.CruiseHeight(state)
+    local cruiseY = state.bounds.ground_y + M.cruise_height(state)
     state.vel.x, state.vel.z = 0, 0
     state.vel.y = state.profile.ClimbSpeed or state.cfg.ClimbSpeed
     if state.pos.y >= cruiseY - 0.01 then

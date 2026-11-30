@@ -64,7 +64,7 @@ local function saleable(data, point)
 end
 
 local function item_count(data, item_id)
-  return data.data.Bait[item_id] or data:ItemCount(item_id)
+  return data.data.Bait[item_id] or data:item_count(item_id)
 end
 
 local function exchangeable(data, point)
@@ -106,7 +106,7 @@ local function grant_product(target, items, exchange, kept, product)
     target.extra.achievements[product.achievement] = true
     return true
   end
-  if target:CanGrant(product.itemId, 1) and target:GrantItem(product.itemId, 1) then return true end
+  if target:can_grant(product.itemId, 1) and target:grant_item(product.itemId, 1) then return true end
   items[exchange.slot] = kept
   return false, "full"
 end
@@ -248,7 +248,7 @@ local function feed_draft(draft, point, operation, opts)
   local earned, consume, item_id, category = saleable(draft, point)
   if not earned then return nil, "nothing" end
   local before_coin, before_item = draft.data.FishCoin, item_count(draft, item_id)
-  if not draft:AddCoin(earned, consume, "feed") then return nil, "nothing" end
+  if not draft:add_coin(earned, consume, "feed") then return nil, "nothing" end
   if opts.quest and opts.quest.record_fact then
     opts.quest:record_fact(draft, "Feed", {
       itemId = item_id, category = category, eventId = operation.id,

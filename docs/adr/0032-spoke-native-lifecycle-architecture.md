@@ -43,7 +43,7 @@
 
 ### 5. 分层与单向门禁
 - `common.spoke_clock` 归 L5，`server.host` 归 L4，`client.store` 归 L3，`server.gameplay` 与 `client.views` 归 L2，`server.server_runtime` 归 L1（[ADR-0012](0012-six-layer-architecture.md)）。
-- `tests/native/guards/spoke_ratchet_guard_test.lua` 守卫 `OwnedUnits` 调用、旧式裸 `:Connect(`、`MgrMap` 成员均为 0，禁止回归。
+- `tests/native/guards/spoke_ratchet_guard_test.lua` 守卫上游双包 SHA-256 零变更、服务端玩法树与运行时对能力宿主的零直接依赖，以及受管模块零无句柄裸 `:Connect(`；已清零的 `OwnedUnits`、`MgrMap` 与旧模块名由通用命名、引用与入口门禁接手。
 
 ## 拒绝的方案
 

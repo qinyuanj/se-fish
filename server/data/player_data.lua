@@ -50,7 +50,7 @@ local function insideBoundary(point, bounds)
         and point.z > bounds.MinZ and point.z < bounds.MaxZ
 end
 
-function PlayerData:ResolveSafePoint()
+function PlayerData:resolve_safe_point()
     local scene = GameCfg.zone_scene(GameCfg.resolve_zone_id(self.data.Zone))
     if not scene or not scene.Boundary or not finitePoint(scene.SafePoint) then return nil, false end
     local mark = self.extra.travel.safePoint
@@ -62,11 +62,11 @@ function PlayerData:ResolveSafePoint()
     return fallback, true
 end
 
-function PlayerData:NoteSafePoint()
+function PlayerData:note_safe_point()
     if not self.inited then return end
     local scene = GameCfg.zone_scene(GameCfg.resolve_zone_id(self.data.Zone))
     if not scene or not scene.Boundary then return end
-    self:ResolveSafePoint()
+    self:resolve_safe_point()
     local character = self.Player and self.Player.Character
     local position = character and character.Position
     if position and insideBoundary(position, scene.Boundary) then
@@ -146,7 +146,7 @@ function PlayerData.new(player, onItemBarChanged)
     return setmetatable({ Player = player, inited = false, on_item_bar_changed = onItemBarChanged }, PlayerData)
 end
 
-function PlayerData:Init(waitForLoad)
+function PlayerData:init(waitForLoad)
     if not self.Player or self.inited then return end
     if waitForLoad then self.load_state = 'pending' return end
     self.load_state = 'ready'
@@ -171,17 +171,17 @@ function PlayerData:Init(waitForLoad)
     self.save_meta = { epoch = 0, revision = 0, sequence = 0, floor = 0, operations = {} }
     self.inited = true
     self.revision = 0
-    self:Sync()
+    self:sync()
 end
 
-function PlayerData:CompleteLoad(snapshot)
+function PlayerData:complete_load(snapshot)
     if not self.Player then return false end
-    if snapshot ~= nil and not self:IsValidSave(snapshot) then
+    if snapshot ~= nil and not self:is_valid_save(snapshot) then
         self.load_state = 'failed'
         return false
     end
-    self:Init()
-    if snapshot then self:ApplySave(snapshot) end
+    self:init()
+    if snapshot then self:apply_save(snapshot) end
     self.load_state = 'ready'
     return true
 end
@@ -282,7 +282,7 @@ local function migrate_v2(saved)
     return true
 end
 
-function PlayerData:Migrate(snapshot)
+function PlayerData.migrate(_, snapshot)
     if type(snapshot) ~= 'table' or (snapshot.v ~= 1 and snapshot.v ~= 2) or not serializable(snapshot, {}, 0) then
         return nil, '未知版本或不可序列化数据'
     end
@@ -305,13 +305,13 @@ function PlayerData:Migrate(snapshot)
     return saved
 end
 
-function PlayerData:IsValidSave(snapshot)
-    return self:Migrate(snapshot) ~= nil
+function PlayerData:is_valid_save(snapshot)
+    return self:migrate(snapshot) ~= nil
 end
 
-function PlayerData:Serialize()
+function PlayerData:serialize()
     if not self.inited then return nil end
-    self:NoteSafePoint()
+    self:note_safe_point()
     local function pack(containerId)
         local out = {}
         for index, entry in pairs(self.data.containers[containerId]) do
@@ -344,9 +344,9 @@ function PlayerData:Serialize()
     }
 end
 
-function PlayerData:ApplySave(snapshot)
+function PlayerData:apply_save(snapshot)
     if not self.inited then return false end
-    local saved, reason = self:Migrate(snapshot)
+    local saved, reason = self:migrate(snapshot)
     if not saved then
         print('[PlayerData] 拒绝存档', self.Player and self.Player.UserId, reason)
         return false
@@ -371,17 +371,17 @@ function PlayerData:ApplySave(snapshot)
     self.data.selected_bait = self.extra.inventory.selection.bait
     self.data.selected_weapon = self.extra.inventory.selection.weapon
     self.data.weapons = DeepCopy.copy(self.extra.inventory.weapons)
-    self:SanitizeHeld()
+    self:sanitize_held()
     self.revision = (self.revision or 0) + 1
-    self:Sync()
+    self:sync()
     return true
 end
 
-function PlayerData:ItemBarCapacity()
+function PlayerData:item_bar_capacity()
     return GameCfg.Items.InitialItemBarSlots + self.data.upgrade_level
 end
 
-function PlayerData:BackpackCapacity()
+function PlayerData:backpack_capacity()
     return backpack_capacity(self.data.upgrade_level)
 end
 
@@ -391,8 +391,8 @@ local function apply_slot_edit(self, containers, key, edit, level, seen)
     end
     local ids, id = GameCfg.Items.ContainerId, edit.container
     local max, old_max
-    if id == ids.ItemBar then max, old_max = GameCfg.Items.InitialItemBarSlots + level, self:ItemBarCapacity()
-    elseif id == ids.Backpack then max, old_max = backpack_capacity(level), self:BackpackCapacity() end
+    if id == ids.ItemBar then max, old_max = GameCfg.Items.InitialItemBarSlots + level, self:item_bar_capacity()
+    elseif id == ids.Backpack then max, old_max = backpack_capacity(level), self:backpack_capacity() end
     local limit = max and (edit.clear == true and math.max(max, old_max) or max)
     if not max or not integer(edit.index, 1, limit) then return false, '格号无效' end
     local unique = id .. ':' .. edit.index
@@ -415,7 +415,7 @@ local function apply_slot_edit(self, containers, key, edit, level, seen)
     return true
 end
 
-function PlayerData:ApplyGMPatch(patch)
+function PlayerData:apply_gm_patch(patch)
     if not self.inited or type(patch) ~= 'table' then return false, '状态尚未就绪' end
     local coin = patch.coin == nil and self.data.FishCoin or patch.coin
     local level = patch.upgrade_level == nil and self.data.upgrade_level or patch.upgrade_level
@@ -439,7 +439,7 @@ function PlayerData:ApplyGMPatch(patch)
             if entry and (type(index) ~= 'number' or index > pair[2]) then return false, '缩容将挤掉已有物品' end
         end
     end
-    self:ChangeCoin(coin - self.data.FishCoin, function(data)
+    self:change_coin(coin - self.data.FishCoin, function(data)
         data.upgrade_level = level
         data.containers = containers
     end, 'gm-state')
@@ -458,7 +458,7 @@ local function copySlots(items, capacity)
     return slots
 end
 
-function PlayerData:GetItemBarSnapshot()
+function PlayerData:get_item_bar_snapshot()
     if not self.inited then return nil end
     local bait = {}
     for itemId, count in pairs(self.data.Bait) do
@@ -468,14 +468,14 @@ function PlayerData:GetItemBarSnapshot()
     for itemId in pairs(GameCfg.Casting.BossBait or {}) do bosses[#bosses + 1] = itemId end
     table.sort(bosses)
     for _, itemId in ipairs(bosses) do
-        local count = self:ItemBarItemCount(itemId)
+        local count = self:item_bar_item_count(itemId)
         if count >= 1 then bait[itemId] = count end
     end
     return {
-        slots = copySlots(self.data.containers[GameCfg.Items.ContainerId.ItemBar], self:ItemBarCapacity()),
-        slotCount = self:ItemBarCapacity(),
-        backpack = copySlots(self.data.containers[GameCfg.Items.ContainerId.Backpack], self:BackpackCapacity()),
-        backpackCount = self:BackpackCapacity(),
+        slots = copySlots(self.data.containers[GameCfg.Items.ContainerId.ItemBar], self:item_bar_capacity()),
+        slotCount = self:item_bar_capacity(),
+        backpack = copySlots(self.data.containers[GameCfg.Items.ContainerId.Backpack], self:backpack_capacity()),
+        backpackCount = self:backpack_capacity(),
         upgrade_level = self.data.upgrade_level,
         bait = bait,
         coin = self.data.FishCoin,
@@ -491,15 +491,15 @@ local function valid_slot(self, index, capacity)
     return self.inited and integer(index, 1, capacity)
 end
 
-function PlayerData:SelectSlot(index)
-    if not valid_slot(self, index, self:ItemBarCapacity()) then return false end
+function PlayerData:select_slot(index)
+    if not valid_slot(self, index, self:item_bar_capacity()) then return false end
     local entry = self.data.containers[GameCfg.Items.ContainerId.ItemBar][index]
     self.data.selected_slot = self.data.selected_slot ~= index and entry and entry.count > 0 and index or nil
     return true
 end
 
-function PlayerData:HoldSlot(index)
-    if not valid_slot(self, index, self:ItemBarCapacity()) then return false end
+function PlayerData:hold_slot(index)
+    if not valid_slot(self, index, self:item_bar_capacity()) then return false end
     local held = self.extra.inventory.selection.held
     if held.kind == 'slot' and held.slot == index then
         held.kind, held.id, held.slot = nil, nil, nil
@@ -511,7 +511,7 @@ function PlayerData:HoldSlot(index)
     return true
 end
 
-function PlayerData:SanitizeHeld()
+function PlayerData:sanitize_held()
     local held = self.extra.inventory.selection.held
     if held.kind == 'slot' then
         local entry = held.slot and self.data.containers[GameCfg.Items.ContainerId.ItemBar][held.slot]
@@ -519,7 +519,7 @@ function PlayerData:SanitizeHeld()
             held.kind, held.id, held.slot = nil, nil, nil
         end
     elseif held.kind == 'weapon' then
-        if self:WeaponCount(held.id) < 1 then
+        if self:weapon_count(held.id) < 1 then
             held.kind, held.id, held.slot = nil, nil, nil
         end
     elseif held.kind ~= nil then
@@ -541,19 +541,19 @@ function PlayerData:shop_upgrade_level(kind)
     return integer(level, 0) and level or 0
 end
 
-function PlayerData:PurchaseCount(number)
+function PlayerData:purchase_count(number)
     if not self.inited or not integer(number, 1) then return 0 end
     return self.extra.growth.purchases[tostring(number)] or 0
 end
 
-function PlayerData:NotePurchase(number)
+function PlayerData:note_purchase(number)
     if not self.inited or not integer(number, 1) then return false end
     local key = tostring(number)
     self.extra.growth.purchases[key] = (self.extra.growth.purchases[key] or 0) + 1
     return true
 end
 
-function PlayerData:CanShopUpgrade(upgrade)
+function PlayerData:can_shop_upgrade(upgrade)
     if type(upgrade) ~= 'table' or type(upgrade.kind) ~= 'string' then return false, 'bad' end
     local spec = GameCfg.Shop.UpgradeKinds[upgrade.kind]
     if not spec or not integer(upgrade.level, 1, spec.MaxLevel) then return false, 'bad' end
@@ -563,8 +563,8 @@ function PlayerData:CanShopUpgrade(upgrade)
     return true
 end
 
-function PlayerData:ApplyShopUpgrade(upgrade)
-    local ok = self:CanShopUpgrade(upgrade)
+function PlayerData:apply_shop_upgrade(upgrade)
+    local ok = self:can_shop_upgrade(upgrade)
     if not ok then return false end
     if upgrade.kind == 'backpack' then
         self.data.upgrade_level = upgrade.level
@@ -584,16 +584,16 @@ function PlayerData:magazine_size(base)
     return GameCfg.Shop.magazine_size(base, self:shop_upgrade_level('magazine'))
 end
 
-function PlayerData:GrantWeapon(itemId, count)
+function PlayerData:grant_weapon(itemId, count)
     if not self.inited or not isWeapon(itemId)
         or not integer(count, 1) then return false end
-    self:UpdateData(function(data)
+    self:update_data(function(data)
         data.weapons[itemId] = (data.weapons[itemId] or 0) + count
     end, true)
     return true
 end
 
-function PlayerData:WeaponCount(itemId)
+function PlayerData:weapon_count(itemId)
     return self.inited and self.data.weapons[itemId] or 0
 end
 
@@ -601,9 +601,9 @@ function PlayerData:potion_count(itemId)
     return self.inited and self.extra.growth.potions[itemId] or 0
 end
 
-function PlayerData:ConsumeWeapon(itemId, count)
-    if not self.inited or not integer(count, 1) or self:WeaponCount(itemId) < count then return false end
-    self:UpdateData(function(data)
+function PlayerData:consume_weapon(itemId, count)
+    if not self.inited or not integer(count, 1) or self:weapon_count(itemId) < count then return false end
+    self:update_data(function(data)
         data.weapons[itemId] = data.weapons[itemId] - count
         if data.weapons[itemId] == 0 then data.weapons[itemId] = nil end
         if data.selected_weapon == itemId and data.weapons[itemId] == nil then data.selected_weapon = nil end
@@ -611,32 +611,32 @@ function PlayerData:ConsumeWeapon(itemId, count)
     return true
 end
 
-function PlayerData:SelectWeapon(itemId)
+function PlayerData:select_weapon(itemId)
     if not self.inited then return false end
     if itemId == nil then
         self.data.selected_weapon = nil
-        self:PublishItemBar()
+        self:publish_item_bar()
         return true
     end
-    if not isWeapon(itemId) or self:WeaponCount(itemId) < 1 then return false end
+    if not isWeapon(itemId) or self:weapon_count(itemId) < 1 then return false end
     self.data.selected_weapon = self.data.selected_weapon ~= itemId and itemId or nil
-    self:PublishItemBar()
+    self:publish_item_bar()
     return true
 end
 
-function PlayerData:HoldWeapon(itemId)
+function PlayerData:hold_weapon(itemId)
     if not self.inited then return false end
     local held = self.extra.inventory.selection.held
     if held.kind == 'weapon' and held.id == itemId then
         held.kind, held.id, held.slot = nil, nil, nil
         return true
     end
-    if not isWeapon(itemId) or self:WeaponCount(itemId) < 1 then return false end
+    if not isWeapon(itemId) or self:weapon_count(itemId) < 1 then return false end
     held.kind, held.id, held.slot = 'weapon', itemId, nil
     return true
 end
 
-function PlayerData:RestoreSlot(index)
+function PlayerData:restore_slot(index)
     if not self.inited or type(index) ~= 'number' then return false end
     local entry = self.data.containers[GameCfg.Items.ContainerId.ItemBar][index]
     if not entry or entry.count < 1 or entry.itemId ~= GameCfg.Items.Id.StarterRod then return false end
@@ -649,13 +649,13 @@ local function hasBait(data, itemId)
     return type(count) == 'number' and count >= 1
 end
 
-function PlayerData:SetZone(zone)
+function PlayerData:set_zone(zone)
     if not self.inited or type(zone) ~= 'string' or zone == '' then return false end
-    self:UpdateData(function(data) data.Zone = zone end, false)
+    self:update_data(function(data) data.Zone = zone end, false)
     return true
 end
 
-function PlayerData:ItemBarItemCount(itemId)
+function PlayerData:item_bar_item_count(itemId)
     if not self.inited then return 0 end
     local total = 0
     for _, entry in pairs(self.data.containers[GameCfg.Items.ContainerId.ItemBar]) do
@@ -664,7 +664,7 @@ function PlayerData:ItemBarItemCount(itemId)
     return total
 end
 
-function PlayerData:ItemCount(itemId)
+function PlayerData:item_count(itemId)
     if not self.inited then return 0 end
     local total = 0
     for _, container in pairs(self.data.containers) do
@@ -675,13 +675,13 @@ function PlayerData:ItemCount(itemId)
     return total
 end
 
-function PlayerData:ConsumeItemBarItem(itemId)
+function PlayerData:consume_item_bar_item(itemId)
     if not self.inited then return false end
     local items = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
-    for index = 1, self:ItemBarCapacity() do
+    for index = 1, self:item_bar_capacity() do
         local entry = items[index]
         if entry and entry.itemId == itemId and entry.count > 0 then
-            self:UpdateData(function()
+            self:update_data(function()
                 items[index] = nil
             end, true)
             return true
@@ -690,18 +690,18 @@ function PlayerData:ConsumeItemBarItem(itemId)
     return false
 end
 
-function PlayerData:ConsumeItem(itemId)
+function PlayerData:consume_item(itemId)
     if not self.inited then return false end
     for _, container in ipairs({
-        { GameCfg.Items.ContainerId.ItemBar, self:ItemBarCapacity() },
-        { GameCfg.Items.ContainerId.Backpack, self:BackpackCapacity() },
+        { GameCfg.Items.ContainerId.ItemBar, self:item_bar_capacity() },
+        { GameCfg.Items.ContainerId.Backpack, self:backpack_capacity() },
     }) do
         ---@type table<integer, any>
         local items = self.data.containers[container[1]]
         for index = 1, container[2] do
             local entry = items[index]
             if entry and entry.itemId == itemId and entry.count > 0 then
-                self:UpdateData(function()
+                self:update_data(function()
                     items[index] = nil
                 end, true)
                 return true
@@ -711,78 +711,78 @@ function PlayerData:ConsumeItem(itemId)
     return false
 end
 
-function PlayerData:HasBait(itemId)
+function PlayerData:has_bait(itemId)
     if not self.inited or type(itemId) ~= 'string' then return false end
     if hasBait(self.data, itemId) then return true end
     local bossBait = GameCfg.Casting.BossBait
-    return bossBait ~= nil and bossBait[itemId] ~= nil and self:ItemBarItemCount(itemId) >= 1
+    return bossBait ~= nil and bossBait[itemId] ~= nil and self:item_bar_item_count(itemId) >= 1
 end
 
-function PlayerData:SelectBait(itemId)
+function PlayerData:select_bait(itemId)
     if not self.inited then return false end
     if itemId == nil then
         self.data.selected_bait = nil
         return true
     end
-    if type(itemId) ~= 'string' or not self:HasBait(itemId) then return false end
+    if type(itemId) ~= 'string' or not self:has_bait(itemId) then return false end
     self.data.selected_bait = itemId
     return true
 end
 
-function PlayerData:EatBait(itemId)
+function PlayerData:eat_bait(itemId)
     if not self.inited or type(itemId) ~= 'string' or not hasBait(self.data, itemId) then return false end
-    self:UpdateData(function(data)
+    self:update_data(function(data)
         data.Bait[itemId] = data.Bait[itemId] - 1
     end, true)
     return true
 end
 
-function PlayerData:EatSlot(index)
+function PlayerData:eat_slot(index)
     if not self.inited or type(index) ~= 'number' or index ~= self.data.selected_slot then return nil end
     local items = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
     local entry = items[index]
     local definition = entry and entry.count > 0 and GameCfg.Items.Definitions[entry.itemId]
     if not entry or not definition or type(definition.EatPercent) ~= 'number' then return nil end
-    self:UpdateData(function(data)
+    self:update_data(function(data)
         data.containers[GameCfg.Items.ContainerId.ItemBar][index] = nil
     end, true)
     return entry.itemId
 end
 
-function PlayerData:ConsumeSelectedBait()
+function PlayerData:consume_selected_bait()
     if not self.inited then return false, nil end
     local itemId = self.data.selected_bait
     if not itemId then return true, nil end
     local bossBait = GameCfg.Casting.BossBait
     if bossBait and bossBait[itemId] then
-        if self:ConsumeItemBarItem(itemId) then return true, itemId end
+        if self:consume_item_bar_item(itemId) then return true, itemId end
         self.data.selected_bait = nil
-        self:PublishItemBar()
+        self:publish_item_bar()
         return false, nil
     end
     if not hasBait(self.data, itemId) then
         self.data.selected_bait = nil
-        self:PublishItemBar()
+        self:publish_item_bar()
         return false, nil
     end
-    self:UpdateData(function(data)
+    self:update_data(function(data)
         data.Bait[itemId] = data.Bait[itemId] - 1
     end, true)
     return true, itemId
 end
 
-function PlayerData:AddItem(itemId, mult, cooked)
+function PlayerData:add_item(itemId, mult, cooked)
     if not self.inited or type(itemId) ~= 'string' then return false end
     for _, container in ipairs({
-        { GameCfg.Items.ContainerId.ItemBar, self:ItemBarCapacity() },
-        { GameCfg.Items.ContainerId.Backpack, self:BackpackCapacity() },
+        { GameCfg.Items.ContainerId.ItemBar, self:item_bar_capacity() },
+        { GameCfg.Items.ContainerId.Backpack, self:backpack_capacity() },
     }) do
         ---@type table<integer, any>
         local items = self.data.containers[container[1]]
         for index = 1, container[2] do
             local entry = items[index]
             if not entry or entry.count <= 0 then
-                self:UpdateData(function()
+                self:update_data(function()
                     items[index] = { itemId = itemId, count = 1, containerId = container[1], mult = mult,
                         cooked = cooked, saved = cooked and { k = cooked } or nil }
                 end, true)
@@ -793,24 +793,24 @@ function PlayerData:AddItem(itemId, mult, cooked)
     return false
 end
 
-function PlayerData:AddBait(itemId, count)
+function PlayerData:add_bait(itemId, count)
     local definition = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId]
     if not self.inited or not definition or definition.Container ~= GameCfg.Items.ContainerId.Bait
         or type(count) ~= 'number' or count < 1 or count ~= math.floor(count) then return false end
-    self:UpdateData(function(data)
+    self:update_data(function(data)
         data.Bait[itemId] = (data.Bait[itemId] or 0) + count
     end, true)
     return true
 end
 
-function PlayerData:CanGrant(itemId, count)
+function PlayerData:can_grant(itemId, count)
     local definition = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId]
     if not self.inited or type(definition) ~= 'table' or not integer(count, 1) then return false, 'bad' end
     if definition.Container == GameCfg.Items.ContainerId.Bait or isWeapon(itemId) then return true end
     local free = 0
     for _, container in ipairs({
-        { GameCfg.Items.ContainerId.ItemBar, self:ItemBarCapacity() },
-        { GameCfg.Items.ContainerId.Backpack, self:BackpackCapacity() },
+        { GameCfg.Items.ContainerId.ItemBar, self:item_bar_capacity() },
+        { GameCfg.Items.ContainerId.Backpack, self:backpack_capacity() },
     }) do
         local items = self.data.containers[container[1]]
         for index = 1, container[2] do
@@ -821,25 +821,25 @@ function PlayerData:CanGrant(itemId, count)
     return true
 end
 
-function PlayerData:GrantItem(itemId, count)
-    if isWeapon(itemId) then return self:GrantWeapon(itemId, count) end
-    local ok, reason = self:CanGrant(itemId, count)
+function PlayerData:grant_item(itemId, count)
+    if isWeapon(itemId) then return self:grant_weapon(itemId, count) end
+    local ok, reason = self:can_grant(itemId, count)
     if not ok then return false, reason end
     if GameCfg.Items.Definitions[itemId].Container == GameCfg.Items.ContainerId.Bait then
-        return self:AddBait(itemId, count)
+        return self:add_bait(itemId, count)
     end
-    for _ = 1, count do self:AddItem(itemId) end
+    for _ = 1, count do self:add_item(itemId) end
     return true
 end
 
-function PlayerData:ChangeCoin(delta, apply, reason)
+function PlayerData:change_coin(delta, apply, reason)
     if not self.inited then return false end
     local balance = self.data.FishCoin + delta
     if balance < 0 then
         print('[PlayerData] 金币不足', self.Player and self.Player.UserId, reason, delta, 'FishCoin=' .. tostring(self.data.FishCoin))
         return false
     end
-    self:UpdateData(function(data)
+    self:update_data(function(data)
         if apply then apply(data) end
         data.FishCoin = balance
     end, true)
@@ -848,26 +848,26 @@ function PlayerData:ChangeCoin(delta, apply, reason)
     return true
 end
 
-function PlayerData:AddCoin(amount, apply, reason)
+function PlayerData:add_coin(amount, apply, reason)
     if not integer(amount, 1) then return false end
-    return self:ChangeCoin(amount, apply, reason)
+    return self:change_coin(amount, apply, reason)
 end
 
-function PlayerData:SpendCoin(amount, apply, reason)
+function PlayerData:spend_coin(amount, apply, reason)
     if not integer(amount, 1) then return false end
-    return self:ChangeCoin(-amount, apply, reason)
+    return self:change_coin(-amount, apply, reason)
 end
 
-function PlayerData:ExchangeSlot(slot, product)
+function PlayerData:exchange_slot(slot, product)
     local items = self.inited and self.data.containers[GameCfg.Items.ContainerId.ItemBar]
     local kept = (type(slot) == 'number' and items) and items[slot] or nil
     if type(kept) ~= 'table' or kept.count <= 0 or type(product) ~= 'string' then return false, 'bad' end
-    if not self:CanGrant(product, 1) then return false, 'full' end
-    self:UpdateData(function(d)
+    if not self:can_grant(product, 1) then return false, 'full' end
+    self:update_data(function(d)
         d.containers[GameCfg.Items.ContainerId.ItemBar][slot] = nil
     end, false)
-    if not self:AddItem(product) then
-        self:UpdateData(function(d)
+    if not self:add_item(product) then
+        self:update_data(function(d)
             d.containers[GameCfg.Items.ContainerId.ItemBar][slot] = kept
         end, true)
         print('[PlayerData] 兑换发放失败，已退回原物品', self.Player and self.Player.UserId, kept.itemId, product)
@@ -878,12 +878,12 @@ end
 
 local function current_capacity(self, id)
     local ids = GameCfg.Items.ContainerId
-    if id == ids.ItemBar then return self:ItemBarCapacity() end
-    if id == ids.Backpack then return self:BackpackCapacity() end
+    if id == ids.ItemBar then return self:item_bar_capacity() end
+    if id == ids.Backpack then return self:backpack_capacity() end
     return nil
 end
 
-function PlayerData:MoveSlot(from, index, target, slot)
+function PlayerData:move_slot(from, index, target, slot)
     if not self.inited then return false end
     local ids = GameCfg.Items.ContainerId
     local source_max, target_max = current_capacity(self, from), current_capacity(self, target)
@@ -893,7 +893,7 @@ function PlayerData:MoveSlot(from, index, target, slot)
     end
     local source, destination = self.data.containers[from], self.data.containers[target]
     if not source[index] then return false end
-    self:UpdateData(function()
+    self:update_data(function()
         source[index], destination[slot] = destination[slot], source[index]
         if source[index] then source[index].containerId = from end
         destination[slot].containerId = target
@@ -905,15 +905,15 @@ function PlayerData:MoveSlot(from, index, target, slot)
     return true
 end
 
-function PlayerData:MoveToItemBar(index)
-    if not valid_slot(self, index, self:BackpackCapacity()) then return false end
+function PlayerData:move_to_item_bar(index)
+    if not valid_slot(self, index, self:backpack_capacity()) then return false end
     local backpack = self.data.containers[GameCfg.Items.ContainerId.Backpack]
     local entry = backpack[index]
     if not entry then return false end
     local bar = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
-    for slot = 1, self:ItemBarCapacity() do
+    for slot = 1, self:item_bar_capacity() do
         if not bar[slot] or bar[slot].count <= 0 then
-            self:UpdateData(function()
+            self:update_data(function()
                 backpack[index] = nil
                 bar[slot] = entry
                 entry.containerId = GameCfg.Items.ContainerId.ItemBar
@@ -924,32 +924,32 @@ function PlayerData:MoveToItemBar(index)
     return false
 end
 
-function PlayerData:UpgradeStorage()
+function PlayerData:upgrade_storage()
     local price = GameCfg.Items.UpgradePrices[self.data.upgrade_level + 1]
     if not self.inited or not price then return false, 'max' end
-    if not self:SpendCoin(price, function(data)
+    if not self:spend_coin(price, function(data)
         data.upgrade_level = data.upgrade_level + 1
     end, 'storage-upgrade') then return false, 'coin' end
     return true, price
 end
 
-function PlayerData:DiscardSlot(index)
-    if not valid_slot(self, index, self:ItemBarCapacity()) then return false end
+function PlayerData:discard_slot(index)
+    if not valid_slot(self, index, self:item_bar_capacity()) then return false end
     local items = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
     if not items[index] then return false end
-    self:UpdateData(function()
+    self:update_data(function()
         items[index] = nil
     end, false)
     return true
 end
 
-function PlayerData:PublishItemBar()
+function PlayerData:publish_item_bar()
     if self.on_item_bar_changed then
         self.on_item_bar_changed(self.Player, self)
     end
 end
 
-function PlayerData:UpdateData(updateCallBack, doSync)
+function PlayerData:update_data(updateCallBack, doSync)
     if not self.inited or not updateCallBack then return end
     self.touched = true
     updateCallBack(self.data)
@@ -960,15 +960,15 @@ function PlayerData:UpdateData(updateCallBack, doSync)
         if not entry or entry.count <= 0 then self.data.selected_slot = nil end
     end
     local bait_id = self.data.selected_bait
-    if bait_id and not self:HasBait(bait_id) then self.data.selected_bait = nil end
-    self:SanitizeHeld()
+    if bait_id and not self:has_bait(bait_id) then self.data.selected_bait = nil end
+    self:sanitize_held()
     if doSync then
-        self:Sync()
-        self:PublishItemBar()
+        self:sync()
+        self:publish_item_bar()
     end
 end
 
-function PlayerData:Sync()
+function PlayerData:sync()
     if not self.Player or not self.inited then return end
     self.Player:SetAttribute('FishCoin', self.data.FishCoin)
 end
@@ -982,7 +982,7 @@ function PlayerData:destroy()
     self.revision = nil
 end
 
-function PlayerData:PersonalBestScaled(fishId)
+function PlayerData:personal_best_scaled(fishId)
     if not self.inited or type(fishId) ~= 'string' then return nil end
     local bag = self.extra and self.extra.collection
     local weight = bag and bag.weights and bag.weights[fishId]

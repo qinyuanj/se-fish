@@ -128,12 +128,22 @@ function M.measure(root)
   return rows
 end
 
--- 基线文本 -> { [路径] = token 数 }；-- 开头与空行跳过。
+-- 基线文本 -> { [路径] = token 数 }；-- 开头与空行跳过，坏行、非正数或重复路径返回 nil, err。
 function M.parse_baseline(text)
   local set = {}
   for line in tostring(text or ""):gmatch("[^\r\n]+") do
-    local path, tokens = line:match("^(%S+):(%d+)%s*$")
-    if path and path:sub(1, 2) ~= "--" then set[path] = tonumber(tokens) end
+    local trimmed = line:match("^%s*(.-)%s*$")
+    if trimmed ~= "" and trimmed:sub(1, 2) ~= "--" then
+      local path, tokens_str = trimmed:match("^(%S+):(%d+)$")
+      local tokens = tonumber(tokens_str)
+      if not path or not tokens or tokens <= 0 then
+        return nil, "基线行格式无效（期望 相对路径:正整数）: " .. trimmed
+      end
+      if set[path] then
+        return nil, "基线存在重复路径: " .. path
+      end
+      set[path] = tokens
+    end
   end
   return set
 end
@@ -144,7 +154,9 @@ function M.read_baseline(root)
   if lfs.attributes(path) == nil then return {}, true end
   local body, err = read_file(path)
   if not body then return nil, "读取基线失败: " .. tostring(err) end
-  return M.parse_baseline(body), false
+  local set, parse_err = M.parse_baseline(body)
+  if not set then return nil, parse_err end
+  return set, false
 end
 
 function M.write_baseline(root, over)

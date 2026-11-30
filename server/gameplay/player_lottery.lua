@@ -10,7 +10,7 @@ local ITEM_BAR = GameCfg.Items.ContainerId.ItemBar
 --- 槽位号必须是道具栏容量内的整数。
 local function slot_valid(target, slot)
   if type(slot) ~= "number" or slot ~= math.floor(slot) then return false end
-  return slot >= 1 and slot <= target:ItemBarCapacity()
+  return slot >= 1 and slot <= target:item_bar_capacity()
 end
 
 --- 格子可否抽：必须存在且数量为正。
@@ -62,7 +62,7 @@ end
 local function settle_pair(target, result, outcome, price)
   local pattern = GameCfg.Lottery.Patterns[outcome.pattern]
   local coins = price * pattern.pairMultiplier
-  target:AddCoin(coins, nil, "lottery:pair")
+  target:add_coin(coins, nil, "lottery:pair")
   result.coins, result.multiplier, result.patternName = coins, pattern.pairMultiplier, pattern.name
 end
 
@@ -76,7 +76,7 @@ local function settle_triple(target, context, result, outcome)
       context.items[context.slot] = context.entry
       return false
     end
-    target:GrantWeapon(itemId, 1)
+    target:grant_weapon(itemId, 1)
     result.prize = {
       kind = "weapon", itemId = itemId,
       name = def_name(GameCfg.Items.Definitions[itemId], itemId),

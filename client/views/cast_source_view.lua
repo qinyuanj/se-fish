@@ -102,7 +102,7 @@ function CastSourceBehavior.sync(self, state)
   local ok, created = pcall(create_world, ctx, "WorldUnit", {
     Name = "CastSource_" .. tostring(state.castId), Position = vector(p),
     RenderMeshId = "official://mesh/" .. tostring(fish.Model), PhysicsActive = false, CanQuery = false,
-    ModelColor1 = Color.New(fish.VisualColor[1], fish.VisualColor[2], fish.VisualColor[3], fish.VisualColor[4]),
+    ModelColor1 = ViewUtil.color(fish.VisualColor),
   })
   if not ok or not created then
     self.current = nil

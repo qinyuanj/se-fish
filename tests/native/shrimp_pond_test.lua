@@ -160,7 +160,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
   it('test_buy_away_from_all_stands_rejected', function()
     -- 不在任何摊位旁：'range'，不扣钱
     env.me.Character.Position = vec(50, 2, 50)
-    env.data:AddCoin(10, nil, 'test')
+    env.data:add_coin(10, nil, 'test')
     assert.is_false(buy('worm'))
     assert.same('range', lastReason())
     assert.same(10, env.data.data.FishCoin)
@@ -169,19 +169,19 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
   it('test_buy_sausage_at_shrimp_stand_goes_to_bait_counter', function()
     -- 虾池摊买香肠：扣 2 金、进 Bait 计数、不占道具栏格
     moveTo('Z2_Shop')
-    env.data:AddCoin(10, nil, 'test')
+    env.data:add_coin(10, nil, 'test')
     assert.is_true(buy('sausage'))
     assert.same(8, env.data.data.FishCoin)
     assert.same(1, env.data.data.Bait.sausage)
-    assert.is_nil(env.data:GetItemBarSnapshot().slots[2])
+    assert.is_nil(env.data:get_item_bar_snapshot().slots[2])
     assert.is_true(env.replies[#env.replies].ok)
     assert.same(2, env.replies[#env.replies].price)
   end)
 
   it('test_cast_with_non_rod_selected_rejected', function()
     local host = Host.new({ position = vec(240, 6, -29), forward = vec(0, 0, -1) })
-    assert.is_true(host.data:AddItem('carp'))
-    assert.is_true(host.data:SelectSlot(2))
+    assert.is_true(host.data:add_item('carp'))
+    assert.is_true(host.data:select_slot(2))
     host:cast({ action = 'Cast', slot = 2, itemId = 'carp' })
     assert.are.equal('invalidRod', host:last_state().result.reason)
     host:dispose()
@@ -189,8 +189,8 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
 
   it('test_cast_with_shrimp_rod_records_pool_zone_and_rod_level', function()
     local host = Host.new({ position = vec(240, 6, -29), forward = vec(0, 0, -1), bait = 'sausage', bait_count = 1 })
-    assert.is_true(host.data:AddItem('shrimpRod'))
-    assert.is_true(host.data:SelectSlot(2))
+    assert.is_true(host.data:add_item('shrimpRod'))
+    assert.is_true(host.data:select_slot(2))
     host:cast({ action = 'Cast', slot = 2, itemId = 'shrimpRod' })
     assert.are.equal('shrimpPond.water', host:last_state().zoneId)
     assert.same({ x = 240, y = 3, z = -34 }, host:last_state().landing)
@@ -213,24 +213,24 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     end
     -- 站在虾池钓鱼佬旁：选中一格沼虾喂出 10 金（BasePrice × 倍率 1）
     moveTo('Z2_Fisherman')
-    assert.is_true(env.data:AddItem('riverShrimp'))
+    assert.is_true(env.data:add_item('riverShrimp'))
     local slot
     for index = 1, 8 do
       local entry = env.data.data.containers.itemBar[index]
       if entry and entry.itemId == 'riverShrimp' then slot = index end
     end
-    assert.is_true(env.data:SelectSlot(slot))
+    assert.is_true(env.data:select_slot(slot))
     assert.is_true(feed(1))
     assert.same(10, env.data.data.FishCoin)
     assert.is_true(replies[#replies].ok)
     -- 一区钓鱼佬旁同样可用（按区分派：各自只认本区锚点，互不借用）
     moveTo('Z1_Fisherman')
-    assert.is_true(env.data:AddItem('carp'))
+    assert.is_true(env.data:add_item('carp'))
     for index = 1, 8 do
       local entry = env.data.data.containers.itemBar[index]
       if entry and entry.itemId == 'carp' then slot = index end
     end
-    assert.is_true(env.data:SelectSlot(slot))
+    assert.is_true(env.data:select_slot(slot))
     assert.is_true(feed(2))
     assert.same(14, env.data.data.FishCoin)
   end)
@@ -238,7 +238,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
   it('test_home_stand_cannot_sell_shrimp_goods', function()
     -- 一区摊买不到香肠与钓虾竿（'item' 且不扣钱）；两摊都能买蚯蚓
     moveTo('Z1_Shop')
-    env.data:AddCoin(20, nil, 'test')
+    env.data:add_coin(20, nil, 'test')
     assert.is_false(buy('sausage'))
     assert.same('item', lastReason())
     assert.is_false(buy('shrimpRod'))
@@ -302,10 +302,10 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
   it('test_shrimp_stand_sells_shrimp_rod_at_level_two', function()
     -- 虾池摊买钓虾竿 12 金进道具栏；等级语义沿用 FindGoods(itemId, level)
     moveTo('Z2_Shop')
-    env.data:AddCoin(12, nil, 'test')
+    env.data:add_coin(12, nil, 'test')
     assert.is_true(buy('shrimpRod'))
     assert.same(0, env.data.data.FishCoin)
-    assert.same('shrimpRod', env.data:GetItemBarSnapshot().slots[2].itemId)
+    assert.same('shrimpRod', env.data:get_item_bar_snapshot().slots[2].itemId)
     assert.is_not_nil(findGoods('shrimpRod', 2))
     assert.is_nil(findGoods('shrimpRod', 1))
     assert.is_nil(findGoods('sausage', 1))

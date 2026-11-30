@@ -57,7 +57,7 @@ describe('条款 19-12 本地连接夹具下的多人代码路径', function()
 
   it('19-12 八条以上连接同时在线时，小队免伤与野外 PK 各自成立', function()
     local players = joinMany(8)
-    assert.same(8, link:Count(), '八条连接没有同时在线')
+    assert.same(8, link:count(), '八条连接没有同时在线')
     squad(players[1], players[2])
 
     local okFriendly = link:hit(players[1], players[2], 'weapon', 30)

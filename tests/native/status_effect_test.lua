@@ -311,7 +311,7 @@ describe('TestStatusEffect', function()
     it('test_source_leave_cancels_dot_via_public_lifecycle', function()
         local fish, carrier = installFish()
         local seen, calls = {}, 0
-        ctx.mgr.Vitals.FishCarrier.Damage = function(_, _, amount, hit)
+        ctx.mgr.Vitals.FishCarrier.damage = function(_, _, amount, hit)
             calls = calls + 1
             seen[calls] = (hit and hit.sourcePlayer) or nil
             assert.same(1, amount)

@@ -13,11 +13,11 @@ local function equippedWeapon(d)
     if not d then return nil end
     local held = d.extra and d.extra.inventory and d.extra.inventory.selection
         and d.extra.inventory.selection.held
-    if type(held) == 'table' and held.kind == 'weapon' and d:WeaponCount(held.id) > 0 then
+    if type(held) == 'table' and held.kind == 'weapon' and d:weapon_count(held.id) > 0 then
         return held.id
     end
     local selected = d.data and d.data.selected_weapon
-    if selected and d:WeaponCount(selected) > 0 then return selected end
+    if selected and d:weapon_count(selected) > 0 then return selected end
     return nil
 end
 local world, task = game:GetService('World'), game:GetService('Task')
@@ -33,12 +33,12 @@ local tag = 'S135-' .. tostring(math.floor(world:GetServerTime()))
 local function log(...) print('SHRIMP135', tag, ...) end
 local function ledger()
     log('库存', 'coin=' .. tostring(data.data.FishCoin), 'zone=' .. tostring(data.data.Zone),
-        'tail=' .. data:ItemCount('item31'), 'pearl=' .. data:ItemCount('item121'),
-        'tendon=' .. data:ItemCount('item32'), 'ticket=' .. data:ItemCount('item147'),
+        'tail=' .. data:item_count('item31'), 'pearl=' .. data:item_count('item121'),
+        'tendon=' .. data:item_count('item32'), 'ticket=' .. data:item_count('item147'),
         'weapon=' .. tostring(equippedWeapon(data)))
 end
 ledger()
-local snap = data:GetItemBarSnapshot()
+local snap = data:get_item_bar_snapshot()
 local slot = snap.selectedSlot and snap.slots[snap.selectedSlot]
 if slot and (slot.itemId == 'item31' or slot.itemId == 'item32') then
     log('兑换请求', slot.itemId)

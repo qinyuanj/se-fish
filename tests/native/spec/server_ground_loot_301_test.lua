@@ -109,7 +109,7 @@ local function host(opts)
 
   function api:add(player, data)
     data = data or PlayerData.new(player)
-    if not data.inited then data:Init() end
+    if not data.inited then data:init() end
     data.load_state = "ready"
     data.Player = player
     data_of[player.UserId] = data
@@ -288,16 +288,16 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
     tree.states.life_phase:set("downed")
     fire_pickup(env, player, loot_id)
     assert.equals(1, env:alive_units())
-    assert.equals(0, #(data:GetItemBarSnapshot().slots))
+    assert.equals(0, #(data:get_item_bar_snapshot().slots))
 
     tree.states.life_phase:set("alive")
     local bar = GameCfg.Items.ContainerId.ItemBar
     local pack = GameCfg.Items.ContainerId.Backpack
     local full_bar, full_pack = {}, {}
-    for i = 1, data:ItemBarCapacity() do
+    for i = 1, data:item_bar_capacity() do
       full_bar[i] = { itemId = ITEM_ID, count = 1, containerId = bar }
     end
-    for i = 1, data:BackpackCapacity() do
+    for i = 1, data:backpack_capacity() do
       full_pack[i] = { itemId = ITEM_ID, count = 1, containerId = pack }
     end
     tree:set_item_bar(full_bar)

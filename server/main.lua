@@ -1,6 +1,6 @@
-local RunService = game:GetService("RunService")
-local Players = game:GetService("Players")
-local WorldService = game:GetService("World")
+local RunService = game:GetService("RunService") ---@cast RunService RunService?
+local Players = game:GetService("Players") ---@cast Players Players?
+local WorldService = game:GetService("World") ---@cast WorldService World?
 require("common.util")
 local ZoneMarkers = require("common.zone_markers")
 ZoneMarkers.start()
@@ -19,7 +19,10 @@ local InteractionPoints = require("server.host.interaction_points")
 local WorldRuntime
 
 local function serverNow()
-    local ok, now = pcall(WorldService.GetServerTime, WorldService)
+    local ok, now = pcall(function()
+        if not WorldService then error("World service unavailable") end
+        return WorldService:GetServerTime()
+    end)
     if ok and Number.is_finite_number(now) then return now end
     print("[server.main] 读取宿主时钟失败", tostring(now)); return nil
 end
@@ -146,7 +149,7 @@ WorldRuntime = ServerRuntime.new({
     ability = { cast_ability = AbilityAPI.cast_ability },
     register_cast_guard = registerCastGuard,
     create_unit = function(unit_type, props)
-        return WorldService:CreateUnit(unit_type, props)
+        return WorldService and WorldService:CreateUnit(unit_type, props) or nil
     end,
     ai = {
         start = function(_, fish_id)
@@ -212,14 +215,28 @@ local function HandleTimeUpdate(deltaTime)
     if now == nil then WorldRuntime:step(deltaTime) else WorldRuntime:step(deltaTime, now) end
 end
 
-Players.PlayerAdded:Connect(HandlePlayerAdded)
-Players.PlayerRemoving:Connect(HandlePlayerRemoving)
-for _, player in pairs(Players:GetPlayers()) do
-    HandlePlayerAdded(player)
+---@param signal any
+---@param fn function
+---@return any
+local function connect_signal(signal, fn)
+    if signal and signal.Connect then
+        return signal:Connect(fn)
+    end
+    return nil
+end
+
+if Players then
+    connect_signal(Players.PlayerAdded, HandlePlayerAdded)
+    connect_signal(Players.PlayerRemoving, HandlePlayerRemoving)
+    for _, player in pairs(Players:GetPlayers()) do
+        HandlePlayerAdded(player)
+    end
 end
 
 WorldRuntime:start()
 WorldRuntime:mark_started()
-RunService.Heartbeat:Connect(HandleTimeUpdate)
+if RunService then
+    connect_signal(RunService.Heartbeat, HandleTimeUpdate)
+end
 
 return WorldRuntime

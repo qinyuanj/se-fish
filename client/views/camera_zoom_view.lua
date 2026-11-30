@@ -35,13 +35,23 @@ end
 local function default_get_camera()
   local ok, camera = pcall(function()
     local camera_service = game:GetService("CameraService")
-    return camera_service and camera_service.MainCamera or nil
+    ---@cast camera_service CameraService?
+    local main_camera = camera_service and camera_service.MainCamera or nil
+    return main_camera
   end)
   return ok and camera or nil
 end
 
+---@class CameraZoomController: table<string, any>
+---@field camera any
+---@field character any
+---@field last_distance number|nil
+---@field original_distance number|nil
+---@field yielded boolean|nil
+
 --- 创建纯相机投影控制器（无引擎全局耦合，可独立测试与挂载于 Spoke 作用域）。
 function CameraZoomView.new_controller()
+  ---@type CameraZoomController
   local ctrl = { camera = nil, character = nil, last_distance = nil, original_distance = nil, yielded = nil }
 
   function ctrl:release()
