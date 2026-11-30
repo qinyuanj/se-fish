@@ -203,13 +203,21 @@ local function bait_label_text(state, rect)
     or cell_text("不挂鱼饵", nil, rect.w)
 end
 
+--- 浮层展开即入口需要抬高到遮罩之上；显隐与展开态在这里合成一个判定。
+---@param show_bars boolean
+---@param open_kind string|nil
+---@return boolean
+local function bars_elevated(show_bars, open_kind)
+  return show_bars and open_kind ~= nil
+end
+
 --- 按显隐与展开态刷两个入口的可见性、可点态、层级与高亮色。
 --- 浮层展开时把入口提至遮罩之上，确保玩家可直接切换另一栏或点自身收起。
 ---@param equip_bars table
 ---@param show_bars boolean
 ---@param open_kind string|nil
 local function apply_bar_visibility(equip_bars, show_bars, open_kind)
-  local elevated = show_bars and open_kind ~= nil
+  local elevated = bars_elevated(show_bars, open_kind)
   local btn_z = elevated and Tokens.Z.HUD_POPUP_CONTENT or Tokens.Z.HUD_CONTENT
   local lbl_z = elevated and Tokens.Z.HUD_POPUP_LABEL or Tokens.Z.HUD_ACCENT
   for kind, bar in pairs(equip_bars) do
@@ -449,7 +457,7 @@ end
 ---@param s table EffectBuilder
 ---@param ctx table RootView 上下文
 ---@param options table
----@param resolution { x: number, y: number }
+---@param resolution table|nil 设备分辨率；options.layout 已提供布局时可缺省
 ---@return MainHudEquipPopupsHandle
 local function new_view(s, ctx, options, resolution)
   ---@type MainHudEquipPopupsHandle

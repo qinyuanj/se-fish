@@ -20,34 +20,55 @@ local function isArrayMarker(key, value)
     return key == ARRAY_MARKER_KEY and integer(value, 0)
 end
 
-local function stripArrayMeta(value, path, seen)
-    if type(value) ~= 'table' then return value end
-    seen = seen or {}
-    if seen[value] then return value end
-    seen[value] = true
+-- 子表路径：只用于打印定位，根层没有路径。
+local function child_path(path, key)
+    if not path then return nil end
+    return path .. '.' .. tostring(key)
+end
+
+-- 长度标记与实际条数不符时打日志，仍然按实际条数继续。
+local function warn_array_meta_mismatch(declared, actual, path)
+    if declared == nil or declared == actual then return end
+    print('[PlayerData] 数组长度标记不一致，按实际条数继续', path or '?',
+        '标记=' .. declared, '实际=' .. actual)
+end
+
+---@type fun(value: any, path: any, seen: any): any
+local stripArrayMeta
+
+-- 逐键剥离子表并统计条数：返回（新表, 声明条数, 实际条数）。标记键只记条数、不写回。
+local function strip_children(value, path, seen)
     local out, declared, actual = {}, nil, 0
     for key, child in pairs(value) do
         if isArrayMarker(key, child) then
             declared = child
         else
             if integer(key, 1) then actual = actual + 1 end
-            local childPath = path and path .. '.' .. tostring(key) or nil
-            out[key] = stripArrayMeta(child, childPath, seen)
+            out[key] = stripArrayMeta(child, child_path(path, key), seen)
         end
     end
-    if declared ~= nil and declared ~= actual then
-        print('[PlayerData] 数组长度标记不一致，按实际条数继续', path or '?',
-            '标记=' .. declared, '实际=' .. actual)
-    end
+    return out, declared, actual
+end
+
+stripArrayMeta = function(value, path, seen)
+    if type(value) ~= 'table' then return value end
+    seen = seen or {}
+    if seen[value] then return value end
+    seen[value] = true
+    local out, declared, actual = strip_children(value, path, seen)
     seen[value] = nil
+    warn_array_meta_mismatch(declared, actual, path)
     return out
 end
 PlayerData.strip_array_meta = stripArrayMeta
 
+-- 单个坐标分量必须是有限实数：拆分前是 finitePoint 里那串 and 的后半段。
+local function isFiniteComponent(n)
+    return type(n) == 'number' and n == n and math.abs(n) < math.huge
+end
 local function finitePoint(point)
-    return type(point) == 'table' and type(point.x) == 'number' and type(point.y) == 'number'
-        and type(point.z) == 'number' and point.x == point.x and point.y == point.y and point.z == point.z
-        and math.abs(point.x) < math.huge and math.abs(point.y) < math.huge and math.abs(point.z) < math.huge
+    return type(point) == 'table' and isFiniteComponent(point.x)
+        and isFiniteComponent(point.y) and isFiniteComponent(point.z)
 end
 local function insideBoundary(point, bounds)
     if not finitePoint(point) or type(bounds) ~= 'table' then return false end
@@ -93,21 +114,44 @@ local function defaults(zone)
     }
 end
 
-local function serializable(value, seen, depth)
+-- 标量预检：数字须有限、字符串须在长度上限内、布尔与 nil 恒可序列化。
+-- 返回 nil 表示「不是标量」，交给表分支继续判定。
+local function scalar_serializable(value)
     local kind = type(value)
     if kind == 'number' then return value == value and math.abs(value) < math.huge end
     if kind == 'string' then return #value <= 16384 end
     if kind == 'boolean' or kind == 'nil' then return true end
-    if kind ~= 'table' or depth > 12 or seen[value] then return false end
+    return nil
+end
+
+-- 表键：字符串，或 ≥1 的整数（列表跨引擎边界后键会变成数字）。
+local function bad_save_key(key)
+    return type(key) ~= 'string' and not integer(key, 1)
+end
+
+---@type fun(value: any, seen: any, depth: any): boolean
+local serializable
+
+-- 子表：条数上限 4096，键与子值逐个递归校验；递归期间用 seen 断环。
+local function children_serializable(value, seen, depth)
     seen[value] = true
-    local count = 0
+    local ok, count = true, 0
     for key, child in pairs(value) do
         count = count + 1
-        if count > 4096 or (type(key) ~= 'string' and not integer(key, 1))
-            or not serializable(child, seen, depth + 1) then return false end
+        if count > 4096 or bad_save_key(key) or not serializable(child, seen, depth + 1) then
+            ok = false
+            break
+        end
     end
     seen[value] = nil
-    return true
+    return ok
+end
+
+serializable = function(value, seen, depth)
+    local scalar = scalar_serializable(value)
+    if scalar ~= nil then return scalar end
+    if type(value) ~= 'table' or depth > 12 or seen[value] then return false end
+    return children_serializable(value, seen, depth)
 end
 
 local function hasIndividualMult(itemId)
@@ -118,6 +162,46 @@ local function hasIndividualMult(itemId)
         end
     end
     return false
+end
+
+-- 调试初始物资表：只在 Debug.Enabled 打开时生效。
+local function debug_grants()
+    local debugCfg = GameCfg.Debug
+    if not debugCfg or not debugCfg.Enabled then return {} end
+    return debugCfg.InitialGrants or {}
+end
+
+-- 物品栏格满后溢出到背包。
+local function grant_target(items, backpack)
+    if #items < GameCfg.Items.InitialItemBarSlots then return items end
+    return backpack
+end
+
+-- 单条初始物资：落进目标容器并记下容器 ID。
+local function push_slot_grant(items, backpack, grant)
+    local ids = GameCfg.Items.ContainerId
+    local target = grant_target(items, backpack)
+    local containerId = ids.Backpack
+    if target == items then containerId = ids.ItemBar end
+    target[#target + 1] = { itemId = grant.itemId, count = grant.count, containerId = containerId }
+end
+
+-- 鱼饵初始物资按 ID 累加。
+local function add_bait_grant(bait, grant)
+    bait[grant.itemId] = (bait[grant.itemId] or 0) + grant.count
+end
+
+-- 调试初始物资：物品栏/背包按格位铺开，鱼饵进独立表。
+local function initial_grants(items, backpack)
+    local bait = {}
+    for _, grant in ipairs(debug_grants()) do
+        if grant.containerId == GameCfg.Items.ContainerId.ItemBar then
+            push_slot_grant(items, backpack, grant)
+        elseif grant.containerId == GameCfg.Items.ContainerId.Bait then
+            add_bait_grant(bait, grant)
+        end
+    end
+    return bait
 end
 
 function PlayerData.new(player, onItemBarChanged)
@@ -132,20 +216,7 @@ function PlayerData:Init(waitForLoad)
     local items = {}
     ---@type table[]
     local backpack = {}
-    local bait = {}
-    local debug = GameCfg.Debug
-    for _, grant in ipairs(debug and debug.Enabled and debug.InitialGrants or {}) do
-        if grant.containerId == GameCfg.Items.ContainerId.ItemBar then
-            local target = #items < GameCfg.Items.InitialItemBarSlots and items or backpack
-            target[#target + 1] = {
-                itemId = grant.itemId,
-                count = grant.count,
-                containerId = target == items and GameCfg.Items.ContainerId.ItemBar or GameCfg.Items.ContainerId.Backpack,
-            }
-        elseif grant.containerId == GameCfg.Items.ContainerId.Bait then
-            bait[grant.itemId] = (bait[grant.itemId] or 0) + grant.count
-        end
-    end
+    local bait = initial_grants(items, backpack)
     self.data = {
         FishCoin = 0,
         containers = { [GameCfg.Items.ContainerId.ItemBar] = items, [GameCfg.Items.ContainerId.Backpack] = backpack },
@@ -229,21 +300,31 @@ local function backpack_capacity(level)
     return GameCfg.Items.InitialBackpackSlots + level * GameCfg.Items.BackpackSlotsPerUpgrade
 end
 
--- 基础字段与鱼饵：金币/扩容等级/区名/鱼饵表，鱼饵 ID 走旧号映射并按容器类型校验。
-local function migrate_base(saved)
-    if not integer(saved.coin, 0) or not integer(saved.up, 0, #GameCfg.Items.UpgradePrices)
-        or type(saved.zone) ~= 'string' or saved.zone == '' or type(saved.bait) ~= 'table' then
-        return false, '基础字段损坏'
-    end
-    local bait = {}
-    for id, count in pairs(saved.bait) do
+-- 基础字段类型：金币/扩容等级/区名/鱼饵表。
+local function bad_base_fields(saved)
+    return not integer(saved.coin, 0) or not integer(saved.up, 0, #GameCfg.Items.UpgradePrices)
+        or type(saved.zone) ~= 'string' or saved.zone == '' or type(saved.bait) ~= 'table'
+end
+
+-- 鱼饵表：ID 走旧号映射、容器须为鱼饵、件数为非负整数；映射后同 ID 累加。
+local function migrate_bait(bait)
+    local out = {}
+    for id, count in pairs(bait) do
         local mapped = GameCfg.Items.LegacyIdMap[id] or id
         local def = GameCfg.Items.Definitions[mapped]
         if not def or def.Container ~= GameCfg.Items.ContainerId.Bait or not integer(count, 0) then
             return false, '鱼饵字段损坏'
         end
-        bait[mapped] = (bait[mapped] or 0) + count
+        out[mapped] = (out[mapped] or 0) + count
     end
+    return true, out
+end
+
+-- 基础字段与鱼饵：字段类型 → 鱼饵逐个校验并整表替换（映射后的 ID 写回）。
+local function migrate_base(saved)
+    if bad_base_fields(saved) then return false, '基础字段损坏' end
+    local ok, bait = migrate_bait(saved.bait)
+    if not ok then return false, bait end
     saved.bait = bait
     return true
 end
@@ -290,22 +371,39 @@ local function migrate_operations(meta)
     return true
 end
 
--- 扩展字段外壳：分区默认子表齐备、队伍字段与手持/旅行/武器容器类型。
-local function migrate_extra(saved)
-    local extra = saved.extra
-    if extra.party == nil then extra.party = defaults(saved.zone).party end
-    for name in pairs(defaults(saved.zone)) do
+-- 分区默认子表齐备（party 缺省时按默认值补齐）。
+local function ensure_extra_shell(extra, zone)
+    if extra.party == nil then extra.party = defaults(zone).party end
+    for name in pairs(defaults(zone)) do
         if type(extra[name]) ~= 'table' then return false, '扩展字段缺失 ' .. name end
     end
-    if not integer(extra.party.id, 0) then return false, '队伍字段损坏' end
-    if extra.party.epoch ~= nil and type(extra.party.epoch) ~= 'string' then
-        return false, '队伍纪元损坏'
-    end
+    return true
+end
+
+-- 队伍字段：id 非负整数，epoch 可选字符串。
+local function check_extra_party(party)
+    if not integer(party.id, 0) then return false, '队伍字段损坏' end
+    if party.epoch ~= nil and type(party.epoch) ~= 'string' then return false, '队伍纪元损坏' end
+    return true
+end
+
+-- 扩展字段里必须为表的容器/选择器/旅行字段。
+local function check_extra_tables(extra)
     if type(extra.inventory.selection) ~= 'table' or type(extra.travel.arrived) ~= 'table'
         or type(extra.travel.safePoint) ~= 'table' or type(extra.inventory.weapons) ~= 'table' then
         return false, '扩展字段损坏'
     end
     return true
+end
+
+-- 扩展字段外壳：分区默认子表齐备、队伍字段与手持/旅行/武器容器类型。
+local function migrate_extra(saved)
+    local extra = saved.extra
+    local ok, reason = ensure_extra_shell(extra, saved.zone)
+    if not ok then return false, reason end
+    ok, reason = check_extra_party(extra.party)
+    if not ok then return false, reason end
+    return check_extra_tables(extra)
 end
 
 -- 手持状态：kind/id/slot 三项都是可选字段，出现时各自合法。
@@ -484,21 +582,43 @@ local function container_limits(self, id, level)
     return nil, nil
 end
 
+-- 写入项的定义：itemId 须是字符串且在物品表里，且不能是鱼饵。
+local function slot_definition(edit)
+    if type(edit.itemId) ~= 'string' then return nil end
+    local definition = GameCfg.Items.Definitions[edit.itemId]
+    if not definition or definition.Container == GameCfg.Items.ContainerId.Bait then return nil end
+    return definition
+end
+
+-- 个体倍率：可选；出现时须在 [1,2]、最多两位小数，且该物品本身支持个体倍率。
+local function bad_slot_mult(edit)
+    local mult = edit.mult
+    if mult == nil then return false end
+    if type(mult) ~= 'number' or mult < 1 or mult > 2 then return true end
+    if math.abs(mult * 100 - math.floor(mult * 100 + 0.5)) > 1e-7 then return true end
+    return not hasIndividualMult(edit.itemId)
+end
+
 -- 写入一个格位（非清空路径）：物品合法且不是鱼饵、件数为 1、个体倍率合法。
 local function fill_slot(containers, id, edit)
-    local definition = type(edit.itemId) == 'string' and GameCfg.Items.Definitions[edit.itemId]
-    if edit.clear ~= nil or not definition or definition.Container == GameCfg.Items.ContainerId.Bait
-        or not integer(edit.count, 1, 1) then
+    if edit.clear ~= nil or not slot_definition(edit) or not integer(edit.count, 1, 1) then
         return false, '格位物品或件数无效'
     end
-    local mult = edit.mult
-    if mult ~= nil and (type(mult) ~= 'number' or mult < 1 or mult > 2
-        or math.abs(mult * 100 - math.floor(mult * 100 + 0.5)) > 1e-7
-        or not hasIndividualMult(edit.itemId)) then
-        return false, '个体倍率无效'
-    end
-    containers[id][edit.index] = { itemId = edit.itemId, count = 1, containerId = id, mult = mult }
+    if bad_slot_mult(edit) then return false, '个体倍率无效' end
+    containers[id][edit.index] = { itemId = edit.itemId, count = 1, containerId = id, mult = edit.mult }
     return true
+end
+
+-- 格号上限：清空操作按较宽松的旧容量收敛残留格。
+local function slot_index_limit(max, old_max, clear)
+    if not max then return max end
+    if clear then return math.max(max, old_max) end
+    return max
+end
+
+-- 清空操作：只带 clear 标记，不得附带物品字段。
+local function is_clear_edit(edit)
+    return edit.clear == true and edit.itemId == nil and edit.count == nil and edit.mult == nil
 end
 
 -- 单条格位操作：键/格号/重复校验，再按「清空」与「写入」两条路径落到副本上。
@@ -508,13 +628,12 @@ local function apply_slot_edit(self, containers, key, edit, level, seen)
     end
     local id = edit.container
     local max, old_max = container_limits(self, id, level)
-    if not max or not integer(edit.index, 1, edit.clear == true and math.max(max, old_max) or max) then
-        return false, '格号无效'
-    end
+    local limit = slot_index_limit(max, old_max, edit.clear == true)
+    if not max or not integer(edit.index, 1, limit) then return false, '格号无效' end
     local unique = id .. ':' .. edit.index
     if seen[unique] then return false, '格号重复' end
     seen[unique] = true
-    if edit.clear == true and edit.itemId == nil and edit.count == nil and edit.mult == nil then
+    if is_clear_edit(edit) then
         containers[id][edit.index] = nil
         return true
     end
@@ -540,19 +659,35 @@ local function patch_amounts(self, patch)
     return coin, level
 end
 
-function PlayerData:ApplyGMPatch(patch)
-    if not self.inited or type(patch) ~= 'table' then return false, '状态尚未就绪' end
-    local coin, level = patch_amounts(self, patch)
-    if not integer(coin, 0, math.maxinteger) or not integer(level, 0, #GameCfg.Items.UpgradePrices) then
-        return false, '金币或扩容等级无效'
-    end
-    if patch.slots ~= nil and type(patch.slots) ~= 'table' then return false, '格位操作无效' end
-    local containers, seen = clone_containers(self.data), {}
-    for key, edit in pairs(patch.slots or {}) do
+-- 补丁的金币与扩容等级区间：金币非负整数、等级不超过扩容档数。
+local function patch_amounts_valid(coin, level)
+    return integer(coin, 0, math.maxinteger) and integer(level, 0, #GameCfg.Items.UpgradePrices)
+end
+
+-- 补丁格位表：可选，出现时必须是表。
+local function bad_patch_slots(patch)
+    return patch.slots ~= nil and type(patch.slots) ~= 'table'
+end
+
+-- 逐条把格位操作落到副本；任一失败即整体拒绝。
+local function apply_all_slots(self, containers, slots, level)
+    local seen = {}
+    for key, edit in pairs(slots) do
         local ok, reason = apply_slot_edit(self, containers, key, edit, level, seen)
         if not ok then return false, reason end
     end
-    local ok, reason = check_shrink(containers, level)
+    return true
+end
+
+function PlayerData:ApplyGMPatch(patch)
+    if not self.inited or type(patch) ~= 'table' then return false, '状态尚未就绪' end
+    local coin, level = patch_amounts(self, patch)
+    if not patch_amounts_valid(coin, level) then return false, '金币或扩容等级无效' end
+    if bad_patch_slots(patch) then return false, '格位操作无效' end
+    local containers = clone_containers(self.data)
+    local ok, reason = apply_all_slots(self, containers, patch.slots or {}, level)
+    if not ok then return false, reason end
+    ok, reason = check_shrink(containers, level)
     if not ok then return false, reason end
     self:ChangeCoin(coin - self.data.FishCoin, function(data)
         data.upgrade_level = level
@@ -602,17 +737,21 @@ function PlayerData:GetItemBarSnapshot()
     }
 end
 
+-- 物品栏格号守卫：拆分前是 SelectSlot 与 HoldSlot 开头那段同形判定。
+local function is_valid_item_bar_slot(self, index)
+    return self.inited and type(index) == 'number' and index == math.floor(index)
+        and index >= 1 and index <= self:ItemBarCapacity()
+end
+
 function PlayerData:SelectSlot(index)
-    if not self.inited or type(index) ~= 'number' or index ~= math.floor(index)
-        or index < 1 or index > self:ItemBarCapacity() then return false end
+    if not is_valid_item_bar_slot(self, index) then return false end
     local entry = self.data.containers[GameCfg.Items.ContainerId.ItemBar][index]
     self.data.selected_slot = self.data.selected_slot ~= index and entry and entry.count > 0 and index or nil
     return true
 end
 
 function PlayerData:HoldSlot(index)
-    if not self.inited or type(index) ~= 'number' or index ~= math.floor(index)
-        or index < 1 or index > self:ItemBarCapacity() then return false end
+    if not is_valid_item_bar_slot(self, index) then return false end
     local held = self.extra.inventory.selection.held
     if held.kind == 'slot' and held.slot == index then
         held.kind, held.id, held.slot = nil, nil, nil
@@ -916,23 +1055,39 @@ function PlayerData:AddBait(itemId, count)
     return true
 end
 
-function PlayerData:CanGrant(itemId, count)
-    local definition = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId]
-    if not self.inited or not definition or type(count) ~= 'number' or count < 1
-        or count ~= math.floor(count) then return false, 'bad' end
-    if definition.Container == GameCfg.Items.ContainerId.Bait then return true end
-    if isWeapon(itemId) then return true end
+-- 单个容器的空格数：格位为空或件数 ≤ 0 都算空。
+local function free_in_container(items, capacity)
+    local free = 0
+    for index = 1, capacity do
+        if not items[index] or items[index].count <= 0 then free = free + 1 end
+    end
+    return free
+end
+
+-- 物品栏 + 背包的空格总数。
+local function free_slots(self)
     local free = 0
     for _, container in ipairs({
         { GameCfg.Items.ContainerId.ItemBar, self:ItemBarCapacity() },
         { GameCfg.Items.ContainerId.Backpack, self:BackpackCapacity() },
     }) do
-        local items = self.data.containers[container[1]]
-        for index = 1, container[2] do
-            if not items[index] or items[index].count <= 0 then free = free + 1 end
-        end
+        free = free + free_in_container(self.data.containers[container[1]], container[2])
     end
-    if free < count then return false, 'full' end
+    return free
+end
+
+-- 发放参数：物品定义存在，件数是 ≥1 的整数。
+local function grant_args(definition, count)
+    return type(definition) == 'table' and type(count) == 'number' and count >= 1 and count == math.floor(count)
+end
+
+function PlayerData:CanGrant(itemId, count)
+    local definition = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId]
+    if not self.inited or not grant_args(definition, count) then return false, 'bad' end
+    ---@cast definition table
+    if definition.Container == GameCfg.Items.ContainerId.Bait then return true end
+    if isWeapon(itemId) then return true end
+    if free_slots(self) < count then return false, 'full' end
     return true
 end
 
@@ -951,6 +1106,12 @@ local function isPositiveInt(n)
     return type(n) == 'number' and n >= 1 and n == math.floor(n)
 end
 
+-- 金币变动日志：收入/支出措辞与数字符号都由 delta 决定，拆分自 ChangeCoin 尾部。
+local function log_coin_change(self, delta, balance, reason)
+    print('[PlayerData] 金币' .. (delta >= 0 and '收入' or '支出'), self.Player and self.Player.UserId, reason,
+        (delta >= 0 and '+' or '') .. tostring(delta), 'FishCoin=' .. tostring(balance))
+end
+
 function PlayerData:ChangeCoin(delta, apply, reason)
     if not self.inited then return false end
     local balance = self.data.FishCoin + delta
@@ -962,8 +1123,7 @@ function PlayerData:ChangeCoin(delta, apply, reason)
         if apply then apply(data) end
         data.FishCoin = balance
     end, true)
-    print('[PlayerData] 金币' .. (delta >= 0 and '收入' or '支出'), self.Player and self.Player.UserId, reason,
-        (delta >= 0 and '+' or '') .. tostring(delta), 'FishCoin=' .. tostring(balance))
+    log_coin_change(self, delta, balance, reason)
     return true
 end
 
@@ -977,50 +1137,87 @@ function PlayerData:SpendCoin(amount, apply, reason)
     return self:ChangeCoin(-amount, apply, reason)
 end
 
+-- 兑换源格：物品栏中该格的实例；格号不是数字或物品栏未就绪时返回 nil。
+local function held_entry(items, slot)
+    if type(slot) ~= 'number' then return nil end
+    return items and items[slot] or nil
+end
+
+-- 兑换发放失败：把原物品放回原格并打日志。
+local function restore_exchange(self, slot, kept, product)
+    self:UpdateData(function(d)
+        d.containers[GameCfg.Items.ContainerId.ItemBar][slot] = kept
+    end, true)
+    print('[PlayerData] 兑换发放失败，已退回原物品', self.Player and self.Player.UserId, kept.itemId, product)
+end
+
 function PlayerData:ExchangeSlot(slot, product)
     local items = self.inited and self.data.containers[GameCfg.Items.ContainerId.ItemBar]
-    local kept = type(slot) == 'number' and items and items[slot] or nil
+    local kept = held_entry(items, slot)
     if type(kept) ~= 'table' or kept.count <= 0 or type(product) ~= 'string' then return false, 'bad' end
     if not self:CanGrant(product, 1) then return false, 'full' end
     self:UpdateData(function(d)
         d.containers[GameCfg.Items.ContainerId.ItemBar][slot] = nil
     end, false)
     if not self:AddItem(product) then
-        self:UpdateData(function(d)
-            d.containers[GameCfg.Items.ContainerId.ItemBar][slot] = kept
-        end, true)
-        print('[PlayerData] 兑换发放失败，已退回原物品', self.Player and self.Player.UserId, kept.itemId, product)
+        restore_exchange(self, slot, kept, product)
         return false, 'full'
     end
     return true
 end
 
+-- 某容器的当前容量；未知容器返回 nil。
+local function current_capacity(self, id)
+    local ids = GameCfg.Items.ContainerId
+    if id == ids.ItemBar then return self:ItemBarCapacity() end
+    if id == ids.Backpack then return self:BackpackCapacity() end
+    return nil
+end
+
+-- 原地移动：同容器同格号。
+local function same_slot(from, target, index, slot)
+    return from == target and index == slot
+end
+
+-- 起止格号校验：容器已知、双方格号在各自容量内、且不是原地移动。
+local function bad_slot_move(source_max, target_max, index, slot, from, target)
+    return not source_max or not target_max or not integer(index, 1, source_max)
+        or not integer(slot, 1, target_max) or same_slot(from, target, index, slot)
+end
+
+-- 交换后清掉选中格：源或目标是物品栏且正是当前选中的格子。
+local function clear_selection_on_move(self, ids, from, index, target, slot)
+    local selected = self.data.selected_slot
+    if selected == nil then return end
+    if from == ids.ItemBar and selected == index or target == ids.ItemBar and selected == slot then
+        self.data.selected_slot = nil
+    end
+end
+
 function PlayerData:MoveSlot(from, index, target, slot)
     if not self.inited then return false end
     local ids = GameCfg.Items.ContainerId
-    local function capacity(id)
-        return id == ids.ItemBar and self:ItemBarCapacity() or id == ids.Backpack and self:BackpackCapacity()
-    end
-    local sourceMax, targetMax = capacity(from), capacity(target)
-    if not sourceMax or not targetMax or not integer(index, 1, sourceMax)
-        or not integer(slot, 1, targetMax) or from == target and index == slot then return false end
+    local source_max, target_max = current_capacity(self, from), current_capacity(self, target)
+    if bad_slot_move(source_max, target_max, index, slot, from, target) then return false end
     local source, destination = self.data.containers[from], self.data.containers[target]
     if not source[index] then return false end
     self:UpdateData(function()
         source[index], destination[slot] = destination[slot], source[index]
         if source[index] then source[index].containerId = from end
         destination[slot].containerId = target
-        if from == ids.ItemBar and self.data.selected_slot == index
-            or target == ids.ItemBar and self.data.selected_slot == slot then
-            self.data.selected_slot = nil
-        end
+        clear_selection_on_move(self, ids, from, index, target, slot)
     end, true)
     return true
 end
 
+-- 背包格号守卫：拆分前是 MoveToItemBar 开头那段判定（容量取背包容量）。
+local function is_valid_backpack_slot(self, index)
+    return self.inited and type(index) == 'number' and index == math.floor(index)
+        and index >= 1 and index <= self:BackpackCapacity()
+end
+
 function PlayerData:MoveToItemBar(index)
-    if not self.inited or type(index) ~= 'number' or index ~= math.floor(index)
-        or index < 1 or index > self:BackpackCapacity() then return false end
+    if not is_valid_backpack_slot(self, index) then return false end
     local backpack = self.data.containers[GameCfg.Items.ContainerId.Backpack]
     local entry = backpack[index]
     if not entry then return false end
@@ -1064,16 +1261,27 @@ function PlayerData:PublishItemBar()
     end
 end
 
+-- 选中格失效（被清空或件数 ≤ 0）时取消选中。
+local function sanitize_selection(data)
+    local selected = data.selected_slot
+    if not selected then return end
+    local entry = data.containers[GameCfg.Items.ContainerId.ItemBar][selected]
+    if not entry or entry.count <= 0 then data.selected_slot = nil end
+end
+
+-- 选中鱼饵已用尽时取消选中。
+local function sanitize_bait(self)
+    local bait_id = self.data.selected_bait
+    if bait_id and not self:HasBait(bait_id) then self.data.selected_bait = nil end
+end
+
 function PlayerData:UpdateData(updateCallBack, doSync)
     if not self.inited or not updateCallBack then return end
     self.touched = true
     updateCallBack(self.data)
     self.revision = (self.revision or 0) + 1
-    local selected = self.data.selected_slot
-    local entry = selected and self.data.containers[GameCfg.Items.ContainerId.ItemBar][selected]
-    if selected and (not entry or entry.count <= 0) then self.data.selected_slot = nil end
-    local baitId = self.data.selected_bait
-    if baitId and not self:HasBait(baitId) then self.data.selected_bait = nil end
+    sanitize_selection(self.data)
+    sanitize_bait(self)
     self:SanitizeHeld()
     if doSync then
         self:Sync()

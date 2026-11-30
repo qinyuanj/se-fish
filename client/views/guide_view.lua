@@ -27,11 +27,12 @@ local function single_line_summary(text)
   return table.concat(out)
 end
 
-function GuideView.mount(scope, ctx, options)
+-- 布局解析：分辨率或任务矩形缺失时返回 nil，由 mount 直接放弃挂载。
+local function resolve_layout(ctx, options)
   options = options or {}
   local resolution = ViewUtil.get_resolution(ctx, options)
   if resolution == nil then
-    return
+    return nil
   end
   local rects = MainHudLayout.compute({
     width = resolution.x,
@@ -44,9 +45,13 @@ function GuideView.mount(scope, ctx, options)
   ---@type { x: number, y: number, w: number, h: number }?
   local toggle_rect = rects.quest_toggle
   if not panel or not toggle_rect then
-    return
+    return nil
   end
+  return panel, toggle_rect
+end
 
+-- 建点：任务背景卡片 + 详情文本 + 折叠胶囊按钮（一律先隐藏，由 render 统一显隐）。
+local function build_pieces(scope, ctx, panel, toggle_rect)
   local background = Primitives.hud_panel(scope, ctx, {
     name = "QuestBackground",
     parent = ctx.root_node,
@@ -89,52 +94,86 @@ function GuideView.mount(scope, ctx, options)
     label_name = "QuestToggleLabel",
   })
   button.Opacity = Tokens.OPACITY.HUD_SURFACE
+  return {
+    background = background,
+    label = label,
+    label_w = label_w,
+    button = button,
+    toggle_label = toggle_label,
+  }
+end
 
-  local shown = false
-  local collapsed = true
-  local current_summary = ""
+-- 折叠胶囊正文：没有可展示的任务时留空；折叠/展开用三角前缀区分。
+local function toggle_text(state)
+  if not state.shown then
+    return ""
+  end
+  local prefix = state.collapsed and "▶ " or "▼ "
+  return prefix .. state.summary
+end
 
-  local function render(animate_expand)
-    local expanded = shown and not collapsed
-    background.Visible = expanded
-    label.Visible = expanded
-    button.Visible = shown
-    button.TouchEnabled = shown
-    if toggle_label ~= nil then
-      toggle_label.Visible = shown
-      local prefix = collapsed and "▶ " or "▼ "
-      toggle_label.Text = shown and (prefix .. current_summary) or ""
+-- 统一显隐：背景与详情只在已展开时出现，胶囊按钮只在有任务时出现。
+local function make_render(view, state)
+  return function(animate_expand)
+    local expanded = state.shown and not state.collapsed
+    view.background.Visible = expanded
+    view.label.Visible = expanded
+    view.button.Visible = state.shown
+    view.button.TouchEnabled = state.shown
+    if view.toggle_label ~= nil then
+      view.toggle_label.Visible = state.shown
+      view.toggle_label.Text = toggle_text(state)
     end
     if expanded and animate_expand then
-      Primitives.tween_fade_in(background, Tokens.OPACITY.HUD_SURFACE, Tokens.ANIM.FAST)
+      Primitives.tween_fade_in(view.background, Tokens.OPACITY.HUD_SURFACE, Tokens.ANIM.FAST)
     end
   end
+end
 
-  ctx.connect(scope, button.OnClicked, function()
-    if not shown then
+-- 任务快照是否值得展示：必须有非空文案且未被隐藏。
+local function quest_is_visible(quest)
+  return type(quest) == "table"
+    and type(quest.text) == "string"
+    and quest.text ~= ""
+    and quest.hidden ~= true
+end
+
+-- 投影回调：把 store.quest / store.hud_visible 落到视图与折叠态，再统一刷新显隐。
+local function apply_quest(es, ctx, view, state, render)
+  local quest = es:d(ctx.store.quest)
+  local hud_visible = es:d(ctx.store.hud_visible) ~= false
+  local has_quest = quest_is_visible(quest)
+  state.shown = hud_visible and has_quest
+  if has_quest then
+    state.summary = single_line_summary(quest.text)
+    local cols = math.max(1, math.floor(view.label_w / Tokens.FONT_SIZE.CAPTION))
+    view.label.Text = ViewUtil.wrap_text(quest.text, cols)
+  else
+    state.summary = ""
+    view.label.Text = ""
+  end
+  render(false)
+end
+
+function GuideView.mount(scope, ctx, options)
+  local panel, toggle_rect = resolve_layout(ctx, options)
+  if not panel then
+    return
+  end
+  local view = build_pieces(scope, ctx, panel, toggle_rect)
+  local state = { shown = false, collapsed = true, summary = "" }
+  local render = make_render(view, state)
+
+  ctx.connect(scope, view.button.OnClicked, function()
+    if not state.shown then
       return
     end
-    collapsed = not collapsed
-    render(not collapsed)
+    state.collapsed = not state.collapsed
+    render(not state.collapsed)
   end)
 
   scope:effect("QuestProjection", function(es)
-    local quest = es:d(ctx.store.quest)
-    local hud_visible = es:d(ctx.store.hud_visible) ~= false
-    local has_quest = type(quest) == "table"
-      and type(quest.text) == "string"
-      and quest.text ~= ""
-      and quest.hidden ~= true
-    shown = hud_visible and has_quest
-    if has_quest then
-      current_summary = single_line_summary(quest.text)
-      local cols = math.max(1, math.floor(label_w / Tokens.FONT_SIZE.CAPTION))
-      label.Text = ViewUtil.wrap_text(quest.text, cols)
-    else
-      current_summary = ""
-      label.Text = ""
-    end
-    render(false)
+    apply_quest(es, ctx, view, state, render)
   end)
 end
 

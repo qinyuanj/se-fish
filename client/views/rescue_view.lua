@@ -62,57 +62,103 @@ function RescueView.create_state(label, options)
   }
 end
 
+--- 本地玩家；共享对象没给钩子时当作没有本地玩家。
+local function local_player_of(shared)
+  if type(shared.get_local_player) ~= "function" then
+    return nil
+  end
+  return shared.get_local_player()
+end
+
+--- 全部玩家；共享对象没给钩子时退化成空表。
+local function players_of(shared)
+  if type(shared.get_players) ~= "function" then
+    return {}
+  end
+  return shared.get_players()
+end
+
+--- 世界视图候选：自己与小队成员不参与，其余读相位；用户 id 顺带回给入列用。
+local function world_candidate(shared, player, me)
+  local user_id = read_player_user_id(player)
+  if player == me then
+    return user_id, nil
+  end
+  if user_id ~= nil and type(shared.is_squad_member) == "function" and shared.is_squad_member(user_id) then
+    return user_id, nil
+  end
+  return user_id, read_player_phase(player)
+end
+
+--- 世界目标入列：拿得到坐标且落在半径内才给按钮。
+local function add_world_row(list, player, user_id, position, range_sq)
+  if position == nil then
+    return
+  end
+  local target_pos = read_player_position(player)
+  if target_pos == nil then
+    return
+  end
+  if ViewUtil.distance_sq_xz(position, target_pos) <= range_sq then
+    list[#list + 1] = { userId = user_id, position = target_pos }
+  end
+end
+
 local function collect_world_targets(shared, position)
   local list = {}
   local has_downed = false
-  local me = type(shared.get_local_player) == "function" and shared.get_local_player() or nil
-  local players = type(shared.get_players) == "function" and shared.get_players() or {}
+  local me = local_player_of(shared)
   local range_sq = GameCfg.Rescue.Range * GameCfg.Rescue.Range
-  for _, player in ipairs(players) do
-    local user_id = read_player_user_id(player)
-    local squad_owned = user_id ~= nil and type(shared.is_squad_member) == "function" and shared.is_squad_member(user_id)
-    local phase = player ~= me and not squad_owned and read_player_phase(player) or nil
+  for _, player in ipairs(players_of(shared)) do
+    local user_id, phase = world_candidate(shared, player, me)
     if is_downed_or_rescuing(phase) then
       has_downed = true
-      if position ~= nil then
-        local target_pos = read_player_position(player)
-        local dist_sq = target_pos ~= nil and ViewUtil.distance_sq_xz(position, target_pos) or nil
-        if dist_sq ~= nil and dist_sq <= range_sq then
-          list[#list + 1] = { userId = user_id, position = target_pos }
-        end
-      end
+      add_world_row(list, player, user_id, position, range_sq)
     end
   end
   return list, has_downed
 end
 
-local function collect_squad_targets(shared, party, position)
-  local list = {}
-  local has_downed = false
-  if type(party) ~= "table" or party.state ~= "party" then
-    return list, false
-  end
-  local me = type(shared.get_local_player) == "function" and shared.get_local_player() or nil
-  local players = type(shared.get_players) == "function" and shared.get_players() or {}
+--- 队伍成员 -> 玩家实例；读不到用户 id 的玩家不参与。
+local function party_players_by_id(shared)
   local by_id = {}
-  for _, player in ipairs(players) do
+  for _, player in ipairs(players_of(shared)) do
     local user_id = read_player_user_id(player)
     if user_id ~= nil then
       by_id[user_id] = player
     end
   end
+  return by_id
+end
+
+--- 队友目标入列：行上标了 self 的不算，本人与拿不到坐标的也不给按钮。
+local function add_squad_row(list, row, by_id, me, position, range_sq)
+  local target = by_id[row.userId]
+  if target == nil or target == me or position == nil then
+    return
+  end
+  local target_pos = read_player_position(target)
+  if target_pos == nil then
+    return
+  end
+  if ViewUtil.distance_sq_xz(position, target_pos) <= range_sq then
+    list[#list + 1] = { userId = row.userId, position = target_pos }
+  end
+end
+
+local function collect_squad_targets(shared, party, position)
+  local list = {}
+  if type(party) ~= "table" or party.state ~= "party" then
+    return list, false
+  end
+  local by_id = party_players_by_id(shared)
+  local me = local_player_of(shared)
   local range_sq = GameCfg.Rescue.Range * GameCfg.Rescue.Range
+  local has_downed = false
   for _, row in ipairs(party.members or {}) do
     if not row.self and is_downed_or_rescuing(row.phase) then
       has_downed = true
-      local target = by_id[row.userId]
-      if target ~= nil and target ~= me and position ~= nil then
-        local target_pos = read_player_position(target)
-        local dist_sq = target_pos ~= nil and ViewUtil.distance_sq_xz(position, target_pos) or nil
-        if dist_sq ~= nil and dist_sq <= range_sq then
-          list[#list + 1] = { userId = row.userId, position = target_pos }
-        end
-      end
+      add_squad_row(list, row, by_id, me, position, range_sq)
     end
   end
   return list, has_downed
@@ -156,6 +202,35 @@ function RescueView.driver_spec(shared, config)
   }
 end
 
+--- 交互服务里的发送函数与序号发放器；服务缺失时返回 nil。
+local function interaction_sender(ctx)
+  local services = ctx.services
+  if services == nil then
+    return nil
+  end
+  return services.send_interact, services.next_seq
+end
+
+--- 点击载荷：目标取条目最新的用户 id，seq 由交互服务发放，没有发放器就用 1。
+local function rescue_click_payload(item_signal, row, next_seq)
+  local latest = item_signal:now() or row
+  return {
+    target = GameCfg.Rescue.Target,
+    action = GameCfg.Rescue.Action,
+    targetUserId = latest.userId,
+    seq = type(next_seq) == "function" and next_seq() or 1,
+  }
+end
+
+--- 抢救按钮点击：没有交互服务时静默忽略。
+local function rescue_on_click(ctx, item_signal, row)
+  local send, next_seq = interaction_sender(ctx)
+  if type(send) ~= "function" then
+    return
+  end
+  send(rescue_click_payload(item_signal, row, next_seq))
+end
+
 function RescueView.bubble_spec(shared, config)
   local key_prefix = config.key_prefix or ""
   local scene_kind = config.scene_kind
@@ -186,17 +261,7 @@ function RescueView.bubble_spec(shared, config)
           font_size = Tokens.FONT_SIZE.BODY,
           z_order = Tokens.Z.HUD_CONTENT,
           on_click = function()
-            local latest = item_signal:now() or row
-            local next_seq = ctx.services and ctx.services.next_seq
-            local send = ctx.services and ctx.services.send_interact
-            if type(send) == "function" then
-              send({
-                target = GameCfg.Rescue.Target,
-                action = GameCfg.Rescue.Action,
-                targetUserId = latest.userId,
-                seq = type(next_seq) == "function" and next_seq() or 1,
-              })
-            end
+            rescue_on_click(ctx, item_signal, row)
           end,
         })
       end)

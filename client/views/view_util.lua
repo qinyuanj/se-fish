@@ -65,45 +65,80 @@ local function try_read_res(label, fn)
   print("[ViewUtil] 读取分辨率失败", label, tostring(raw))
   return nil
 end
-function ViewUtil.get_resolution(ctx, options)
-  if type(options) == "table" and type(options.get_resolution) == "function" then
-    local resolved = try_read_res("options.get_resolution", options.get_resolution)
+--- 分辨率注入点：options.get_resolution；未注入或读数非法时返回 nil。
+---@param options any 调用方注入的选项表
+---@return table|nil
+local function resolution_from_options(options)
+  if type(options) ~= "table" or type(options.get_resolution) ~= "function" then
+    return nil
+  end
+  return try_read_res("options.get_resolution", options.get_resolution)
+end
+
+--- 分辨率注入点：services.get_device_resolution 优先，其次 services.resolution（值或函数）。
+---@param services any ctx.services
+---@return table|nil
+local function resolution_from_services(services)
+  if type(services) ~= "table" then
+    return nil
+  end
+  if type(services.get_device_resolution) == "function" then
+    local resolved = try_read_res("services.get_device_resolution", services.get_device_resolution)
     if resolved ~= nil then return resolved end
   end
+  local fallback_res = services.resolution
+  if type(fallback_res) == "function" then
+    return try_read_res("services.resolution", fallback_res)
+  end
+  return valid_resolution(fallback_res)
+end
+
+--- 宿主 EUI 的原始设备分辨率读数：逐级 get_service / read_field / call_method，缺失按 missing 归类。
+---@return boolean ok
+---@return any raw_or_reason 成功时为原始读数，失败时为 reason
+local function read_host_resolution_raw()
+  local ok_p, players, reason_p = EngineRead.get_service("Players", "ViewUtil.get_resolution")
+  if not ok_p then return false, reason_p end
+  local ok_lp, lp, reason_lp = EngineRead.read_field(players, "LocalPlayer", "ViewUtil.get_resolution")
+  if not ok_lp then return reason_lp == "missing", reason_lp end
+  local ok_pg, pg, reason_pg = EngineRead.read_field(lp, "PlayerGui", "ViewUtil.get_resolution")
+  if not ok_pg then return reason_pg == "missing", reason_pg end
+  local ok_eui, eui_mgr, reason_eui = EngineRead.read_field(pg, "EuiManager", "ViewUtil.get_resolution")
+  if not ok_eui then return reason_eui == "missing", reason_eui end
+  local ok_raw, raw, reason_raw = EngineRead.call_method(eui_mgr, "GetDeviceResolution", "ViewUtil.get_resolution")
+  if not ok_raw then return reason_raw == "missing", reason_raw end
+  return true, raw
+end
+
+--- 宿主 EUI 回退：无宿主（game 为 nil）直接返回 nil，读失败时记录日志后返回 nil。
+---@return table|nil
+local function resolution_from_host()
+  if game == nil then
+    return nil
+  end
+  local ok, raw_or_reason = read_host_resolution_raw()
+  if not ok then
+    print("[ViewUtil] 读取宿主 EUI 分辨率失败", tostring(raw_or_reason))
+    return nil
+  end
+  return valid_resolution(raw_or_reason)
+end
+
+--- 设备分辨率：options → services（get_device_resolution / resolution）→ 宿主 EUI 依次回退。
+---@param ctx table|nil
+---@param options table|nil
+---@return table|nil
+function ViewUtil.get_resolution(ctx, options)
+  local from_options = resolution_from_options(options)
+  if from_options ~= nil then return from_options end
 
   local services = type(ctx) == "table" and ctx.services or nil
-  if type(services) == "table" then
-    if type(services.get_device_resolution) == "function" then
-      local resolved = try_read_res("services.get_device_resolution", services.get_device_resolution)
-      if resolved ~= nil then return resolved end
-    end
-    local fallback_res = services.resolution
-    local resolved = type(fallback_res) == "function" and try_read_res("services.resolution", fallback_res) or valid_resolution(fallback_res)
-    if resolved ~= nil then return resolved end
-  end
+  local from_services = resolution_from_services(services)
+  if from_services ~= nil then return from_services end
 
-  if game ~= nil then
-    local function read_eui_raw()
-      local ok_p, players, reason_p = EngineRead.get_service("Players", "ViewUtil.get_resolution")
-      if not ok_p then return false, reason_p end
-      local ok_lp, lp, reason_lp = EngineRead.read_field(players, "LocalPlayer", "ViewUtil.get_resolution")
-      if not ok_lp then return reason_lp == "missing", reason_lp end
-      local ok_pg, pg, reason_pg = EngineRead.read_field(lp, "PlayerGui", "ViewUtil.get_resolution")
-      if not ok_pg then return reason_pg == "missing", reason_pg end
-      local ok_eui, eui_mgr, reason_eui = EngineRead.read_field(pg, "EuiManager", "ViewUtil.get_resolution")
-      if not ok_eui then return reason_eui == "missing", reason_eui end
-      local ok_raw, raw, reason_raw = EngineRead.call_method(eui_mgr, "GetDeviceResolution", "ViewUtil.get_resolution")
-      if not ok_raw then return reason_raw == "missing", reason_raw end
-      return true, raw
-    end
-    local ok, raw_or_reason = read_eui_raw()
-    if not ok then
-      print("[ViewUtil] 读取宿主 EUI 分辨率失败", tostring(raw_or_reason))
-    else
-      local resolved = valid_resolution(raw_or_reason)
-      if resolved ~= nil then return resolved end
-    end
-  end
+  local from_host = resolution_from_host()
+  if from_host ~= nil then return from_host end
+
   print("[ViewUtil] 未获取到有效设备分辨率，返回 nil")
   return nil
 end
@@ -164,17 +199,38 @@ function ViewUtil.create_anchor_scene_node(scope, ctx, entry, height, kind, fall
   return node
 end
 
+--- 候选对象的 now 函数：不是表或没有 now 函数时返回 nil。
+---@param candidate any ctx.services / ctx.clock 这类可能带 now 的候选
+---@return function|nil
+local function callable_now(candidate)
+  if type(candidate) ~= "table" then
+    return nil
+  end
+  local now = candidate.now
+  if type(now) ~= "function" then
+    return nil
+  end
+  return now
+end
+
+--- 解析注入时钟：override_now → ctx.services.now → ctx.clock.now，都缺时抛错。
+---@param ctx table|nil
+---@param label string|nil 报错前缀
+---@param override_now function|nil
+---@return function
 function ViewUtil.resolve_clock(ctx, label, override_now)
   if type(override_now) == "function" then
     return override_now
   end
   local services = type(ctx) == "table" and ctx.services or nil
-  if type(services) == "table" and type(services.now) == "function" then
-    return services.now
+  local from_services = callable_now(services)
+  if from_services ~= nil then
+    return from_services
   end
   local clock = type(ctx) == "table" and ctx.clock or nil
-  if type(clock) == "table" and type(clock.now) == "function" then
-    return clock.now
+  local from_clock = callable_now(clock)
+  if from_clock ~= nil then
+    return from_clock
   end
   error("[" .. tostring(label or "ViewUtil") .. "] 缺少注入时钟（services.now 或 ctx.clock.now）", 3)
 end
@@ -278,6 +334,32 @@ function ViewUtil.hud_spec(name, mount, options)
   }
 end
 
+--- 库存判定：武器 id 在 weapons 里且数量 > 0。
+---@param weapons table 武器 id -> 库存
+---@param id any
+---@return boolean
+local function weapon_in_stock(weapons, id)
+  return (weapons[id] or 0) > 0
+end
+
+--- 手持槽位里的武器 id：held 不是武器或库存为 0 时返回 nil。
+---@param state table 装备状态快照
+---@param weapons table 武器 id -> 库存
+---@return string|nil
+local function held_weapon_id(state, weapons)
+  local held = state.held
+  if type(held) ~= "table" then
+    return nil
+  end
+  if held.kind ~= "weapon" then
+    return nil
+  end
+  if not weapon_in_stock(weapons, held.id) then
+    return nil
+  end
+  return held.id
+end
+
 --- 归一化「当前手持武器」：先认 held.kind == "weapon" 且库存 > 0，再退到 selectedWeapon。
 --- 战斗视图与装备浮层共用同一判据（原来各写一份）。
 ---@param state any ItemBar / 装备状态快照
@@ -287,12 +369,12 @@ function ViewUtil.equipped_weapon(state)
     return nil
   end
   local weapons = type(state.weapons) == "table" and state.weapons or {}
-  local held = state.held
-  if type(held) == "table" and held.kind == "weapon" and (weapons[held.id] or 0) > 0 then
-    return held.id
+  local held_id = held_weapon_id(state, weapons)
+  if held_id ~= nil then
+    return held_id
   end
   local selected = state.selectedWeapon
-  if selected ~= nil and (weapons[selected] or 0) > 0 then
+  if selected ~= nil and weapon_in_stock(weapons, selected) then
     return selected
   end
   return nil

@@ -259,12 +259,17 @@ function M.for_fish(fishKey)
     return rows
 end
 
+-- 平伤与接触伤都直接取 Damage.Value；抽出来让招式组装只剩分派。
+local function is_flat_damage(kind)
+    return kind == 'flat' or kind == 'contact'
+end
+
 function M.attack_table(fishKey)
     local attacks = {}
     for _, row in ipairs(M.for_fish(fishKey)) do
         local attack = { Range = row.Range }
         if type(row.Schedule.Sec) == 'number' then attack.IntervalSec = row.Schedule.Sec end
-        if row.Damage.Kind == 'flat' or row.Damage.Kind == 'contact' then
+        if is_flat_damage(row.Damage.Kind) then
             attack.Damage = row.Damage.Value
         elseif row.Damage.Kind == 'lethal' then
             attack.OneShot = true

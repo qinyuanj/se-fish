@@ -174,25 +174,37 @@ local function drop(reason, seq)
     return { Status = RateLimit.Result.dropped, Reason = reason, seq = seq }
 end
 
+-- 单个计数字段：必须是 ≥1 的整数（NaN / ±inf 已在 isFiniteNumber 挡下）。
+local function is_count(value)
+    return isFiniteNumber(value) and value >= 1 and value == math.floor(value)
+end
+
+-- 载荷形状：会话 id 是非空字符串，n / q 都是正整数计数。
+local function has_valid_shape(msg)
+    return type(msg.s) == "string" and msg.s ~= "" and is_count(msg.n) and is_count(msg.q)
+end
+
+-- 会话与序号校验：返回丢弃原因，两项都通过时返回 nil。
+local function stale_reason(session_id, last_seq, session, seq)
+    if session_id == nil or session ~= session_id then
+        return RateLimit.Reason.session
+    end
+    if last_seq ~= nil and seq <= last_seq then
+        return RateLimit.Reason.order
+    end
+    return nil
+end
+
 function Receiver:accept(now, msg)
-    if type(msg) ~= "table" then
+    if type(msg) ~= "table" or not has_valid_shape(msg) then
         return drop(RateLimit.Reason.bad_payload, nil)
     end
 
     local n = msg.n
     local q = msg.q
-    if type(msg.s) ~= "string" or msg.s == ""
-        or not isFiniteNumber(n) or n < 1 or n ~= math.floor(n)
-        or not isFiniteNumber(q) or q < 1 or q ~= math.floor(q) then
-        return drop(RateLimit.Reason.bad_payload, nil)
-    end
-
-    if self.session_id == nil or msg.s ~= self.session_id then
-        return drop(RateLimit.Reason.session, q)
-    end
-
-    if self.last_seq ~= nil and q <= self.last_seq then
-        return drop(RateLimit.Reason.order, q)
+    local reason = stale_reason(self.session_id, self.last_seq, msg.s, q)
+    if reason then
+        return drop(reason, q)
     end
 
     self.last_seq = q

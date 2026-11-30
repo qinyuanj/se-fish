@@ -24,7 +24,7 @@ local INVITE_BTN_HEIGHT = 48
 local INVITE_PROMPT_TEXT = "邀请组队"
 local EXCLUDED_INVITE_PHASES = { downed = true, rescuing = true, dead = true }
 
--- 小队 HUD 与邀请卡片尺寸统一读取 GameCfg.Party.HUD 真源（全部对齐 4px 栅格，EUI Y-up 中心坐标，零重叠 StatusTopLeft / QuestLeft / HintTop / MenuEntry / CenterClear）。
+-- 小队 HUD 尺寸统一读 GameCfg.Party.HUD（4px 栅格，EUI Y-up）。
 local NOTICE_TEXT = {
   disbanded = "DisbandText", left = "LeftText", restored = "RestoredText",
   full = "RestoreFullText", joined = "", ["save-failed"] = "UnavailableText",
@@ -41,16 +41,97 @@ local function panel_height(hud)
   return count * hud.RowHeight + math.max(0, count - 1) * hud.RowGap
 end
 
-local function resolve_zone_display_name(zone_id, zone_name)
-  if type(zone_name) == "string" and zone_name ~= "" then
-    return zone_name
-  end
+local function configured_zone_name(zone_id)
   for _, zone in ipairs(GameCfg.Zones or {}) do
     if zone.Id == zone_id and type(zone.Name) == "string" and zone.Name ~= "" then
       return zone.Name
     end
   end
+  return nil
+end
+
+local function resolve_zone_display_name(zone_id, zone_name)
+  if type(zone_name) == "string" and zone_name ~= "" then
+    return zone_name
+  end
+  local name = configured_zone_name(zone_id)
+  if name ~= nil then return name end
   return tostring(zone_id)
+end
+
+local function party_send(send, action)
+  if type(send) == "function" then send({ action = action }) end
+end
+
+local function zone_badge_colors(is_safe)
+  if is_safe then return Tokens.COLOR.ZONE_SAFE_BG, Tokens.COLOR.ZONE_SAFE_TEXT end
+  return Tokens.COLOR.ZONE_PK_BG, Tokens.COLOR.ZONE_PK_TEXT
+end
+
+local function notify_zone_change(ctx, is_safe, kind, last_kind)
+  if last_kind == nil or last_kind == kind then return end
+  ViewUtil.notify(ctx, is_safe and ZONE_NOTICE_ENTER_SAFE or ZONE_NOTICE_ENTER_PK)
+end
+
+local function apply_zone_badge(ctx, view, zone_id, zone_name, hud_visible)
+  local has_zone = type(zone_id) == "string" and zone_id ~= ""
+  if not has_zone then
+    view.badge.Visible = false
+    view.badge_text.Visible = false
+    view.badge_text.Text = ""
+    return
+  end
+  local is_safe = zone_id == SAFE_ZONE_ID
+  local kind = is_safe and "safe" or "pk"
+  notify_zone_change(ctx, is_safe, kind, view.zone_state.last_kind)
+  view.zone_state.last_kind = kind
+  local bg, fg = zone_badge_colors(is_safe)
+  view.badge.Color = Tokens.color(bg)
+  view.badge_text.TextColor = Tokens.color(fg)
+  view.badge_text.Text = resolve_zone_display_name(zone_id, zone_name)
+    .. (is_safe and " · 安全免伤区" or " · 可PK区（同队免伤）")
+  view.badge.Visible = hud_visible
+  view.badge_text.Visible = hud_visible
+end
+
+-- 邀请倒计时复用首次到期时刻。
+local function apply_invitation(ctx, view, invitation, hud)
+  local memo = view.invite_memo
+  if invitation then
+    local identity = tostring(invitation.fromUserId) .. ":" .. tostring(invitation.expiresAt or "local")
+    if identity ~= memo.identity then
+      memo.identity = identity
+      memo.expires_at = invitation.expiresAt or (ctx.clock.now() + invitation.expiresInSec)
+    end
+    local left = math.max(0, math.ceil(memo.expires_at - ctx.clock.now()))
+    local visible = left > 0
+    view.invite.Visible = visible
+    Controls.set_button_enabled(view.accept, visible, "gold")
+    Controls.set_button_enabled(view.decline, visible, "blue")
+    view.invite_text.Text = tostring(invitation.fromName or invitation.fromUserId) .. hud.InviteText
+    view.invite_countdown.Text = tostring(left) .. hud.InviteCountdownText
+    return
+  end
+  memo.identity, memo.expires_at = nil, nil
+  view.invite.Visible = false
+  Controls.set_button_enabled(view.accept, false, "gold")
+  Controls.set_button_enabled(view.decline, false, "blue")
+  view.invite_text.Text, view.invite_countdown.Text = "", ""
+end
+
+local function apply_party_hud(ctx, view, hud, party, hud_visible)
+  local in_party = hud_visible and party.state == "party"
+  view.panel.Visible = in_party
+  view.leave_btn.Visible = in_party
+  if view.leave_label ~= nil then view.leave_label.Visible = in_party end
+  Controls.set_button_enabled(view.leave_btn, in_party, "danger")
+  apply_invitation(ctx, view, party.invite, hud)
+end
+
+-- 失败原因查表并提示，分发处不再嵌一层判定。
+local function notify_party_reason(ctx, reason)
+  local field = REASON_TEXT[reason]
+  if field then ViewUtil.notify(ctx, GameCfg.Party.HUD[field]) end
 end
 
 local function notice_from_event(ctx, event)
@@ -58,8 +139,7 @@ local function notice_from_event(ctx, event)
   local payload = event.payload
   if event.channel == "PartyResult" and type(payload) == "table" then
     if payload.ok then return end
-    local field = REASON_TEXT[payload.reason]
-    if field then ViewUtil.notify(ctx, GameCfg.Party.HUD[field]) end
+    notify_party_reason(ctx, payload.reason)
   elseif event.channel == "PartyState" and type(payload) == "table" then
     local field = NOTICE_TEXT[payload.notice]
     if field then ViewUtil.notify(ctx, GameCfg.Party.HUD[field] or "") end
@@ -97,9 +177,7 @@ function SquadView.hud_spec()
         z_order = Tokens.Z.HUD_CONTENT,
         visible = false,
         touch = false,
-        on_click = function()
-          if type(send) == "function" then send({ action = "Leave" }) end
-        end,
+        on_click = function() party_send(send, "Leave") end,
       })
 
       local zone_badge_w = screen.x >= 1600 and ZONE_BADGE_WIDTH_WIDE or ZONE_BADGE_WIDTH_NARROW
@@ -193,9 +271,7 @@ function SquadView.hud_spec()
         font_size = Tokens.FONT_SIZE.CAPTION,
         z_order = 2,
         touch = false,
-        on_click = function()
-          if type(send) == "function" then send({ action = "Accept" }) end
-        end,
+        on_click = function() party_send(send, "Accept") end,
       })
       local decline = Controls.button(scope, ctx, {
         name = "PartyInviteDecline",
@@ -206,78 +282,46 @@ function SquadView.hud_spec()
         font_size = Tokens.FONT_SIZE.CAPTION,
         z_order = 2,
         touch = false,
-        on_click = function()
-          if type(send) == "function" then send({ action = "Decline" }) end
-        end,
+        on_click = function() party_send(send, "Decline") end,
       })
 
       scope:subscribe(ctx.store.on_server_event, function(event) notice_from_event(ctx, event) end)
 
-      local invite_identity, fallback_expires_at = nil, nil
+      local hud_view = {
+        panel = panel,
+        leave_btn = leave_btn,
+        leave_label = leave_label,
+        invite = invite,
+        invite_text = text,
+        invite_countdown = countdown,
+        accept = accept,
+        decline = decline,
+        badge = zone_badge,
+        badge_text = zone_badge_label,
+        invite_memo = {},
+        zone_state = {},
+      }
+
       scope:effect("PartyHudProjection", function(es)
         local party = es:d(ctx.store.party)
         local hud_visible = es:d(ctx.store.hud_visible) ~= false
         es:d(ctx.clock.second)
-        local in_party = hud_visible and party.state == "party"
-        panel.Visible = in_party
-        leave_btn.Visible = in_party
-        if leave_label ~= nil then leave_label.Visible = in_party end
-        Controls.set_button_enabled(leave_btn, in_party, "danger")
-
-        local invitation = party.invite
-        if invitation then
-          local identity = tostring(invitation.fromUserId) .. ":" .. tostring(invitation.expiresAt or "local")
-          if identity ~= invite_identity then
-            invite_identity = identity
-            fallback_expires_at = invitation.expiresAt or (ctx.clock.now() + invitation.expiresInSec)
-          end
-          local left = math.max(0, math.ceil(fallback_expires_at - ctx.clock.now()))
-          local visible = left > 0
-          invite.Visible = visible
-          Controls.set_button_enabled(accept, visible, "gold")
-          Controls.set_button_enabled(decline, visible, "blue")
-          text.Text = tostring(invitation.fromName or invitation.fromUserId) .. hud.InviteText
-          countdown.Text = tostring(left) .. hud.InviteCountdownText
-        else
-          invite_identity, fallback_expires_at = nil, nil
-          invite.Visible = false
-          Controls.set_button_enabled(accept, false, "gold")
-          Controls.set_button_enabled(decline, false, "blue")
-          text.Text, countdown.Text = "", ""
-        end
+        apply_party_hud(ctx, hud_view, hud, party, hud_visible)
       end)
 
-      local last_zone_kind = nil
       scope:effect("ZonePvpBadgeProjection", function(es)
         local zone_id = es:d(ctx.store.zone_id)
         local zone_name = es:d(ctx.store.zone_name)
         local hud_visible = es:d(ctx.store.hud_visible) ~= false
-        local has_zone = type(zone_id) == "string" and zone_id ~= ""
-        if not has_zone then
-          zone_badge.Visible = false
-          zone_badge_label.Visible = false
-          zone_badge_label.Text = ""
-          return
-        end
-
-        local is_safe = zone_id == SAFE_ZONE_ID
-        local kind = is_safe and "safe" or "pk"
-        if last_zone_kind ~= nil and last_zone_kind ~= kind then
-          ViewUtil.notify(ctx, is_safe and ZONE_NOTICE_ENTER_SAFE or ZONE_NOTICE_ENTER_PK)
-        end
-        last_zone_kind = kind
-
-        local display_name = resolve_zone_display_name(zone_id, zone_name)
-        zone_badge.Color = Tokens.color(is_safe and Tokens.COLOR.ZONE_SAFE_BG or Tokens.COLOR.ZONE_PK_BG)
-        zone_badge_label.TextColor = Tokens.color(is_safe and Tokens.COLOR.ZONE_SAFE_TEXT or Tokens.COLOR.ZONE_PK_TEXT)
-        zone_badge_label.Text = is_safe
-          and (display_name .. " · 安全免伤区")
-          or (display_name .. " · 可PK区（同队免伤）")
-        zone_badge.Visible = hud_visible
-        zone_badge_label.Visible = hud_visible
+        apply_zone_badge(ctx, hud_view, zone_id, zone_name, hud_visible)
       end)
     end,
   }
+end
+
+-- 队伍行候选：非自己且未满行数。
+local function member_row_fits(row, count)
+  return not row.self and count < GameCfg.Party.HUD.MaxRows
 end
 
 function SquadView.member_spec()
@@ -287,7 +331,7 @@ function SquadView.member_spec()
       if party.state ~= "party" then return {} end
       local rows = {}
       for _, row in ipairs(party.members) do
-        if not row.self and #rows < GameCfg.Party.HUD.MaxRows then
+        if member_row_fits(row, #rows) then
           rows[#rows + 1] = {
             userId = row.userId, name = row.name, health = row.health, max_health = row.max_health,
             phase = row.phase, index = #rows + 1,
@@ -384,7 +428,7 @@ function SquadView.member_spec()
   }
 end
 
--- 抢救入口（state / driver_spec / bubble_spec）的参数集中在 RescueView 的预设里，这里只绑定本视图的入口。
+-- 抢救入口参数集中在 RescueView 预置里，这里只绑定入口。
 local RescueApi = RescueView.view_api("squad")
 
 SquadView.rescue_state = RescueApi.state
@@ -407,6 +451,28 @@ local function build_party_context(party)
   return members, is_full
 end
 
+local function shared_call(shared, name, fallback)
+  local fn = shared[name]
+  if type(fn) == "function" then return fn() end
+  return fallback
+end
+
+-- 只邀请非队友且能行动的玩家。
+local function invite_candidate(player, me, me_uid, member_ids)
+  if player == me then return nil end
+  local user_id = RescueView.read_player_user_id(player)
+  if user_id == nil or user_id == me_uid or member_ids[user_id] then return nil end
+  if EXCLUDED_INVITE_PHASES[RescueView.read_player_phase(player)] then return nil end
+  return user_id
+end
+
+local function invite_in_range(position, player, range_sq)
+  local target_pos = RescueView.read_player_position(player)
+  if target_pos == nil then return nil end
+  if ViewUtil.distance_sq_xz(position, target_pos) > range_sq then return nil end
+  return target_pos
+end
+
 local function collect_invite_targets(shared, party, position, hud_visible)
   if hud_visible == false then
     return {}, false
@@ -416,28 +482,22 @@ local function collect_invite_targets(shared, party, position, hud_visible)
     return {}, false
   end
 
-  local me = type(shared.get_local_player) == "function" and shared.get_local_player() or nil
-  local me_uid = me ~= nil and RescueView.read_player_user_id(me) or nil
-  local players = type(shared.get_players) == "function" and shared.get_players() or {}
+  local me = shared_call(shared, "get_local_player", nil)
+  local me_uid = nil
+  if me ~= nil then me_uid = RescueView.read_player_user_id(me) end
   local range = GameCfg.Party.InviteRange
   local range_sq = range * range
   local list = {}
   local has_candidates = false
 
-  for _, player in ipairs(players) do
-    if player ~= me then
-      local user_id = RescueView.read_player_user_id(player)
-      if user_id ~= nil and user_id ~= me_uid and not member_ids[user_id] then
-        local phase = RescueView.read_player_phase(player)
-        if not EXCLUDED_INVITE_PHASES[phase] then
-          has_candidates = true
-          if position ~= nil then
-            local target_pos = RescueView.read_player_position(player)
-            local dist_sq = target_pos ~= nil and ViewUtil.distance_sq_xz(position, target_pos) or nil
-            if dist_sq ~= nil and dist_sq <= range_sq then
-              list[#list + 1] = { userId = user_id, position = target_pos }
-            end
-          end
+  for _, player in ipairs(shared_call(shared, "get_players", {})) do
+    local user_id = invite_candidate(player, me, me_uid, member_ids)
+    if user_id ~= nil then
+      has_candidates = true
+      if position ~= nil then
+        local target_pos = invite_in_range(position, player, range_sq)
+        if target_pos ~= nil then
+          list[#list + 1] = { userId = user_id, position = target_pos }
         end
       end
     end

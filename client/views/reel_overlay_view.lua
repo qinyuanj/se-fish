@@ -74,6 +74,49 @@ function ReelBehavior.now_of(self)
   return read_now(self.clock_now)
 end
 
+--- 进度条与百分比文案只在数值真的变化时写一次，避免每帧重复赋值。
+---@param self ReelOverlayHandle
+---@param value number
+---@param pct_int number 四舍五入后的整数百分比
+local function apply_bar_percent(self, value, pct_int)
+  if self.bar == nil or value == self.last_percent then
+    return
+  end
+  self.last_percent = value
+  self.bar.Percent = value
+  if self.bar_label ~= nil then
+    self.bar_label.Text = tostring(pct_int) .. "%"
+  end
+end
+
+--- 提示行文案：已上岸优先，其次上钩起手的配置文案，最后是收线百分比。
+---@param self ReelOverlayHandle
+---@param current table
+---@param pct_int number
+---@return string
+local function progress_hint_text(self, current, pct_int)
+  if current.phase == "landed" then
+    return "鱼已上岸"
+  end
+  local payload = self.last_payload
+  local started_text = payload ~= nil and payload.action == "started" and GameCfg.HookAlert.Text
+  if started_text then
+    return started_text
+  end
+  return "收线 " .. tostring(pct_int) .. "%"
+end
+
+--- 提示行只在文案真的变化时写一次。
+---@param self ReelOverlayHandle
+---@param text string
+local function apply_hint_text(self, text)
+  if self.hint == nil or text == self.last_hint_text then
+    return
+  end
+  self.last_hint_text = text
+  self.hint.Text = text
+end
+
 --- 把百分比写进进度条与提示行；文案判定沿用拆分前的规则。
 ---@param self ReelOverlayHandle
 ---@param value number
@@ -81,20 +124,8 @@ end
 function ReelBehavior.render_progress(self, value, current_cast)
   local current = current_cast or self.ctx.store.cast:now() or {}
   local pct_int = math.floor(value + 0.5)
-  if self.bar ~= nil and value ~= self.last_percent then
-    self.last_percent = value
-    self.bar.Percent = value
-    if self.bar_label ~= nil then
-      self.bar_label.Text = tostring(pct_int) .. "%"
-    end
-  end
-  local text = current.phase == "landed" and "鱼已上岸"
-    or (self.last_payload and self.last_payload.action == "started" and GameCfg.HookAlert.Text)
-    or ("收线 " .. tostring(pct_int) .. "%")
-  if self.hint ~= nil and text ~= self.last_hint_text then
-    self.last_hint_text = text
-    self.hint.Text = text
-  end
+  apply_bar_percent(self, value, pct_int)
+  apply_hint_text(self, progress_hint_text(self, current, pct_int))
 end
 
 --- 夹紧并记录当前收线百分比，非有限数值直接忽略。
@@ -313,21 +344,49 @@ end
 --- ReelInRE 上行：权威进度覆盖插值，结算 / 脱钩即清会话。
 ---@param self ReelOverlayHandle
 ---@param payload any
-function ReelBehavior.apply_reel_payload(self, payload)
-  if type(payload) ~= "table" or not valid_session(payload.session) then return end
+--- 会话判定：started 要能进新会话，其余动作必须命中当前会话。
+---@param self ReelOverlayHandle
+---@param payload table
+---@return boolean
+local function accept_payload_session(self, payload)
   if payload.action == "started" then
-    if not self:set_session(payload.session) then return end
-  elseif self.session ~= payload.session then
+    return self:set_session(payload.session) == true
+  end
+  return self.session == payload.session
+end
+
+--- progress / started 才把权威进度喂给插值显示；时钟或显示缺失就跳过。
+---@param self ReelOverlayHandle
+---@param payload table
+local function push_display_authority(self, payload)
+  if payload.action ~= "progress" and payload.action ~= "started" then
     return
   end
-  self.last_payload = payload
-  if payload.action == "progress" or payload.action == "started" then
-    local now = self:now_of()
-    local active_display = now ~= nil and self:ensure_display(now) or nil
-    if active_display and now ~= nil then active_display:authority(now, payload.progress, payload.q) end
+  local now = self:now_of()
+  if now == nil then
+    return
   end
+  local active_display = self:ensure_display(now)
+  if not active_display then
+    return
+  end
+  active_display:authority(now, payload.progress, payload.q)
+end
+
+--- 结算 / 脱钩是终态动作，需要收掉会话。
+---@param action any
+---@return boolean
+local function is_final_action(action)
+  return action == "landed" or action == "unhooked"
+end
+
+function ReelBehavior.apply_reel_payload(self, payload)
+  if type(payload) ~= "table" or not valid_session(payload.session) then return end
+  if not accept_payload_session(self, payload) then return end
+  self.last_payload = payload
+  push_display_authority(self, payload)
   self:set_progress(payload.progress)
-  if payload.action == "landed" or payload.action == "unhooked" then self:clear(payload.session, false) end
+  if is_final_action(payload.action) then self:clear(payload.session, false) end
 end
 
 --- 服务端上行分发：CastState 与 ReelInRE 各自处理，其余通道忽略。
@@ -371,6 +430,70 @@ function ReelBehavior.release(self)
   self.session = nil
 end
 
+--- 初始会话：CastState 已上钩且会话合法时返回会话 id，否则 nil。
+---@param cast table|nil
+---@return string|nil
+local function initial_session(cast)
+  if type(cast) ~= "table" or not valid_session(cast.reelSession) then
+    return nil
+  end
+  return cast.reelSession
+end
+
+--- 会话对应的点击聚合器；没有会话时不建。
+---@param session string|nil
+---@return table|nil
+local function new_session_aggregator(session)
+  if session == nil then
+    return nil
+  end
+  return RateLimit.new_aggregator({
+    session_id = session,
+    AggregateSec = GameCfg.HighFreqInput.AggregateSec,
+  })
+end
+
+--- 会话对应的收线插值；会话或注入时钟缺失时不建。
+---@param self ReelOverlayHandle
+---@param session string|nil
+---@return table|nil
+local function new_session_display(self, session)
+  if session == nil then
+    return nil
+  end
+  local now = self:now_of()
+  if now == nil then
+    return nil
+  end
+  return ReelDisplay.new(now, GameCfg.ReelIn)
+end
+
+--- ctx.services（可选）里的服务表；ctx 非法时视为没有。
+---@param ctx table
+---@return table|nil
+local function services_of(ctx)
+  if type(ctx) ~= "table" then
+    return nil
+  end
+  return ctx.services
+end
+
+--- 外部 controller：options.controller 优先，其次 services.reel，都没有时用空表。
+---@param self ReelOverlayHandle
+---@param ctx table
+---@return table
+local function resolve_controller(self, ctx)
+  local controller = self.options.controller
+  if controller then
+    return controller
+  end
+  local services = services_of(ctx)
+  if type(services) == "table" and services.reel then
+    return services.reel
+  end
+  return {}
+end
+
 --- 装配浮层：建节点、挂回调、订阅上行与帧更新，全部由 scope 托管。
 ---@param self ReelOverlayHandle
 ---@param scope table
@@ -378,15 +501,11 @@ end
 function ReelBehavior.mount_view(self, scope, ctx)
   self.scope, self.ctx = scope, ctx
   self.clock_now = resolve_clock(ctx)
-  local cast = ctx.store.cast:now() or {}
-  local session = valid_session(cast.reelSession) and cast.reelSession or nil
+  local session = initial_session(ctx.store.cast:now())
   self.session = session
-  self.aggregator = session and RateLimit.new_aggregator({
-    session_id = session, AggregateSec = GameCfg.HighFreqInput.AggregateSec,
-  }) or nil
-  local init_now = session and self:now_of() or nil
-  self.display = (session and init_now ~= nil) and ReelDisplay.new(init_now, GameCfg.ReelIn) or nil
-  self.controller = self.options.controller or (ctx.services and ctx.services.reel) or {}
+  self.aggregator = new_session_aggregator(session)
+  self.display = new_session_display(self, session)
+  self.controller = resolve_controller(self, ctx)
 
   self:create_nodes()
   self:bind_controller()

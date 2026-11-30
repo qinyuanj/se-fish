@@ -1,12 +1,10 @@
 -- 统一 UI 底层安全原语（归属 L3 client.ui）：
--- 经实机取证与资产真源核验确立的硬不变量：
---   1. 全屏透明点击收起层必须用 EUILayout（零图像渲染，杜绝 EUIButton 空图 / Color.a=0 黑屏）；
---   2. 模态半透明遮罩统一用 EUIImage + official://image/14588 + 显式 Opacity（绝不靠 Color.a）；
---   3. 所有 EUITextLabel 只写 TextColor（绝不写 Color），统一内置圆体 Font，显式禁用 ShadowEnabled，
---      纯展示节点强制 TouchEnabled = false, SwallowTouchEnabled = false；
---   4. 所有带九宫格的贴图均经 Primitives.safe_stretch 按实际宽高自动钳制（top+bottom < h, left+right < w），
---      数学上杜绝九宫格折叠爆裂变形；
---   5. HUD 轻文字条采用横向羽化渐变 15009（零硬圆角框），HUD 浮层采用深海玻璃平铺 11017（零拉伸变形）。
+-- 硬不变量（实机取证 + 资产真源核验）：
+--   1. 透明点击收起层只用 EUILayout（零图像，禁空图与 Color.a=0）；
+--   2. 模态遮罩用 EUIImage + official://image/14588 + 显式 Opacity；
+--   3. 标签只写 TextColor，统一内置圆体 Font，禁 ShadowEnabled，纯展示节点禁触控；
+--   4. 九宫格一律经 Primitives.safe_stretch 按实际宽高钳制（top+bottom < h）；
+--   5. HUD 文字条用羽化渐变 15009，浮层用深海玻璃平铺 11017。
 
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
@@ -21,25 +19,37 @@ function Primitives.safe_write(node, key, value)
 end
 local safe_write = Primitives.safe_write
 
---- 按资产元信息与控件实际宽高计算安全的九宫格 StretchArea（严格满足 top+bottom < h、left+right < w）。
+-- 自定义优先，其次资产元信息。
+local function raw_stretch(asset_uri, custom_stretch)
+  local raw = custom_stretch
+  if raw == nil and asset_uri ~= nil then
+    local meta = Tokens.ASSET_META[asset_uri]
+    raw = meta and meta.stretch or nil
+  end
+  return type(raw) == "table" and raw or nil
+end
+
+-- 单边上限取实际尺寸的 40%；尺寸未知或非正时回退到原始值。
+local function edge_limit(size, fallback)
+  if type(size) ~= "number" or size <= 0 then
+    return fallback
+  end
+  return math.max(0, math.floor(size * 0.40))
+end
+
+--- 按资产元信息与控件实际宽高计算安全的九宫格 StretchArea（top+bottom < h、left+right < w）。
 ---@param asset_uri string|nil
 ---@param w number|nil
 ---@param h number|nil
 ---@param custom_stretch table|nil { top, bottom, left, right }
 ---@return any
 function Primitives.safe_stretch(asset_uri, w, h, custom_stretch)
-  local raw = custom_stretch
-  if raw == nil and asset_uri ~= nil then
-    local meta = Tokens.ASSET_META[asset_uri]
-    raw = meta and meta.stretch or nil
-  end
-  if type(raw) ~= "table" then
+  local raw = raw_stretch(asset_uri, custom_stretch)
+  if raw == nil then
     return nil
   end
-  local cw = (type(w) == "number" and w > 0) and w or 0
-  local ch = (type(h) == "number" and h > 0) and h or 0
-  local max_v = ch > 0 and math.max(0, math.floor(ch * 0.40)) or raw[1]
-  local max_h = cw > 0 and math.max(0, math.floor(cw * 0.40)) or raw[3]
+  local max_v = edge_limit(h, raw[1])
+  local max_h = edge_limit(w, raw[3])
   local top = math.min(raw[1] or 0, max_v)
   local bottom = math.min(raw[2] or 0, max_v)
   local left = math.min(raw[3] or 0, max_h)
@@ -53,7 +63,7 @@ local function easing_out_quad()
   return dir, style
 end
 
---- 标记节点为纯展示被动节点（绝不抢占摇杆或按钮触控）。
+--- 标记节点为纯展示被动节点（不抢触控）。
 ---@param node any
 ---@return any
 function Primitives.passive(node)
@@ -65,7 +75,7 @@ function Primitives.passive(node)
   return node
 end
 
---- 安全淡入动画（0.15~0.25s + override=true）；无 Tween 方法时直接设为目标不透明度。
+--- 安全淡入动画（0.15~0.25s，override=true）；无 Tween 时直写目标不透明度。
 ---@param node any
 ---@param target_opacity number
 ---@param duration number|nil
@@ -90,7 +100,7 @@ function Primitives.tween_fade_in(node, target_opacity, duration)
   node.Opacity = target
 end
 
---- 安全位移过渡（0.15~0.25s + override=true）；无 Tween 方法时直接赋值。
+--- 安全位移过渡（0.15~0.25s，override=true）；无 Tween 时直接赋值。
 ---@param node any
 ---@param x number
 ---@param y number
@@ -115,40 +125,81 @@ function Primitives.tween_position(node, x, y, duration)
   node.Position = pos
 end
 
+-- 取源值：函数走 pcall。
+local function probe(source)
+  if type(source) ~= "function" then
+    return source
+  end
+  local ok, value = pcall(source)
+  return ok and value or nil
+end
+
+-- 调用方注入的解析器。
+local function option_resolution(options)
+  if type(options) ~= "table" or type(options.get_resolution) ~= "function" then
+    return nil
+  end
+  return probe(options.get_resolution)
+end
+
+-- 设备分辨率优先，其次 resolution。
+local function service_resolution(ctx)
+  local services = type(ctx) == "table" and ctx.services or nil
+  if type(services) ~= "table" then
+    return nil
+  end
+  if type(services.get_device_resolution) == "function" then
+    return probe(services.get_device_resolution)
+  end
+  if type(services.resolution) == "function" then
+    return services.resolution()
+  end
+  return services.resolution
+end
+
+-- 根节点尺寸兜底。
+local function root_size(ctx)
+  if type(ctx) ~= "table" or ctx.root_node == nil then
+    return nil
+  end
+  local ok, size = pcall(function()
+    return ctx.root_node.Size
+  end)
+  return ok and size or nil
+end
+
+-- 尺寸对象取 x、y。
+local function read_xy(value)
+  return value.x or value.X, value.y or value.Y
+end
+
+-- 归一化为正整数分辨率。
+local function normalize_resolution(raw)
+  if type(raw) ~= "table" and type(raw) ~= "userdata" then
+    return nil
+  end
+  local ok, x, y = pcall(read_xy, raw)
+  if not ok or type(x) ~= "number" or type(y) ~= "number" or x <= 0 or y <= 0 then
+    return nil
+  end
+  return { x = x, y = y }
+end
+
 --- 读回设备分辨率；无有效分辨率返回 nil。
 ---@param ctx table
 ---@param options table|nil
 ---@return { x: number, y: number }|nil
 function Primitives.resolution(ctx, options)
-  local raw = nil
-  if type(options) == "table" and type(options.get_resolution) == "function" then
-    local ok, v = pcall(options.get_resolution)
-    if ok then raw = v end
+  local raw = option_resolution(options) or service_resolution(ctx) or root_size(ctx)
+  return normalize_resolution(raw)
+end
+
+-- 有事件字段且回调是函数时才接线。
+local function connect_if_present(scope, ctx, signal, callback)
+  if type(callback) ~= "function" or signal == nil then
+    return
   end
-  if raw == nil and type(ctx) == "table" and type(ctx.services) == "table" then
-    if type(ctx.services.get_device_resolution) == "function" then
-      local ok, v = pcall(ctx.services.get_device_resolution)
-      if ok then raw = v end
-    elseif ctx.services.resolution ~= nil then
-      raw = type(ctx.services.resolution) == "function" and ctx.services.resolution() or ctx.services.resolution
-    end
-  end
-  if raw == nil and type(ctx) == "table" and ctx.root_node ~= nil then
-    local ok, sz = pcall(function() return ctx.root_node.Size end)
-    if ok then raw = sz end
-  end
-  local src = raw
-  if src ~= nil and (type(src) == "table" or type(src) == "userdata") then
-    ---@param v table
-    local function read_xy(v)
-      return v.x or v.X, v.y or v.Y
-    end
-    local ok, x, y = pcall(read_xy, src)
-    if ok and type(x) == "number" and type(y) == "number" and x > 0 and y > 0 then
-      return { x = x, y = y }
-    end
-  end
-  return nil
+  ctx.connect(scope, signal, callback)
 end
 
 --- 无视觉变暗的全屏透明点击收起 / 捕获层（唯一合法实现：纯 EUILayout）。
@@ -160,6 +211,8 @@ end
 function Primitives.dismiss_mask(scope, ctx, opts)
   opts = opts or {}
   local w, h = opts.width, opts.height
+  local swallow = opts.swallow ~= false
+  local z_order = opts.z_order or Tokens.Z.HUD_POPUP_MASK
   local mask = ctx.create_node(scope, "EUILayout", {
     Name = opts.name or "mask_dismiss",
     Parent = opts.parent or ctx.root_node,
@@ -167,18 +220,14 @@ function Primitives.dismiss_mask(scope, ctx, opts)
     Size = Tokens.vec2(w, h),
     Visible = opts.visible ~= false,
     TouchEnabled = true,
-    SwallowTouchEnabled = opts.swallow ~= false,
-    LocalZOrder = opts.z_order or Tokens.Z.HUD_POPUP_MASK,
+    SwallowTouchEnabled = swallow,
+    LocalZOrder = z_order,
   })
   mask.TouchEnabled = true
-  mask.SwallowTouchEnabled = opts.swallow ~= false
-  mask.LocalZOrder = opts.z_order or Tokens.Z.HUD_POPUP_MASK
-  if type(opts.on_click) == "function" and mask.OnClicked ~= nil then
-    ctx.connect(scope, mask.OnClicked, opts.on_click)
-  end
-  if type(opts.on_touch_ended) == "function" and mask.OnTouchEnded ~= nil then
-    ctx.connect(scope, mask.OnTouchEnded, opts.on_touch_ended)
-  end
+  mask.SwallowTouchEnabled = swallow
+  mask.LocalZOrder = z_order
+  connect_if_present(scope, ctx, mask.OnClicked, opts.on_click)
+  connect_if_present(scope, ctx, mask.OnTouchEnded, opts.on_touch_ended)
   return mask
 end
 
@@ -191,6 +240,7 @@ function Primitives.modal_backdrop(scope, ctx, opts)
   opts = opts or {}
   local w, h = opts.width, opts.height
   local opacity = opts.opacity or Tokens.OPACITY.MODAL_MASK
+  local z_order = opts.z_order or Tokens.Z.MODAL_MASK
   local mask = ctx.create_node(scope, "EUIImage", {
     Name = opts.name or "mask_modal",
     Parent = opts.parent or ctx.root_node,
@@ -201,20 +251,18 @@ function Primitives.modal_backdrop(scope, ctx, opts)
     Opacity = opacity,
     TouchEnabled = true,
     SwallowTouchEnabled = true,
-    LocalZOrder = opts.z_order or Tokens.Z.MODAL_MASK,
+    LocalZOrder = z_order,
   })
   mask.Image = Tokens.ASSET.MODAL_MASK
   mask.TouchEnabled = true
   mask.SwallowTouchEnabled = true
-  mask.LocalZOrder = opts.z_order or Tokens.Z.MODAL_MASK
+  mask.LocalZOrder = z_order
   if opts.animate ~= false then
     Primitives.tween_fade_in(mask, opacity, Tokens.ANIM.FAST)
   else
     mask.Opacity = opacity
   end
-  if type(opts.on_dismiss) == "function" and mask.OnClicked ~= nil then
-    ctx.connect(scope, mask.OnClicked, opts.on_dismiss)
-  end
+  connect_if_present(scope, ctx, mask.OnClicked, opts.on_dismiss)
   return mask
 end
 
@@ -242,7 +290,20 @@ function Primitives.container(scope, ctx, opts)
   return node
 end
 
---- 静态图片 / 官方贴图表面（按 ASSET_META 与实际宽高自动钳制安全九宫格，默认禁止触控）。
+-- 显式九宫格优先，否则自动钳制。
+local function apply_image_stretch(node, img, rect, stretch)
+  if stretch ~= nil then
+    local value = type(stretch) == "table" and Primitives.safe_stretch(img, rect.w, rect.h, stretch) or stretch
+    safe_write(node, "StretchArea", value)
+    return
+  end
+  local auto = Primitives.safe_stretch(img, rect.w, rect.h)
+  if auto ~= nil then
+    safe_write(node, "StretchArea", auto)
+  end
+end
+
+--- 静态图片 / 官方贴图表面（自动钳制安全九宫格，默认禁触控）。
 ---@param scope table
 ---@param ctx table
 ---@param opts table { name, parent?, rect, image?, color?, opacity?, stretch?, z_order?, visible?, touch?, swallow? }
@@ -250,6 +311,8 @@ end
 function Primitives.image(scope, ctx, opts)
   local r = opts.rect
   local img = opts.image or Tokens.ASSET.BLOCK
+  local opacity = opts.opacity or Tokens.OPACITY.SOLID
+  local z_order = opts.z_order or 0
   local node = ctx.create_node(scope, "EUIImage", {
     Name = opts.name,
     Parent = opts.parent or ctx.root_node,
@@ -257,30 +320,22 @@ function Primitives.image(scope, ctx, opts)
     Size = Tokens.vec2(r.w, r.h),
     Image = img,
     Visible = opts.visible ~= false,
-    Opacity = opts.opacity or Tokens.OPACITY.SOLID,
-    LocalZOrder = opts.z_order or 0,
+    Opacity = opacity,
+    LocalZOrder = z_order,
   })
   node.Image = img
   if opts.color ~= nil then
     node.Color = Tokens.color(opts.color)
   end
-  node.Opacity = opts.opacity or Tokens.OPACITY.SOLID
+  node.Opacity = opacity
   node.TouchEnabled = opts.touch == true
   node.SwallowTouchEnabled = opts.swallow == true
-  node.LocalZOrder = opts.z_order or 0
-  if opts.stretch ~= nil then
-    local st = type(opts.stretch) == "table" and Primitives.safe_stretch(img, r.w, r.h, opts.stretch) or opts.stretch
-    safe_write(node, "StretchArea", st)
-  else
-    local auto_st = Primitives.safe_stretch(img, r.w, r.h)
-    if auto_st ~= nil then
-      safe_write(node, "StretchArea", auto_st)
-    end
-  end
+  node.LocalZOrder = z_order
+  apply_image_stretch(node, img, r, opts.stretch)
   return node
 end
 
---- HUD 横向羽化渐变文字条（15009 + 深海半透染色，无硬圆角框，文字自然融入 3D 场景）。
+--- HUD 横向羽化渐变文字条（15009 + 深海半透染色）。
 ---@param scope table
 ---@param ctx table
 ---@param opts table { name, parent?, rect, color?, opacity?, z_order?, visible? }
@@ -300,7 +355,7 @@ function Primitives.strip(scope, ctx, opts)
   })
 end
 
---- HUD 深海玻璃态轻量浮层底板（11017 纯平铺 + 深海半透色，任意长宽比零变形）。
+--- HUD 深海玻璃浮层底板（11017 平铺，任意长宽比零变形）。
 ---@param scope table
 ---@param ctx table
 ---@param opts table { name, parent?, rect, color?, opacity?, z_order?, visible?, touch?, swallow? }
@@ -320,7 +375,7 @@ function Primitives.hud_panel(scope, ctx, opts)
   })
 end
 
---- HUD 轻底条 / 浮层底板兼容入口：矮条委托羽化渐变 strip，厚面板委托深海玻璃 hud_panel（弃用 11140 / 31008）。
+--- HUD 底条兼容入口：矮条走 strip，厚面板走 hud_panel（弃用 11140 / 31008）。
 ---@param scope table
 ---@param ctx table
 ---@param opts table { name, parent?, rect, image?, z_order?, opacity?, visible?, color?, touch?, swallow? }
@@ -334,7 +389,27 @@ function Primitives.capsule(scope, ctx, opts)
   return Primitives.hud_panel(scope, ctx, opts)
 end
 
---- 规范化文本标签（圆体、TextColor、无阴影、按需轻量描边、强制穿透触控）。
+-- 对齐：缺省居中。
+local function apply_label_alignment(node, opts)
+  local align_x = opts.align_x ~= nil and opts.align_x or 1
+  local align_y = opts.align_y ~= nil and opts.align_y or 1
+  safe_write(node, "TextHorizontalAlignment", align_x)
+  safe_write(node, "TextVerticalAlignment", align_y)
+end
+
+-- 描边：显式要求才开。
+local function apply_label_outline(node, opts)
+  if opts.outline ~= true then
+    safe_write(node, "OutlineEnabled", false)
+    return
+  end
+  safe_write(node, "OutlineEnabled", true)
+  safe_write(node, "OutlineWidth", opts.outline_width or 2)
+  safe_write(node, "OutlineColor", Tokens.color(opts.outline_color or Tokens.COLOR.OUTLINE_DARK))
+  safe_write(node, "OutlineOpacity", opts.outline_opacity or 0.85)
+end
+
+--- 规范化文本标签（圆体、TextColor、无阴影、描边可选、禁触控）。
 ---@param scope table
 ---@param ctx table
 ---@param opts table { name, parent?, rect, text?, font_size?, bold?, color?, align_x?, align_y?, outline?, outline_color?, outline_width?, z_order?, visible? }
@@ -343,6 +418,7 @@ function Primitives.label(scope, ctx, opts)
   local r = opts.rect
   local font_size = Layout.snap4(opts.font_size or Tokens.FONT_SIZE.BODY, Tokens.FONT_SIZE.MICRO)
   local text_color = Tokens.color(opts.color or Tokens.COLOR.TEXT_DARK)
+  local z_order = opts.z_order or 0
   local node = ctx.create_node(scope, "EUITextLabel", {
     Name = opts.name,
     Parent = opts.parent or ctx.root_node,
@@ -352,25 +428,17 @@ function Primitives.label(scope, ctx, opts)
     FontSize = font_size,
     TextColor = text_color,
     Visible = opts.visible ~= false,
-    LocalZOrder = opts.z_order or 0,
+    LocalZOrder = z_order,
   })
   node.FontSize = font_size
   node.TextColor = text_color
   safe_write(node, "Font", Tokens.font(opts.bold == true))
-  safe_write(node, "TextHorizontalAlignment", opts.align_x ~= nil and opts.align_x or 1)
-  safe_write(node, "TextVerticalAlignment", opts.align_y ~= nil and opts.align_y or 1)
+  apply_label_alignment(node, opts)
   safe_write(node, "ShadowEnabled", false)
-  if opts.outline == true then
-    safe_write(node, "OutlineEnabled", true)
-    safe_write(node, "OutlineWidth", opts.outline_width or 2)
-    safe_write(node, "OutlineColor", Tokens.color(opts.outline_color or Tokens.COLOR.OUTLINE_DARK))
-    safe_write(node, "OutlineOpacity", opts.outline_opacity or 0.85)
-  else
-    safe_write(node, "OutlineEnabled", false)
-  end
+  apply_label_outline(node, opts)
   node.TouchEnabled = false
   node.SwallowTouchEnabled = false
-  node.LocalZOrder = opts.z_order or 0
+  node.LocalZOrder = z_order
   return node
 end
 
@@ -378,7 +446,7 @@ local function make_vec3(x, y, z)
   return (Vector3 and Vector3.New) and Vector3.New(x, y, z) or { x = x, y = y, z = z }
 end
 
---- 在世界坐标处挂载 3D 场景节点并交给 scope 托管；未提供服务或创建失败返回 nil。
+--- 在世界坐标挂载 3D 场景节点并交 scope 托管；失败返回 nil。
 ---@param scope table
 ---@param ctx table
 ---@param pos { x: number, y: number, z: number }

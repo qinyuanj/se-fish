@@ -30,26 +30,69 @@ local function collection(extra)
     return bag
 end
 
+--- 玩家的存档实例；未注入 player_data 时为 nil。
+local function player_data_of(self, player)
+    local player_data = self.player_data
+    if not player_data then return nil end
+    return player_data:get_data_inst(player)
+end
+
+--- 图鉴容器；存档未就绪时为 nil。
+local function collection_of(data)
+    if not data then return nil end
+    local extra = data.extra
+    if not extra then return nil end
+    return extra.collection
+end
+
+--- 存档未就绪时的对外状态：加载中与不可用分开。
+local function pending_state(data)
+    if data and data.load_state == 'loading' then return 'loading' end
+    return 'unavailable'
+end
+
+--- 全图鉴完成标记；无 achievements 时保持 nil，与旧实现一致。
+local function completed_of(extra)
+    local achievements = extra and extra.achievements
+    if not achievements then return nil end
+    return achievements.final == true
+end
+
 function Mgr:snapshot(player)
-    local data = self.player_data and self.player_data:get_data_inst(player)
-    local bag = data and data.extra and data.extra.collection or nil
+    local data = player_data_of(self, player)
+    local bag = collection_of(data)
     if not data or not bag or data.load_state ~= 'ready' then
-        return { state = data and data.load_state == 'loading' and 'loading' or 'unavailable',
-            unlocked = {}, catches = {}, weights = {}, total = 0 }
+        return { state = pending_state(data), unlocked = {}, catches = {}, weights = {}, total = 0 }
     end
     ---@type table<string, any>
     local extra = data.extra
     return { unlocked = shallow_copy(bag.unlocked), catches = shallow_copy(bag.catches),
         weights = shallow_copy(bag.weights), total = bag.total or 0, state = 'ready',
-        completed = extra.achievements and extra.achievements.final == true }
+        completed = completed_of(extra) }
+end
+
+--- 请求 seq 必须是 1..2147483647 的整数。
+local function valid_seq(seq)
+    if type(seq) ~= 'number' then return false end
+    if seq ~= math.floor(seq) then return false end
+    if seq < 1 then return false end
+    return seq <= 2147483647
+end
+
+--- 同一玩家在同一会话内 seq 必须单调递增；换人重建会话时重新开窗。
+local function accept_seq(self, player, seq)
+    local last = self.last_seq[player.UserId]
+    if not last then return true end
+    if last.player ~= player then return true end
+    return seq > last.seq
 end
 
 function Mgr:handle(player, payload)
-    if not isValidPlayer(player) or not Records.valid_user_id(player.UserId) or type(payload) ~= 'table' then return end
+    if not isValidPlayer(player) or not Records.valid_user_id(player.UserId) then return end
+    if type(payload) ~= 'table' then return end
     local seq = payload.seq
-    if type(seq) ~= 'number' or seq ~= math.floor(seq) or seq < 1 or seq > 2147483647 then return end
-    local last = self.last_seq[player.UserId]
-    if last and last.player == player and seq <= last.seq then return end
+    if not valid_seq(seq) then return end
+    if not accept_seq(self, player, seq) then return end
     self.last_seq[player.UserId] = { player = player, seq = seq }
     ---@type table<string, any>
     local state = self:snapshot(player)
@@ -74,27 +117,54 @@ local function apply(draft, event, weight)
         record = record, count = bag.catches[event.fishId], total = bag.total }
 end
 
-function Mgr:record_landing(player, event)
-    if not player or type(event) ~= 'table' then return false, 'invalid' end
-    local weight = self:weight(event.fishId, event.mult)
-    if not weight or type(event.reelSerial) ~= 'number'
-        or event.reelSerial ~= math.floor(event.reelSerial) or event.reelSerial < 1 then
-        return false, 'invalid'
-    end
-    local queue = self.queues[player.UserId]
-    if not queue or queue.player ~= player then
-        queue = { player = player, events = {} }
-        self.queues[player.UserId] = queue
-    end
+--- reelSerial 必须是 >= 1 的整数（与落账事件的幂等键一致）。
+local function valid_reel_serial(serial)
+    if type(serial) ~= 'number' then return false end
+    if serial ~= math.floor(serial) then return false end
+    return serial >= 1
+end
+
+--- 该轮次是否已经在队列里。
+local function queued_duplicate(queue, reelSerial)
     for _, queued in ipairs(queue.events) do
-        if queued.reelSerial == event.reelSerial then return false, 'duplicate' end
+        if queued.reelSerial == reelSerial then return true end
     end
-    if #queue.events >= self.max_queue then return false, 'busy' end
+    return false
+end
+
+--- 取玩家队列；缺失或换了玩家时重建（旧队列随旧会话一起丢弃）。
+local function player_queue(self, player)
+    local queue = self.queues[player.UserId]
+    if queue and queue.player == player then return queue end
+    queue = { player = player, events = {} }
+    self.queues[player.UserId] = queue
+    return queue
+end
+
+--- 入队；返回拒绝原因，成功时回 nil。
+local function enqueue_landing(queue, event, max_queue)
+    if queued_duplicate(queue, event.reelSerial) then return 'duplicate' end
+    if #queue.events >= max_queue then return 'busy' end
     queue.events[#queue.events + 1] = { reelSerial = event.reelSerial,
         fishId = event.fishId, mult = event.mult }
+    return nil
+end
+
+--- 入队后立刻尝试落账；重放与非法请求要把拒绝原因回给调用方。
+local function settle_drain(self, player)
     local mode = self:drain(player)
     if mode == 'replay' or mode == 'invalid' then return false, mode end
     return true
+end
+
+function Mgr:record_landing(player, event)
+    if not player or type(event) ~= 'table' then return false, 'invalid' end
+    local weight = self:weight(event.fishId, event.mult)
+    if not weight then return false, 'invalid' end
+    if not valid_reel_serial(event.reelSerial) then return false, 'invalid' end
+    local rejection = enqueue_landing(player_queue(self, player), event, self.max_queue)
+    if rejection then return false, rejection end
+    return settle_drain(self, player)
 end
 
 local function finish_leave(queue)
@@ -114,52 +184,95 @@ function Mgr:flush_before_leave(player, done)
     return true
 end
 
-function Mgr:drain(player)
+--- 可继续落账的队列：玩家一致且当前不在写入中。
+local function writable_queue(self, player)
     local queue = self.queues[player.UserId]
-    if not queue or queue.player ~= player or queue.writing then return end
+    if not queue then return nil end
+    if queue.player ~= player then return nil end
+    if queue.writing then return nil end
+    return queue
+end
+
+--- 只有「本轮唯一事件」才把拒绝原因回给调用方，避免批量入队时误报。
+local function settle_result(onlyEvent, mode)
+    return onlyEvent and mode or nil
+end
+
+--- 提交成功后通知任务系统刷新已落账进度。
+local function notify_committed(self, player, data)
+    local quest = self.Quest
+    if not (quest and quest.refresh_committed) then return end
+    quest:refresh_committed(player, data)
+end
+
+--- 提交成功后把全服纪录联动出去。
+local function note_record(self, player, result)
+    if not result.record then return end
+    local records = self.Records
+    if not records then return end
+    records:note_landing(player, result.fishId, result.weight)
+end
+
+--- 落账草稿里记一笔「钓到」事实，供任务推进。
+local function record_quest_fact(self, draft, event)
+    local quest = self.Quest
+    if not (quest and quest.record_fact) then return end
+    quest:record_fact(draft, 'Land', { itemId = event.fishId,
+        eventId = 'reel:' .. tostring(event.reelSerial) })
+end
+
+--- 落账回调收尾：失败只报不推进；成功则联动任务与全服纪录并续跑队列。
+local function after_write(self, player, data, queue, event, written, result)
+    queue.writing = false
+    if not written then
+        finish_leave(queue)
+        print('[PlayerCompendium] 图鉴未落账', player.UserId, event.fishId, tostring(result))
+        return
+    end
+    print('[PlayerCompendium] 图鉴', player.UserId, result.fishId,
+        'weight=' .. tostring(result.weight), 'best=' .. tostring(result.best),
+        'count=' .. tostring(result.count), 'total=' .. tostring(result.total))
+    notify_committed(self, player, data)
+    note_record(self, player, result)
+    if #queue.events > 0 then
+        self:drain(player)
+    end
+    finish_leave(queue)
+end
+
+--- 取权重并提交落账；写入期间占住队列，回调里再解锁。
+local function begin_write(self, player, data, operation, event, queue)
+    local weight = self:weight(event.fishId, event.mult)
+    queue.writing = true
+    self.Save:execute(player, data, operation, function(draft)
+        record_quest_fact(self, draft, event)
+        return apply(draft, event, weight)
+    end, function(written, result)
+        after_write(self, player, data, queue, event, written, result)
+    end)
+end
+
+function Mgr:drain(player)
+    local queue = writable_queue(self, player)
+    if not queue then return end
     if #queue.events == 0 then finish_leave(queue) return end
-    local data = self.player_data and self.player_data:get_data_inst(player)
+    local data = player_data_of(self, player)
     if not data then return end
     local onlyEvent = #queue.events == 1
     local event = queue.events[1]
     local operation, mode = self.Save:resolve_request(player, data, self.KIND, event.reelSerial)
     if not operation then
-        if mode ~= 'pending' then
-            table.remove(queue.events, 1)
-            finish_leave(queue)
-            return onlyEvent and mode or nil
-        end
-        return
+        if mode == 'pending' then return end
+        table.remove(queue.events, 1)
+        finish_leave(queue)
+        return settle_result(onlyEvent, mode)
     end
     table.remove(queue.events, 1)
-    if mode == 'replay' then finish_leave(queue) return onlyEvent and 'replay' or nil end
-    local weight = self:weight(event.fishId, event.mult)
-    queue.writing = true
-    self.Save:execute(player, data, operation, function(draft)
-        if self.Quest and self.Quest.record_fact then
-            self.Quest:record_fact(draft, 'Land', { itemId = event.fishId,
-                eventId = 'reel:' .. tostring(event.reelSerial) })
-        end
-        return apply(draft, event, weight)
-    end, function(written, result)
-        queue.writing = false
-        if not written then
-            finish_leave(queue)
-            print('[PlayerCompendium] 图鉴未落账', player.UserId, event.fishId, tostring(result))
-            return
-        end
-        print('[PlayerCompendium] 图鉴', player.UserId, result.fishId,
-            'weight=' .. tostring(result.weight), 'best=' .. tostring(result.best),
-            'count=' .. tostring(result.count), 'total=' .. tostring(result.total))
-        if self.Quest and self.Quest.refresh_committed then self.Quest:refresh_committed(player, data) end
-        if result.record and self.Records then
-            self.Records:note_landing(player, result.fishId, result.weight)
-        end
-        if #queue.events > 0 then
-            self:drain(player)
-        end
+    if mode == 'replay' then
         finish_leave(queue)
-    end)
+        return settle_result(onlyEvent, 'replay')
+    end
+    begin_write(self, player, data, operation, event, queue)
 end
 
 function Mgr:update()

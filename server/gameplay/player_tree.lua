@@ -1,12 +1,9 @@
 -- 服务端单玩家会话 Auto SpokeTree（ADR-0032 §1、§2、§3 / #295、#297-A1b）：
--- 仅在玩家存档加载就绪时生成；树内严格按源码声明顺序排布四段因果流：
---   1. 存档与库存（SaveInventory：金币/道具栏/背包/武器/鱼饵/选中槽/held/药水/升级/冷却 + ItemBarSnapshot）
---   2. 属性与持续效果派生（Attributes：挂载 PlayerEffects，接管属性派生与持续效果计时主权）
---   3. 生命与生存相位（Survival：外层生命 Phase + 倒计时 platform_pending 门控 + 内层 can_act）
---   4. 动作、特殊道具与设施会话相位（Actions）
--- 树底挂载纯输出叶子（HeldRodLeaf）、单批合并同步 Reaction（ItemBarState 下发 / FishCoin 属性 / 存档镜像）
--- 与离场终镜像 Reaction（session_alive=false 时同步写回完整镜像，包括 weakRemaining）。
--- 本模块归属 L2（server.gameplay），零反向依赖存量旧债务模块。
+-- 仅在存档就绪时生成，树内按源码声明顺序排布四段因果流：
+--   1. 存档与库存（SaveInventory + ItemBarSnapshot）2. 属性与效果派生（PlayerEffects）
+--   3. 生存相位（Survival）4. 动作、特殊道具与设施会话（Actions）
+-- 树底挂纯输出叶子、单批合并同步与离场终镜像 Reaction（含 weakRemaining）。
+-- 本模块归 L2（server.gameplay），零反向依赖存量旧债务模块。
 local DeepCopy = require("common.deep_copy")
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
@@ -100,7 +97,7 @@ local function assert_ready_player_data(player, data)
   end
 end
 
--- 手持物归一化与存档镜像同形，直接用投影层实现，避免两份定义各自漂移。
+-- 手持物归一化与镜像同形，直接用投影层实现，避免两份定义漂移。
 local normalize_held = PlayerProjection.normalize_held
 
 local function compute_item_bar_capacity(upgrade_level)
@@ -148,12 +145,10 @@ local function mount_phase_dock(ps, slot, label)
   end)
 end
 
--- handle 行为表：方法名、参数顺序与返回值同拆分前，对外仍按 handle:method(...) 调用；
--- 原属 PlayerTree.spawn 的 upvalue 统一从 self.tree_env 读取。
+-- handle 行为表：方法名/参数/返回同拆分前；upvalue 统一从 self.tree_env 读。
 local TreeBehavior = {}
 
--- 同形写入口的生成器：列表型 set_* 只差目标字段（类型校验 → 深拷贝写入 State），
--- 字符串型 set_* 只差「允许 nil」的目标字段；各生成一次闭包，方法名仍逐个挂在行为表上。
+-- 同形写入口生成器：列表型 set_* 深拷贝写 State，字符串型允许 nil。
 local function list_setter(field)
   return function(self, value)
     if type(value) ~= "table" then
@@ -177,7 +172,7 @@ end
 -- 树构建段：四段因果流与纯输出叶子的装配，签名统一 (env, s)。
 local TreeBuild = {}
 
--- 生存倒计时相位（Downed / Dead）同形：外层挂主相位 dock，内层按 countdown_active 挂倒计时 dock。
+-- 生存倒计时相位（Downed / Dead）同形：外层挂主相位 dock，内层按 countdown_active 挂倒计时 dock
 local function countdown_phase(kind, phase_name)
   return function(env, ps)
     local memos, phase_slots = env.memos, env.phase_slots
@@ -211,7 +206,7 @@ end
 ---@field weak_touched boolean
 ---@field survival_dirty boolean
 
--- 非表一律退回空表；与 type(value) == "table" and value or {} 等价。
+-- 非表退回空表（等价 type 判断 + or {}）。
 local function pick_table(value, fallback)
   if type(value) == "table" then
     return value
@@ -245,15 +240,18 @@ local function read_raw_sections(source)
   }
 end
 
--- Stage 1 初始状态：存档与库存基础状态。
-local function init_stage1_states(states, raw, character)
+-- Stage 1：金币与库存。
+local function init_stage1_inventory_states(states, raw)
   local container_ids = GameCfg.Items.ContainerId
   states.coin = State.new("PlayerTree.coin", raw.data.FishCoin or 0)
-  states.zone_id = State.new("PlayerTree.zone_id", raw.data.Zone or (GameCfg.Zones[1] and GameCfg.Zones[1].Id) or "fishPond")
   states.item_bar = State.new("PlayerTree.item_bar", DeepCopy.copy(raw.containers[container_ids.ItemBar] or {}))
   states.backpack = State.new("PlayerTree.backpack", DeepCopy.copy(raw.containers[container_ids.Backpack] or {}))
   states.weapons = State.new("PlayerTree.weapons", DeepCopy.copy(raw.data.weapons or raw.inventory.weapons or {}))
   states.bait = State.new("PlayerTree.bait", DeepCopy.copy(raw.data.Bait or {}))
+end
+
+-- Stage 1：槽位选择与手持。
+local function init_stage1_selection_states(states, raw)
   states.selected_slot = State.new("PlayerTree.selected_slot",
     raw.data.selected_slot ~= nil and raw.data.selected_slot or raw.selection.slot)
   states.selected_bait = State.new("PlayerTree.selected_bait",
@@ -261,6 +259,11 @@ local function init_stage1_states(states, raw, character)
   states.selected_weapon = State.new("PlayerTree.selected_weapon",
     raw.data.selected_weapon ~= nil and raw.data.selected_weapon or raw.selection.weapon)
   states.held = State.new("PlayerTree.held", normalize_held(raw.selection.held))
+end
+
+-- Stage 1：区域、成长档与角色。
+local function init_stage1_growth_states(states, raw, character)
+  states.zone_id = State.new("PlayerTree.zone_id", raw.data.Zone or (GameCfg.Zones[1] and GameCfg.Zones[1].Id) or "fishPond")
   states.potion_big_count = State.new("PlayerTree.potion_big_count", raw.potions.item168 or 0)
   states.potion_speed_count = State.new("PlayerTree.potion_speed_count", raw.potions.item167 or 0)
   states.upgrade_level = State.new("PlayerTree.upgrade_level", raw.data.upgrade_level or 0)
@@ -269,6 +272,13 @@ local function init_stage1_states(states, raw, character)
   states.save_version = State.new("PlayerTree.save_version", 0)
   states.character = State.new("PlayerTree.character", character)
   states.held_rod_retry = State.new("PlayerTree.held_rod_retry", 0)
+end
+
+-- Stage 1：三段装配。
+local function init_stage1_states(states, raw, character)
+  init_stage1_inventory_states(states, raw)
+  init_stage1_selection_states(states, raw)
+  init_stage1_growth_states(states, raw, character)
 end
 
 -- Stage 2 初始状态：持续效果与属性修饰输入。
@@ -347,35 +357,45 @@ local function mirror_stage1_to_data(env)
   end
 end
 
+-- 保证 data.extra.survival 存在并返回。
+local function ensure_survival_table(data)
+  if type(data.extra) ~= "table" then data.extra = {} end
+  local extra = data.extra
+  if type(extra.survival) ~= "table" then extra.survival = {} end
+  return extra.survival
+end
+
+-- 生命/生存镜像：全量或脏时写。
+local function mirror_survival_to_data(states, survival, force_all, dirty)
+  if not (force_all or dirty) then return end
+  survival.health = states.health:now()
+  survival.hunger = states.hunger:now()
+  local phase = states.life_phase:now()
+  survival.dying = phase == "downed" or phase == "rescuing"
+  survival.dead = phase == "dead"
+end
+
+-- 虚弱剩余镜像：有剩余或脏时写。
+local function mirror_weak_to_data(env, survival, force_all)
+  local handle = env.handle
+  if type(handle.get_modifier_remaining) ~= "function" then return end
+  local weak_rem = handle:get_modifier_remaining("weak")
+  if force_all or env.weak_touched or weak_rem > 0 then
+    survival.weakRemaining = weak_rem
+  end
+end
+
 local function mirror_to_data(env, force_all)
-  local data, states, handle = env.data, env.states, env.handle
+  local data, states = env.data, env.states
   if type(data) ~= "table" then
     return
   end
   if force_all or env.stage1_dirty then
     mirror_stage1_to_data(env)
   end
-
-  if type(data.extra) ~= "table" then
-    data.extra = {}
-  end
-  local extra = data.extra
-  if type(extra.survival) ~= "table" then
-    extra.survival = {}
-  end
-  if force_all or env.survival_dirty then
-    extra.survival.health = states.health:now()
-    extra.survival.hunger = states.hunger:now()
-    local phase = states.life_phase:now()
-    extra.survival.dying = phase == "downed" or phase == "rescuing"
-    extra.survival.dead = phase == "dead"
-  end
-  if type(handle.get_modifier_remaining) == "function" then
-    local weak_rem = handle:get_modifier_remaining("weak")
-    if force_all or env.weak_touched or weak_rem > 0 then
-      extra.survival.weakRemaining = weak_rem
-    end
-  end
+  local survival = ensure_survival_table(data)
+  mirror_survival_to_data(states, survival, force_all, env.survival_dirty)
+  mirror_weak_to_data(env, survival, force_all)
 end
 
 local function emit_item_bar_state(env, snapshot)
@@ -410,7 +430,7 @@ local function run_finalizers(env)
   end
 end
 
--- 托管玩家角色生命周期信号（CharacterAdded / CharacterRemoving），树销毁时对称断开，零泄漏。
+-- 托管玩家角色生命周期信号（CharacterAdded / CharacterRemoving），树销毁时对称断开。
 local function bind_character_signal(env, s, signal_name, on_fire)
   local player, opts = env.player, env.opts
   local ok_sig, sig = EngineRead.read_field(player, signal_name, {
@@ -431,7 +451,7 @@ local function bind_character_signal(env, s, signal_name, on_fire)
   end
 end
 
--- 归一化外部（过渡期 PlayerData）快照；非表返回 nil，与拆分前的提前返回一致。
+-- 归一化外部（过渡期 PlayerData）快照；非表返回 nil。
 local function read_sync_snapshot(source_data, fallback_data)
   local src = type(source_data) == "table" and source_data or fallback_data
   if type(src) ~= "table" then
@@ -440,26 +460,32 @@ local function read_sync_snapshot(source_data, fallback_data)
   return read_raw_sections(src), src
 end
 
--- 只比较不写 State：算出 Stage 1 的差量候选值，供 sync_from_data 在单批合并里提交。
+-- 候选值：库存四表。
+local function read_inventory_candidates(raw, container_ids)
+  return {
+    item_bar = raw.containers[container_ids.ItemBar] or {},
+    backpack = raw.containers[container_ids.Backpack] or {},
+    weapons = raw.data.weapons or raw.inventory.weapons or {},
+    bait = raw.data.Bait or {},
+  }
+end
+
+-- 只比较不写 State。
 local function compute_sync_candidates(self, source_data)
   local states = self.states
-  local container_ids = self.tree_env.container_ids
   local raw, src = read_sync_snapshot(source_data, self.data)
   if raw == nil then
     return nil
   end
+  local inv = read_inventory_candidates(raw, self.tree_env.container_ids)
   local next_coin = raw.data.FishCoin or 0
   local next_zone = raw.data.Zone or states.zone_id:now()
   local next_upgrade = raw.data.upgrade_level or 0
-  local next_item_bar = raw.containers[container_ids.ItemBar] or {}
-  local item_bar_changed = not deep_equal(states.item_bar:now(), next_item_bar)
-  local next_backpack = raw.containers[container_ids.Backpack] or {}
-  local backpack_changed = not deep_equal(states.backpack:now(), next_backpack)
-  local next_weapons = raw.data.weapons or raw.inventory.weapons or {}
-  local weapons_changed = not deep_equal(states.weapons:now(), next_weapons)
-  local next_bait = raw.data.Bait or {}
-  local bait_changed = not deep_equal(states.bait:now(), next_bait)
   local next_held = normalize_held(raw.selection.held)
+  local item_bar_changed = not deep_equal(states.item_bar:now(), inv.item_bar)
+  local backpack_changed = not deep_equal(states.backpack:now(), inv.backpack)
+  local weapons_changed = not deep_equal(states.weapons:now(), inv.weapons)
+  local bait_changed = not deep_equal(states.bait:now(), inv.bait)
   local held_changed = not deep_equal(states.held:now(), next_held)
   local upgrades_changed = not deep_equal(states.shop_upgrades:now(), raw.upgrades)
   local cds_changed = not deep_equal(states.cooldowns:now(), raw.cooldowns)
@@ -471,13 +497,13 @@ local function compute_sync_candidates(self, source_data)
     zone = next_zone,
     upgrade = next_upgrade,
     item_bar_changed = item_bar_changed,
-    item_bar_copy = copy_if_changed(item_bar_changed, next_item_bar),
+    item_bar_copy = copy_if_changed(item_bar_changed, inv.item_bar),
     backpack_changed = backpack_changed,
-    backpack_copy = copy_if_changed(backpack_changed, next_backpack),
+    backpack_copy = copy_if_changed(backpack_changed, inv.backpack),
     weapons_changed = weapons_changed,
-    weapons_copy = copy_if_changed(weapons_changed, next_weapons),
+    weapons_copy = copy_if_changed(weapons_changed, inv.weapons),
     bait_changed = bait_changed,
-    bait_copy = copy_if_changed(bait_changed, next_bait),
+    bait_copy = copy_if_changed(bait_changed, inv.bait),
     slot = raw.data.selected_slot,
     bait_sel = raw.data.selected_bait,
     weapon_sel = raw.data.selected_weapon,
@@ -493,25 +519,46 @@ local function compute_sync_candidates(self, source_data)
   }
 end
 
--- 在单批合并里提交候选值：仅变更项写 State，避免无谓的下游重算。
+-- 标量候选：State 名 → 候选字段名。
+local SYNC_SCALAR_FIELDS = {
+  { "coin", "coin" },
+  { "zone_id", "zone" },
+  { "upgrade_level", "upgrade" },
+  { "selected_slot", "slot" },
+  { "selected_bait", "bait_sel" },
+  { "selected_weapon", "weapon_sel" },
+  { "potion_big_count", "potion_big" },
+  { "potion_speed_count", "potion_speed" },
+  { "character", "character" },
+}
+
+-- 复制型候选：changed 为真时写回 copy 字段。
+local SYNC_COPY_FIELDS = {
+  { "item_bar_changed", "item_bar", "item_bar_copy" },
+  { "backpack_changed", "backpack", "backpack_copy" },
+  { "weapons_changed", "weapons", "weapons_copy" },
+  { "bait_changed", "bait", "bait_copy" },
+  { "held_changed", "held", "held" },
+  { "upgrades_changed", "shop_upgrades", "upgrades_copy" },
+  { "cds_changed", "cooldowns", "cds_copy" },
+}
+
+-- 提交候选值：仅变更项写 State。
 local function apply_sync_candidates(self, next)
   local states = self.states
-  if states.coin:now() ~= next.coin then states.coin:set(next.coin) end
-  if states.zone_id:now() ~= next.zone then states.zone_id:set(next.zone) end
-  if states.upgrade_level:now() ~= next.upgrade then states.upgrade_level:set(next.upgrade) end
-  if next.item_bar_changed then states.item_bar:set(next.item_bar_copy) end
-  if next.backpack_changed then states.backpack:set(next.backpack_copy) end
-  if next.weapons_changed then states.weapons:set(next.weapons_copy) end
-  if next.bait_changed then states.bait:set(next.bait_copy) end
-  if states.selected_slot:now() ~= next.slot then states.selected_slot:set(next.slot) end
-  if states.selected_bait:now() ~= next.bait_sel then states.selected_bait:set(next.bait_sel) end
-  if states.selected_weapon:now() ~= next.weapon_sel then states.selected_weapon:set(next.weapon_sel) end
-  if next.held_changed then states.held:set(next.held) end
-  if states.potion_big_count:now() ~= next.potion_big then states.potion_big_count:set(next.potion_big) end
-  if states.potion_speed_count:now() ~= next.potion_speed then states.potion_speed_count:set(next.potion_speed) end
-  if next.upgrades_changed then states.shop_upgrades:set(next.upgrades_copy) end
-  if next.cds_changed then states.cooldowns:set(next.cds_copy) end
-  if states.character:now() ~= next.character then states.character:set(next.character) end
+  for index = 1, #SYNC_SCALAR_FIELDS do
+    local field = SYNC_SCALAR_FIELDS[index]
+    local sig = states[field[1]]
+    if sig:now() ~= next[field[2]] then
+      sig:set(next[field[2]])
+    end
+  end
+  for index = 1, #SYNC_COPY_FIELDS do
+    local field = SYNC_COPY_FIELDS[index]
+    if next[field[1]] then
+      states[field[2]]:set(next[field[3]])
+    end
+  end
   if self._held_rod_failed then
     states.held_rod_retry:set(states.held_rod_retry:now() + 1)
   end
@@ -652,7 +699,7 @@ function TreeBuild.stage2(env, s2)
   docks.attributes = s2:dock("AttributesDock")
   if type(mounts.attributes) == "function" then
     mounts.attributes(s2, handle)
-    -- 若调用方在 mounts.attributes 中显式挂载了自定义 PlayerEffects 实例，拆除内置实例并恢复活跃标志位，避免双份监听。
+    -- mounts.attributes 显式挂了自定义 PlayerEffects 时拆内置实例，避免双份监听。
     if handle.apply_modifier ~= builtin_apply_modifier then
       builtin_effects_dock:drop("default")
       SpokeRuntime.batch(function()
@@ -833,7 +880,7 @@ s:effect("Stage4:Actions", function(s4)
   TreeBuild.stage4(env, s4)
 end)
 
-  -- 树底纯输出叶子：左手持竿 / 手持外观投影（通过可选注入 create_unit 保持建点台账不变）。
+  -- 树底纯输出叶子：左手持竿 / 手持外观投影（create_unit 保持建点台账）。
   HeldRodLeaf.mount(s, handle, {
     create_unit = opts.create_unit,
     on_error = function(msg)
@@ -841,16 +888,16 @@ end)
     end,
   })
 
-  -- 树底扩展叶子挂点（供 ServerRuntime 挂载 AttrLeaf / AbilityLeaf 等官方包纯输出叶子）。
+-- 树底扩展叶子挂点（ServerRuntime 挂 AttrLeaf / AbilityLeaf 等纯输出叶子）。
   if type(mounts.leaves) == "function" then
     mounts.leaves(s, handle)
   end
 
--- 树底：单批合并同步节点（等待 Stage1..4 初始化完成后绑定 memos.item_bar_snapshot 与单批合并 Reaction）。
+-- 树底单批合并同步节点（Stage1..4 就绪后绑定快照与 Reaction）。
 s:effect("Stage5:StateSync", function(sb)
   TreeBuild.stage5(env, sb)
 end)
-  -- 树底：离场终镜像 Reaction（仅在 session_alive 翻转为 false 时同步运行，位于 dispose 之前）。
+  -- 树底：离场终镜像 Reaction（session_alive 翻转时同步运行，位于 dispose 之前）。
   s:reaction("LeaveFinalize", function()
     if session_alive:now() == false then
       run_finalizers(env)
@@ -1062,7 +1109,7 @@ function TreeBehavior.register_leave_finalizer(self, fn)
   end
 end
 
--- 离场三步协议 Step 1：置 session_alive = false 触发离场终镜像写出与会话结算。
+-- 离场 Step 1：置 session_alive = false 触发终镜像写出与会话结算。
 function TreeBehavior.begin_leave(self)
   local env = self.tree_env
   local session_alive = self.session_alive
@@ -1070,13 +1117,13 @@ function TreeBehavior.begin_leave(self)
     return
   end
   session_alive:set(false)
-  -- 若树此前发生未捕获异常进入 faulted 导致 Reaction 未 flush，仍兜底执行离场终镜像（幂等）。
+  -- 树此前异常进入 faulted 致 Reaction 未 flush 时，仍兜底执行离场终镜像（幂等）。
   if not env.finalized then
     run_finalizers(env)
   end
 end
 
--- 离场三步协议 Step 2：同步按逆序拆除全部树内在场资源、相位与局部信号连接。
+-- 离场 Step 2：逆序拆除树内在场资源、相位与信号连接。
 function TreeBehavior.dispose(self)
   if self.tree and not self.tree.is_detached then
     self.tree:dispose()
@@ -1095,7 +1142,7 @@ function TreeBehavior.fault(self)
   return self.tree.fault
 end
 
---- 将外部（过渡期 PlayerData）最新字段单批同步进 PlayerTree Stage 1 状态，仅变更项触发下游重算。
+--- 外部最新字段单批同步进 Stage 1，仅变更项触发下游重算。
 ---@param source_data? table
 ---@param sync_opts? { force_push?: boolean }
 function TreeBehavior.sync_from_data(self, source_data, sync_opts)
@@ -1126,6 +1173,20 @@ function TreeBehavior.sync_from_data(self, source_data, sync_opts)
   return true
 end
 
+-- 挂载点表：非表退回空表。
+local function pick_mounts(opts)
+  return pick_table(opts.mounts, {})
+end
+
+-- 初始角色：读取失败为 nil。
+local function read_initial_character(player, opts)
+  local ok_char, character = EngineRead.read_character(player, { context = "PlayerTree.spawn", logger = opts.logger })
+  if ok_char then
+    return character
+  end
+  return nil
+end
+
 ---@param opts table { player: table, data: table, clock: table, world?: table, logger?: table, effects?: table, create_unit?: function, on_item_bar_state?: function, on_leave_finalize?: function, mounts?: table }
 function PlayerTree.spawn(opts)
   if type(opts) ~= "table" then
@@ -1137,14 +1198,13 @@ function PlayerTree.spawn(opts)
   local player = opts.player
   local data = opts.data
   local clock = opts.clock
-  local mounts = type(opts.mounts) == "table" and opts.mounts or {}
+  local mounts = pick_mounts(opts)
   local raw = read_raw_sections(data)
-
-  local ok_char, initial_character = EngineRead.read_character(player, { context = "PlayerTree.spawn", logger = opts.logger })
+  local initial_character = read_initial_character(player, opts)
 
   local session_alive = State.new("PlayerTree.session_alive", true)
   local states = {}
-  init_stage1_states(states, raw, ok_char and initial_character or nil)
+  init_stage1_states(states, raw, initial_character)
   init_stage2_states(states, raw)
   init_stage3_states(states, raw)
 
@@ -1208,7 +1268,7 @@ function PlayerTree.spawn(opts)
   end)
   handle.tree = SpokeTree.spawn("PlayerTree:" .. tostring(player.UserId), root, services)
 
-  -- 行为表整体挂到 instance：方法名、参数顺序与返回值同拆分前，调用方仍按 tree:method(...) 调用。
+-- 行为表整体挂到 instance：方法名/参数/返回同拆分前，调用方仍按 tree:method(...) 调用。
   for name, method in pairs(TreeBehavior) do
     handle[name] = method
   end

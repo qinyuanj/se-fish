@@ -315,6 +315,41 @@ function PanelBehavior.on_slot_touch_began(self, touch, item_state)
   }
 end
 
+--- 拖拽源是否仍指向该格位（容器与索引一致）。
+---@param source table|nil
+---@param index number|nil
+---@return boolean
+local function drag_source_matches(source, index)
+  if source == nil then
+    return false
+  end
+  if source.container ~= GameCfg.Items.ContainerId.Backpack then
+    return false
+  end
+  return source.index == index
+end
+
+--- 抬起点相对起点的位移是否越过拖拽阈值。
+---@param ended table
+---@param began table
+---@return boolean
+local function drag_passed_threshold(ended, began)
+  local dx = math.abs(ended.x - began.x)
+  local dy = math.abs(ended.y - began.y)
+  return dx >= DRAG_THRESHOLD_PX or dy >= DRAG_THRESHOLD_PX
+end
+
+--- 落点是否为可投递的另一格位。
+---@param target table|nil
+---@param source table
+---@return boolean
+local function drag_target_differs(target, source)
+  if target == nil then
+    return false
+  end
+  return target.container ~= source.container or target.index ~= source.index
+end
+
 --- 抬起：越过拖拽阈值且落到别的格位时发 MoveSlot，并标记本次拖拽已处理。
 ---@param self MainHudBackpackPanelHandle
 ---@param touch any
@@ -327,29 +362,27 @@ function PanelBehavior.on_slot_touch_ended(self, touch, item_state)
     return
   end
   local latest = item_state:now()
-  if source == nil
-    or source.container ~= GameCfg.Items.ContainerId.Backpack
-    or source.index ~= latest.index then
+  if not drag_source_matches(source, latest.index) then
     return
   end
   local ended = ViewUtil.read_touch_xy(touch, "EndedPosition")
   if ended == nil or source.began == nil then
     return
   end
-  if math.abs(ended.x - source.began.x) < DRAG_THRESHOLD_PX
-    and math.abs(ended.y - source.began.y) < DRAG_THRESHOLD_PX then
+  if not drag_passed_threshold(ended, source.began) then
     return
   end
   local target = self.view:slot_at_position(ended)
-  if target ~= nil and (target.container ~= source.container or target.index ~= source.index) then
-    self.drag_handled = { index = latest.index, valid = true }
-    self.view.send_action("MoveSlot", {
-      from = source.container,
-      index = source.index,
-      target = target.container,
-      slot = target.index,
-    })
+  if not drag_target_differs(target, source) then
+    return
   end
+  self.drag_handled = { index = latest.index, valid = true }
+  self.view.send_action("MoveSlot", {
+    from = source.container,
+    index = source.index,
+    target = target.container,
+    slot = target.index,
+  })
 end
 
 --- 点击：拖拽刚处理过的那一次点击直接吞掉，其余情况选中该格。

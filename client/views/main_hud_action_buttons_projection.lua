@@ -65,32 +65,60 @@ local function line_still_out(phase)
   return phase == "cast" or phase == "unhooked"
 end
 
+-- 相位直判优先：上钩 / 收线中 / 上岸 / 放下，都不看选中格。
+local function phase_mode(phase, drop)
+  if phase == "hooked" then
+    return "hooked"
+  end
+  if line_still_out(phase) then
+    return "lineOut"
+  end
+  if phase == "landed" then
+    return "landed"
+  end
+  if drop then
+    return "drop"
+  end
+  return nil
+end
+
+-- 相位没有定论时由选中格说话：食物优先于鱼竿。
+local function item_mode(item_bar)
+  if selected_food(item_bar) ~= nil then
+    return "food"
+  end
+  if selected_rod(item_bar) ~= nil then
+    return "rod"
+  end
+  return nil
+end
+
+-- 相位只认 cast 表上的 phase，缺省按 idle。
+local function cast_phase(cast)
+  if type(cast) ~= "table" then return "idle" end
+  return cast.phase or "idle"
+end
+
+-- 空手待机且手上还留着东西（holding 非空）= 可以「放下」。
+local function cast_drop(phase, cast)
+  if phase ~= "idle" or type(cast) ~= "table" then return false end
+  return cast.holding ~= nil
+end
+
+-- 特殊道具效果名；没选中道具时没有效果。
+local function special_effect_of(special_item)
+  if type(special_item) ~= "table" then return nil end
+  return special_item.effect
+end
+
 local function resolve_mode(item_bar, cast, special_item)
-  local phase = (type(cast) == "table" and cast.phase) or "idle"
-  local drop = phase == "idle" and type(cast) == "table" and cast.holding ~= nil
-  local special_effect = type(special_item) == "table" and special_item.effect or nil
+  local phase = cast_phase(cast)
+  local drop = cast_drop(phase, cast)
+  local special_effect = special_effect_of(special_item)
   if phase == "idle" and not drop and special_effect ~= nil then
     return "special", phase, special_effect
   end
-  if phase == "hooked" then
-    return "hooked", phase, special_effect
-  end
-  if line_still_out(phase) then
-    return "lineOut", phase, special_effect
-  end
-  if phase == "landed" then
-    return "landed", phase, special_effect
-  end
-  if drop then
-    return "drop", phase, special_effect
-  end
-  if selected_food(item_bar) ~= nil then
-    return "food", phase, special_effect
-  end
-  if selected_rod(item_bar) ~= nil then
-    return "rod", phase, special_effect
-  end
-  return "none", phase, special_effect
+  return phase_mode(phase, drop) or item_mode(item_bar) or "none", phase, special_effect
 end
 
 local function cast_action_color(phase, alert_now)
@@ -225,6 +253,41 @@ function ProjectionBehavior.project_discard(self, item_bar)
   self.label_discard.Text = (discard_visible and held_slot(item_bar) == sel_slot) and "确认丢弃" or "丢弃选中物"
 end
 
+-- 吐息文案：还在冷却就带倒计时，冷却好了只剩「原子吐息」。
+local function breath_label(left)
+  if left > 0 then
+    return string.format("吐息冷却 %d秒", math.ceil(left))
+  end
+  return "原子吐息"
+end
+
+-- 不需要额外判定的模式：可见 / 可用 / 文案都是常量。
+local SIMPLE_VIEWS = {
+  lineOut = { visible = true, enabled = true, text = "收竿" },
+  landed = { visible = true, enabled = false, text = "已上岸" },
+  drop = { visible = true, enabled = true, text = "放下" },
+  rod = { visible = true, enabled = true, text = "抛竿" },
+}
+
+-- special 键只看特殊道具效果：风神之翼常亮、哥斯拉按吐息冷却、其余不给文案。
+local function special_view_state(self, special_effect)
+  if special_effect == "wings" then
+    return true, true, "长按飞行"
+  end
+  if special_effect == "godzilla" then
+    local left = self:breath_remaining()
+    return true, left <= 0, breath_label(left)
+  end
+  return true, nil, nil
+end
+
+-- 食物键：药水「使用」、食物「吃」；没拿在手上时加「手持」前缀。
+local function food_view_state(item_bar)
+  local _, food_slot, def = selected_food(item_bar)
+  local verb = GameCfg.Items.is_potion(def) and "使用" or "吃"
+  return true, true, (held_slot(item_bar) == food_slot and verb or "手持") .. def.Name
+end
+
 --- 主动作键的可见态 / 可用态 / 文案：与拆分前的 if 链逐分支对应。
 ---@param self MainHudActionButtonsHandle
 ---@param item_bar any
@@ -236,36 +299,27 @@ end
 ---@return string|nil text
 function ProjectionBehavior.action_view_state(self, item_bar, mode, special_effect, reel_flag)
   if mode == "special" then
-    if special_effect == "wings" then
-      return true, true, "长按飞行"
-    end
-    if special_effect == "godzilla" then
-      local left = self:breath_remaining()
-      return true, left <= 0, left > 0 and string.format("吐息冷却 %d秒", math.ceil(left)) or "原子吐息"
-    end
-    return true, nil, nil
+    return special_view_state(self, special_effect)
   end
   if mode == "hooked" then
     return true, reel_flag, "点击收线"
   end
-  if mode == "lineOut" then
-    return true, true, "收竿"
-  end
-  if mode == "landed" then
-    return true, false, "已上岸"
-  end
-  if mode == "drop" then
-    return true, true, "放下"
-  end
   if mode == "food" then
-    local _, food_slot, def = selected_food(item_bar)
-    local verb = GameCfg.Items.is_potion(def) and "使用" or "吃"
-    return true, true, (held_slot(item_bar) == food_slot and verb or "手持") .. def.Name
+    return food_view_state(item_bar)
   end
-  if mode == "rod" then
-    return true, true, "抛竿"
+  local spec = SIMPLE_VIEWS[mode]
+  if spec == nil then
+    return false, false, "使用"
   end
-  return false, false, "使用"
+  return spec.visible, spec.enabled, spec.text
+end
+
+--- 高亮期按下色跟随常态色，否则回落按压色；三元拼接单独成句。
+---@param alert_now number|nil
+---@param normal_color table
+local function press_color(alert_now, normal_color)
+  if alert_now ~= nil and normal_color then return normal_color end
+  return make_color(COLORS.PRESS)
 end
 
 --- 主动作键投影：文案 / 可用态 / 呼吸高亮色。
@@ -286,7 +340,7 @@ function ProjectionBehavior.project_action(self, item_bar, cast, special_item, r
   self.btn_action.Visible = visible
   self.label_action.Visible = visible
   self.btn_action.ButtonNormalColor = normal_color
-  self.btn_action.ButtonPressColor = alert_now ~= nil and normal_color or make_color(COLORS.PRESS)
+  self.btn_action.ButtonPressColor = press_color(alert_now, normal_color)
   if enabled ~= nil then
     self.btn_action.TouchEnabled = enabled == true
   end
@@ -329,6 +383,54 @@ function ProjectionBehavior.on_discard_clicked(self)
   end
 end
 
+-- 吐息：哥斯拉且冷却已好才发得出去。
+local function click_special(self, _item_bar, _cast, special_effect)
+  if special_effect ~= "godzilla" or self:breath_remaining() > 0 then
+    return
+  end
+  self.send_special({ action = "breath" })
+end
+
+-- 收线：只有在收线窗口里才点得动。
+local function click_hooked(self, _item_bar, cast)
+  if not self:current_reel_active(cast) or type(cast) ~= "table" then
+    return
+  end
+  self.on_reel_click(cast.reelSession)
+end
+
+local function click_food(self, item_bar)
+  local _, food_slot = selected_food(item_bar)
+  if food_slot ~= nil then
+    self.send_operate({ op = "eat", slot = food_slot })
+  end
+end
+
+local function click_rod(self, item_bar)
+  local entry, slot = selected_rod(item_bar)
+  if entry ~= nil and slot ~= nil then
+    self.send_cast("Cast", { slot = slot, itemId = entry.itemId })
+  end
+end
+
+local function click_reel(self)
+  self.send_cast("Reel")
+end
+
+local function click_drop(self)
+  self.send_cast("Drop")
+end
+
+-- 模式 -> 点击处理；参数依次是 handle、选中格、抛竿状态、特殊效果。
+local ACTION_CLICKS = {
+  special = click_special,
+  hooked = click_hooked,
+  lineOut = click_reel,
+  drop = click_drop,
+  food = click_food,
+  rod = click_rod,
+}
+
 --- 主动作键点击：按 resolve_mode 分发到吐息 / 收线 / 收竿 / 放下 / 吃 / 抛竿。
 ---@param self MainHudActionButtonsHandle
 function ProjectionBehavior.on_action_clicked(self)
@@ -338,32 +440,12 @@ function ProjectionBehavior.on_action_clicked(self)
   local store = self.ctx.store
   local item_bar = store.item_bar:now()
   local cast = store.cast:now()
-  local special_item = store.special_item:now()
-  local mode, _, special_effect = resolve_mode(item_bar, cast, special_item)
-
-  if mode == "special" then
-    if special_effect == "godzilla" and self:breath_remaining() <= 0 then
-      self.send_special({ action = "breath" })
-    end
-  elseif mode == "hooked" then
-    if self:current_reel_active(cast) and type(cast) == "table" then
-      self.on_reel_click(cast.reelSession)
-    end
-  elseif mode == "lineOut" then
-    self.send_cast("Reel")
-  elseif mode == "drop" then
-    self.send_cast("Drop")
-  elseif mode == "food" then
-    local _, food_slot = selected_food(item_bar)
-    if food_slot ~= nil then
-      self.send_operate({ op = "eat", slot = food_slot })
-    end
-  elseif mode == "rod" then
-    local entry, slot = selected_rod(item_bar)
-    if entry ~= nil and slot ~= nil then
-      self.send_cast("Cast", { slot = slot, itemId = entry.itemId })
-    end
+  local mode, _, special_effect = resolve_mode(item_bar, cast, store.special_item:now())
+  local click = ACTION_CLICKS[mode]
+  if click == nil then
+    return
   end
+  click(self, item_bar, cast, special_effect)
 end
 
 --- 长按开始：风神之翼进入按住飞行。
@@ -398,6 +480,12 @@ local ITEM_BAR_HINTS = {
   ["potion-capped"] = "该药水已达使用上限，可丢弃给其他玩家",
 }
 
+--- 特殊道具拒绝原因查表：查不到时回落成带原因的通用文案。
+---@param reason any
+local function action_result_hint(reason)
+  return SPECIAL_ITEM_HINTS[reason] or ("操作失败 " .. tostring(reason))
+end
+
 --- 服务端动作回执失败提示：按通道分发 SpecialItemResult 与 ItemBarResult 的拒绝原因。
 ---@param self MainHudActionButtonsHandle
 ---@param event any
@@ -408,7 +496,7 @@ function ProjectionBehavior.on_action_result(self, event)
   local notify = self.ctx.services and self.ctx.services.notify
   if type(notify) ~= "function" then return end
   if event.channel == "SpecialItemResult" then
-    notify(SPECIAL_ITEM_HINTS[result.reason] or ("操作失败 " .. tostring(result.reason)))
+    notify(action_result_hint(result.reason))
   elseif event.channel == "ItemBarResult" and ITEM_BAR_HINTS[result.reason] ~= nil then
     notify(ITEM_BAR_HINTS[result.reason])
   end

@@ -58,14 +58,25 @@ local function prize_names()
   return table.concat(names, "或")
 end
 
+-- 单次抽奖的标签：保底/大奖二选一，落地状态按待交付与否换词。
+local function draw_tags(draw, result)
+  local tags = {}
+  if draw.guaranteed then tags[#tags + 1] = "保底" elseif draw.jackpot then tags[#tags + 1] = "大奖" end
+  if draw.landed then tags[#tags + 1] = result.deliveryPending and "待交付" or "落在地上" end
+  return tags
+end
+
+-- 一条结果行：序号 + 名称 +（标签…）。
+local function draw_line(index, draw, result)
+  local tags = draw_tags(draw, result)
+  local suffix = #tags > 0 and ("（" .. table.concat(tags, "，") .. "）") or ""
+  return string.format("%d. %s%s", index, draw.itemName or draw.itemKey or "?", suffix)
+end
+
 local function result_text(result)
   local lines = {}
   for index, draw in ipairs(result.draws or {}) do
-    local tags = {}
-    if draw.guaranteed then tags[#tags + 1] = "保底" elseif draw.jackpot then tags[#tags + 1] = "大奖" end
-    if draw.landed then tags[#tags + 1] = result.deliveryPending and "待交付" or "落在地上" end
-    lines[#lines + 1] = string.format("%d. %s%s", index, draw.itemName or draw.itemKey or "?",
-      #tags > 0 and ("（" .. table.concat(tags, "，") .. "）") or "")
+    lines[#lines + 1] = draw_line(index, draw, result)
   end
   if #lines == 0 and result.ok == false then return tostring(result.reason or "购买未完成") end
   return table.concat(lines, "\n")
@@ -143,6 +154,17 @@ end
 --- 面板提示统一走 ViewUtil.notify（services.notify 缺失或文本为空时忽略）。
 BlindboxBehavior.notify = ViewUtil.notify
 
+-- 单侧空位数：容量内没有条目、或条目数为 0 都算空。
+local function slot_free(slots, capacity)
+  slots = slots or {}
+  local free = 0
+  for index = 1, capacity do
+    local entry = slots[index]
+    if not entry or (entry.count or 0) <= 0 then free = free + 1 end
+  end
+  return free
+end
+
 --- 背包与道具栏合计空位数；快照结构不全时返回 nil。
 ---@param self BlindboxPanelHandle
 ---@return number|nil
@@ -150,15 +172,8 @@ function BlindboxBehavior.free_slots(self)
   local snapshot = self.snapshot
   if type(snapshot) ~= "table" then return nil end
   if type(snapshot.slotCount) ~= "number" and type(snapshot.backpackCount) ~= "number" then return nil end
-  local free = 0
-  for _, pair in ipairs({ { snapshot.slots, snapshot.slotCount }, { snapshot.backpack, snapshot.backpackCount } }) do
-    local slots, capacity = pair[1] or {}, tonumber(pair[2]) or 0
-    for index = 1, capacity do
-      local entry = slots[index]
-      if not entry or (entry.count or 0) <= 0 then free = free + 1 end
-    end
-  end
-  return free
+  return slot_free(snapshot.slots, tonumber(snapshot.slotCount) or 0)
+    + slot_free(snapshot.backpack, tonumber(snapshot.backpackCount) or 0)
 end
 
 ---@param self BlindboxPanelHandle
@@ -201,52 +216,69 @@ function BlindboxBehavior.on_inventory_projection(self, es)
   self.confirm_full = nil
 end
 
---- 盲盒回包投影：状态对账、序号去重、失败文案与结果行。
----@param self BlindboxPanelHandle
----@param es table EffectScope
-function BlindboxBehavior.on_result_projection(self, es)
-  local result = es:d(self.ctx.store.blindbox_result)
-  if type(result) ~= "table" then return end
-  if result.action == "State" then
-    if result.recovery then
-      self.request_seq, self.request_id = result.recovery.seq, result.recovery.requestId
-      self.session.seq = math.max(self.session.seq, tonumber(self.request_seq) or 0)
-      self.awaiting, self.awaiting_elapsed = true, 0
-      self:notify("购买结果待对账，请勿重复购买；真实订单由平台核对")
-    end
-    self.pity_count = tonumber(result.pity) or 0
-    self:refresh_buttons()
-    return
+-- State 握手：带 recovery 时接管原请求身份并挂起等待，随后只刷新保底与按钮。
+local function apply_state_result(self, result)
+  if result.recovery then
+    self.request_seq, self.request_id = result.recovery.seq, result.recovery.requestId
+    self.session.seq = math.max(self.session.seq, tonumber(self.request_seq) or 0)
+    self.awaiting, self.awaiting_elapsed = true, 0
+    self:notify("购买结果待对账，请勿重复购买；真实订单由平台核对")
   end
-  if self.awaiting and result.seq and result.seq ~= self.request_seq then return end
-  if result.requestId then
-    self.request_id = result.requestId
-    if result.deliveryPending and result.originalSeq then self.request_seq = result.originalSeq end
+  self.pity_count = tonumber(result.pity) or 0
+  self:refresh_buttons()
+end
+
+-- 待对账分支：挂起等待并回同一条提示，避免玩家重复购买。
+local function apply_pending_result(self)
+  self.awaiting, self.awaiting_elapsed = true, 0
+  self.result_label.Text = "购买或交付结果待对账，请勿重复购买"
+  self:notify("购买或交付结果待对账，请勿重复购买；真实订单由平台核对")
+end
+
+-- 失败回包文案：unavailable 走盲盒专用文案，其余按平台原因表回退。
+local function failure_text(reason)
+  if reason == "unavailable" then return GameCfg.Blindbox.UnavailableText end
+  return GameCfg.Platform.ReasonText[reason] or GameCfg.Platform.UnavailableText
+end
+
+-- 失败回包投影：待对账/unknown 照旧挂起，其余解锁并回可读文案。
+local function apply_failure_result(self, result)
+  if result.deliveryPending or result.reason == "unknown" then
+    apply_pending_result(self)
+  else
+    self.awaiting, self.awaiting_elapsed = false, 0
+    local text = failure_text(result.reason)
+    self.result_label.Text = text
+    self:notify(text)
   end
-  if not result.ok then
-    if result.deliveryPending or result.reason == "unknown" then
-      self.awaiting, self.awaiting_elapsed = true, 0
-      self.result_label.Text = "购买或交付结果待对账，请勿重复购买"
-      self:notify("购买或交付结果待对账，请勿重复购买；真实订单由平台核对")
-    else
-      self.awaiting, self.awaiting_elapsed = false, 0
-      local text = result.reason == "unavailable" and GameCfg.Blindbox.UnavailableText
-        or GameCfg.Platform.ReasonText[result.reason] or GameCfg.Platform.UnavailableText
-      self.result_label.Text = text
-      self:notify(text)
-    end
-    self:refresh_buttons()
-    return
-  end
-  if result.deliveryPending then self:notify("奖品已记录，落地交付待恢复；请稍后查看，勿重复购买") end
+  self:refresh_buttons()
+end
+
+-- 回包里的请求身份同步：带 requestId 才认，待交付时按 originalSeq 接管序号。
+local function sync_request_identity(self, result)
+  if not result.requestId then return end
+  self.request_id = result.requestId
+  if result.deliveryPending and result.originalSeq then self.request_seq = result.originalSeq end
+end
+
+-- 同一次交付的重放：operation id 与待交付标记都相同才丢弃。
+local function is_replayed_delivery(self, result)
   local operation_id = result.operation and result.operation.id
-  if operation_id and operation_id == self.session.last_operation_id
-    and result.deliveryPending == self.session.last_delivery_pending then
+  if not operation_id then return false end
+  return operation_id == self.session.last_operation_id
+    and result.deliveryPending == self.session.last_delivery_pending
+end
+
+-- 成功回包投影：重放只解锁不回文案，首发则记 operation、更保底、写结果与落地提示。
+local function apply_success_result(self, result)
+  if result.deliveryPending then self:notify("奖品已记录，落地交付待恢复；请稍后查看，勿重复购买") end
+  if is_replayed_delivery(self, result) then
     self.awaiting, self.awaiting_elapsed = false, 0
     self:refresh_buttons()
     return
   end
-  self.session.last_operation_id, self.session.last_delivery_pending = operation_id, result.deliveryPending
+  self.session.last_operation_id = result.operation and result.operation.id
+  self.session.last_delivery_pending = result.deliveryPending
   self.awaiting, self.awaiting_elapsed = false, 0
   self.pity_count = tonumber(result.pityAfter) or self.pity_count
   self.result_label.Text = result_text(result)
@@ -254,6 +286,25 @@ function BlindboxBehavior.on_result_projection(self, es)
     self:notify(string.format("背包已满：%d 件物品落在面前地上，其他玩家可拾取", result.grounded))
   end
   self:refresh_buttons()
+end
+
+--- 盲盒回包投影：状态对账、序号去重、失败文案与结果行。
+---@param self BlindboxPanelHandle
+---@param es table EffectScope
+function BlindboxBehavior.on_result_projection(self, es)
+  local result = es:d(self.ctx.store.blindbox_result)
+  if type(result) ~= "table" then return end
+  if result.action == "State" then
+    apply_state_result(self, result)
+    return
+  end
+  if self.awaiting and result.seq and result.seq ~= self.request_seq then return end
+  sync_request_identity(self, result)
+  if not result.ok then
+    apply_failure_result(self, result)
+    return
+  end
+  apply_success_result(self, result)
 end
 
 --- 逐帧推进：等待超时后按原请求号查询，避免重复购买。

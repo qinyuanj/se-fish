@@ -1,7 +1,8 @@
--- 活鱼战斗血条、精英/首领逃跑倒计时条、世界空间招式预警与鳄雀鳝弱点边界（L2 client.views）。
+-- 活鱼战斗血条、逃跑倒计时、招式预警与弱点边界（L2 client.views）。
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
+local WarnGeometry = require("client.views.fish_warning_geometry")
 
 local FishCombatView = {}
 
@@ -66,9 +67,14 @@ local function arc_points(out, cx, oy, cz, radius, start_a, end_a, steps)
   return out
 end
 
+--- 快照可能包一层 list；取出行来源。
+local function snapshot_source(snapshot)
+  return type(snapshot) == "table" and (type(snapshot.list) == "table" and snapshot.list or snapshot) or nil
+end
+
 local function rows_of(snapshot)
   local list = {}
-  local source = type(snapshot) == "table" and (type(snapshot.list) == "table" and snapshot.list or snapshot) or nil
+  local source = snapshot_source(snapshot)
   if type(source) ~= "table" then return list end
   for _, row in pairs(source) do
     if type(row) == "table" and row.id ~= nil then list[#list + 1] = row end
@@ -197,51 +203,26 @@ local function warn_color(item)
   return is_player_breath(item) and COLOR.FRIENDLY_CYAN or COLOR.DANGER
 end
 
-local function warn_text(item, shape)
-  local title = MOVE_TITLES[item.move or item.notice or item.kind] or "范围预警"
-  local prefix = is_player_breath(item) and "★ " or "⚠ "
-  if not is_finite(item.range) or item.range <= 0 then return prefix .. title end
-  local rounded = math.floor(item.range * 10 + 0.5) / 10
-  local dist = (rounded == math.floor(rounded) and tostring(math.floor(rounded)) or tostring(rounded)) .. "m"
-  return prefix .. title .. (shape == "circle" and " R=" or " ") .. dist
+-- 距离文案：射程非法返回 nil，整数舍去小数。
+local function warn_distance_text(range)
+  if not is_finite(range) or range <= 0 then return nil end
+  local rounded = math.floor(range * 10 + 0.5) / 10
+  if rounded == math.floor(rounded) then return math.floor(rounded) .. "m" end
+  return tostring(rounded) .. "m"
 end
 
+-- 预警文案：星标前缀 + 标题 + 距离（圆形标半径）。
+local function warn_text(item, shape)
+  local head = (is_player_breath(item) and "★ " or "⚠ ") .. (MOVE_TITLES[item.move or item.notice or item.kind] or "范围预警")
+  local dist = warn_distance_text(item.range)
+  if not dist then return head end
+  return head .. (shape == "circle" and " R=" or " ") .. dist
+end
+
+-- 几何换算见 fish_warning_geometry。
 local function warn_geometry(item)
   if type(item) ~= "table" or not is_vec3(item.position) then return nil end
-  local pos = item.position
-  local oy, shape, range = pos.y + 0.1, resolve_shape(item), pos_num(item.range, 3)
-  local yaw = is_finite(item.yaw) and item.yaw or 0
-  local fx, fz, edges = math.sin(yaw), math.cos(yaw), {}
-
-  if shape == "circle" then
-    arc_points(edges, pos.x, oy, pos.z, range, 0, math.pi * 7 / 4, 7)
-    return { shape = "circle", center = point(pos.x, oy, pos.z), edges = edges }
-  end
-  if shape == "line" then
-    local len = range
-    if is_vec3(item.landingPoint) then
-      local dx, dz = item.landingPoint.x - pos.x, item.landingPoint.z - pos.z
-      local dist = math.sqrt(dx * dx + dz * dz)
-      if dist > 1e-4 then fx, fz, len = dx / dist, dz / dist, dist end
-    end
-    local rx, rz, half_w = fz, -fx, pos_num(item.width, 2)
-    local steps = math.max(3, math.min(6, math.ceil(len / 5) + 1))
-    for i = 0, steps - 1 do
-      local ratio = i / (steps - 1)
-      local bx, bz = pos.x + fx * len * ratio, pos.z + fz * len * ratio
-      edges[#edges + 1] = point(bx - rx * half_w, oy, bz - rz * half_w)
-      edges[#edges + 1] = point(bx + rx * half_w, oy, bz + rz * half_w)
-      if i == 0 or i == steps - 1 then edges[#edges + 1] = point(bx, oy, bz) end
-    end
-    return { shape = "line", center = point(pos.x + fx * len * 0.5, oy, pos.z + fz * len * 0.5), edges = edges }
-  end
-
-  local half_rad = math.rad(pos_num(item.halfAngleDeg, 60))
-  local left_a, right_a = yaw - half_rad, yaw + half_rad
-  edges[1] = point(pos.x + math.sin(left_a) * range * 0.5, oy, pos.z + math.cos(left_a) * range * 0.5)
-  edges[2] = point(pos.x + math.sin(right_a) * range * 0.5, oy, pos.z + math.cos(right_a) * range * 0.5)
-  arc_points(edges, pos.x, oy, pos.z, range, left_a, right_a, 4)
-  return { shape = "cone", center = point(pos.x + fx * range * 0.55, oy, pos.z + fz * range * 0.55), edges = edges }
+  return WarnGeometry.warn(item, resolve_shape(item))
 end
 
 local function create_world_dot(scope, ctx, pos, name, color)
@@ -288,35 +269,64 @@ local function update_dot_pool(pool, points, color)
   end
 end
 
+-- 标签文案：按几何形状定分隔符。
+local function warning_label_text(row, geom)
+  if geom then return warn_text(row, geom.shape) end
+  return warn_text(row, resolve_shape(row))
+end
+
+-- 标签同步：文案、颜色与位置。
+local function sync_warning_label(label_entry, row)
+  local geom = warn_geometry(row)
+  label_entry.node.Text = warning_label_text(row, geom)
+  label_entry.node.TextColor = Tokens.color(warn_color(row))
+  if geom then update_world(label_entry, geom.center, true) end
+end
+
+-- 边界点数；无几何时为 0。
+local function warning_edge_count(geom)
+  if not geom then return 0 end
+  return #geom.edges
+end
+
+-- 点池同步；点集缺失时全隐藏。
+local function sync_warning_dots(edge_pool, row)
+  local geom = warn_geometry(row)
+  if geom then
+    update_dot_pool(edge_pool, geom.edges, warn_color(row))
+    return
+  end
+  update_dot_pool(edge_pool, nil, warn_color(row))
+end
+
+-- 点池挂载；有点可画才建池。
+local function mount_warning_edges(ps, ctx, item_sig, id)
+  local r0 = item_sig:now() or {}
+  local g0 = warn_geometry(r0)
+  if not g0 then return end
+  local edge_pool = create_dot_pool(ps, ctx, g0.edges, "WarnEdge_" .. id .. "_", warn_color(r0))
+  ps:effect("WorldWarnDots", function(ds)
+    sync_warning_dots(edge_pool, ds:d(item_sig) or {})
+  end, { item_sig })
+end
+
 local function mount_warning(scope, ctx, item_sig)
   local init = item_sig:now() or {}
   local id = tostring(init.id)
   local geom0 = warn_geometry(init)
   local label_entry = create_world_label(scope, ctx, geom0 and geom0.center,
-    "FishWarn_" .. id, warn_text(init, geom0 and geom0.shape or resolve_shape(init)), warn_color(init), "SceneWarn_" .. id)
+    "FishWarn_" .. id, warning_label_text(init, geom0), warn_color(init), "SceneWarn_" .. id)
 
   scope:effect("WorldWarnLabel", function(es)
-    local row = es:d(item_sig) or {}
-    local geom = warn_geometry(row)
-    label_entry.node.Text = warn_text(row, geom and geom.shape or resolve_shape(row))
-    label_entry.node.TextColor = Tokens.color(warn_color(row))
-    if geom then update_world(label_entry, geom.center, true) end
+    sync_warning_label(label_entry, es:d(item_sig) or {})
   end, { item_sig })
 
   local edge_count = scope:memo("WarnEdgeCount", function(ms)
-    local geom = warn_geometry(ms:d(item_sig) or {})
-    return geom and #geom.edges or 0
+    return warning_edge_count(warn_geometry(ms:d(item_sig) or {}))
   end)
   scope:effect("WarnEdgePool", function(ps)
     if ps:d(edge_count) <= 0 then return end
-    local r0 = item_sig:now() or {}
-    local g0 = warn_geometry(r0)
-    local edge_pool = create_dot_pool(ps, ctx, g0 and g0.edges, "WarnEdge_" .. id .. "_", warn_color(r0))
-    ps:effect("WorldWarnDots", function(ds)
-      local row = ds:d(item_sig) or {}
-      local geom = warn_geometry(row)
-      update_dot_pool(edge_pool, geom and geom.edges or nil, warn_color(row))
-    end, { item_sig })
+    mount_warning_edges(ps, ctx, item_sig, id)
   end, { edge_count })
 end
 
@@ -366,41 +376,72 @@ local function mount_sleep_zone(scope, ctx, item_sig)
   end, { item_sig })
 end
 
+-- 复制一条预警行；非表、无 id 或重复 id 时返回 nil。
+local function warning_copy(row, seen)
+  if type(row) ~= "table" or row.id == nil then return nil end
+  local key = tostring(row.id)
+  if seen[key] then return nil end
+  seen[key] = true
+  local copy = copy_row(row)
+  copy._render_kind, copy._dock_key = "warn", "warn:" .. key
+  return copy
+end
+
+-- 收集预警行（世界与战斗共用去重表）。
+local function add_warnings(list, seen, source)
+  if type(source) ~= "table" then return end
+  for _, row in pairs(source) do
+    local copy = warning_copy(row, seen)
+    if copy then list[#list + 1] = copy end
+  end
+end
+
+-- 战斗行能否出预警：在地、非逃逸且有位置。
+local function warning_row_visible(row)
+  return type(row) == "table" and row.id ~= nil and row.grounded ~= false
+      and row.phase ~= "escape" and is_vec3(row.position)
+end
+
+-- 弱点区行：weak_zone 射程有效才出。
+local function weak_warning_row(row, id)
+  local wz = row.weak_zone
+  if type(wz) ~= "table" or not is_finite(wz.range) or wz.range <= 0 then return nil end
+  return {
+    _render_kind = "weak", _dock_key = "weak:" .. id, id = row.id, position = row.position,
+    yaw = is_finite(row.yaw) and row.yaw or 0,
+    range = wz.range, halfAngleDeg = wz.half_angle_deg, ground_offset = wz.ground_offset,
+  }
+end
+
+-- 睡眠区行：睡眠中或已有唤醒时刻才出。
+local function sleep_warning_row(row, id)
+  if row.state ~= "sleeping" and not is_finite(row.wake_at) then return nil end
+  return { _render_kind = "sleep", _dock_key = "sleep:" .. id, id = row.id, position = row.position }
+end
+
+-- 追加单条战斗行的弱点/睡眠预警。
+local function append_combat_row(list, row)
+  if not warning_row_visible(row) then return end
+  local id = tostring(row.id)
+  local weak = weak_warning_row(row, id)
+  if weak then list[#list + 1] = weak end
+  local sleep = sleep_warning_row(row, id)
+  if sleep then list[#list + 1] = sleep end
+end
+
+local function append_combat_warnings(list, seen, combat)
+  add_warnings(list, seen, combat.warnings)
+  for _, row in pairs(combat.list or {}) do
+    append_combat_row(list, row)
+  end
+end
+
 local function collect_warnings(es, store)
   local list, seen = {}, {}
-  local function add_warnings(source)
-    if type(source) ~= "table" then return end
-    for _, row in pairs(source) do
-      if type(row) == "table" and row.id ~= nil then
-        local key = tostring(row.id)
-        if not seen[key] then
-          seen[key] = true
-          local copy = copy_row(row)
-          copy._render_kind, copy._dock_key = "warn", "warn:" .. key
-          list[#list + 1] = copy
-        end
-      end
-    end
-  end
-  add_warnings(store.world_warnings and es:d(store.world_warnings))
+  add_warnings(list, seen, store.world_warnings and es:d(store.world_warnings))
   local combat = store.fish_combat and es:d(store.fish_combat)
   if type(combat) == "table" then
-    add_warnings(combat.warnings)
-    for _, row in pairs(combat.list or {}) do
-      if type(row) == "table" and row.id ~= nil and row.grounded ~= false and row.phase ~= "escape" and is_vec3(row.position) then
-        local id, wz = tostring(row.id), row.weak_zone
-        if type(wz) == "table" and is_finite(wz.range) and wz.range > 0 then
-          list[#list + 1] = {
-            _render_kind = "weak", _dock_key = "weak:" .. id, id = row.id, position = row.position,
-            yaw = is_finite(row.yaw) and row.yaw or 0,
-            range = wz.range, halfAngleDeg = wz.half_angle_deg, ground_offset = wz.ground_offset,
-          }
-        end
-        if row.state == "sleeping" or is_finite(row.wake_at) then
-          list[#list + 1] = { _render_kind = "sleep", _dock_key = "sleep:" .. id, id = row.id, position = row.position }
-        end
-      end
-    end
+    append_combat_warnings(list, seen, combat)
   end
   table.sort(list, function(a, b) return a._dock_key < b._dock_key end)
   return list

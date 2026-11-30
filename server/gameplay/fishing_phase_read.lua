@@ -25,16 +25,34 @@ function FishingPhaseRead.character_of(tree)
   return nil
 end
 
+-- 槽位条目：槽位不是数字就没有选中任何东西。
+local function slot_entry(slot, items)
+  if type(slot) ~= "number" then return nil end
+  return items[slot]
+end
+
+-- 条目对应的可用竿定义：数量 ≥1、配置里有这条、等级是数字。
+local function rod_definition(entry)
+  if not entry or (entry.count or 0) < 1 then return nil end
+  local definition = GameCfg.Items.Definitions[entry.itemId]
+  if not definition or type(definition.Level) ~= "number" then return nil end
+  return definition
+end
+
+-- 请求载荷必须指向当前选中槽位与同一条目。
+local function payload_matches(payload, slot, itemId)
+  if type(payload) ~= "table" then return false end
+  return payload.slot == slot and payload.itemId == itemId
+end
+
 -- 选中钓竿：槽位、道具数量与请求载荷三者一致才有效，返回槽位、条目与配置定义。
 function FishingPhaseRead.selected_rod(tree, payload)
   local slot = tree.states.selected_slot:now()
   local items = tree.states.item_bar:now() or {}
-  local entry = type(slot) == "number" and items[slot] or nil
-  local definition = entry and (entry.count or 0) >= 1 and GameCfg.Items.Definitions[entry.itemId]
-  if not definition or type(definition.Level) ~= "number" then return nil end
-  if type(payload) ~= "table" or payload.slot ~= slot or payload.itemId ~= entry.itemId then
-    return nil
-  end
+  local entry = slot_entry(slot, items)
+  local definition = rod_definition(entry)
+  if not definition then return nil end
+  if not payload_matches(payload, slot, entry.itemId) then return nil end
   return slot, entry, definition
 end
 
@@ -49,13 +67,22 @@ local function water_zone(x, z)
   return nil
 end
 
+-- 角色朝向向量：没有角色、没有旋转或引擎没给朝向函数时，视为没有朝向。
+-- 坐标必须是有限数，否则外推会得到 NaN 落点。
+local function forward_vector(character)
+  local rotation = character and character.Rotation
+  if not rotation or type(rotation.GetForward) ~= "function" then return nil end
+  local forward = rotation:GetForward()
+  if not forward or not finite(forward.x) or not finite(forward.z) then return nil end
+  return forward
+end
+
 -- 抛竿落点：角色朝向水平单位向量外推施法距离，返回落点与所在水域。
 function FishingPhaseRead.cast_landing(character)
   local origin = character and character.Position
-  local rotation = character and character.Rotation
-  if not origin or not rotation or type(rotation.GetForward) ~= "function" then return nil end
-  local forward = rotation:GetForward()
-  if not forward or not finite(forward.x) or not finite(forward.z) then return nil end
+  if not origin then return nil end
+  local forward = forward_vector(character)
+  if not forward then return nil end
   local length = math.sqrt(forward.x * forward.x + forward.z * forward.z)
   if length < 0.01 then return nil end
   local x = origin.x + GameCfg.Casting.Distance * forward.x / length

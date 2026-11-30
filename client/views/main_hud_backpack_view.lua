@@ -38,6 +38,26 @@ local function backpack_entry_text(state)
   return "背包"
 end
 
+--- 「主 HUD 可见且背包展开」是入口强调态的唯一判据。
+---@param hud_visible boolean
+---@param is_open boolean
+---@return boolean
+local function entry_highlighted(hud_visible, is_open)
+  return hud_visible and is_open
+end
+
+--- 入口按钮的层级与底色：强调态提到背包面板之上并换成选中色，其余回落到常驻 HUD 层级与白色底。
+---@param highlighted boolean
+---@return number button_z
+---@return number label_z
+---@return table button_normal
+local function entry_accent(highlighted)
+  if highlighted then
+    return Tokens.Z.BACKPACK_CONTENT, Tokens.Z.BACKPACK_LABEL, COLORS.SELECTED
+  end
+  return Tokens.Z.HUD_CONTENT, Tokens.Z.HUD_ACCENT, Tokens.COLOR.TINT_WHITE
+end
+
 -- ---------------------------------------------------------------------------
 -- 背包视图（常驻入口 + 面板装配）方法
 -- ---------------------------------------------------------------------------
@@ -150,15 +170,16 @@ function BackpackBehavior.project_entry(self, es)
   local hud_visible = es:d(store.hud_visible) ~= false
   local layout = es:d(self.layout_sig) or MainHudLayout.from_resolution(self.resolution, ViewUtil.item_bar_slots(state, true))
   local is_open = es:d(self.backpack_open) == true
+  local button_z, label_z, button_normal = entry_accent(entry_highlighted(hud_visible, is_open))
 
   HudWidgets.place(self.btn_backpack, layout.rects.backpack_button)
   HudWidgets.place(self.label_backpack, Layout.inset(layout.rects.backpack_button, LABEL_INSET_X, LABEL_INSET_Y, 2))
   self.btn_backpack.Visible = hud_visible
   self.btn_backpack.TouchEnabled = hud_visible
   self.label_backpack.Visible = hud_visible
-  self.btn_backpack.LocalZOrder = (hud_visible and is_open) and Tokens.Z.BACKPACK_CONTENT or Tokens.Z.HUD_CONTENT
-  self.label_backpack.LocalZOrder = (hud_visible and is_open) and Tokens.Z.BACKPACK_LABEL or Tokens.Z.HUD_ACCENT
-  self.btn_backpack.ButtonNormalColor = make_color((hud_visible and is_open) and COLORS.SELECTED or Tokens.COLOR.TINT_WHITE)
+  self.btn_backpack.LocalZOrder = button_z
+  self.label_backpack.LocalZOrder = label_z
+  self.btn_backpack.ButtonNormalColor = make_color(button_normal)
 
   self.label_backpack.Text = backpack_entry_text(state)
 end

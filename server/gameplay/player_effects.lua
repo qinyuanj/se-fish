@@ -1,13 +1,6 @@
--- 服务端玩家属性派生与持续效果主权模块（ADR-0032 §1、§3 / #297-A1）：
--- 挂载在 PlayerTree Stage 2（Attributes）内，负责：
---   1. 接管 weak / poison / burn / frost / paralyze 的剩余时间、层数、末次来源与 DoT 结算主权；
---   2. 按 SpokeClock 驱动计时：weak 走 1 Hz on_second（角色空窗暂停、重建保留），
---      paralyze（0.5s 亚秒）走短寿命 on_frame 仅置 is_paralyzed=true（不退出 alive 相位），
---      poison / burn / frost 仅在活跃槽位内推进 DoT 与精准到期；
---   3. 确定性派生 AttrModel / BodyScale / weapon_components（max_health、body_scale、
---      body_derived、move_multiplier、move_speed_scale、walk_speed、weapon_damage_*）；
---   4. 为 A2 的 modifier_system 叶子投影预留 on_mount_modifier_leaf 纯输出挂点。
--- 本模块归属 L2（server.gameplay），零反向依赖存量旧债务模块。
+-- 服务端玩家属性派生与持续效果主权模块（ADR-0032 §1、§3 / #297-A1），挂在 PlayerTree Stage 2（Attributes）：
+-- 接管 weak/poison/burn/frost/paralyze 的剩余时间、层数、末次来源与 DoT，派生 AttrModel/BodyScale/weapon 数值。
+-- 为 A2 叶子投影预留 on_mount_modifier_leaf 挂点；归属 L2（server.gameplay），零反向依赖旧债务模块。
 
 local GameCfg = require("common.game_cfg")
 local AttrModel = require("common.attr_model")
@@ -19,7 +12,7 @@ local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local State = Spoke.State
 
 local PlayerEffects = {}
--- 效果行为表：拆分前都是 PlayerEffects.mount 体内的闭包，依赖统一从树上的 effects_env 读取。
+-- 效果行为表：依赖统一从树上 effects_env 读取。
 local EffectsBehavior = {}
 
 local ALL_KINDS = { "poison", "burn", "frost", "paralyze", "weak" }
@@ -42,7 +35,7 @@ local function read_walk_speed(character)
   local ok, speed = pcall(function()
     local controller = character.Controller
     return controller and controller.WalkSpeed
-  end) -- 兼容引擎 userdata 角色在过渡期暂未挂载 Controller 或只读访问异常
+  end) -- 兼容引擎 userdata 角色
   if ok and finite_positive(speed) then
     return speed
   end
@@ -66,7 +59,7 @@ local function dot_cfg_of(kind)
   return nil
 end
 
--- 效果快照：对外只读投影，不暴露内部计时相位（next_tick_at / applied_at）。
+-- 效果快照：对外只读，不暴露计时相位。
 local function make_snapshot(entry, now)
   if not entry then
     return nil
@@ -99,31 +92,128 @@ local function remaining_of(entry, now)
   return math.max(0, entry.expires_at - now)
 end
 
+local function read_player_character(player_tree)
+  local ok, ch = pcall(function()
+    return player_tree.player and player_tree.player.Character
+  end) -- 兼容引擎 userdata 玩家
+  return ok and ch or nil
+end
+
+local function ensure_state(states, key, state_name, initial)
+  if states[key] == nil then
+    states[key] = State.new(state_name, initial)
+  end
+end
+
+local function read_initial_shop_upgrades(player_tree)
+  local data = player_tree.data
+  if type(data) ~= "table" or type(data.extra) ~= "table" or type(data.extra.growth) ~= "table" then
+    return {}
+  end
+  local upgrades = data.extra.growth.upgrades
+  if type(upgrades) ~= "table" then
+    return {}
+  end
+  return upgrades
+end
+
+-- 存档里的 weak 剩余秒，无存档按 0。
+local function read_initial_weak(tree)
+  local data = tree.data
+  if type(data) ~= "table" or type(data.extra) ~= "table" or type(data.extra.survival) ~= "table" then
+    return 0
+  end
+  return data.extra.survival.weakRemaining or 0
+end
+
+-- 过期未清的效果先补跳 DoT。
+local function drop_expired_entry(self, kind, now)
+  local existing = self.effects_env.active_effects[kind]
+  if existing and existing.paused_remaining == nil and now >= existing.expires_at - 1e-9 then
+    EffectsBehavior.drain_dot(self, existing, now)
+    EffectsBehavior.clear_kind(self, kind)
+    return nil
+  end
+  return existing
+end
+
+local function new_entry(kind, duration, now, dot_cfg, source, paused_remaining)
+  return {
+    kind = kind,
+    stacks = 1,
+    duration = duration,
+    applied_at = now,
+    expires_at = now + duration,
+    next_tick_at = dot_cfg and (now + dot_cfg.TickSec) or nil,
+    source = source,
+    paused_remaining = paused_remaining,
+    revision = 1,
+  }
+end
+
+local function weak_pause_remaining(kind, apply_opts, states, duration)
+  if kind == "weak" and apply_opts.pause_when_no_character ~= false and states.character:now() == nil then
+    return duration
+  end
+  return nil
+end
+
+-- 刷新：保留 DoT 跳伤相位，叠层按上限钳制。
+local function refresh_entry(self, kind, existing, duration, source, max_stacks, now)
+  if max_stacks > 1 then
+    existing.stacks = math.min(max_stacks, existing.stacks + 1)
+  else
+    existing.stacks = 1
+  end
+  existing.duration = duration
+  existing.source = source
+  existing.revision = existing.revision + 1
+  if existing.paused_remaining ~= nil then
+    existing.paused_remaining = duration
+  else
+    existing.expires_at = now + duration
+  end
+  SpokeRuntime.batch(function()
+    EffectsBehavior.sync_flag(self, kind, true)
+    EffectsBehavior.emit_signal(self, kind)
+  end)
+end
+
+local function build_weapon_components(ms, states)
+  local upgrades = ms:d(states.shop_upgrades) or {}
+  return {
+    melee = AttrModel.weapon_components("melee", upgrades.melee or 0),
+    ranged = AttrModel.weapon_components("ranged", upgrades.ranged or 0),
+    explosive = AttrModel.weapon_components("explosive", upgrades.explosive or 0),
+  }
+end
+
+local function frost_slow_percent()
+  local cfg = GameCfg.Ability.StatusEffects and GameCfg.Ability.StatusEffects.frost
+  return cfg and cfg.SlowPercent or 30
+end
+
+local function compute_move_multiplier(ms, states)
+  if ms:d(states.is_paralyzed) then
+    return 0
+  end
+  local mult = ms:d(states.is_weak) and GameCfg.Survival.WeakSpeedScale or 1
+  if ms:d(states.is_frost) then
+    mult = mult * (1 - frost_slow_percent() / 100)
+  end
+  return mult
+end
+
 -- ===== 环境与行为表 =====
 
--- 建效果环境：拆分前 mount 开头的状态引导与局部变量全部收进 env，行为方法只从 effects_env 取依赖。
+-- 建效果环境：依赖全收进 env。
 function EffectsBehavior.new_env(player_tree, opts)
-  opts = type(opts) == "table" and opts or {}
-
   local states = player_tree.states
-
-  if states.character == nil then
-    local ok_char, ch = pcall(function() return player_tree.player and player_tree.player.Character end) -- 兼容引擎 userdata 玩家
-    states.character = State.new("PlayerTree.character", ok_char and ch or nil)
-  end
-  if states.base_speed == nil then
-    states.base_speed = State.new("PlayerTree.base_speed", nil)
-  end
-  if states.is_frost == nil then
-    states.is_frost = State.new("PlayerTree.is_frost", false)
-  end
+  ensure_state(states, "character", "PlayerTree.character", read_player_character(player_tree))
+  ensure_state(states, "base_speed", "PlayerTree.base_speed", nil)
+  ensure_state(states, "is_frost", "PlayerTree.is_frost", false)
   if states.shop_upgrades == nil then
-    local raw_upgrades = type(player_tree.data) == "table"
-        and type(player_tree.data.extra) == "table"
-        and type(player_tree.data.extra.growth) == "table"
-        and type(player_tree.data.extra.growth.upgrades) == "table"
-        and player_tree.data.extra.growth.upgrades or {}
-    states.shop_upgrades = State.new("PlayerTree.shop_upgrades", raw_upgrades)
+    states.shop_upgrades = State.new("PlayerTree.shop_upgrades", read_initial_shop_upgrades(player_tree))
   end
 
   local modifier_signals = {}
@@ -134,7 +224,7 @@ function EffectsBehavior.new_env(player_tree, opts)
 
   local env = {
     player_tree = player_tree,
-    opts = opts,
+    opts = type(opts) == "table" and opts or {},
     clock = player_tree.clock,
     states = states,
     memos = player_tree.memos,
@@ -144,7 +234,7 @@ function EffectsBehavior.new_env(player_tree, opts)
     last_character = states.character:now(),
   }
   player_tree.effects_env = env
-  -- 挂载时已有角色则先捕获一次基准移速，与拆分前 mount 的执行顺序一致。
+  -- 挂载时已有角色先捕获一次基准移速（顺序与拆分前一致）。
   if env.last_character ~= nil then
     EffectsBehavior.capture_base_speed(player_tree, env.last_character)
   end
@@ -236,17 +326,17 @@ function EffectsBehavior.mount_slot(self, kind, entry)
   local clock = env.clock
   env.modifier_dock:effect(kind, "ModifierSlot:" .. kind, function(es)
     if kind == "paralyze" then
-      -- 亚秒级麻痹（0.5s）：仅在活跃槽位内按需订阅 on_frame，不重建 Effect，不退出 alive 相位。
+      -- 亚秒麻痹（0.5s）只在活跃槽位内订阅 on_frame。
       es:subscribe(clock.on_frame, function(frame)
         EffectsBehavior.check_advance(self, entry, frame.now)
       end)
     elseif kind == "weak" then
-      -- 长寿命虚弱（60s）：由 1 Hz on_second 驱动。
+      -- 长寿命虚弱（60s）走 1 Hz。
       es:subscribe(clock.on_second, function(sec)
         EffectsBehavior.check_advance(self, entry, sec)
       end)
     else
-      -- 短寿命（3s）poison / burn / frost：由 on_second 驱动整秒 DoT，并在活跃期内于 on_frame 精确对齐亚秒过期边界。
+      -- 短寿命 DoT：on_second 结算整秒，on_frame 对齐亚秒过期。
       es:subscribe(clock.on_second, function(sec)
         EffectsBehavior.check_advance(self, entry, sec)
       end)
@@ -285,55 +375,18 @@ function EffectsBehavior.apply_modifier(self, kind, apply_opts)
   end
 
   local now = clock.now()
-  local existing = active_effects[kind]
-  if existing and existing.paused_remaining == nil and now >= existing.expires_at - 1e-9 then
-    EffectsBehavior.drain_dot(self, existing, now)
-    EffectsBehavior.clear_kind(self, kind)
-    existing = nil
-  end
-
+  local existing = drop_expired_entry(self, kind, now)
   local source = apply_opts.source
   local max_stacks = max_stacks_of(kind)
   local dot_cfg = dot_cfg_of(kind)
 
   if existing then
-    -- 刷新已有效果：保留 DoT 跳伤相位（next_tick_at），更新末次来源，叠层按上限钳制。
-    if max_stacks > 1 then
-      existing.stacks = math.min(max_stacks, existing.stacks + 1)
-    else
-      existing.stacks = 1
-    end
-    existing.duration = duration
-    existing.source = source
-    existing.revision = existing.revision + 1
-    if existing.paused_remaining ~= nil then
-      existing.paused_remaining = duration
-    else
-      existing.expires_at = now + duration
-    end
-    SpokeRuntime.batch(function()
-      EffectsBehavior.sync_flag(self, kind, true)
-      EffectsBehavior.emit_signal(self, kind)
-    end)
+    refresh_entry(self, kind, existing, duration, source, max_stacks, now)
     return true
   end
 
-  local paused_remaining = nil
-  if kind == "weak" and apply_opts.pause_when_no_character ~= false and states.character:now() == nil then
-    paused_remaining = duration
-  end
-
-  local entry = {
-    kind = kind,
-    stacks = 1,
-    duration = duration,
-    applied_at = now,
-    expires_at = now + duration,
-    next_tick_at = dot_cfg and (now + dot_cfg.TickSec) or nil,
-    source = source,
-    paused_remaining = paused_remaining,
-    revision = 1,
-  }
+  local entry = new_entry(kind, duration, now, dot_cfg, source,
+    weak_pause_remaining(kind, apply_opts, states, duration))
   active_effects[kind] = entry
 
   SpokeRuntime.batch(function()
@@ -409,7 +462,7 @@ end
 
 -- ===== 装配 =====
 
--- 挂回玩家树的方法：名字与签名沿用拆分前的接口（外部以 :method(...) 调用）。
+-- 挂回玩家树的方法：名字与签名沿用拆分前接口。
 local TREE_METHODS = {
   "apply_modifier",
   "clear_modifier",
@@ -421,15 +474,14 @@ local TREE_METHODS = {
   "capture_base_speed",
 }
 
--- 把行为表挂到玩家树上；依赖统一从 tree.effects_env 读取。
+-- 把行为表挂到玩家树上。
 function EffectsBehavior.install(tree)
   for _, name in ipairs(TREE_METHODS) do
     tree[name] = EffectsBehavior[name]
   end
 end
 
--- Spoke 作用域接线：角色桥、存档历史 weak、属性派生 memo，注册顺序与拆分前 mount 一致。
--- 角色切换窗口内的 weak 计时：无角色时冻结剩余秒数，角色回来或换人时按各自口径续算。
+-- weak 计时：无角色冻结剩余秒，换人按新角色续算。
 local function sync_weak_window(tree, weak, character, prev_character)
   local env = tree.effects_env
   local now = env.clock.now()
@@ -468,79 +520,58 @@ local function sync_weak_window(tree, weak, character, prev_character)
   end
 end
 
+-- 角色切换联动：重置基准速、清理非 weak 效果、续算 weak。
+local function on_character_bridge(tree, rs, env, states, active_effects)
+  local character = rs:d(states.character)
+  if character == env.last_character then
+    return
+  end
+  local prev_character = env.last_character
+  env.last_character = character
+  SpokeRuntime.batch(function()
+    states.base_speed:set(nil)
+    if character ~= nil then
+      EffectsBehavior.capture_base_speed(tree, character)
+    end
+    for _, kind in ipairs(ALL_KINDS) do
+      if kind ~= "weak" and active_effects[kind] then
+        EffectsBehavior.clear_kind(tree, kind)
+      end
+    end
+    local weak = active_effects.weak
+    if weak then
+      sync_weak_window(tree, weak, character, prev_character)
+    end
+  end)
+end
+
 function EffectsBehavior.wire(s2, tree)
   local env = tree.effects_env
   local states, memos = env.states, env.memos
   local active_effects = env.active_effects
 
-  -- 角色切换/重建联动：
-  --   - 捕获新角色基准移速（每个角色仅捕获一次，重建时重置再捕获）；
-  --   - 角色缺失空窗期间暂停 weak 计时并清除其他非持久战斗效果，角色重建后恢复 weak 计时。
   s2:reaction("CharacterEffectsBridge", function(rs)
-    local character = rs:d(states.character)
-    if character == env.last_character then
-      return
-    end
-    local prev_character = env.last_character
-    env.last_character = character
-
-    SpokeRuntime.batch(function()
-      -- 角色移除或更换：重置基准速待新角色捕获
-      states.base_speed:set(nil)
-      if character ~= nil then
-        EffectsBehavior.capture_base_speed(tree, character)
-      end
-
-      -- 角色离开/重建：清理非 weak 效果；weak 在无角色空窗冻结剩余秒数，有新角色后继续倒计时。
-      for _, kind in ipairs(ALL_KINDS) do
-        if kind ~= "weak" and active_effects[kind] then
-          EffectsBehavior.clear_kind(tree, kind)
-        end
-      end
-
-      local weak = active_effects.weak
-      if weak then
-        sync_weak_window(tree, weak, character, prev_character)
-      end
-    end)
+    on_character_bridge(tree, rs, env, states, active_effects)
   end, { states.character })
 
-  -- 若存档载入时带有历史 weakRemaining，初始化即纳入 PlayerTree 计时主权。
-  local raw_survival = type(env.player_tree.data.extra) == "table"
-      and type(env.player_tree.data.extra.survival) == "table"
-      and env.player_tree.data.extra.survival or nil
-  local initial_weak = raw_survival and raw_survival.weakRemaining or 0
+  -- 存档历史 weakRemaining 载入即纳入计时主权。
+  local initial_weak = read_initial_weak(tree)
   if finite_positive(initial_weak) then
     local clamped = math.min(GameCfg.Survival.WeakSec, initial_weak)
     EffectsBehavior.apply_modifier(tree, "weak", { duration = clamped })
   end
 
-  -- 确定性属性派生链（严格遵守 AttrModel / BodyScale 单一公式）：
   memos.move_multiplier = s2:memo("MoveMultiplier", function(ms)
-    if ms:d(states.is_paralyzed) then
-      return 0
-    end
-    local mult = ms:d(states.is_weak) and GameCfg.Survival.WeakSpeedScale or 1
-    if ms:d(states.is_frost) then
-      local frost_cfg = GameCfg.Ability.StatusEffects and GameCfg.Ability.StatusEffects.frost
-      local slow_pct = frost_cfg and frost_cfg.SlowPercent or 30
-      mult = mult * (1 - slow_pct / 100)
-    end
-    return mult
+    return compute_move_multiplier(ms, states)
   end)
 
   memos.attr_plan = s2:memo("AttrPlan", function(ms)
-    local body_potions = ms:d(states.potion_big_count)
-    local speed_potions = ms:d(states.potion_speed_count)
-    local base_speed = ms:d(states.base_speed)
-    local move_mult = ms:d(memos.move_multiplier)
-    local hunger = ms:d(states.hunger)
     return AttrModel.plan({
-      bodyPotions = body_potions,
-      speedPotions = speed_potions,
-      baseSpeed = base_speed,
-      moveMultiplier = move_mult,
-      hunger = hunger,
+      bodyPotions = ms:d(states.potion_big_count),
+      speedPotions = ms:d(states.potion_speed_count),
+      baseSpeed = ms:d(states.base_speed),
+      moveMultiplier = ms:d(memos.move_multiplier),
+      hunger = ms:d(states.hunger),
     })
   end)
 
@@ -570,12 +601,7 @@ function EffectsBehavior.wire(s2, tree)
   end)
 
   memos.weapon_damage_components = s2:memo("WeaponDamageComponents", function(ms)
-    local upgrades = ms:d(states.shop_upgrades) or {}
-    return {
-      melee = AttrModel.weapon_components("melee", upgrades.melee or 0),
-      ranged = AttrModel.weapon_components("ranged", upgrades.ranged or 0),
-      explosive = AttrModel.weapon_components("explosive", upgrades.explosive or 0),
-    }
+    return build_weapon_components(ms, states)
   end)
 
   memos.weapon_damage_scales = s2:memo("WeaponDamageScales", function(ms)
@@ -591,7 +617,7 @@ function EffectsBehavior.wire(s2, tree)
   end)
 end
 
--- 挂载效果模块：先建环境并装配行为表，再按拆分前的顺序接角色桥、历史 weak 与派生 memo。
+-- 挂载：建环境 → 装行为表 → 接角色桥/历史 weak/派生 memo。
 ---@param s2 table Stage 2 EffectBuilder
 ---@param player_tree table
 ---@param opts? table

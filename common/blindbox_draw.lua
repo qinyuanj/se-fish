@@ -24,6 +24,11 @@ local function validRoll(roll, limit)
     return type(roll) == 'number' and roll == math.floor(roll) and roll >= 1 and roll <= limit
 end
 
+-- 一箱最多十连：单次抽的数量必须落在 1..10。
+local function valid_count(count)
+    return count >= 1 and count <= 10
+end
+
 local function rollWeighted(source)
     local list, total = entries(), totalWeight()
     local roll = source(total)
@@ -70,7 +75,7 @@ function BlindboxDraw.draw(pity, rng)
 end
 
 function BlindboxDraw.draw_many(count, pity, rng)
-    if type(count) ~= 'number' or count ~= math.floor(count) or count < 1 or count > 10 then
+    if type(count) ~= 'number' or count ~= math.floor(count) or not valid_count(count) then
         return nil
     end
     if type(pity) ~= 'number' or pity ~= math.floor(pity) or pity < 0 then return nil end

@@ -21,7 +21,9 @@ local lfs = require("lfs")
 -- 60：#297-C1 主 HUD 武器/鱼饵浮层与背包面板切流至 Spoke 视图（复用 RootView 统一建点），剥离 ScreenMain 1 处建点，client 38 → 37
 -- 58：#297-C2 主 HUD 底部道具栏、拖拽与爆炸物瞄准切流至 Spoke 视图，剥离 ScreenMain 动态格位与瞄准遮罩 2 处建点（含循环内多节点建点），client 37 → 35
 -- 34：移除零生产入边孤岛模块 client/damage_float.lua（1 处）与 client/interaction_bubble.lua（2 处），client 9 → 6
-local SITES = 34
+-- 36：CRAP 清账把 fish_carrier 里重复两遍的"可注入 CreateUnit + 缺省走 World"取函数收成一处，
+-- 文本上的 .CreateUnit 站点 server 26 → 25，总数 34 → 33（运行期行为不变，只是少一处重复字面量）。
+local SITES = 33
 local SITE_ROOTS = { "client", "common", "server" }
 local REF_ROOTS = { "client", "common", "server", "tests", "tools" }
 local REMOVED = { "FXUtil", "WeldTo", "MarkPointPart", "CreateHPBar" }

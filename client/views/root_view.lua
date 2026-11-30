@@ -295,6 +295,22 @@ local function mount_root_body(bs, ctx, sources)
   mount_dock_specs(bs, ctx, sources.docks, sources.active_docks)
 end
 
+--- 装配体数据源：四个可选集合各自缺省空表，RootBody 五个分支才都安全遍历。
+local function build_sources(options, active_docks)
+  return {
+    hud = options.hud or {},
+    modals = options.modals or {},
+    overlays = options.overlays or {},
+    docks = options.docks or {},
+    active_docks = active_docks,
+  }
+end
+
+--- 重连触发器：store 暴露 on_reconnect 才挂，免得给 RootBody 传空触发表。
+local function body_triggers_of(store)
+  return store.on_reconnect ~= nil and { store.on_reconnect } or nil
+end
+
 ---@param root_node table 宿主根 UI 节点（须带 Destroying 信号）
 ---@param store table 只读 ClientStore
 ---@param options table|nil { name?, logger?, services?, create_node?, hud?, modals?, overlays?, docks? }
@@ -311,19 +327,12 @@ function RootView.mount(root_node, store, options)
   local node_factory = options.create_node or default_create_node
   local active_docks = {}
   local services = build_services(options.services, store, root_node)
-  local sources = {
-    hud = options.hud or {},
-    modals = options.modals or {},
-    overlays = options.overlays or {},
-    docks = options.docks or {},
-    active_docks = active_docks,
-  }
+  local sources = build_sources(options, active_docks)
 
   local behaviour = SpokeEggy.behaviour(root_node, function(s, self)
     local ctx = new_context(root_node, store, services, node_factory, self.is_alive)
     -- 当 store.on_reconnect 触发时，RootBody 自动逆序清理上一轮全部子节点与监听，再以干净状态重建
-    local body_triggers = store.on_reconnect ~= nil and { store.on_reconnect } or nil
-    s:effect("RootBody", function(bs) mount_root_body(bs, ctx, sources) end, body_triggers)
+    s:effect("RootBody", function(bs) mount_root_body(bs, ctx, sources) end, body_triggers_of(store))
   end, {
     name = options.name or "ClientRootView",
     services = services,

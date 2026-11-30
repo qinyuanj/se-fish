@@ -19,28 +19,58 @@ local function vec3_of(p)
     return { x = p.x, y = p.y, z = p.z }
 end
 
+-- 坏数（NaN/±inf/非数）时用兜底值。
+local function number_or(value, fallback)
+    if isBadNumber(value) then return fallback end
+    return value
+end
+
+-- 四至必须是有限数；缺任何一个就不给边界。
+local function valid_boundary(b)
+    if type(b) ~= 'table' then return false end
+    for _, key in ipairs({ 'MinX', 'MaxX', 'MinZ', 'MaxZ' }) do
+        if isBadNumber(b[key]) then return false end
+    end
+    return true
+end
+
+-- 地面高度取安全点 y，缺省 0。
+local function ground_of(scene)
+    local safe = scene.SafePoint
+    if type(safe) ~= 'table' or isBadNumber(safe.y) then return 0 end
+    return safe.y
+end
+
+-- 飞行高度上限：非法或非正时退回配置。
+local function height_of(boundary, flightCfg)
+    local height = boundary.max_flight_height
+    if isBadNumber(height) or height <= 0 then return flightCfg.MaxHeight end
+    return height
+end
+
 ---@param scene? table GameCfg.Zones[i].Scene
 ---@param flightCfg? table GameCfg.Ability.Flight
 ---@return table? bounds { MinX, MaxX, MinZ, MaxZ, BottomY, TopY, GroundY, CeilingY, MaxHeight }
 function M.bounds_of(scene, flightCfg)
-    if type(scene) ~= 'table' then return nil end
-    local b = scene.Boundary
-    if type(b) ~= 'table' then return nil end
-    for _, key in ipairs({ 'MinX', 'MaxX', 'MinZ', 'MaxZ' }) do
-        if isBadNumber(b[key]) then return nil end
-    end
+    if type(scene) ~= 'table' or not valid_boundary(scene.Boundary) then return nil end
     flightCfg = flightCfg or cfg()
-    local safe = scene.SafePoint
-    local ground = (type(safe) == 'table' and not isBadNumber(safe.y)) and safe.y or 0
-    local height = b.max_flight_height
-    if isBadNumber(height) or height <= 0 then height = flightCfg.MaxHeight end
-    local bottom = isBadNumber(b.bottom_y) and ground - 30 or b.bottom_y
-    local top = isBadNumber(b.top_y) and ground + 60 or b.top_y
+    local b = scene.Boundary
+    local ground = ground_of(scene)
+    local height = height_of(b, flightCfg)
+    local top = number_or(b.top_y, ground + 60)
     return {
         MinX = b.MinX, MaxX = b.MaxX, MinZ = b.MinZ, MaxZ = b.MaxZ,
-        bottom_y = bottom, top_y = top,
+        bottom_y = number_or(b.bottom_y, ground - 30), top_y = top,
         ground_y = ground, ceiling_y = math.min(ground + height, top), MaxHeight = height,
     }
+end
+
+--- 巡航高度缺省先看鱼种档案，档案没写才退回共享配置。
+---@param profile table 鱼种飞行档案
+---@param flightCfg table GameCfg.Ability.Flight
+---@return number
+local function default_cruise_height(profile, flightCfg)
+    return profile.CruiseHeight or flightCfg.CruiseHeight
 end
 
 ---@param bounds table
@@ -51,7 +81,7 @@ end
 function M.new(bounds, flightCfg, profile, start, now)
     flightCfg = flightCfg or cfg()
     profile = profile or {}
-    start = start or { x = bounds.MinX, y = bounds.ground_y + (profile.CruiseHeight or flightCfg.CruiseHeight), z = bounds.MinZ }
+    start = start or { x = bounds.MinX, y = bounds.ground_y + default_cruise_height(profile, flightCfg), z = bounds.MinZ }
     now = isBadNumber(now) and 0 or now
     return {
         bounds = bounds, cfg = flightCfg, profile = profile,
@@ -105,36 +135,49 @@ local function driftLimit(state, _dt)
     return M.speed(state) * state.cfg.MaxStepSec * 2 + state.cfg.DriftTolerance
 end
 
-local function updateCruise(state, dt, now, events)
+-- 巡航目标点偏移：有 Target 直奔，否则绕中心盘旋。
+local function cruise_offset(state, dt)
+    local target = state.Target
+    if target then return target.x - state.pos.x, target.z - state.pos.z end
+    state.Angle = state.Angle + (state.profile.TurnRate or 0.2) * dt
+    local spot = { x = state.Center.x + math.cos(state.Angle) * state.Radius,
+        z = state.Center.z + math.sin(state.Angle) * state.Radius }
+    return spot.x - state.pos.x, spot.z - state.pos.z
+end
+
+-- 水平速度：朝目标点满速，重合则停。
+local function steer_horizontal(state, dx, dz, speed)
+    local length = math.sqrt(dx * dx + dz * dz)
+    if length > 1e-6 then state.vel.x, state.vel.z = dx / length * speed, dz / length * speed return end
+    state.vel.x, state.vel.z = 0, 0
+end
+
+-- 垂直速度：追巡航高度并夹在爬升速度内。
+local function steer_vertical(state, cruiseY)
+    local climb = state.cfg.ClimbSpeed
+    local vy = (cruiseY - state.pos.y) * 2
+    if vy > climb then vy = climb elseif vy < -climb then vy = -climb end
+    state.vel.y = vy
+end
+
+-- 到点俯冲：进入 dive 并结算一次俯冲事件。
+local function start_dive(state, now, events)
     local profile, c = state.profile, state.cfg
+    state.Phase = 'dive'
+    state.phase_ends_at = now + (profile.DiveSec or c.DiveSec)
+    state.next_dive_at = now + (profile.DiveIntervalSec or c.DiveIntervalSec)
+    events.dive = true
+    events.diveDamage = profile.DiveDamage or c.DiveDamage
+    state.stats.dives = state.stats.dives + 1
+end
+
+local function updateCruise(state, dt, now, events)
     local cruiseY = state.bounds.ground_y + M.CruiseHeight(state)
     local speed = M.speed(state)
-    local dx, dz
-    if state.Target then
-        dx, dz = state.Target.x - state.pos.x, state.Target.z - state.pos.z
-    else
-        state.Angle = state.Angle + (profile.TurnRate or 0.2) * dt
-        local spot = { x = state.Center.x + math.cos(state.Angle) * state.Radius,
-            z = state.Center.z + math.sin(state.Angle) * state.Radius }
-        dx, dz = spot.x - state.pos.x, spot.z - state.pos.z
-    end
-    local length = math.sqrt(dx * dx + dz * dz)
-    if length > 1e-6 then
-        state.vel.x, state.vel.z = dx / length * speed, dz / length * speed
-    else
-        state.vel.x, state.vel.z = 0, 0
-    end
-    state.vel.y = (cruiseY - state.pos.y) * 2
-    if state.vel.y > c.ClimbSpeed then state.vel.y = c.ClimbSpeed end
-    if state.vel.y < -c.ClimbSpeed then state.vel.y = -c.ClimbSpeed end
-    if state.Target and now >= state.next_dive_at then
-        state.Phase = 'dive'
-        state.phase_ends_at = now + (profile.DiveSec or c.DiveSec)
-        state.next_dive_at = now + (profile.DiveIntervalSec or c.DiveIntervalSec)
-        events.dive = true
-        events.diveDamage = profile.DiveDamage or c.DiveDamage
-        state.stats.dives = state.stats.dives + 1
-    end
+    local dx, dz = cruise_offset(state, dt)
+    steer_horizontal(state, dx, dz, speed)
+    steer_vertical(state, cruiseY)
+    if state.Target and now >= state.next_dive_at then start_dive(state, now, events) end
     return speed
 end
 
@@ -188,6 +231,66 @@ local function updateLeap(state, _dt, now, _events)
     return M.speed(state)
 end
 
+-- 帧间隔归一到 [0, MaxStepSec]，超限记一次截断。
+local function sanitize_step(state, dt, events)
+    if isBadNumber(dt) or dt < 0 then return 0 end
+    if dt > state.cfg.MaxStepSec then
+        state.stats.step_truncations = state.stats.step_truncations + 1
+        events.truncated = true
+        return state.cfg.MaxStepSec
+    end
+    return dt
+end
+
+-- 位置/速度出现非法数：退回上一帧并记一次自愈。
+local function recover_nan(state, events)
+    state.pos = vec3_of(state.last)
+    state.vel = { x = 0, y = 0, z = 0 }
+    state.stats.nan_recoveries = state.stats.nan_recoveries + 1
+    events.nan = true
+end
+
+-- 单帧位移超过漂移上限：视为被外力顶飞。
+local function drifted(state, dt)
+    local dx, dy, dz = state.pos.x - state.last.x, state.pos.y - state.last.y, state.pos.z - state.last.z
+    return math.sqrt(dx * dx + dy * dy + dz * dz) > driftLimit(state, dt)
+end
+
+-- 漂移恢复：退回上一帧并记一次漂移。
+local function recover_drift(state, events)
+    state.pos = vec3_of(state.last)
+    state.vel = { x = 0, y = 0, z = 0 }
+    state.stats.drifts = state.stats.drifts + 1
+    events.drift = true
+end
+
+-- 起跳：进入 leap 相位并排好落地与下次起跳时刻。
+local function start_leap(state, now, events)
+    local profile, c = state.profile, state.cfg
+    state.Phase = 'leap'
+    state.phase_started_at = now
+    state.phase_ends_at = now + (profile.LeapSec or c.LeapSec)
+    state.next_dive_at = now + (profile.DiveIntervalSec or c.DiveIntervalSec)
+    events.dive = true
+    events.diveDamage = profile.DiveDamage or c.DiveDamage
+    state.stats.dives = state.stats.dives + 1
+end
+
+-- 飞跃模式：到点起跳、跳中按曲线推进（跳中本帧不再位移）。
+local function leap_step(state, dt, now, events)
+    if state.Phase == 'cruise' and now >= state.next_dive_at then start_leap(state, now, events) return M.speed(state), dt end
+    if state.Phase == 'leap' then return updateLeap(state, dt, now, events), 0 end
+    return M.speed(state), dt
+end
+
+-- 按模式与相位推进一步，返回速度与本帧实际使用的 dt。
+local function phase_step(state, dt, now, events)
+    if (state.profile.Mode or 'fly') == 'leap' then return leap_step(state, dt, now, events) end
+    if state.Phase == 'dive' then return updateDive(state, dt, now, events), dt end
+    if state.Phase == 'climb' then return updateClimb(state, dt, now, events), dt end
+    return updateCruise(state, dt, now, events), dt
+end
+
 ---@param state table
 ---@param now number World:GetServerTime()
 ---@param dt number 帧间隔
@@ -196,63 +299,23 @@ function M.step(state, now, dt)
     local events = { nan = false, drift = false, clamped = 0, dive = false }
     if isBadNumber(now) then now = state.last_at or 0 end
     state.last_at = now
-    if isBadNumber(dt) or dt < 0 then dt = 0 end
-    if dt > state.cfg.MaxStepSec then
-        dt = state.cfg.MaxStepSec
-        state.stats.step_truncations = state.stats.step_truncations + 1
-        events.truncated = true
-    end
+    dt = sanitize_step(state, dt, events)
     if isBadPoint(state.pos) or isBadPoint(state.vel) then
-        state.pos = vec3_of(state.last)
-        state.vel = { x = 0, y = 0, z = 0 }
-        state.stats.nan_recoveries = state.stats.nan_recoveries + 1
-        events.nan = true
-        events.position = vec3_of(state.pos)
-        events.phase = state.Phase
+        recover_nan(state, events)
+        events.position, events.phase = vec3_of(state.pos), state.Phase
         return events
     end
-    local dx, dy, dz = state.pos.x - state.last.x, state.pos.y - state.last.y, state.pos.z - state.last.z
-    if math.sqrt(dx * dx + dy * dy + dz * dz) > driftLimit(state, dt) then
-        state.pos = vec3_of(state.last)
-        state.vel = { x = 0, y = 0, z = 0 }
-        state.stats.drifts = state.stats.drifts + 1
-        events.drift = true
-        events.position = vec3_of(state.pos)
-        events.phase = state.Phase
+    if drifted(state, dt) then
+        recover_drift(state, events)
+        events.position, events.phase = vec3_of(state.pos), state.Phase
         return events
     end
-
     state.stats.frames = state.stats.frames + 1
-    local mode = state.profile.Mode or 'fly'
-    local speed
-    if mode == 'leap' then
-        if state.Phase == 'cruise' and now >= state.next_dive_at then
-            state.Phase = 'leap'
-            state.phase_started_at = now
-            state.phase_ends_at = now + (state.profile.LeapSec or state.cfg.LeapSec)
-            state.next_dive_at = now + (state.profile.DiveIntervalSec or state.cfg.DiveIntervalSec)
-            events.dive = true
-            events.diveDamage = state.profile.DiveDamage or state.cfg.DiveDamage
-            state.stats.dives = state.stats.dives + 1
-            speed = M.speed(state)
-        elseif state.Phase == 'leap' then
-            speed = updateLeap(state, dt, now, events)
-            dt = 0
-        else
-            speed = M.speed(state)
-        end
-    elseif state.Phase == 'dive' then
-        speed = updateDive(state, dt, now, events)
-    elseif state.Phase == 'climb' then
-        speed = updateClimb(state, dt, now, events)
-    else
-        speed = updateCruise(state, dt, now, events)
-    end
-
+    local speed, step_dt = phase_step(state, dt, now, events)
     if speed then
-        state.pos.x = state.pos.x + state.vel.x * dt
-        state.pos.y = state.pos.y + state.vel.y * dt
-        state.pos.z = state.pos.z + state.vel.z * dt
+        state.pos.x = state.pos.x + state.vel.x * step_dt
+        state.pos.y = state.pos.y + state.vel.y * step_dt
+        state.pos.z = state.pos.z + state.vel.z * step_dt
     end
 
     events.clamped = clampToBounds(state)

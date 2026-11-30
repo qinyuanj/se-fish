@@ -100,23 +100,28 @@ end
 ---@type GrillHandle
 local GrillBehavior = {}
 
---- 刷新时间、倍率与进度条；文案没变就不写节点。
+--- 已烤秒数与倍率：快照没带倍率时按曲线从已烤时长补算。
 ---@param self GrillHandle
----@param snapshot table|nil
-function GrillBehavior.render_progress(self, snapshot)
-  if type(snapshot) ~= "table" then
-    return
-  end
-  local ctx = self.ctx
+---@param snapshot table
+---@return number elapsed, number rate
+local function progress_metrics(self, snapshot)
   ---@type number
   local elapsed = 0
   if type(snapshot.startedAt) == "number" then
-    elapsed = math.max(0, ctx.clock.now() - snapshot.startedAt)
+    elapsed = math.max(0, self.ctx.clock.now() - snapshot.startedAt)
   end
   local rate = snapshot.rate
   if rate == nil then
     rate = GrillCurve.rate(elapsed, cfg()) or 0
   end
+  return elapsed, rate
+end
+
+--- 时间与倍率文案：只在文案变化时写节点，避免每帧重设文本。
+---@param self GrillHandle
+---@param elapsed number
+---@param rate number
+local function write_labels(self, elapsed, rate)
   local time_text = "已烤 " .. GrillCurve.Format(elapsed) .. " 秒"
   local rate_text = "倍率 " .. GrillCurve.Format(rate)
   if time_text ~= self.last_time_text then
@@ -127,10 +132,30 @@ function GrillBehavior.render_progress(self, snapshot)
     self.last_rate_text = rate_text
     self.rate_label.Text = rate_text
   end
+end
+
+--- 烤糊进度百分比：烘焙时长非正时按 0 处理。
+---@param elapsed number
+---@return number
+local function burn_percent(elapsed)
+  local burn_sec = cfg().BurnSec or 4.5
+  if burn_sec <= 0 then
+    return 0
+  end
+  return math.max(0, math.min(100, (elapsed / burn_sec) * 100))
+end
+
+--- 刷新时间、倍率与进度条；文案没变就不写节点。
+---@param self GrillHandle
+---@param snapshot table|nil
+function GrillBehavior.render_progress(self, snapshot)
+  if type(snapshot) ~= "table" then
+    return
+  end
+  local elapsed, rate = progress_metrics(self, snapshot)
+  write_labels(self, elapsed, rate)
   if self.progress ~= nil then
-    local burn_sec = cfg().BurnSec or 4.5
-    local pct = burn_sec > 0 and math.max(0, math.min(100, (elapsed / burn_sec) * 100)) or 0
-    self.progress.set_percent(pct)
+    self.progress.set_percent(burn_percent(elapsed))
   end
 end
 
@@ -282,6 +307,56 @@ function GrillBehavior.on_notices(self, es)
   end
 end
 
+--- GrillResult 成功回执：Start 复位焦糊标记并放回面板，Takeout 提示烤熟与倍率。
+---@param self GrillHandle
+---@param result table
+local function apply_ok_result(self, result)
+  local ctx, shared = self.ctx, self.shared
+  if result.action == "Start" then
+    self.burnt_noticed = false
+    shared.panel_hidden:set(false)
+    return
+  end
+  if result.action ~= "Takeout" then
+    return
+  end
+  ViewUtil.notify(ctx, cfg().CookedPrefix .. item_name(result.itemId)
+    .. "（倍率 " .. GrillCurve.Format(result.rate or 1) .. "）")
+end
+
+--- GrillResult 失败原因 → 提示/复位：表驱动分派，未知原因静默忽略（沿用拆分前行为）。
+local fail_handlers = {
+  ["token-warn"] = function(self)
+    local ctx, shared = self.ctx, self.shared
+    ViewUtil.notify(ctx, cfg().TokenWarnText)
+    shared.armed_until = ctx.clock.now() + 5
+  end,
+  ["no-fish"] = function(self)
+    ViewUtil.notify(self.ctx, cfg().NoFishText)
+  end,
+  ["full"] = function(self)
+    ViewUtil.notify(self.ctx, cfg().FullText)
+  end,
+  ["burnt"] = function(self)
+    self:notice_burnt()
+  end,
+  ["busy"] = function(self)
+    local shared = self.shared
+    shared.panel_hidden:set(false)
+    send_grill(self.ctx, shared, "Query")
+  end,
+}
+
+--- 失败回执分派：命中原因才执行对应动作。
+---@param self GrillHandle
+---@param reason any
+local function apply_fail_result(self, reason)
+  local handler = fail_handlers[reason]
+  if handler then
+    handler(self)
+  end
+end
+
 --- GrillResult 回执：成功分支复位标记，失败分支按原因提示。
 ---@param self GrillHandle
 ---@param event any
@@ -293,31 +368,11 @@ function GrillBehavior.on_server_event(self, event)
   if type(result) ~= "table" then
     return
   end
-  local ctx, shared = self.ctx, self.shared
   if result.ok then
-    if result.action == "Start" then
-      self.burnt_noticed = false
-      shared.panel_hidden:set(false)
-    elseif result.action == "Takeout" then
-      ViewUtil.notify(ctx, cfg().CookedPrefix .. item_name(result.itemId)
-        .. "（倍率 " .. GrillCurve.Format(result.rate or 1) .. "）")
-    end
+    apply_ok_result(self, result)
     return
   end
-  local reason = result.reason
-  if reason == "token-warn" then
-    ViewUtil.notify(ctx, cfg().TokenWarnText)
-    shared.armed_until = ctx.clock.now() + 5
-  elseif reason == "no-fish" then
-    ViewUtil.notify(ctx, cfg().NoFishText)
-  elseif reason == "full" then
-    ViewUtil.notify(ctx, cfg().FullText)
-  elseif reason == "burnt" then
-    self:notice_burnt()
-  elseif reason == "busy" then
-    shared.panel_hidden:set(false)
-    send_grill(ctx, shared, "Query")
-  end
+  apply_fail_result(self, result.reason)
 end
 
 --- 挂载烤架面板：造句柄、注册可见性 memo 与面板 phase、接通知与回执订阅。
@@ -359,57 +414,103 @@ function GrillView.spec(options)
   return ViewUtil.hud_spec("Grill", GrillView.mount, options)
 end
 
+--- 交互气泡的显示名：显式 name > 锚点名 > 序号兜底。
+---@param entry table
+---@param index number
+---@return string
+local function anchor_name(entry, index)
+  local explicit = entry.name or (entry.point and entry.point.AnchorName)
+  if explicit then
+    return explicit
+  end
+  return "Grill_" .. tostring(index)
+end
+
+--- 单个烤位锚点：距离、交互半径与互斥仲裁都通过才收录。
+---@param position any
+---@param character any
+---@param radius_sq number
+---@param entry table
+---@param index number
+---@return table|nil
+local function nearby_anchor(position, character, radius_sq, entry, index)
+  local dist_sq = ViewUtil.distance_sq_xz(position, entry.position)
+  if dist_sq == nil or dist_sq > radius_sq then
+    return nil
+  end
+  local name = anchor_name(entry, index)
+  if not InteractPromptArbiter.is_exclusive(position, character, name) then
+    return nil
+  end
+  return {
+    index = entry.index or index,
+    name = name,
+    position = entry.position,
+  }
+end
+
+--- 气泡条目列表：玩家位置缺失时给空表。
+---@param options table
+---@param es table
+---@param store table
+---@return table
+local function bubble_items(options, es, store)
+  local position = es:d(store.position)
+  local character = es:d(store.local_character)
+  local list = {}
+  if position == nil then
+    return list
+  end
+  local radius = BodyScale.interaction_radius(character, cfg().Radius)
+  local radius_sq = radius * radius
+  for index, entry in ipairs(options.anchors or {}) do
+    local item = nearby_anchor(position, character, radius_sq, entry, index)
+    if item then
+      list[#list + 1] = item
+    end
+  end
+  return list
+end
+
+--- 气泡按钮挂载：建锚点场景节点并挂「烧烤」按钮，点击走 click_grill。
+---@param options table
+---@param scope table
+---@param ctx table
+---@param item_signal any
+local function mount_bubble(options, scope, ctx, item_signal)
+  local shared = ensure_shared(options.shared or (ctx.services and ctx.services.grill_shared))
+  local entry = item_signal:now()
+  local suffix = tostring(entry.index)
+  local node = ViewUtil.create_anchor_scene_node(
+    scope, ctx, entry, cfg().BubbleHeight, "grill", "SceneNodeGrill_" .. suffix
+  )
+  local bw = Layout.snap4(GameCfg.InteractionBubble.Width, 160)
+  local bh = Layout.snap4(GameCfg.InteractionBubble.Height, 64)
+  Controls.button(scope, ctx, {
+    name = "BtnGrill" .. suffix,
+    parent = node,
+    rect = Layout.rect(bw / 2, bh / 2, bw, bh),
+    text = cfg().BubbleText,
+    variant = "gold",
+    font_size = Tokens.FONT_SIZE.BUTTON,
+    z_order = 1,
+    on_click = function()
+      click_grill(ctx, shared)
+    end,
+  })
+end
+
+--- 烤位气泡规格：条目过滤、去重键与按钮挂载都拆到模块内局部函数。
+---@param options table|nil
+---@return table
 function GrillView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   return {
-    items = function(es, store)
-      local position = es:d(store.position)
-      local character = es:d(store.local_character)
-      local list = {}
-      if position == nil then
-        return list
-      end
-      local radius = BodyScale.interaction_radius(character, cfg().Radius)
-      local radius_sq = radius * radius
-      for index, entry in ipairs(options.anchors or {}) do
-        local dist_sq = ViewUtil.distance_sq_xz(position, entry.position)
-        local aname = entry.name or (entry.point and entry.point.AnchorName) or ("Grill_" .. tostring(index))
-        if dist_sq ~= nil and dist_sq <= radius_sq
-            and InteractPromptArbiter.is_exclusive(position, character, aname) then
-          list[#list + 1] = {
-            index = entry.index or index,
-            name = aname,
-            position = entry.position,
-          }
-        end
-      end
-      return list
-    end,
+    items = function(es, store) return bubble_items(options, es, store) end,
     key_of = function(entry)
       return "grill:" .. tostring(entry.index) .. ":" .. tostring(entry.name)
     end,
-    mount = function(scope, ctx, item_signal)
-      local shared = ensure_shared(options.shared or (ctx.services and ctx.services.grill_shared))
-      local entry = item_signal:now()
-      local suffix = tostring(entry.index)
-      local node = ViewUtil.create_anchor_scene_node(
-        scope, ctx, entry, cfg().BubbleHeight, "grill", "SceneNodeGrill_" .. suffix
-      )
-      local bw = Layout.snap4(GameCfg.InteractionBubble.Width, 160)
-      local bh = Layout.snap4(GameCfg.InteractionBubble.Height, 64)
-      Controls.button(scope, ctx, {
-        name = "BtnGrill" .. suffix,
-        parent = node,
-        rect = Layout.rect(bw / 2, bh / 2, bw, bh),
-        text = cfg().BubbleText,
-        variant = "gold",
-        font_size = Tokens.FONT_SIZE.BUTTON,
-        z_order = 1,
-        on_click = function()
-          click_grill(ctx, shared)
-        end,
-      })
-    end,
+    mount = function(scope, ctx, item_signal) return mount_bubble(options, scope, ctx, item_signal) end,
   }
 end
 

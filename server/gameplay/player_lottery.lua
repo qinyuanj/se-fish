@@ -7,51 +7,99 @@ local PlayerLottery = {}
 local LotteryBehavior = {}
 local ITEM_BAR = GameCfg.Items.ContainerId.ItemBar
 
-local function settle(target, slot, random)
-  if type(slot) ~= "number" or slot ~= math.floor(slot)
-    or slot < 1 or slot > target:ItemBarCapacity() then
-    return nil, "slot"
-  end
-  local items = target.data.containers[ITEM_BAR]
+--- 槽位号必须是道具栏容量内的整数。
+local function slot_valid(target, slot)
+  if type(slot) ~= "number" or slot ~= math.floor(slot) then return false end
+  return slot >= 1 and slot <= target:ItemBarCapacity()
+end
+
+--- 格子可否抽：必须存在且数量为正。
+local function drawable_entry(items, slot)
   local entry = items[slot]
-  if not entry or entry.count <= 0 then return nil, "slot" end
+  if not entry or entry.count <= 0 then return nil end
+  return entry
+end
+
+--- 售价：取不到或低于 1 金币都算不可抽。
+local function entry_price(entry)
+  local price = GameCfg.Items.sale_price(entry.itemId, entry.mult)
+  if not price or price < 1 then return nil end
+  return price
+end
+
+--- 抽奖前校验：格子、资格、售价、摇轴；失败时带回执原因。
+local function settle_inputs(target, slot, random)
+  local items = target.data.containers[ITEM_BAR]
+  local entry = drawable_entry(items, slot)
+  if not entry then return nil, "slot" end
   local eligible, reason = Eligibility.check(entry)
   if not eligible then return nil, reason end
-  local price = GameCfg.Items.sale_price(entry.itemId, entry.mult)
-  if not price or price < 1 then return nil, "bad-item" end
+  local price = entry_price(entry)
+  if not price then return nil, "bad-item" end
   local axes = Draw.roll_axes(random)
   if not axes then return nil, "roll" end
-  local outcome = Draw.evaluate(axes)
-  local definition = GameCfg.Items.Definitions[entry.itemId]
-  local result = {
-    ok = true, action = "Draw", slot = slot, itemId = entry.itemId,
-    itemName = definition and definition.Name or entry.itemId,
-    betValue = price, axes = axes, outcome = outcome.outcome,
+  return { items = items, slot = slot, entry = entry, price = price, axes = axes, random = random }
+end
+
+--- 物品定义名兜底：定义缺失或没有名字时退回 id（对外文案口径不变）。
+local function def_name(definition, fallback)
+  if type(definition) ~= "table" then return fallback end
+  return definition.Name or fallback
+end
+
+--- 回执骨架。
+local function settle_result(target, context, outcome)
+  local entry = context.entry
+  return {
+    ok = true, action = "Draw", slot = context.slot, itemId = entry.itemId,
+    itemName = def_name(GameCfg.Items.Definitions[entry.itemId], entry.itemId),
+    betValue = context.price, axes = context.axes, outcome = outcome.outcome,
     coinBefore = target.data.FishCoin,
   }
-  items[slot] = nil
-  if outcome.outcome == "pair" then
-    local pattern = GameCfg.Lottery.Patterns[outcome.pattern]
-    local coins = price * pattern.pairMultiplier
-    target:AddCoin(coins, nil, "lottery:pair")
-    result.coins, result.multiplier, result.patternName = coins, pattern.pairMultiplier, pattern.name
-  elseif outcome.outcome == "triple" then
-    local pattern = GameCfg.Lottery.Patterns[outcome.pattern]
-    local reward = pattern.tripleReward
-    if reward.kind == "weaponChoice" then
-      local itemId = Draw.choose_weapon(pattern, random)
-      if not itemId then
-        items[slot] = entry
-        return nil, "roll"
-      end
-      target:GrantWeapon(itemId, 1)
-      local prizeDef = GameCfg.Items.Definitions[itemId]
-      result.prize = { kind = "weapon", itemId = itemId, name = prizeDef and prizeDef.Name or itemId }
-    else
-      items[slot] = { itemId = reward.itemKey, count = 1, containerId = ITEM_BAR }
-      result.prize = { kind = "item", itemId = reward.itemKey, name = reward.itemName }
+end
+
+--- 对子：按图案倍率发金币。
+local function settle_pair(target, result, outcome, price)
+  local pattern = GameCfg.Lottery.Patterns[outcome.pattern]
+  local coins = price * pattern.pairMultiplier
+  target:AddCoin(coins, nil, "lottery:pair")
+  result.coins, result.multiplier, result.patternName = coins, pattern.pairMultiplier, pattern.name
+end
+
+--- 三条：按图案发奖；武器可选型摇号失败时还原格子并判 roll 失败。
+local function settle_triple(target, context, result, outcome)
+  local pattern = GameCfg.Lottery.Patterns[outcome.pattern]
+  local reward = pattern.tripleReward
+  if reward.kind == "weaponChoice" then
+    local itemId = Draw.choose_weapon(pattern, context.random)
+    if not itemId then
+      context.items[context.slot] = context.entry
+      return false
     end
-    result.patternName = pattern.name
+    target:GrantWeapon(itemId, 1)
+    result.prize = {
+      kind = "weapon", itemId = itemId,
+      name = def_name(GameCfg.Items.Definitions[itemId], itemId),
+    }
+  else
+    context.items[context.slot] = { itemId = reward.itemKey, count = 1, containerId = ITEM_BAR }
+    result.prize = { kind = "item", itemId = reward.itemKey, name = reward.itemName }
+  end
+  result.patternName = pattern.name
+  return true
+end
+
+local function settle(target, slot, random)
+  if not slot_valid(target, slot) then return nil, "slot" end
+  local context, reason = settle_inputs(target, slot, random)
+  if not context then return nil, reason end
+  local outcome = Draw.evaluate(context.axes)
+  local result = settle_result(target, context, outcome)
+  context.items[slot] = nil
+  if outcome.outcome == "pair" then
+    settle_pair(target, result, outcome, context.price)
+  elseif outcome.outcome == "triple" then
+    if not settle_triple(target, context, result, outcome) then return nil, "roll" end
   end
   result.coinAfter = target.data.FishCoin
   return result
@@ -122,40 +170,70 @@ function LotteryBehavior.push_recovered(self)
 end
 
 --- 动作处理（拆分前 mount 体内的 on_action）。
+--- 序号必须是 1..2^31-1 的整数。
+local function valid_seq(seq)
+  if type(seq) ~= "number" or seq ~= math.floor(seq) then return false end
+  return seq >= 1 and seq <= 2147483647
+end
+
+--- 槽位号必须是整数。
+local function valid_slot(slot)
+  if type(slot) ~= "number" then return false end
+  return slot == math.floor(slot)
+end
+
+--- 动作前置校验：销毁、非本玩家、非 Draw、序号非法都直接拒。
+local function actor_ready(env, actor, payload)
+  if env.disposed or actor ~= env.player then return false end
+  if type(payload) ~= "table" or payload.action ~= "Draw" then return false end
+  return payload.operation ~= nil or valid_seq(payload.seq)
+end
+
+--- 去重与槽位：序号过期或槽位非法都直接拒。
+local function draw_request_ok(env, payload)
+  local seq = payload.seq
+  if env.last_seq ~= nil and seq ~= nil and seq <= env.last_seq then return false end
+  return valid_slot(payload.slot)
+end
+
+--- 玩家是否在抽奖范围内。
+local function player_in_range(env)
+  local in_range = env.opts.in_range
+  if type(in_range) ~= "function" then return false end
+  if in_range(env.player) then return true end
+  return false
+end
+
+--- 抽奖目标格：有货且通过资格校验；失败时带回执原因。
+local function lottery_target(env, slot)
+  local items = env.data.data.containers[ITEM_BAR]
+  local entry = items[slot]
+  if not entry or entry.count <= 0 then return nil, "slot" end
+  local eligible, reason = Eligibility.check(entry)
+  if not eligible then return nil, reason end
+  return entry
+end
+
 function LotteryBehavior.on_action(self, actor, payload)
   local env = self.lottery_env
-  local player, data, opts = env.player, env.data, env.opts
-  if env.disposed or actor ~= player or type(payload) ~= "table" or payload.action ~= "Draw" then return false end
-  local seq = payload.seq
-  if payload.operation == nil and (type(seq) ~= "number" or seq ~= math.floor(seq)
-    or seq < 1 or seq > 2147483647) then
-    return false
-  end
+  if not actor_ready(env, actor, payload) then return false end
   if not env.save then return false end
   local operation, replayed = self:resolve(payload)
   if not operation then return replayed end
-  if env.last_seq and seq and seq <= env.last_seq then return false end
-  local slot = payload.slot
-  if type(slot) ~= "number" or slot ~= math.floor(slot) then return false end
-  env.last_seq = seq
+  if not draw_request_ok(env, payload) then return false end
+  env.last_seq = payload.seq
 
-  if type(opts.in_range) ~= "function" or not opts.in_range(player) then
+  if not player_in_range(env) then
     self:reply({ ok = false, reason = "range" })
     return false
   end
-  local items = data.data.containers[ITEM_BAR]
-  local entry = slot >= 1 and slot <= data:ItemBarCapacity() and items[slot]
-  if not entry or entry.count <= 0 then
-    self:reply({ ok = false, reason = "slot" })
-    return false
-  end
-  local eligible, reason = Eligibility.check(entry)
-  if not eligible then
+  local entry, reason = lottery_target(env, payload.slot)
+  if not entry then
     self:reply({ ok = false, reason = reason })
     return false
   end
   return self:execute(operation, function(draft)
-    return settle(draft, slot, env.random)
+    return settle(draft, payload.slot, env.random)
   end, function(written, result)
     if not written then self:reply({ ok = false, reason = result }) return end
     self:reply(result)

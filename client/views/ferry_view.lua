@@ -55,110 +55,149 @@ local function on_result(ctx, result)
   ViewUtil.notify(ctx, reasons[result.reason] or "摆渡暂时不可用")
 end
 
-function FerryView.mount(scope, ctx)
-  local countdowns = {}
-  local has_countdown = State.new("FerryView.has_countdown", false)
-  local version = State.new("FerryView.version", 0)
+-- 剩余秒数更短者优先；同秒按 route_id 字典序取小，保证多班同秒时标签稳定。
+local function is_sooner(remaining, route_id, soonest)
+  if soonest == nil then return true end
+  if remaining ~= soonest.remaining then return remaining < soonest.remaining end
+  return route_id < soonest.route_id
+end
 
-  local function prune_and_select(now)
-    local soonest
-    for route_id, row in pairs(countdowns) do
-      local remaining = row.ends_at - now
-      if remaining <= 0 then
-        countdowns[route_id] = nil
-      elseif not soonest or remaining < soonest.remaining
-          or (remaining == soonest.remaining and route_id < soonest.route_id) then
-        soonest = { route_id = route_id, operation = row.operation, remaining = remaining }
-      end
-    end
-    return soonest
-  end
-
-  local function sync_phase()
-    local soonest = prune_and_select(ctx.clock.now())
-    local active = soonest ~= nil
-    if has_countdown:now() ~= active then
-      has_countdown:set(active)
-    end
-    if active then
-      version:set(version:now() + 1)
-    end
-  end
-
-  local function on_state(snapshot)
-    if type(snapshot) ~= "table" or type(snapshot.route_id) ~= "string" then return end
-    local route_id = snapshot.route_id
-    if snapshot.phase == "countdown" then
-      local seconds = tonumber(snapshot.seconds) or 5
-      countdowns[route_id] = { ends_at = ctx.clock.now() + seconds, operation = snapshot.operation }
-    elseif snapshot.phase == "departed" or snapshot.phase == "cancelled" then
-      local current = countdowns[route_id]
-      if not current or current.operation ~= snapshot.operation then return end
+-- 倒计时表的一次剪枝：返回最近一班 { route_id, operation, remaining } 或 nil。
+local function prune_and_select(countdowns, now)
+  local soonest
+  for route_id, row in pairs(countdowns) do
+    local remaining = row.ends_at - now
+    if remaining <= 0 then
       countdowns[route_id] = nil
-    else
-      return
+    elseif is_sooner(remaining, route_id, soonest) then
+      soonest = { route_id = route_id, operation = row.operation, remaining = remaining }
     end
-    sync_phase()
   end
+  return soonest
+end
+
+-- 同步 has_countdown 相位信号，并在有航班时推进 version 触发标签重算。
+local function sync_phase(view, ctx)
+  local soonest = prune_and_select(view.countdowns, ctx.clock.now())
+  local active = soonest ~= nil
+  if view.has_countdown:now() ~= active then
+    view.has_countdown:set(active)
+  end
+  if active then
+    view.version:set(view.version:now() + 1)
+  end
+end
+
+-- countdown 事件：按服务端给的秒数记到期时间，缺省 5 秒。
+local function start_countdown(view, ctx, snapshot, route_id)
+  local seconds = tonumber(snapshot.seconds) or 5
+  view.countdowns[route_id] = { ends_at = ctx.clock.now() + seconds, operation = snapshot.operation }
+end
+
+-- departed/cancelled 事件：仅当 operation 对得上才出列，返回是否真的出列。
+local function clear_countdown(view, snapshot, route_id)
+  local current = view.countdowns[route_id]
+  if not current or current.operation ~= snapshot.operation then return false end
+  view.countdowns[route_id] = nil
+  return true
+end
+
+-- 服务端摆渡状态事件：countdown 入列、departed/cancelled 出列，随后同步相位。
+local function apply_state(view, ctx, snapshot)
+  if type(snapshot) ~= "table" or type(snapshot.route_id) ~= "string" then return end
+  local route_id = snapshot.route_id
+  if snapshot.phase == "countdown" then
+    start_countdown(view, ctx, snapshot, route_id)
+  elseif snapshot.phase == "departed" or snapshot.phase == "cancelled" then
+    if not clear_countdown(view, snapshot, route_id) then return end
+  else
+    return
+  end
+  sync_phase(view, ctx)
+end
+
+-- server_event 分发：FerryState 走状态、FerryResult 走提示，其余通道忽略。
+local function dispatch_server_event(view, ctx, event)
+  if type(event) ~= "table" then return end
+  if event.channel == "FerryState" then
+    apply_state(view, ctx, event.payload)
+  elseif event.channel == "FerryResult" then
+    on_result(ctx, event.payload)
+  end
+end
+
+local function build_countdown_label(soonest)
+  ---@diagnostic disable-next-line: undefined-field
+  return string.format("前往%s %d 秒", zone_name(soonest.route_id), math.ceil(soonest.remaining))
+end
+
+-- 标签文本：重算最近一班，无航班则清相位，文本没变就不写 Text。
+local function render_label(view, ctx, label_state, label)
+  local soonest = prune_and_select(view.countdowns, ctx.clock.now())
+  if soonest == nil then
+    if view.has_countdown:now() then
+      view.has_countdown:set(false)
+    end
+    return
+  end
+  local text = build_countdown_label(soonest)
+  if text ~= label_state.last_text then
+    label_state.last_text = text
+    label.Text = text
+  end
+end
+
+-- 顶部胶囊 + 文本标签；无分辨率时不建点。
+local function build_countdown_pill(ps, ctx)
+  local resolution = ViewUtil.get_resolution(ctx)
+  if resolution == nil then return nil end
+  local layout = MainHudLayout.compute({ width = resolution.x, height = resolution.y })
+  local pill_rect = layout.rects.hint_primary or Layout.top_center(resolution.x, resolution.y, 20, 520, 56)
+  local bg = Primitives.capsule(ps, ctx, {
+    name = "FerryCountdownBg",
+    rect = pill_rect,
+    z_order = Tokens.Z.HUD_ACCENT,
+  })
+  return Primitives.label(ps, ctx, {
+    name = "FerryCountdown",
+    parent = bg,
+    rect = Layout.rect(pill_rect.w / 2, pill_rect.h / 2, pill_rect.w - 32, pill_rect.h - 8),
+    text = "",
+    font_size = Tokens.FONT_SIZE.BUTTON,
+    bold = true,
+    color = Tokens.COLOR.WHITE,
+    outline = true,
+    outline_color = Tokens.COLOR.OUTLINE_DARK,
+    z_order = 1,
+  })
+end
+
+function FerryView.mount(scope, ctx)
+  ---@type { countdowns: table<string, table>, has_countdown: any, version: any }
+  local view = {
+    countdowns = {},
+    has_countdown = State.new("FerryView.has_countdown", false),
+    version = State.new("FerryView.version", 0),
+  }
 
   scope:subscribe(ctx.store.on_server_event, function(event)
-    if type(event) ~= "table" then return end
-    if event.channel == "FerryState" then
-      on_state(event.payload)
-    elseif event.channel == "FerryResult" then
-      on_result(ctx, event.payload)
-    end
+    dispatch_server_event(view, ctx, event)
   end)
 
-  scope:phase("FerryCountdownPhase", has_countdown, function(ps)
-    local resolution = ViewUtil.get_resolution(ctx)
-    if resolution == nil then return end
-    local layout = MainHudLayout.compute({ width = resolution.x, height = resolution.y })
-    local pill_rect = layout.rects.hint_primary or Layout.top_center(resolution.x, resolution.y, 20, 520, 56)
-    local bg = Primitives.capsule(ps, ctx, {
-      name = "FerryCountdownBg",
-      rect = pill_rect,
-      z_order = Tokens.Z.HUD_ACCENT,
-    })
-    local label = Primitives.label(ps, ctx, {
-      name = "FerryCountdown",
-      parent = bg,
-      rect = Layout.rect(pill_rect.w / 2, pill_rect.h / 2, pill_rect.w - 32, pill_rect.h - 8),
-      text = "",
-      font_size = Tokens.FONT_SIZE.BUTTON,
-      bold = true,
-      color = Tokens.COLOR.WHITE,
-      outline = true,
-      outline_color = Tokens.COLOR.OUTLINE_DARK,
-      z_order = 1,
-    })
-
-    local last_text = nil
-    local function render_label()
-      local soonest = prune_and_select(ctx.clock.now())
-      if soonest == nil then
-        if has_countdown:now() then
-          has_countdown:set(false)
-        end
-        return
-      end
-      ---@diagnostic disable-next-line: undefined-field
-      local text = string.format("前往%s %d 秒", zone_name(soonest.route_id), math.ceil(soonest.remaining))
-      if text ~= last_text then
-        last_text = text
-        label.Text = text
-      end
-    end
-
+  scope:phase("FerryCountdownPhase", view.has_countdown, function(ps)
+    local label = build_countdown_pill(ps, ctx)
+    if label == nil then return end
+    local label_state = { last_text = nil }
     ps:effect("FerryCountdownText", function(es)
-      es:d(version)
-      render_label()
+      es:d(view.version)
+      render_label(view, ctx, label_state, label)
     end)
-
-    ps:subscribe(ctx.clock.on_second, render_label)
+    ps:subscribe(ctx.clock.on_second, function()
+      render_label(view, ctx, label_state, label)
+    end)
   end)
 
-  scope:on_cleanup(function() countdowns = {} end)
+  scope:on_cleanup(function() view.countdowns = {} end)
 end
 
 function FerryView.spec()
@@ -180,6 +219,19 @@ local function near(position, center, radius)
   return dist_sq ~= nil and dist_sq <= radius * radius
 end
 
+--- 船点是否可交互：进了交互半径，且交互提示仲裁允许独占。
+local function leg_available(position, character, point)
+  local center = anchor_of(point.AnchorName)
+  local radius = BodyScale.interaction_radius(character, point.Radius)
+  return center, near(position, center, radius)
+      and InteractPromptArbiter.is_exclusive(position, character, point.AnchorName)
+end
+
+--- 场景节点创建器：优先精确建点，缺省回落到普通建点。
+local function scene_node_creator(services)
+  return services.create_scene_node_at or services.create_scene_node
+end
+
 function FerryView.legs_spec()
   local seq = 0
   return {
@@ -193,10 +245,8 @@ function FerryView.legs_spec()
           { point = route.Outbound, action = "Board", text = "乘船" },
           { point = route.Return, action = "Return", text = "返程" },
         }) do
-          local center = anchor_of(leg.point.AnchorName)
-          local radius = BodyScale.interaction_radius(character, leg.point.Radius)
-          if near(position, center, radius)
-              and InteractPromptArbiter.is_exclusive(position, character, leg.point.AnchorName) then
+          local center, available = leg_available(position, character, leg.point)
+          if available then
             list[#list + 1] = { key = "ferry:" .. index .. ":" .. leg.action,
               route_id = route.Id, action = leg.action, text = leg.text,
               point = leg.point, center = center }
@@ -212,7 +262,7 @@ function FerryView.legs_spec()
       local position = Vector3.New(center.x, center.y + item.point.BubbleHeight, center.z)
       local parent = nil
       local services = ctx.services or {}
-      local create_at = services.create_scene_node_at or services.create_scene_node
+      local create_at = scene_node_creator(services)
       if type(create_at) == "function" then
         parent = create_at(position, "FerryLeg:" .. key)
         ctx.own_node(scope, parent)

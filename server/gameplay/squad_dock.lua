@@ -13,9 +13,13 @@ local function is_valid_player(player)
   return EngineRead.is_object(player) and player.UserId ~= nil
 end
 
+local function position_of(entity)
+  local character = entity and entity.Character
+  return character and character.Position
+end
+
 local function flat_distance(a, b)
-  local ac, bc = a and a.Character, b and b.Character
-  local ap, bp = ac and ac.Position, bc and bc.Position
+  local ap, bp = position_of(a), position_of(b)
   if not EngineRead.is_object(ap) or not EngineRead.is_object(bp) then return nil end
   local dx, dz = (ap.x or 0) - (bp.x or 0), (ap.z or 0) - (bp.z or 0)
   return math.sqrt(dx * dx + dz * dz)
@@ -54,6 +58,121 @@ end
 
 local function party_effect_key(id) return "Squad:" .. tostring(id) end
 local function member_effect_key(id) return "Member:" .. tostring(id) end
+
+
+local function member_tree_of(self, user_id)
+  local player = self.online[user_id]
+  if not player then return nil end
+  local lookup = self.squad_env.lookup_tree
+  if type(lookup) ~= "function" then return nil end
+  local tree = lookup(player)
+  if tree and tree:is_disposed() then return nil end
+  return tree
+end
+
+local function bump_revision(party)
+  if not party.disbanded then party.revision:set(party.revision:now() + 1) end
+end
+
+-- 单个成员在快照里的行；不在线返回 nil。
+local function viewer_row(self, party, user_id, viewer_id)
+  local member = self.online[user_id]
+  if not member then return nil end
+  local health = party.rows[user_id] or {}
+  return {
+    userId = user_id, name = member.Name or tostring(user_id),
+    health = health.health, max_health = health.max_health,
+    phase = health.phase or "alive", self = user_id == viewer_id,
+  }
+end
+
+local function party_rows(self, party, viewer_id)
+  local rows = {}
+  local mine = viewer_row(self, party, viewer_id, viewer_id)
+  if mine then rows[#rows + 1] = mine end
+  for _, user_id in ipairs(party.Members) do
+    if user_id ~= viewer_id then
+      local other = viewer_row(self, party, user_id, viewer_id)
+      if other then rows[#rows + 1] = other end
+    end
+  end
+  return rows
+end
+
+-- 入向邀请校验：缺失、过期、来源不符或离线都就地回执并返回 nil。
+local function valid_invite(self, player, from_user_id)
+  local invite = self.invites[player.UserId]
+  if not invite then
+    self:reply(player, "Accept", false, "no-invite")
+    return nil
+  end
+  if invite.expires_at <= now(self) then
+    self.invites[player.UserId] = nil
+    self:reply(player, "Accept", false, "expired")
+    self:push(player)
+    return nil
+  end
+  if type(from_user_id) == "number" and invite.from_user_id ~= from_user_id then
+    self:reply(player, "Accept", false, "no-invite")
+    return nil
+  end
+  local from = self.online[invite.from_user_id]
+  if from then return invite, from end
+  self.invites[player.UserId] = nil
+  self:reply(player, "Accept", false, "offline")
+  self:push(player)
+  return nil
+end
+
+local function can_join(self, player, from)
+  if self:party_id_of(player) then
+    self:reply(player, "Accept", false, "already-in-party")
+    return false
+  end
+  local party = self.parties[self:party_id_of(from) or 0]
+  if party and #party.Members >= cfg().MaxMembers then
+    self:reply(player, "Accept", false, "full")
+    return false
+  end
+  return true, party
+end
+
+local function abort_accept(self, player, from, party, created, reason)
+  if created and self:party_id_of(from) then
+    self:remove_member(party, from)
+    self:save_party_id(from, 0)
+  end
+  self:reply(player, "Accept", false, reason or "save-failed")
+  if not self:party_id_of(from) and #party.Members == 0 then
+    party.disbanded = true
+    self.parties[party.Id] = nil
+    self.world.squads:drop(party_effect_key(party.Id))
+  end
+  self:push(player)
+  self:push(from)
+end
+
+local function reply_leave(self, player, reason, ok, why)
+  if reason ~= "offline" then self:reply(player, "Leave", ok == true, why) end
+end
+
+local function dismiss_members(self, party, notice, skip_user_id)
+  for _, user_id in ipairs(party.Members) do
+    if user_id ~= skip_user_id then self.party_of[user_id] = nil end
+    local member = self.online[user_id]
+    if member then
+      self.invites[member.UserId] = nil
+      self:push(member, notice or "disbanded")
+    end
+  end
+end
+
+-- 退队触发解散：离线退队的解散通知不发给本人。
+local function disband_on_leave(self, party, player, reason)
+  local offline = reason == "offline"
+  return self:disband(party, offline and "disbanded" or "left", offline and player.UserId or nil)
+end
+
 
 -- 小队句柄的内部行为：self 是挂载句柄，挂载期依赖统一从 self.squad_env（即 mount 的 opts）读取。
 local SquadDockBehavior = {}
@@ -155,10 +274,8 @@ function SquadDockBehavior.mount_member(self, party, user_id)
     s:effect("ObservePlayerTree", function(es)
       local row = { phase = "alive" }
       local ok, err = pcall(function()
-        local player = self.online[user_id]
-        local lookup_tree = self.squad_env.lookup_tree
-        local tree = player and lookup_tree and lookup_tree(player)
-        if not tree or tree:is_disposed() then return end
+        local tree = member_tree_of(self, user_id)
+        if not tree then return end
         row.health = es:d(tree.states.health)
         row.max_health = tree.memos.max_health and es:d(tree.memos.max_health) or GameCfg.Vitals.MaxHealth
         row.phase = es:d(tree.states.life_phase)
@@ -168,11 +285,11 @@ function SquadDockBehavior.mount_member(self, party, user_id)
         row = { phase = "alive" }
       end
       party.rows[user_id] = row
-      if not party.disbanded then party.revision:set(party.revision:now() + 1) end
+      bump_revision(party)
     end)
     s:on_cleanup(function()
       party.rows[user_id] = nil
-      if not party.disbanded then party.revision:set(party.revision:now() + 1) end
+      bump_revision(party)
     end)
   end)
 end
@@ -248,24 +365,7 @@ function SquadDockBehavior.snapshot_of(self, player, notice)
   if party then
     snapshot.state = "party"
     snapshot.partyId = party.Id
-    local function row(user_id)
-      local member = self.online[user_id]
-      if not member then return nil end
-      local health = party.rows[user_id] or {}
-      return {
-        userId = user_id, name = member.Name or tostring(user_id),
-        health = health.health, max_health = health.max_health,
-        phase = health.phase or "alive", self = user_id == player.UserId,
-      }
-    end
-    local mine = row(player.UserId)
-    if mine then snapshot.members[#snapshot.members + 1] = mine end
-    for _, user_id in ipairs(party.Members) do
-      if user_id ~= player.UserId then
-        local other = row(user_id)
-        if other then snapshot.members[#snapshot.members + 1] = other end
-      end
-    end
+    snapshot.members = party_rows(self, party, player.UserId)
   end
   if notice then snapshot.notice = notice end
   return snapshot
@@ -294,31 +394,10 @@ function SquadDockBehavior.invite(self, player, target_user_id)
 end
 
 function SquadDockBehavior.accept(self, player, from_user_id)
-  local invite = self.invites[player.UserId]
-  if not invite then self:reply(player, "Accept", false, "no-invite") return end
-  if invite.expires_at <= now(self) then
-    self.invites[player.UserId] = nil
-    self:reply(player, "Accept", false, "expired")
-    self:push(player)
-    return
-  end
-  if type(from_user_id) == "number" and invite.from_user_id ~= from_user_id then
-    self:reply(player, "Accept", false, "no-invite")
-    return
-  end
-  local from = self.online[invite.from_user_id]
-  if not from then
-    self.invites[player.UserId] = nil
-    self:reply(player, "Accept", false, "offline")
-    self:push(player)
-    return
-  end
-  if self:party_id_of(player) then self:reply(player, "Accept", false, "already-in-party") return end
-  local party = self.parties[self:party_id_of(from) or 0]
-  if party and #party.Members >= cfg().MaxMembers then
-    self:reply(player, "Accept", false, "full")
-    return
-  end
+  local invite, from = valid_invite(self, player, from_user_id)
+  if not invite then return end
+  local allowed, party = can_join(self, player, from)
+  if not allowed then return end
   local created = false
   if not party then
     party = self:new_party()
@@ -327,19 +406,8 @@ function SquadDockBehavior.accept(self, player, from_user_id)
   local ok, reason = true, nil
   if created then ok, reason = self:add_member(party, from) end
   if ok then ok, reason = self:add_member(party, player) end
-  if not ok and created and self:party_id_of(from) then
-    self:remove_member(party, from)
-    self:save_party_id(from, 0)
-  end
   if not ok then
-    self:reply(player, "Accept", false, reason or "save-failed")
-    if not self:party_id_of(from) and #party.Members == 0 then
-      party.disbanded = true
-      self.parties[party.Id] = nil
-      self.world.squads:drop(party_effect_key(party.Id))
-    end
-    self:push(player)
-    self:push(from)
+    abort_accept(self, player, from, party, created, reason)
     return
   end
   self.invites[player.UserId] = nil
@@ -373,14 +441,7 @@ function SquadDockBehavior.disband(self, party, notice, skip_user_id)
   end
   party.disbanded = true
   self.parties[party.Id] = nil
-  for _, user_id in ipairs(party.Members) do
-    if user_id ~= skip_user_id then self.party_of[user_id] = nil end
-    local member = self.online[user_id]
-    if member then
-      self.invites[member.UserId] = nil
-      self:push(member, notice or "disbanded")
-    end
-  end
+  dismiss_members(self, party, notice, skip_user_id)
   self.world.squads:drop(party_effect_key(party.Id))
   return true
 end
@@ -399,39 +460,39 @@ end
 function SquadDockBehavior.leave(self, player, reason)
   local party_id = self:party_id_of(player)
   if not party_id then
-    if reason ~= "offline" then self:reply(player, "Leave", true) end
+    reply_leave(self, player, reason, true)
     self:push(player)
     return true
   end
   local party = self.parties[party_id]
-  local removed_index = self:remove_member(party, player)
+  local index = self:remove_member(party, player)
   if reason ~= "offline" then
     local ok, why = self:save_party_id(player, 0)
     if not ok then
-      self:restore_member(party, player, removed_index)
+      self:restore_member(party, player, index)
       self:reply(player, "Leave", false, why)
       self:push_party(party)
       return false
     end
   end
   if #party.Members < cfg().MinMembers then
-    local ok, why = self:disband(party, reason == "offline" and "disbanded" or "left", reason == "offline" and player.UserId or nil)
+    local ok, why = disband_on_leave(self, party, player, reason)
     if not ok then
       if reason == "offline" then
         self:push_party(party)
       else
-        self:restore_member(party, player, removed_index)
+        self:restore_member(party, player, index)
         self:save_party_id(player, party.Id)
         self:push_party(party)
       end
-      if reason ~= "offline" then self:reply(player, "Leave", false, why) end
+      reply_leave(self, player, reason, false, why)
       return false
     end
   else
     self:push_party(party)
     self:retry_restore()
   end
-  if reason ~= "offline" then self:reply(player, "Leave", true) end
+  reply_leave(self, player, reason, true)
   self:push(player, "left")
   self:retry_restore(player.UserId)
   return true

@@ -178,6 +178,39 @@ function EngineRead.write_health(player, value, context)
   return write_field_impl(controller, "Health", value, context, "write_health")
 end
 
+-- pcall 读分量抛错后的分类：销毁态异常算 destroyed，其余落日志判 read_error。
+---@param value any
+---@param err any
+---@param operation string
+---@param context? string|table
+---@return boolean ok
+---@return any nil
+---@return string reason
+local function read_failure(value, err, operation, context)
+  if check_destroyed_flag(value) or is_destroyed_error(err) then
+    return false, nil, "destroyed"
+  end
+  log_error(operation, "read_error", context, err)
+  return false, nil, "read_error"
+end
+
+-- 三维分量齐全且都是有限数？不齐全给 "missing"，非有限落日志给 "read_error"，正常给 nil。
+---@param x any
+---@param y any
+---@param z any
+---@param context? string|table
+---@return string|nil reason
+local function vec3_reason(x, y, z, context)
+  if x == nil or y == nil or z == nil then
+    return "missing"
+  end
+  if Number.is_finite_number(x) and Number.is_finite_number(y) and Number.is_finite_number(z) then
+    return nil
+  end
+  log_error("read_vec3", "read_error", context, "non-finite vec3 component")
+  return "read_error"
+end
+
 --- 安全读取二维向量，返回 `{ x = x, y = y }`。
 ---@param value any
 ---@param context? string|table
@@ -195,11 +228,7 @@ function EngineRead.read_vec2(value, context)
     return value.x, value.y
   end)
   if not ok then
-    if check_destroyed_flag(value) or is_destroyed_error(x) then
-      return false, nil, "destroyed"
-    end
-    log_error("read_vec2", "read_error", context, x)
-    return false, nil, "read_error"
+    return read_failure(value, x, "read_vec2", context)
   end
   if x == nil or y == nil then
     return false, nil, "missing"
@@ -230,18 +259,11 @@ function EngineRead.read_vec3(value, context)
     return value.x, value.y, value.z
   end)
   if not ok then
-    if check_destroyed_flag(value) or is_destroyed_error(x) then
-      return false, nil, "destroyed"
-    end
-    log_error("read_vec3", "read_error", context, x)
-    return false, nil, "read_error"
+    return read_failure(value, x, "read_vec3", context)
   end
-  if x == nil or y == nil or z == nil then
-    return false, nil, "missing"
-  end
-  if not Number.is_finite_number(x) or not Number.is_finite_number(y) or not Number.is_finite_number(z) then
-    log_error("read_vec3", "read_error", context, "non-finite vec3 component")
-    return false, nil, "read_error"
+  local reason = vec3_reason(x, y, z, context)
+  if reason ~= nil then
+    return false, nil, reason
   end
   ---@cast x number
   ---@cast y number

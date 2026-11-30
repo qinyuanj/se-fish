@@ -49,48 +49,64 @@ local function near(position, center, character)
   return dist_sq <= radius * radius
 end
 
+local function shop_anchor_name(entry)
+  return entry.name or (entry.stand and entry.stand.AnchorName)
+end
+
+local function shop_key(entry)
+  return "shop:" .. tostring(shop_anchor_name(entry))
+end
+
+-- 气泡候选：本摊范围内且未被独占提示占用的锚点。
+local function is_shop_candidate(entry, position, character)
+  if not entry.stand then return false end
+  if not near(position, entry.position, character) then return false end
+  return InteractPromptArbiter.is_exclusive(position, character, shop_anchor_name(entry))
+end
+
+local function shop_candidates(options, es, store)
+  local position, character = es:d(store.position), es:d(store.local_character)
+  local list = {}
+  for _, entry in ipairs(options.anchors or {}) do
+    if is_shop_candidate(entry, position, character) then list[#list + 1] = entry end
+  end
+  return list
+end
+
+-- 离开范围回收：仅当弹窗仍是本锚点开的才关。
+local function close_own_modal(ctx, key)
+  local payload = ctx.store.modal_payload:now()
+  if ctx.store.active_modal:now() ~= "shop" then return end
+  if type(payload) == "table" and payload.bubbleKey == key then Modal.close_modal(ctx, "shop") end
+end
+
+local function mount_bubble(scope, ctx, item_signal)
+  local entry = item_signal:now()
+  local key = shop_key(entry)
+  local anchor_name = tostring(shop_anchor_name(entry))
+  local node = ViewUtil.create_anchor_scene_node(scope, ctx, entry, GameCfg.Shop.BubbleHeight, "shop",
+    "SceneNodeShop_" .. anchor_name)
+  Controls.button(scope, ctx, {
+    name = "BtnShopEnter_" .. anchor_name,
+    parent = node,
+    rect = Layout.rect(84, 28, 168, 52),
+    text = GameCfg.Shop.HintText,
+    variant = "hud_gold",
+    font_size = Tokens.FONT_SIZE.CAPTION,
+    z_order = 2,
+    on_click = function()
+      Modal.open_modal(ctx, "shop", { stand = entry.stand, bubbleKey = key })
+    end,
+  })
+  scope:on_cleanup(function() close_own_modal(ctx, key) end)
+end
+
 function ShopView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   return {
-    items = function(es, store)
-      local position = es:d(store.position)
-      local character = es:d(store.local_character)
-      local list = {}
-      for _, entry in ipairs(options.anchors or {}) do
-        local aname = entry.name or (entry.stand and entry.stand.AnchorName)
-        if entry.stand and near(position, entry.position, character)
-            and InteractPromptArbiter.is_exclusive(position, character, aname) then
-          list[#list + 1] = entry
-        end
-      end
-      return list
-    end,
-    key_of = function(entry) return "shop:" .. tostring(entry.name or entry.stand.AnchorName) end,
-    mount = function(scope, ctx, item_signal)
-      local entry = item_signal:now()
-      local key = "shop:" .. tostring(entry.name or entry.stand.AnchorName)
-      local fallback_name = "SceneNodeShop_" .. tostring(entry.name or entry.stand.AnchorName)
-      local node = ViewUtil.create_anchor_scene_node(scope, ctx, entry, GameCfg.Shop.BubbleHeight, "shop", fallback_name)
-      Controls.button(scope, ctx, {
-        name = "BtnShopEnter_" .. tostring(entry.name or entry.stand.AnchorName),
-        parent = node,
-        rect = Layout.rect(84, 28, 168, 52),
-        text = GameCfg.Shop.HintText,
-        variant = "hud_gold",
-        font_size = Tokens.FONT_SIZE.CAPTION,
-        z_order = 2,
-        on_click = function()
-          Modal.open_modal(ctx, "shop", { stand = entry.stand, bubbleKey = key })
-        end,
-      })
-      scope:on_cleanup(function()
-        local payload = ctx.store.modal_payload:now()
-        if ctx.store.active_modal:now() == "shop" and type(payload) == "table"
-            and payload.bubbleKey == key then
-          Modal.close_modal(ctx, "shop")
-        end
-      end)
-    end,
+    items = function(es, store) return shop_candidates(options, es, store) end,
+    key_of = function(entry) return shop_key(entry) end,
+    mount = function(scope, ctx, item_signal) mount_bubble(scope, ctx, item_signal) end,
   }
 end
 
@@ -107,90 +123,139 @@ local function current_upgrade(ctx, kind)
   return shop.upgrade_levels and shop.upgrade_levels[kind] or 0
 end
 
+-- 升级态：已到目标等级返回 owned，跨级返回 locked，可升级返回 nil。
+local function upgrade_state(goods, current)
+  current = current or 0
+  if goods.Upgrade.level <= current then return "owned", "level", ShopView.shop_text.owned end
+  if goods.Upgrade.level > current + 1 then return "locked", "level", ShopView.fail_text.level end
+  return nil
+end
+
+-- 限购态：买满返回 true。
+local function limit_reached(goods, purchases)
+  local limit = goods.PurchaseLimit or 0
+  if limit <= 0 then return false end
+  local bought = purchases and purchases[goods.Number] or 0
+  return bought >= limit
+end
+
 local function row_state(goods, level, current, purchases)
   if goods.MinShopLevel > level then
     return "locked", "stand", string.format(ShopView.shop_text.stand_locked, goods.MinShopLevel)
   end
   if goods.Upgrade then
-    current = current or 0
-    if goods.Upgrade.level <= current then return "owned", "level", ShopView.shop_text.owned end
-    if goods.Upgrade.level > current + 1 then return "locked", "level", ShopView.fail_text.level end
+    local state, reason, text = upgrade_state(goods, current)
+    if state then return state, reason, text end
   end
-  local bought = purchases and purchases[goods.Number] or 0
-  if (goods.PurchaseLimit or 0) > 0 and bought >= goods.PurchaseLimit then
-    return "owned", "limit", ShopView.shop_text.owned
-  end
+  if limit_reached(goods, purchases) then return "owned", "limit", ShopView.shop_text.owned end
   return "buy", nil, ""
+end
+
+-- 行的升级进度：只有升级类商品带当前等级。
+local function upgrade_level_of(ctx, goods)
+  if not goods.Upgrade then return nil end
+  return current_upgrade(ctx, goods.Upgrade.kind)
+end
+
+-- 新品标记：本摊等级首次上架。
+local function new_text_of(goods, level)
+  if goods.MinShopLevel == level then return ShopView.shop_text.New end
+  return ""
+end
+
+local function icon_of(goods)
+  local definition = goods.ItemId and GameCfg.Items.Definitions[goods.ItemId]
+  return definition and definition.Icon or nil
+end
+
+local function row_of(ctx, goods, index, level, purchases)
+  local current = upgrade_level_of(ctx, goods)
+  local state, reason, state_text = row_state(goods, level, current, purchases)
+  return {
+    index = index,
+    number = goods.Number,
+    goods = goods,
+    name = goods.Name,
+    priceText = tostring(goods.Price),
+    state = state,
+    reason = reason,
+    stateText = state_text,
+    upgrade_level = current,
+    isNew = goods.MinShopLevel == level,
+    newText = new_text_of(goods, level),
+    icon = icon_of(goods),
+    selectable = state ~= "owned",
+    purchasable = state == "buy",
+  }
 end
 
 local function build_rows(ctx, page, level)
   local rows = {}
   local shop = shop_state(ctx) or {}
   for index, goods in ipairs(GameCfg.Shop.list_for_page(level, page, true)) do
-    local current = goods.Upgrade and current_upgrade(ctx, goods.Upgrade.kind) or nil
-    local state, reason, state_text = row_state(goods, level, current, shop.purchases)
-    local definition = goods.ItemId and GameCfg.Items.Definitions[goods.ItemId] or nil
-    rows[index] = {
-      index = index,
-      number = goods.Number,
-      goods = goods,
-      name = goods.Name,
-      priceText = tostring(goods.Price),
-      state = state,
-      reason = reason,
-      stateText = state_text,
-      upgrade_level = current,
-      isNew = goods.MinShopLevel == level,
-      newText = goods.MinShopLevel == level and ShopView.shop_text.New or "",
-      icon = definition and definition.Icon or nil,
-      selectable = state ~= "owned",
-      purchasable = state == "buy",
-    }
+    rows[index] = row_of(ctx, goods, index, level, shop.purchases)
   end
   return rows
 end
 
-local function detail_of(ctx, row)
-  if not row then
-    return {
-      name = "",
-      desc = "",
-      priceText = "",
-      limitText = "",
-      upgradeText = "",
-      buyText = ShopView.shop_text.Buy,
-      buyEnabled = false,
-    }
+local function empty_detail()
+  return {
+    name = "",
+    desc = "",
+    priceText = "",
+    limitText = "",
+    upgradeText = "",
+    buyText = ShopView.shop_text.Buy,
+    buyEnabled = false,
+  }
+end
+
+local function purchases_of(shop, number)
+  return (shop.purchases and shop.purchases[number]) or 0
+end
+
+-- 购买动作：可买再按金币判定，不可买为 nil。
+local function buy_action_of(ctx, row, goods)
+  if not row.purchasable then return nil end
+  if ctx.store.coin:now() < (goods.Price or 0) then return "coin" end
+  return "buy"
+end
+
+local function buy_text_of(action, state_text)
+  if action == "coin" then return ShopView.shop_text.go_platform_shop end
+  if action == nil then return state_text end
+  return ShopView.shop_text.Buy
+end
+
+local function upgrade_text_of(goods, row)
+  if not goods.Upgrade then return "" end
+  local current = row.upgrade_level or 0
+  if current >= goods.Upgrade.level then
+    return string.format(ShopView.shop_text.upgrade_owned, current)
   end
+  return string.format(ShopView.shop_text.upgrade_target, current, goods.Upgrade.level)
+end
+
+local function limit_text_of(goods, bought)
+  local limit = goods.PurchaseLimit or 0
+  if limit <= 0 then return ShopView.shop_text.no_limit end
+  return string.format(ShopView.shop_text.limit_text, bought, limit)
+end
+
+local function detail_of(ctx, row)
+  if not row then return empty_detail() end
   local goods = row.goods
   local shop = shop_state(ctx) or {}
-  local bought = shop.purchases and shop.purchases[row.number] or 0
-  local limit = goods.PurchaseLimit or 0
-  local action
-  if row.purchasable then action = ctx.store.coin:now() >= (goods.Price or 0) and "buy" or "coin" end
-  local buy_text = ShopView.shop_text.Buy
-  if action == "coin" then
-    buy_text = ShopView.shop_text.go_platform_shop
-  elseif not action then
-    buy_text = row.stateText
-  end
-  local upgrade_text = ""
-  if goods.Upgrade then
-    local current = row.upgrade_level or 0
-    upgrade_text = current >= goods.Upgrade.level
-      and string.format(ShopView.shop_text.upgrade_owned, current)
-      or string.format(ShopView.shop_text.upgrade_target, current, goods.Upgrade.level)
-  end
+  local action = buy_action_of(ctx, row, goods)
   return {
     number = row.number,
     name = row.name,
     desc = goods.Desc or "",
     icon = row.icon,
     priceText = row.priceText,
-    limitText = limit > 0 and string.format(ShopView.shop_text.limit_text, bought, limit)
-      or ShopView.shop_text.no_limit,
-    upgradeText = upgrade_text,
-    buyText = buy_text,
+    limitText = limit_text_of(goods, purchases_of(shop, row.number)),
+    upgradeText = upgrade_text_of(goods, row),
+    buyText = buy_text_of(action, row.stateText),
     buyAction = action,
     buyEnabled = action ~= nil,
   }
@@ -227,21 +292,16 @@ function ShopBehavior.create_nodes(self)
   ShopPanelNodes.create_nodes(self, ShopView.shop_text)
 end
 
---- 商品行与详情投影：切页可见性、页签高亮、行节点重建与详情文案。
----@param self ShopPanelHandle
----@param es table EffectScope
-function ShopBehavior.on_rows_and_detail(self, es)
-  local ctx = self.ctx
-  local current_page = es:d(self.page)
-  local current_selected = es:d(self.selected)
-  local coin = es:d(ctx.store.coin)
-  es:d(ctx.store.item_bar)
-  if ctx.store.shop then es:d(ctx.store.shop) end
-  self.coin_label.Text = tostring(coin)
-  self.list_panel.Visible = current_page ~= self.coin_page
-  self.coin_panel.Visible = current_page == self.coin_page
-  self.detail_panel.Visible = current_page ~= self.coin_page
-  self.hint_label.Text = es:d(self.hint) or ""
+-- 分页可见性：金币页只留金币面板。
+local function apply_page_visibility(self, current_page)
+  local on_coin = current_page == self.coin_page
+  self.list_panel.Visible = not on_coin
+  self.coin_panel.Visible = on_coin
+  self.detail_panel.Visible = not on_coin
+end
+
+-- 页签高亮：按钮换样式，指示条按选中态显隐。
+local function apply_tab_styles(self, current_page)
   for index, name in ipairs(self.pages) do
     local is_active = name == current_page
     if self.tab_buttons[index] then
@@ -251,32 +311,68 @@ function ShopBehavior.on_rows_and_detail(self, es)
       self.tab_indicators[index].Visible = is_active
     end
   end
+end
+
+local function buy_variant_of(action)
+  if action == "buy" then return "gold" end
+  if action == "coin" then return "blue" end
+  return "disabled"
+end
+
+local function has_icon(model)
+  return model.icon ~= nil and model.icon ~= ""
+end
+
+local function apply_detail(self, model, row)
+  local detail = self.detail
+  detail.LabelShopDetailName.Text = model.name
+  detail.LabelShopDetailDesc.Text = model.desc
+  detail.LabelShopDetailPrice.Text = model.priceText
+  detail.LabelShopDetailLimit.Text = model.limitText
+  detail.LabelShopDetailUpgrade.Text = model.upgradeText
+  self.buy_label.Text = model.buyText
+  Controls.set_button_style(self.buy, buy_variant_of(model.buyAction))
+  -- #235：Disabled=true 会关闭 TouchEnabled；锁定行需要保留点击以弹出原因提示，故先写 Disabled 再写 TouchEnabled。
+  self.buy.Disabled = not model.buyEnabled
+  self.buy.TouchEnabled = row ~= nil
+  local icon = has_icon(model)
+  self.detail_icon.Visible = row ~= nil and icon
+  if icon then self.detail_icon.Image = model.icon end
+  self.detail_coin.Visible = row ~= nil
+end
+
+--- 商品行与详情投影：切页可见性、页签高亮、行重建与详情文案。
+---@param es table EffectScope
+function ShopBehavior.on_rows_and_detail(self, es)
+  local ctx = self.ctx
+  local current_page = es:d(self.page)
+  local current_selected = es:d(self.selected)
+  local coin = es:d(ctx.store.coin)
+  es:d(ctx.store.item_bar)
+  if ctx.store.shop then es:d(ctx.store.shop) end
+  self.coin_label.Text = tostring(coin)
+  apply_page_visibility(self, current_page)
+  self.hint_label.Text = es:d(self.hint) or ""
+  apply_tab_styles(self, current_page)
   local rows = self:current_rows()
   for index, row in ipairs(rows) do
     ShopPanelNodes.create_row(self, es, row, index, index == current_selected)
   end
   local row = rows[current_selected or 0]
-  local model = detail_of(ctx, row)
-  self.detail.LabelShopDetailName.Text = model.name
-  self.detail.LabelShopDetailDesc.Text = model.desc
-  self.detail.LabelShopDetailPrice.Text = model.priceText
-  self.detail.LabelShopDetailLimit.Text = model.limitText
-  self.detail.LabelShopDetailUpgrade.Text = model.upgradeText
-  self.buy_label.Text = model.buyText
-  local buy_variant = model.buyAction == "buy" and "gold"
-    or model.buyAction == "coin" and "blue"
-    or "disabled"
-  Controls.set_button_style(self.buy, buy_variant)
-  -- #235：Disabled=true 会关闭 TouchEnabled；锁定行需要保留点击以弹出原因提示，故先写 Disabled 再写 TouchEnabled。
-  self.buy.Disabled = not model.buyEnabled
-  self.buy.TouchEnabled = row ~= nil
-  self.detail_icon.Visible = row ~= nil and model.icon ~= nil and model.icon ~= ""
-  if model.icon ~= nil and model.icon ~= "" then self.detail_icon.Image = model.icon end
-  self.detail_coin.Visible = row ~= nil
+  apply_detail(self, detail_of(ctx, row), row)
 end
 
---- 详情购买按钮：不可买提示原因，金币不足切到金币页，否则发 Buy 上行。
----@param self ShopPanelHandle
+local function shop_service(ctx, name)
+  local services = ctx.services
+  return services and services[name] or nil
+end
+
+local function next_shop_seq(ctx)
+  local next_seq = shop_service(ctx, "next_seq")
+  return type(next_seq) == "function" and next_seq() or 1
+end
+
+--- 详情购买按钮：不可买提示原因，金币不足切金币页，否则发 Buy。
 function ShopBehavior.on_buy_clicked(self)
   local ctx = self.ctx
   local row = self:current_rows()[self.selected:now() or 0]
@@ -286,9 +382,8 @@ function ShopBehavior.on_buy_clicked(self)
     self.page:set(self.coin_page)
     return
   end
-  local next_seq = ctx.services and ctx.services.next_seq
-  local seq = type(next_seq) == "function" and next_seq() or 1
-  local send = ctx.services and ctx.services.send_shop
+  local seq = next_shop_seq(ctx)
+  local send = shop_service(ctx, "send_shop")
   if type(send) == "function" then send({ action = "Buy", number = row.number, seq = seq }) end
 end
 
@@ -358,27 +453,33 @@ function ShopView.modal_spec()
   return mount
 end
 
+local function backpack_slots(level)
+  if level == #GameCfg.Items.UpgradePrices then return GameCfg.Items.MaxBackpackSlots end
+  return GameCfg.Items.InitialBackpackSlots + level * GameCfg.Items.BackpackSlotsPerUpgrade
+end
+
+local function bought_name(result)
+  local definition = result.itemId and GameCfg.Items.Definitions[result.itemId] or nil
+  return result.name or definition and definition.Name or result.itemId
+end
+
+local function shop_result_text(result)
+  if not result.ok then return ShopView.fail_text[result.reason] or "购买失败" end
+  if result.action == "UpgradeStorage" then
+    return "扩容成功：道具栏 " .. tostring(GameCfg.Items.InitialItemBarSlots + result.level)
+      .. " 格，背包 " .. tostring(backpack_slots(result.level)) .. " 格"
+  end
+  return "购买成功：" .. tostring(bought_name(result)) .. "，花费 " .. tostring(result.price) .. " 金币"
+end
+
 function ShopView.presentation_spec()
   return {
     name = "ShopPresentation",
     mount = function(scope, ctx)
       scope:subscribe(ctx.store.on_server_event, function(event)
-        if event.channel ~= "ShopResult" or type(event.payload) ~= "table" then return end
-        local result = event.payload
-        if result.ok then
-          if result.action == "UpgradeStorage" then
-            ViewUtil.notify(ctx, "扩容成功：道具栏 " .. tostring(GameCfg.Items.InitialItemBarSlots + result.level)
-              .. " 格，背包 " .. tostring(result.level == #GameCfg.Items.UpgradePrices
-                and GameCfg.Items.MaxBackpackSlots
-                or GameCfg.Items.InitialBackpackSlots + result.level * GameCfg.Items.BackpackSlotsPerUpgrade) .. " 格")
-          else
-            local definition = result.itemId and GameCfg.Items.Definitions[result.itemId] or nil
-            ViewUtil.notify(ctx, "购买成功：" .. tostring(result.name or definition and definition.Name or result.itemId)
-              .. "，花费 " .. tostring(result.price) .. " 金币")
-          end
-        else
-          ViewUtil.notify(ctx, ShopView.fail_text[result.reason] or "购买失败")
-        end
+        if event.channel ~= "ShopResult" then return end
+        if type(event.payload) ~= "table" then return end
+        ViewUtil.notify(ctx, shop_result_text(event.payload))
       end)
     end,
   }

@@ -50,25 +50,40 @@ function BossBehavior.boss_phase_enabled(_, fishId)
     return type(species) == 'table' and species[fishId] == true
 end
 
-function BossBehavior.flight_bounds(_, fishId, position)
-    local species = GameCfg.Fish[fishId]
-    local scene = species and GameCfg.zone_scene(species.ZoneId)
-    if position and species and species.ZoneId == 'reefIsland' then
-        for _, zone in ipairs(GameCfg.Zones) do
-            ---@cast zone FishTreeZone
-            local boundary = zone.Scene and zone.Scene.Boundary
-            if boundary and position.x >= boundary.MinX and position.x <= boundary.MaxX
-                and position.z >= boundary.MinZ and position.z <= boundary.MaxZ then
-                scene = zone.Scene
-                break
-            end
+--- 点落在哪个区域场景的边界内；边界是轴对齐矩形，缺场景的区跳过。
+---@param pos table 世界坐标
+---@return table? scene 命中的区域场景
+local function scene_at(pos)
+    for _, zone in ipairs(GameCfg.Zones) do
+        ---@cast zone FishTreeZone
+        local boundary = zone.Scene and zone.Scene.Boundary
+        if boundary and pos.x >= boundary.MinX and pos.x <= boundary.MaxX
+            and pos.z >= boundary.MinZ and pos.z <= boundary.MaxZ then
+            return zone.Scene
         end
     end
+    return nil
+end
+
+--- 飞行高度区间：优先按场景边界，场景缺边界时退回配置里的兜底盒。
+---@param scene table? 区域场景
+---@return table? bounds 高度区间，配置里没有兜底盒时为 nil
+local function scene_bounds(scene)
     local bounds = FlightPath.bounds_of(scene, GameCfg.Ability.Flight)
     if bounds then return bounds end
     local fallback = GameCfg.Ability.Flight.FallbackBounds
     if not fallback then return nil end
-    return FlightPath.bounds_of({ Boundary = fallback, SafePoint = { x = 0, y = 0, z = 0 } }, GameCfg.Ability.Flight)
+    return FlightPath.bounds_of({ Boundary = fallback, SafePoint = { x = 0, y = 0, z = 0 } },
+        GameCfg.Ability.Flight)
+end
+
+function BossBehavior.flight_bounds(_, fishId, position)
+    local species = GameCfg.Fish[fishId]
+    local scene = species and GameCfg.zone_scene(species.ZoneId)
+    if position and species and species.ZoneId == 'reefIsland' then
+        scene = scene_at(position) or scene
+    end
+    return scene_bounds(scene)
 end
 
 function BossBehavior.start_flight(self, fish, now)
@@ -117,32 +132,57 @@ function BossBehavior.exit_flight(self, fish, now, reason)
     print('[FishTree] 结束飞行', reason or '', fish.fish_id, 'fish=' .. tostring(fish.Id))
 end
 
+--- 空战招的数值：俯冲取预警加腾空，投掷取飞行时长；半径与伤害各取自己那组。
+---@param kind string 招式名
+---@param flight table 飞行配置
+---@param profile table 鱼种飞行数值
+---@return table spec 时长 / 半径 / 伤害
+local function air_attack_spec(kind, flight, profile)
+    if kind == 'airDive' then
+        return { Duration = flight.ReefDiveWarnSec + flight.ReefDiveSec,
+            Radius = flight.DiveRadius, Damage = profile.DiveDamage }
+    end
+    return { Duration = flight.ThrowFlightSec, Radius = profile.ThrowRadius,
+        Damage = profile.ThrowDamage }
+end
+
+--- 落点夹进飞行围栏：x/z 进矩形，y 进地面与天花板之间。
+---@param center table 落点（就地改写）
+---@param b table 飞行围栏
+---@return table center 夹好的落点
+local function clamp_to_flight_bounds(center, b)
+    center.x = math.max(b.MinX,math.min(b.MaxX,center.x))
+    center.z = math.max(b.MinZ,math.min(b.MaxZ,center.z))
+    center.y = math.max(b.ground_y,math.min(b.ceiling_y,center.y))
+    return center
+end
+
+--- 逐招表里这一招的广播覆盖：有行且带投放方式、且不是 none 才改写。
+---@return boolean 是否覆盖过载荷
+local function apply_move_row(payload, row, landing)
+    if not (row and row.Delivery) or row.Warning.Kind == 'none' then return false end
+    payload.shape = row.Warning.Kind or payload.shape
+    payload.notice, payload.delivery, payload.landing = row.Warning.Notice, row.Delivery, row.Landing
+    payload.landingPoint = landing
+    return true
+end
+
 function BossBehavior.start_air_attack(self, fish, kind, pos, now)
     local env = self.boss_env
     local publishBite = env.publishBite
     local flight, profile = GameCfg.Ability.Flight, fish.Flight.profile
     self.next_air_attack_id = (self.next_air_attack_id or 0) + 1
     local dive = kind == 'airDive'
-    local duration = dive and (flight.ReefDiveWarnSec + flight.ReefDiveSec) or flight.ThrowFlightSec
-    local attack = { Id = -self.next_air_attack_id, Kind = kind, at = now, strike_at = now + duration,
-        Center = { x = pos.x, y = pos.y, z = pos.z },
+    local spec = air_attack_spec(kind, flight, profile)
+    local attack = { Id = -self.next_air_attack_id, Kind = kind, at = now, strike_at = now + spec.Duration,
+        Center = clamp_to_flight_bounds({ x = pos.x, y = pos.y, z = pos.z }, fish.Flight.bounds),
         Origin = { x = fish.Flight.pos.x, y = fish.Flight.pos.y, z = fish.Flight.pos.z },
-        Radius = dive and flight.DiveRadius or profile.ThrowRadius,
-        Damage = dive and profile.DiveDamage or profile.ThrowDamage }
-    local b = fish.Flight.bounds
-    attack.Center.x = math.max(b.MinX,math.min(b.MaxX,attack.Center.x))
-    attack.Center.z = math.max(b.MinZ,math.min(b.MaxZ,attack.Center.z))
-    attack.Center.y = math.max(b.ground_y,math.min(b.ceiling_y,attack.Center.y))
+        Radius = spec.Radius, Damage = spec.Damage }
     fish.air_attacks[kind] = attack
-    local payload = GarBiteNotice.lock(attack.Id, attack.Center, 0, 1, attack.Radius, 180, duration)
+    local payload = GarBiteNotice.lock(attack.Id, attack.Center, 0, 1, attack.Radius, 180, spec.Duration)
     payload.shape, payload.move, payload.ownerFishId = 'circle', kind, fish.Id
     payload.flightOrigin = attack.Origin
-    local row = BossMoves.get(fish.fish_id, dive and 'dive' or 'throw')
-    if row and row.Delivery and row.Warning.Kind ~= 'none' then
-        payload.shape = row.Warning.Kind or payload.shape
-        payload.notice, payload.delivery, payload.landing = row.Warning.Notice, row.Delivery, row.Landing
-        payload.landingPoint = attack.Center
-    end
+    apply_move_row(payload, BossMoves.get(fish.fish_id, dive and 'dive' or 'throw'), attack.Center)
     publishBite(self, payload)
     print('[FishTree] 空战预警', fish.fish_id, kind, attack.Id, attack.Damage)
     return attack
@@ -157,6 +197,42 @@ function BossBehavior.end_air_attacks(self, fish, reason)
     fish.air_attacks = nil
 end
 
+--- 空战落地结算：半径内的玩家各吃一次伤害，广播按有没有命中收尾。
+local function strike_air_attack(self, fish, kind, attack, publishBite)
+    local hit = false
+    for _, player in ipairs(self:players()) do
+        local valid, cp = self:is_target_valid(player, attack.Center)
+        if valid and (cp.x-attack.Center.x)^2 + (cp.z-attack.Center.z)^2 <= attack.Radius^2
+            and math.abs(cp.y-attack.Center.y) <= attack.Radius then
+            hit = self:hit(fish, player, attack.Damage, kind) or hit
+        end
+    end
+    publishBite(self, GarBiteNotice.clear(attack.Id, hit and 'hit' or 'miss'))
+end
+
+--- 到点的空战招：投掷与俯冲各按自己的间隔排下一发。
+local function schedule_air_attacks(self, fish, state, targetPos, now)
+    if now >= (fish.NextThrowAt or math.huge) - 1e-8 then
+        fish.NextThrowAt = now + state.profile.ThrowIntervalSec
+        self:start_air_attack(fish, 'airThrow', targetPos, now)
+    end
+    if now >= (fish.NextReefDiveAt or math.huge) - 1e-8 then
+        fish.NextReefDiveAt = now + state.profile.DiveIntervalSec
+        self:start_air_attack(fish, 'airDive', targetPos, now)
+    end
+end
+
+--- 俯冲进行中的位置：从起点匀速插值到落点。
+local function dive_progress(state, dive, flight, now)
+    ---@type number
+    local t = math.min(1, math.max(0, (now-dive.at-flight.ReefDiveWarnSec)/flight.ReefDiveSec))
+    state.pos = { x=dive.Origin.x+(dive.Center.x-dive.Origin.x)*t,
+        y=dive.Origin.y+(dive.Center.y-dive.Origin.y)*t,
+        z=dive.Origin.z+(dive.Center.z-dive.Origin.z)*t }
+    state.last = {x=state.pos.x,y=state.pos.y,z=state.pos.z}
+    state.vel = {x=0,y=0,z=0}
+end
+
 function BossBehavior.update_air_attacks(self, fish, targetPos, now)
     local env = self.boss_env
     local publishBite = env.publishBite
@@ -165,15 +241,7 @@ function BossBehavior.update_air_attacks(self, fish, targetPos, now)
     for kind, attack in pairs(fish.air_attacks) do
         if now >= attack.strike_at - 1e-8 then
             fish.air_attacks[kind] = nil
-            local hit = false
-            for _, player in ipairs(self:players()) do
-                local valid, cp = self:is_target_valid(player, attack.Center)
-                if valid and (cp.x-attack.Center.x)^2 + (cp.z-attack.Center.z)^2 <= attack.Radius^2
-                    and math.abs(cp.y-attack.Center.y) <= attack.Radius then
-                    hit = self:hit(fish, player, attack.Damage, kind) or hit
-                end
-            end
-            publishBite(self, GarBiteNotice.clear(attack.Id, hit and 'hit' or 'miss'))
+            strike_air_attack(self, fish, kind, attack, publishBite)
             if kind == 'airDive' then
                 state.pos = {x=attack.Center.x,y=attack.Center.y,z=attack.Center.z}
                 state.last = {x=state.pos.x,y=state.pos.y,z=state.pos.z}
@@ -181,25 +249,10 @@ function BossBehavior.update_air_attacks(self, fish, targetPos, now)
             end
         end
     end
-    if targetPos then
-        if now >= (fish.NextThrowAt or math.huge) - 1e-8 then
-            fish.NextThrowAt = now + state.profile.ThrowIntervalSec
-            self:start_air_attack(fish, 'airThrow', targetPos, now)
-        end
-        if now >= (fish.NextReefDiveAt or math.huge) - 1e-8 then
-            fish.NextReefDiveAt = now + state.profile.DiveIntervalSec
-            self:start_air_attack(fish, 'airDive', targetPos, now)
-        end
-    end
+    if targetPos then schedule_air_attacks(self, fish, state, targetPos, now) end
     local dive = fish.air_attacks.airDive
     if not dive then return false end
-    ---@type number
-    local progress = math.min(1, math.max(0, (now-dive.at-flight.ReefDiveWarnSec)/flight.ReefDiveSec))
-    state.pos = { x=dive.Origin.x+(dive.Center.x-dive.Origin.x)*progress,
-        y=dive.Origin.y+(dive.Center.y-dive.Origin.y)*progress,
-        z=dive.Origin.z+(dive.Center.z-dive.Origin.z)*progress }
-    state.last = {x=state.pos.x,y=state.pos.y,z=state.pos.z}
-    state.vel = {x=0,y=0,z=0}
+    dive_progress(state, dive, flight, now)
     return true
 end
 
@@ -258,6 +311,28 @@ local function update_elite_flight(self, fish, now)
     self:update_aquatic(fish, now)
 end
 
+--- 本帧步长：墙钟差按配置速度折算，只有 AI 驱动时才折算。
+local function scaled_dt(self, fish, now)
+    ---@type number
+    local dt = math.max(0, now - (fish.flight_at or now))
+    fish.flight_at = now
+    if not self.ai then return dt end
+    self.ai:custom(fish)
+    local speed = GameCfg.Fish[fish.fish_id].Speed
+    ---@cast speed number?
+    if speed and speed > 0 then return dt * self:speed(fish) / speed end
+    return dt
+end
+
+--- 航线的一帧：推进位置、写回单位、结算俯冲。
+local function fly_step(self, fish, body, state, target, tpos, now)
+    local dt = scaled_dt(self, fish, now)
+    local diving = self:update_air_attacks(fish, tpos, now)
+    local events = diving and {} or FlightPath.step(state, now, dt)
+    if not commit_flight_position(self, fish, body, state, now) then return end
+    resolve_dive(self, fish, target, tpos, events, state, GameCfg.Ability.Flight)
+end
+
 function BossBehavior.update_flying(self, fish, now)
     local env = self.boss_env
     local readPosition, inWater = env.readPosition, env.inWater
@@ -285,19 +360,7 @@ function BossBehavior.update_flying(self, fish, now)
     local flight = GameCfg.Ability.Flight
     local target, tpos = self:choose_target(fish, pos, { AggroRange = flight.AggroRange })
     FlightPath.set_target(state, tpos)
-    ---@type number
-    local dt = math.max(0, now - (fish.flight_at or now))
-    fish.flight_at = now
-    if self.ai then
-        self.ai:custom(fish)
-        local speed = GameCfg.Fish[fish.fish_id].Speed
-        ---@cast speed number?
-        if speed and speed > 0 then dt = dt * self:speed(fish) / speed end
-    end
-    local diving = self:update_air_attacks(fish, tpos, now)
-    local events = diving and {} or FlightPath.step(state, now, dt)
-    if not commit_flight_position(self, fish, body, state, now) then return end
-    resolve_dive(self, fish, target, tpos, events, state, flight)
+    fly_step(self, fish, body, state, target, tpos, now)
 end
 
 function BossBehavior.hit(self, fish, target, damage, kind, log_label)
@@ -314,6 +377,17 @@ function BossBehavior.hit(self, fish, target, damage, kind, log_label)
     return applied == true
 end
 
+--- 预警广播的形状：逐招表里有行就按行覆盖，没有就退回踩踏的默认形状。
+local function boss_warn_shape(notice, row, attackCfg)
+    if not row then
+        notice.move, notice.shape, notice.width = 'bossStomp', 'circle', attackCfg.Width
+        return
+    end
+    notice.move = row.Warning.Notice or 'bossStomp'
+    notice.shape = row.Warning.Kind or 'circle'
+    notice.width = row.Warning.Width or attackCfg.Width
+end
+
 local function warn_boss_attack(self, fish, state, pos, target, tpos)
     local env = self.boss_env
     local publishBite, flatDirection = env.publishBite, env.flatDirection
@@ -325,13 +399,10 @@ local function warn_boss_attack(self, fish, state, pos, target, tpos)
     local row = BossMoves.get(BossMoves.key_of(GameCfg.Fish[fish.fish_id], fish.fish_id),
         state.pending.Name)
     fish.boss_warn = { Origin = {x=pos.x,y=pos.y,z=pos.z}, facing = {x=fx,z=fz}, Target = target }
-    if not row or row.Warning.Kind ~= 'none' then
-        local notice = GarBiteNotice.lock(fish.Id,pos,fx,fz,attackCfg.Range,0,attackCfg.WindupSec)
-        notice.move = row and row.Warning.Notice or 'bossStomp'
-        notice.shape, notice.width = row and row.Warning.Kind or 'circle',
-            (row and row.Warning.Width) or attackCfg.Width
-        publishBite(self,notice)
-    end
+    if row and row.Warning.Kind == 'none' then return end
+    local notice = GarBiteNotice.lock(fish.Id,pos,fx,fz,attackCfg.Range,0,attackCfg.WindupSec)
+    boss_warn_shape(notice, row, attackCfg)
+    publishBite(self,notice)
 end
 
 local function strike_stomp(self, fish, attack)
@@ -368,51 +439,37 @@ local function strike_breath(self, fish)
     end
 end
 
-function BossBehavior.update_boss_phase(self, fish, now, pos)
-    if self.ai then self.ai:custom(fish) end
-    local state = fish.Phase
-    if not state then
-        self:remove(fish)
-        return
+--- 追咬参数：该鱼有独立数值就用它，没有退回首领阶段的通用追咬。
+local function boss_phase_params(fish)
+    local params = GameCfg.FishCombat and GameCfg.FishCombat[fish.Fight]
+    return params or GameCfg.Ability.BossPhase.Chase
+end
+
+--- 阶段切换的收尾：清掉叼人/空战/招式，按目标阶段入水或留在陆上。
+local function switch_boss_phase(self, fish, events, now)
+    self:release_carried(fish,nil,'phase')
+    self:end_air_attacks(fish,'phase')
+    self:end_move(fish,'phase')
+    fish.Aquatic=nil
+    if events.to == 'water' then
+        self:start_aquatic(fish,now)
+    else
+        local p=fish.combat_position
+        fish.carrier.body.Position=Vector3.New(p.x,p.y,p.z)
+        MgrFishCarrier:sync_position(fish.carrier,Vector3.New(p.x,p.y,p.z))
     end
-    local params = GameCfg.FishCombat and GameCfg.FishCombat[fish.Fight] or nil
-    params = params or GameCfg.Ability.BossPhase.Chase
-    local target, tpos = self:choose_target(fish, pos, params)
-    ---@type number
-    local dt = math.max(0, now - (fish.phase_at or now))
-    fish.phase_at = now
-    pcall(function() fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0) end)
-    local events = CommonBossPhase.update(state, now, dt, {
-        Health = fish.carrier.Health, MaxHealth = fish.carrier.MaxHealth,
-        alive = not fish.carrier.dead, Target = tpos, pos = pos,
-    })
-    if fish.boss_warn and (events.phase_changed or events.interrupted or not state.alive) then
-        self:end_boss_attack(fish, events.to or events.Reason or 'gone')
-    end
-    if events.phase_changed then
-        self:release_carried(fish,nil,'phase')
-        self:end_air_attacks(fish,'phase')
-        self:end_move(fish,'phase')
-        fish.Aquatic=nil
-        if events.to == 'water' then
-            self:start_aquatic(fish,now)
-        else
-            local p=fish.combat_position
-            fish.carrier.body.Position=Vector3.New(p.x,p.y,p.z)
-            MgrFishCarrier:sync_position(fish.carrier,Vector3.New(p.x,p.y,p.z))
-        end
-        self:publish_combat(fish)
-        print('[FishTree] 首领阶段',fish.fish_id,events.to,events.Percent)
-        return
-    end
-    if state.Phase == 'water' then self:update_aquatic(fish,now); return end
-    if state.pending and not fish.boss_warn then
-        warn_boss_attack(self, fish, state, pos, target, tpos)
-    end
-    if fish.Carry then self:update_carry(fish,now); return end
-    if not events.Attack then return end
-    local attack = events.Attack
-    ---@cast attack FishBossAttackEvent
+    self:publish_combat(fish)
+    print('[FishTree] 首领阶段',fish.fish_id,events.to,events.Percent)
+end
+
+--- 抓取半径判定：没有目标位置、或目标落在抓取半径外，都不算咬中。
+local function in_grab_range(fish, tpos, pos, now)
+    if not tpos then return false end
+    return CarryMount.in_range(CarryMount.new(GameCfg.Ability.Carry, pos, fish.Yaw or 0, now), tpos)
+end
+
+--- 一次出招：踩踏、致命吐息、抓取各有分支，其余按普通命中结算。
+local function strike_boss_attack(self, fish, target, tpos, attack, pos, now)
     if attack.Name == 'stomp' then
         strike_stomp(self, fish, attack)
         return
@@ -421,12 +478,70 @@ function BossBehavior.update_boss_phase(self, fish, now, pos)
         strike_breath(self, fish)
         return
     end
-    if attack.Name == 'bite' and target and tpos and CarryMount.in_range(
-        CarryMount.new(GameCfg.Ability.Carry, pos, fish.Yaw or 0, now), tpos) then
+    if attack.Name == 'bite' and target and in_grab_range(fish, tpos, pos, now) then
         self:grab_player(fish, target, now, attack.Damage)
         return
     end
     if target then self:hit(fish, target, attack.Damage, attack.Name) end
+end
+
+--- 阶段态的一帧：先预警，叼着人时走叼人推进，否则出招。
+local function advance_boss_frame(self, fish, state, target, tpos, pos, events, now)
+    if state.Phase == 'water' then self:update_aquatic(fish,now); return end
+    if state.pending and not fish.boss_warn then
+        warn_boss_attack(self, fish, state, pos, target, tpos)
+    end
+    if fish.Carry then self:update_carry(fish,now); return end
+    if not events.Attack then return end
+    strike_boss_attack(self, fish, target, tpos, events.Attack, pos, now)
+end
+
+--- 帧步长：首帧没有基准时间，按 0 秒推进并把基准挪到本帧。
+local function boss_frame_step(fish, now)
+    ---@type number
+    local dt = math.max(0, now - (fish.phase_at or now))
+    fish.phase_at = now
+    return dt
+end
+
+--- 阶段机输入快照：载具血量与目标位置。
+local function boss_frame_input(fish, tpos, pos)
+    return { Health = fish.carrier.Health, MaxHealth = fish.carrier.MaxHealth,
+        alive = not fish.carrier.dead, Target = tpos, pos = pos }
+end
+
+--- 预警是否该收起：阶段切换、被打断，或阶段已不在存活态。
+local function boss_warn_should_clear(fish, state, events)
+    if not fish.boss_warn then return false end
+    if events.phase_changed then return true end
+    if events.interrupted then return true end
+    return not state.alive
+end
+
+--- 收起预警的原因串：优先阶段去向，其次打断原因，最后按目标消失处理。
+local function boss_warn_reason(events)
+    return events.to or events.Reason or 'gone'
+end
+
+function BossBehavior.update_boss_phase(self, fish, now, pos)
+    if self.ai then self.ai:custom(fish) end
+    local state = fish.Phase
+    if not state then
+        self:remove(fish)
+        return
+    end
+    local target, tpos = self:choose_target(fish, pos, boss_phase_params(fish))
+    local dt = boss_frame_step(fish, now)
+    pcall(function() fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0) end)
+    local events = CommonBossPhase.update(state, now, dt, boss_frame_input(fish, tpos, pos))
+    if boss_warn_should_clear(fish, state, events) then
+        self:end_boss_attack(fish, boss_warn_reason(events))
+    end
+    if events.phase_changed then
+        switch_boss_phase(self, fish, events, now)
+        return
+    end
+    advance_boss_frame(self, fish, state, target, tpos, pos, events, now)
 end
 
 function BossBehavior.end_boss_attack(self, fish, reason)
@@ -439,19 +554,12 @@ function BossBehavior.end_boss_attack(self, fish, reason)
 end
 
 function BossBehavior.start_aquatic(self, fish, now)
-    local env = self.boss_env
-    local readPosition = env.readPosition
-    local pos = readPosition(fish.carrier.body)
-    local scene
-    for _, zone in ipairs(GameCfg.Zones) do
-        ---@cast zone FishBossReadyZone
-        local b=zone.Scene.Boundary
-        if pos.x>=b.MinX and pos.x<=b.MaxX and pos.z>=b.MinZ and pos.z<=b.MaxZ then
-            scene=zone.Scene; break
-        end
-    end
+    local pos = self.boss_env.readPosition(fish.carrier.body)
+    -- 区域命中与 flight_bounds 共用 scene_at：缺场景或缺边界的区会被跳过，
+    -- 不会再像拆分前那样裸取 zone.Scene.Boundary 命中 nil 而报错。
+    local scene = pos and scene_at(pos) or nil
     local water = scene and (scene.cruise_water or (scene.Waters and scene.Waters[1])) or nil
-    if not scene or not water then return false end
+    if not water then return false end
     fish.Aquatic={ Scene=scene, Water=water, last_at=now,
         next_leap_at=now+GameCfg.Ability.Aquatic.LeapIntervalSec, Angle=0 }
     self:publish_combat(fish)
@@ -483,6 +591,40 @@ local function aquatic_leap_target(self, state)
     return target, tpos
 end
 
+--- 抬头预警：广播 mosasaurHead 形状的咬击预警，并记下预警目标。
+local function leap_head_warn(self, fish, state, leap, p, now, aquatic_cfg, publishBite)
+    state.head_at=now+aquatic_cfg.HeadWindupSec
+    state.head_center={x=p.x,y=p.y,z=p.z}
+    local n=GarBiteNotice.lock(fish.Id,p,0,1,aquatic_cfg.HeadRadius,180,aquatic_cfg.HeadWindupSec)
+    n.shape,n.move='circle','mosasaurHead'
+    fish.boss_warn={Target=leap.Target}
+    publishBite(self,n)
+end
+
+--- 落地溅射：落点半径内的玩家各吃一次扑击伤害。
+local function leap_splash(self, fish, p, aquatic_cfg)
+    for _, player in ipairs(self:players()) do
+        local valid,cp=self:is_target_valid(player,p)
+        if valid and (cp.x-p.x)^2+(cp.z-p.z)^2<=aquatic_cfg.LeapRadius^2 then
+            self:hit(fish,player,aquatic_cfg.LeapDamage,'leap')
+        end
+    end
+end
+
+--- 落地后这条鱼还在不在原来的水生：被移除、水生态被换、阶段被换都算失效。
+local function leap_still_valid(self, fish, state, phase)
+    if self.Fish[fish.Id] ~= fish or fish.Aquatic ~= state then return false end
+    return (fish.Phase and fish.Phase.Phase) == phase
+end
+
+--- 落地抓取：落点里有被抓的人且还在抓取距离内才抓。
+local function leap_grab(self, fish, leap, p, now, aquatic_cfg)
+    local valid,cp=self:is_target_valid(leap.Target,p)
+    if not (valid and (cp.x-p.x)^2+(cp.z-p.z)^2<=GameCfg.Ability.Carry.GrabRange^2) then return end
+    local damage=fish.Phase and GameCfg.Ability.BossPhase.Thresholds[1].BiteDamage or aquatic_cfg.GrabDamage
+    self:grab_player(fish,leap.Target,now,damage)
+end
+
 --- 扑击落地：范围伤害、抓取与头部攻击预警。
 ---@param self table 首领句柄
 ---@param fish table 首领鱼
@@ -497,28 +639,12 @@ local function aquatic_leap_land(self, fish, state, p, leap, now, aquatic_cfg, p
     local phase = fish.Phase and fish.Phase.Phase
     state.leap=nil
     self:end_boss_attack(fish,'land')
-    for _, player in ipairs(self:players()) do
-        local valid,cp=self:is_target_valid(player,p)
-        if valid and (cp.x-p.x)^2+(cp.z-p.z)^2<=aquatic_cfg.LeapRadius^2 then
-            self:hit(fish,player,aquatic_cfg.LeapDamage,'leap')
-        end
-    end
-    if self.Fish[fish.Id] ~= fish or fish.Aquatic ~= state
-        or (fish.Phase and fish.Phase.Phase) ~= phase then return false end
-    local valid,cp=self:is_target_valid(leap.Target,p)
-    if valid and (cp.x-p.x)^2+(cp.z-p.z)^2<=GameCfg.Ability.Carry.GrabRange^2 then
-        local damage=fish.Phase and GameCfg.Ability.BossPhase.Thresholds[1].BiteDamage or aquatic_cfg.GrabDamage
-        self:grab_player(fish,leap.Target,now,damage)
-    end
-    if self.Fish[fish.Id] ~= fish or fish.Aquatic ~= state
-        or (fish.Phase and fish.Phase.Phase) ~= phase
-        or not self:is_target_valid(leap.Target,p) then return false end
-    state.head_at=now+aquatic_cfg.HeadWindupSec
-    state.head_center={x=p.x,y=p.y,z=p.z}
-    local n=GarBiteNotice.lock(fish.Id,p,0,1,aquatic_cfg.HeadRadius,180,aquatic_cfg.HeadWindupSec)
-    n.shape,n.move='circle','mosasaurHead'
-    fish.boss_warn={Target=leap.Target}
-    publishBite(self,n)
+    leap_splash(self, fish, p, aquatic_cfg)
+    if not leap_still_valid(self, fish, state, phase) then return false end
+    leap_grab(self, fish, leap, p, now, aquatic_cfg)
+    if not leap_still_valid(self, fish, state, phase) then return false end
+    if not self:is_target_valid(leap.Target,p) then return false end
+    leap_head_warn(self, fish, state, leap, p, now, aquatic_cfg, publishBite)
     return true
 end
 
@@ -598,15 +724,40 @@ local function aquatic_idle(self, fish, state, p, now, speed, dt, aquatic_cfg, p
     return p
 end
 
+--- 抬头一击：中心半径内的玩家各吃一次头击伤害。
+local function strike_aquatic_head(self, fish, center, aquatic_cfg)
+    for _, player in ipairs(self:players()) do
+        local valid,cp=self:is_target_valid(player,center)
+        if valid and (cp.x-center.x)^2+(cp.z-center.z)^2<=aquatic_cfg.HeadRadius^2 then
+            self:hit(fish,player,aquatic_cfg.HeadDamage,'head')
+        end
+    end
+end
+
+--- 水生一帧的位移推进：叼人、扑击、巡游三选一。
+---@return table? p 推进后的位置；扑击落地被判失效时返回 nil，本帧不再写位置
+local function advance_aquatic(self, fish, state, p, now, speed, dt)
+    local aquatic_cfg, publishBite = GameCfg.Ability.Aquatic, self.boss_env.publishBite
+    if fish.Carry then
+        return aquatic_carry(self, self.boss_env, fish, state, p, now, speed, dt)
+    end
+    if state.leap then
+        local next_p, ok = aquatic_leap(self, fish, state, p, now, aquatic_cfg, publishBite)
+        if not ok then return nil end
+        return next_p
+    end
+    if state.head_at then return p end
+    return aquatic_idle(self, fish, state, p, now, speed, dt, aquatic_cfg, publishBite)
+end
+
 function BossBehavior.update_aquatic(self, fish, now)
     local env = self.boss_env
-    local readPosition, publishBite = env.readPosition, env.publishBite
     local state=fish.Aquatic
     if not state then return end
     if self.ai then self.ai:custom(fish) end
     local aquatic_cfg=GameCfg.Ability.Aquatic
     local body=fish.carrier.body
-    local p=readPosition(body)
+    local p=env.readPosition(body)
     local dt=math.min(0.25,math.max(0,now-state.last_at))
     state.last_at=now
     local speed=self:speed(fish)
@@ -614,44 +765,51 @@ function BossBehavior.update_aquatic(self, fish, now)
         local center=state.head_center
         state.head_at,state.head_center=nil,nil
         self:end_boss_attack(fish,'head')
-        for _, player in ipairs(self:players()) do
-            local valid,cp=self:is_target_valid(player,center)
-            if valid and (cp.x-center.x)^2+(cp.z-center.z)^2<=aquatic_cfg.HeadRadius^2 then
-                self:hit(fish,player,aquatic_cfg.HeadDamage,'head')
-            end
-        end
+        strike_aquatic_head(self, fish, center, aquatic_cfg)
     end
-    if fish.Carry then
-        p = aquatic_carry(self, env, fish, state, p, now, speed, dt)
-    elseif state.leap then
-        local ok
-        p, ok = aquatic_leap(self, fish, state, p, now, aquatic_cfg, publishBite)
-        if not ok then return end
-    elseif not state.head_at then
-        p = aquatic_idle(self, fish, state, p, now, speed, dt, aquatic_cfg, publishBite)
-    end
+    p = advance_aquatic(self, fish, state, p, now, speed, dt)
+    if not p then return end
     body.Position=Vector3.New(p.x,p.y,p.z)
     body.LinearVelocity=Vector3.New(0,0,0)
     MgrFishCarrier:sync_position(fish.carrier, Vector3.New(p.x,p.y,p.z))
     self:refresh_moving_combat(fish,now)
 end
 
-function BossBehavior.grab_player(self, fish, target, now, damage)
-    local env = self.boss_env
-    local readPosition = env.readPosition
-    if fish.Carry then return false end
+--- 建好叼人状态并挂上被抓的人；挂不上只打日志并返回 nil。
+local function new_carry_state(self, fish, target, pos, now)
     local carryCfg = GameCfg.Ability.Carry
-    local pos = readPosition(fish.carrier.body)
-    if not pos then return false end
     local state = CarryMount.new(carryCfg, pos, fish.Yaw or 0, now)
     state.ground_y = (fish.Anchor and fish.Anchor.y) or pos.y
     state.target_player = target
     state.last_step_at = now
-    local grabbed = CarryMount.attach(state, target.Character and readPosition(target.Character) or pos, now)
-    if not grabbed.Ok then
-        print('[FishTree] 叼人失败', tostring(grabbed.Reason), 'fish=' .. tostring(fish.Id))
-        return false
+    local at = target.Character and self.boss_env.readPosition(target.Character) or pos
+    local grabbed = CarryMount.attach(state, at, now)
+    if grabbed.Ok then return state end
+    print('[FishTree] 叼人失败', tostring(grabbed.Reason), 'fish=' .. tostring(fish.Id))
+    return nil
+end
+
+--- 叼人挂点：建出来就记在鱼身上；建不出来只打日志，叼人本身不受影响。
+local function attach_carry_socket(self, fish, state)
+    local ok, attached = pcall(function()
+        return MgrFishCarrier.attach_to_socket(self.World, nil, fish.carrier.body,
+            GameCfg.Ability.Carry.Socket, state.Offset)
+    end)
+    if ok and attached and attached.Ok then
+        fish.carry_mount = attached.mount
+        return true
     end
+    print('[FishTree] 叼人挂点创建失败', 'fish=' .. tostring(fish.Id), tostring(attached))
+    return false
+end
+
+function BossBehavior.grab_player(self, fish, target, now, damage)
+    if fish.Carry then return false end
+    local carryCfg = GameCfg.Ability.Carry
+    local pos = self.boss_env.readPosition(fish.carrier.body)
+    if not pos then return false end
+    local state = new_carry_state(self, fish, target, pos, now)
+    if not state then return false end
     fish.Carry = state
     self:hit(fish, target, damage or carryCfg.GrabDamage, 'bite')
     if fish.Carry ~= state or not self:is_target_valid(target, pos) then
@@ -659,72 +817,94 @@ function BossBehavior.grab_player(self, fish, target, now, damage)
         return false
     end
     fish.contact_at = now
-    local ok, attached = pcall(function()
-        return MgrFishCarrier.attach_to_socket(self.World, nil, fish.carrier.body, carryCfg.Socket, state.Offset)
-    end)
-    if ok and attached and attached.Ok then
-        fish.carry_mount = attached.mount
-    else
-        print('[FishTree] 叼人挂点创建失败', 'fish=' .. tostring(fish.Id), tostring(attached))
-    end
+    attach_carry_socket(self, fish, state)
     print('[FishTree] 叼起玩家', target.UserId, 'fish=' .. tostring(fish.Id))
     return true
 end
 
-function BossBehavior.update_carry(self, fish, now)
-    local env = self.boss_env
-    local readPosition = env.readPosition
-    local state = fish.Carry
-    local carryCfg = GameCfg.Ability.Carry
-    local pos = readPosition(fish.carrier.body)
+--- 每帧先对齐叼人状态：宿主位置、帧间隔、被抓的人及其位置。
+---@return table? pos 宿主位置
+---@return table? target 被抓的人
+---@return table? tpos 被抓的人的位置
+---@return number dt 帧间隔
+local function carry_frame(self, fish, state, now)
+    local pos = self.boss_env.readPosition(fish.carrier.body)
     if pos then state.host = pos end
     ---@type number
     local dt = math.max(0, now - (state.last_step_at or now))
     state.last_step_at = now
     local target = state.target_player
-    local tpos = target and target.Character and readPosition(target.Character)
-    if not tpos or not self:is_target_valid(target, pos) then
-        self:release_carried(fish, nil, 'gone')
-        return
-    end
+    return pos, target, target and target.Character and self.boss_env.readPosition(target.Character), dt
+end
+
+--- 推进一步叼人：先走 step（含计时释放），再走 follow（含跟随释放）。
+---@return table followed 未释放时是跟随结果；已释放时是带 released/drop/reason 的表
+local function carry_step(state, tpos, now, dt)
     local step = CarryMount.step(state, now, dt)
-    if step.released then
-        self:release_carried(fish, step.drop_point, step.Reason)
-        return
-    end
+    if step.released then return { released = true, drop = step.drop_point, reason = step.Reason } end
     local followed = CarryMount.follow(state, tpos, now, dt)
-    if followed.released then
-        self:release_carried(fish, followed.Position, followed.Reason)
-        return
-    end
-    if followed.Position and target.Character then
-        pcall(function()
-            target.Character.Position = Vector3.New(followed.Position.x, followed.Position.y, followed.Position.z)
-        end)
-    end
-    if carryCfg.ContactDamage and now - (fish.contact_at or 0) >= (carryCfg.ContactIntervalSec or 1) then
-        fish.contact_at = now
-        self:hit(fish, target, carryCfg.ContactDamage, 'carry')
-        if fish.Aquatic then
-            local contact=GameCfg.Ability.Aquatic
-            for _, player in ipairs(self:players()) do
-                local valid,cp=self:is_target_valid(player,pos)
-                if player~=target and valid
-                    and (cp.x-pos.x)^2+(cp.z-pos.z)^2<=contact.ContactRange^2
-                    and math.abs(cp.y-pos.y)<=contact.ContactRange then
-                    self:hit(fish,player,contact.ContactDamage,'carryContact')
-                end
-            end
+    if followed.released then return { released = true, drop = followed.Position, reason = followed.Reason } end
+    return followed
+end
+
+--- 把人摆到跟随点；写不进去就跳过，不影响本帧其它逻辑。
+local function place_followed(target, followed)
+    if not (followed.Position and target.Character) then return end
+    pcall(function()
+        target.Character.Position = Vector3.New(followed.Position.x, followed.Position.y, followed.Position.z)
+    end)
+end
+
+--- 贴身接触伤害是否到点：开关开着、且距上次接触够一个间隔。
+local function contact_ready(fish, now, carryCfg)
+    if not carryCfg.ContactDamage then return false end
+    return now - (fish.contact_at or 0) >= (carryCfg.ContactIntervalSec or 1)
+end
+
+--- 水生时贴身接触还会波及被抓者周围一圈玩家。
+local function carry_splash(self, fish, target, pos)
+    local contact=GameCfg.Ability.Aquatic
+    for _, player in ipairs(self:players()) do
+        local valid,cp=self:is_target_valid(player,pos)
+        if player~=target and valid
+            and (cp.x-pos.x)^2+(cp.z-pos.z)^2<=contact.ContactRange^2
+            and math.abs(cp.y-pos.y)<=contact.ContactRange then
+            self:hit(fish,player,contact.ContactDamage,'carryContact')
         end
     end
 end
 
-function BossBehavior.release_carried(self, fish, dropPoint, reason)
+function BossBehavior.update_carry(self, fish, now)
     local state = fish.Carry
-    if not state then return false end
+    local carryCfg = GameCfg.Ability.Carry
+    local pos, target, tpos, dt = carry_frame(self, fish, state, now)
+    if not tpos or not self:is_target_valid(target, pos) then
+        self:release_carried(fish, nil, 'gone')
+        return
+    end
+    local followed = carry_step(state, tpos, now, dt)
+    if followed.released then
+        self:release_carried(fish, followed.drop, followed.reason)
+        return
+    end
+    place_followed(target, followed)
+    if not contact_ready(fish, now, carryCfg) then return end
+    fish.contact_at = now
+    self:hit(fish, target, carryCfg.ContactDamage, 'carry')
+    if fish.Aquatic then carry_splash(self, fish, target, pos) end
+end
+
+--- 落点：调用方没给就按当前朝向与地面高度现算一个。
+local function resolved_drop_point(state, dropPoint)
+    if dropPoint then return dropPoint end
+    return CarryMount.drop_point(state.host, state.Yaw, state.ground_y, GameCfg.Ability.Carry)
+end
+
+--- 真正放下：解挂点、把人摆到落点、结算摔伤并打日志。
+local function drop_player_at(self, fish, state, dropPoint, reason)
     local now = self:now()
     local target = state.target_player
-    local drop = dropPoint or CarryMount.drop_point(state.host, state.Yaw, state.ground_y, GameCfg.Ability.Carry)
+    local drop = resolved_drop_point(state, dropPoint)
     CarryMount.release(state, now, reason or 'release')
     fish.Carry = nil
     fish.contact_at = nil
@@ -737,6 +917,11 @@ function BossBehavior.release_carried(self, fish, dropPoint, reason)
         self:hit(fish, target, GameCfg.Ability.Carry.FallDamage or 0, 'fall')
     end
     print('[FishTree] 放开玩家', target and target.UserId, reason or '', 'fish=' .. tostring(fish.Id))
+end
+
+function BossBehavior.release_carried(self, fish, dropPoint, reason)
+    if not fish.Carry then return false end
+    drop_player_at(self, fish, fish.Carry, dropPoint, reason)
     return true
 end
 

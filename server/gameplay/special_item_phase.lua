@@ -266,37 +266,56 @@ function SpecialItemBehavior.destroy_unit(self, key, unit)
   end)
 end
 
-function SpecialItemBehavior.restore(self)
-  local env = self.special_item_env
-  reset_flight_state(env)
-  env.breath = nil
-  clear_breath_notice(env, "cancel")
-  local character = SpecialItemBehavior.character_of(self)
-  local current_appearance = env.appearance or (character and character.EggyAppearance)
+--- 拆替身模型与挂载点；拆成功才清 env，失败的留到下一帧重试。
+local function release_placeholder(self, env)
   if env.placeholder_model then
     if SpecialItemBehavior.destroy_unit(self, "placeholderDestroy", env.placeholder_model) then env.placeholder_model = nil end
   end
   if env.placeholder_mount and not env.placeholder_model then
     if SpecialItemBehavior.destroy_unit(self, "placeholderUnmount", env.placeholder_mount) then env.placeholder_mount = nil end
   end
-  if env.wing_bind_id and current_appearance then
-    local bind_id = env.wing_bind_id
-    if SpecialItemBehavior.engine_call(self, "unbind", current_appearance, function()
-      return current_appearance:UnbindAppearance(bind_id)
-    end) then
-      env.wing_bind_id = nil
-    end
+end
+
+--- 解绑翅膀外观；没绑过或读不到外观时直接跳过。
+local function release_wing_bind(self, env, appearance)
+  if not (env.wing_bind_id and appearance) then return end
+  local bind_id = env.wing_bind_id
+  if SpecialItemBehavior.engine_call(self, "unbind", appearance, function()
+    return appearance:UnbindAppearance(bind_id)
+  end) then
+    env.wing_bind_id = nil
   end
-  if env.skin_applied and current_appearance then
-    if SpecialItemBehavior.engine_call(self, "reset", current_appearance, function()
-      current_appearance:ResetAppearance()
-      return true
-    end) then
-      env.skin_applied = false
-    end
+end
+
+--- 复位皮肤外观；没上过皮肤或读不到外观时直接跳过。
+local function release_skin(self, env, appearance)
+  if not (env.skin_applied and appearance) then return end
+  if SpecialItemBehavior.engine_call(self, "reset", appearance, function()
+    appearance:ResetAppearance()
+    return true
+  end) then
+    env.skin_applied = false
   end
+end
+
+--- 本轮是否还有没清完的残留（外观绑定 / 皮肤 / 重力 / 替身）；有就要下一帧继续 restore。
+local function restore_pending(env)
+  return env.wing_bind_id or env.skin_applied or env.gravity_off
+    or env.placeholder_mount or env.placeholder_model
+end
+
+function SpecialItemBehavior.restore(self)
+  local env = self.special_item_env
+  reset_flight_state(env)
+  env.breath = nil
+  clear_breath_notice(env, "cancel")
+  local character = SpecialItemBehavior.character_of(self)
+  local appearance = env.appearance or (character and character.EggyAppearance)
+  release_placeholder(self, env)
+  release_wing_bind(self, env, appearance)
+  release_skin(self, env, appearance)
   if env.gravity_off then SpecialItemBehavior.set_gravity(self, true) end
-  if env.wing_bind_id or env.skin_applied or env.gravity_off or env.placeholder_mount or env.placeholder_model then
+  if restore_pending(env) then
     env.restoring = true
     env.cleanup_active:set(true)
     return false
@@ -308,70 +327,101 @@ function SpecialItemBehavior.restore(self)
   return true
 end
 
+--- 绑定翅膀外观并记下 bind_id；引擎没返回数字绑定号视为失败。
+local function place_wings(self, env, appearance)
+  local wings = cfg().Wings
+  local ok, bind_id = SpecialItemBehavior.engine_call(self, "bind", appearance, function()
+    return appearance:BindAppearance(
+      wings.AppearanceAssetId,
+      Enums.SkeletalSocketType[wings.Socket],
+      Vector3.New(wings.Offset.x, wings.Offset.y, wings.Offset.z),
+      Quaternion.Identity(),
+      Vector3.New(1, 1, 1))
+  end)
+  if not ok or type(bind_id) ~= "number" then return false end
+  env.wing_bind_id = bind_id
+  env.appearance = appearance
+  return true
+end
+
+--- 上哥斯拉皮肤外观；引擎调用失败即失败。
+local function place_skin(self, env, appearance)
+  if not SpecialItemBehavior.engine_call(self, "skin", appearance, function()
+    appearance:SetAppearanceByAssetId(cfg().Godzilla.AppearanceAssetId)
+    return true
+  end) then
+    return false
+  end
+  env.skin_applied = true
+  env.appearance = appearance
+  return true
+end
+
+--- 在角色骨骼插槽上建替身挂载点；失败返回 nil。
+local function create_placeholder_mount(self, env, character, visual)
+  local ok, mount = SpecialItemBehavior.engine_call(self, "placeholderMount", character, function()
+    return env.create_unit("SkeletalSocketMount", {
+      Name = "SpecialPlaceholderMount_" .. tostring(env.player.UserId),
+      Parent = character,
+      SocketName = visual.Socket,
+      SocketOffset = Vector3.New(visual.Offset.x, visual.Offset.y, visual.Offset.z),
+    })
+  end)
+  if not ok or not mount then return nil end
+  return mount
+end
+
+--- 在挂载点下建替身模型；失败时先把刚建好的挂载点收拾干净，再返回 nil。
+local function create_placeholder_model(self, env, mount, desired, visual)
+  local ok, model = SpecialItemBehavior.engine_call(self, "placeholderModel", mount, function()
+    return env.create_unit("WorldUnit", {
+      Name = "SpecialPlaceholder_" .. desired,
+      Parent = mount,
+      RenderMeshId = visual.Mesh,
+      Scale = Vector3.New(visual.Scale.x, visual.Scale.y, visual.Scale.z),
+      PhysicsActive = false,
+      CanCollide = false,
+      CanTouch = false,
+      CanTrigger = false,
+      CanQuery = false,
+    })
+  end)
+  if ok and model then return model end
+  if SpecialItemBehavior.destroy_unit(self, "placeholderUnmount", mount) then
+    env.placeholder_mount = nil
+  else
+    env.placeholder_mount = mount
+  end
+  return nil
+end
+
+--- 用替身模型顶替缺失的外观；没有替身资产或引擎建点能力时视为成功（无外观可挂）。
+local function place_placeholder(self, env, character, desired)
+  local visual = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Special
+    and GameCfg.PlaceholderAssets.Special[desired]
+  if not visual or type(env.create_unit) ~= "function" then return true end
+  local mount = create_placeholder_mount(self, env, character, visual)
+  if not mount then return false end
+  local model = create_placeholder_model(self, env, mount, desired, visual)
+  if not model then return false end
+  env.placeholder_mount = mount
+  env.placeholder_model = model
+  return true
+end
+
 function SpecialItemBehavior.apply_effect(self, desired)
   local env = self.special_item_env
   local character = SpecialItemBehavior.character_of(self)
-  local current_appearance = character and character.EggyAppearance
+  local appearance = character and character.EggyAppearance
+  local ok
   if desired == "wings" and cfg().Wings.AppearanceAssetId then
-    local wings = cfg().Wings
-    local ok, bind_id = SpecialItemBehavior.engine_call(self, "bind", current_appearance, function()
-      return current_appearance:BindAppearance(
-        wings.AppearanceAssetId,
-        Enums.SkeletalSocketType[wings.Socket],
-        Vector3.New(wings.Offset.x, wings.Offset.y, wings.Offset.z),
-        Quaternion.Identity(),
-        Vector3.New(1, 1, 1))
-    end)
-    if not ok or type(bind_id) ~= "number" then return false end
-    env.wing_bind_id = bind_id
-    env.appearance = current_appearance
+    ok = place_wings(self, env, appearance)
   elseif desired == "godzilla" and cfg().Godzilla.AppearanceAssetId then
-    if not SpecialItemBehavior.engine_call(self, "skin", current_appearance, function()
-      current_appearance:SetAppearanceByAssetId(cfg().Godzilla.AppearanceAssetId)
-      return true
-    end) then
-      return false
-    end
-    env.skin_applied = true
-    env.appearance = current_appearance
+    ok = place_skin(self, env, appearance)
   else
-    local visual = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Special
-      and GameCfg.PlaceholderAssets.Special[desired]
-    if visual and type(env.create_unit) == "function" then
-      local ok, mount = SpecialItemBehavior.engine_call(self, "placeholderMount", character, function()
-        return env.create_unit("SkeletalSocketMount", {
-          Name = "SpecialPlaceholderMount_" .. tostring(env.player.UserId),
-          Parent = character,
-          SocketName = visual.Socket,
-          SocketOffset = Vector3.New(visual.Offset.x, visual.Offset.y, visual.Offset.z),
-        })
-      end)
-      if not ok or not mount then return false end
-      local model_ok, model = SpecialItemBehavior.engine_call(self, "placeholderModel", mount, function()
-        return env.create_unit("WorldUnit", {
-          Name = "SpecialPlaceholder_" .. desired,
-          Parent = mount,
-          RenderMeshId = visual.Mesh,
-          Scale = Vector3.New(visual.Scale.x, visual.Scale.y, visual.Scale.z),
-          PhysicsActive = false,
-          CanCollide = false,
-          CanTouch = false,
-          CanTrigger = false,
-          CanQuery = false,
-        })
-      end)
-      if not model_ok or not model then
-        if SpecialItemBehavior.destroy_unit(self, "placeholderUnmount", mount) then
-          env.placeholder_mount = nil
-        else
-          env.placeholder_mount = mount
-        end
-        return false
-      end
-      env.placeholder_mount = mount
-      env.placeholder_model = model
-    end
+    ok = place_placeholder(self, env, character, desired)
   end
+  if not ok then return false end
   env.effect = desired
   env.restoring = false
   env.cleanup_active:set(false)
@@ -420,30 +470,33 @@ end
 
 -- ===== 飞行与龙息驱动 =====
 
-function SpecialItemBehavior.update_flight(self, dt)
-  local env = self.special_item_env
-  if env.effect ~= "wings" or env.restoring then return end
-  local character = SpecialItemBehavior.character_of(self)
-  local pos = read_position(character)
-  if not pos then return end
-  local wings = cfg().Wings
-  if env.airborne and not env.holding and env.flight_y and pos.y > env.flight_y + wings.LandEpsilon then
-    env.airborne = false
-  end
-  if not env.holding and not env.airborne then
-    if env.gravity_off then SpecialItemBehavior.set_gravity(self, true) end
-    env.flight_y = nil
-    env.flight_ground_y = nil
-    SpecialItemBehavior.publish(self)
-    return
-  end
+--- 上升中越过地面 + LandEpsilon 就算离地结束，回到落地判定。
+local function landed_above(env, pos, wings)
+  if not (env.airborne and not env.holding and env.flight_y) then return false end
+  return pos.y > env.flight_y + wings.LandEpsilon
+end
+
+--- 松手或已落地：收重力、清飞行高度并广播，回到行走态。
+local function disengage_flight(self, env)
+  if env.gravity_off then SpecialItemBehavior.set_gravity(self, true) end
+  env.flight_y = nil
+  env.flight_ground_y = nil
+  SpecialItemBehavior.publish(self)
+end
+
+--- 取本区飞行包围盒并贴地：地面高度取首次起飞高度，天花板不超过地面 + MaxHeight。
+local function flight_bounds(env, pos)
   local scene = GameCfg.zone_scene(env.states.zone_id:now())
   local bounds = scene and FlightPath.bounds_of(scene, GameCfg.Ability.Flight)
-  if not bounds then return end
+  if not bounds then return nil end
   if not env.flight_ground_y then env.flight_ground_y = pos.y end
   bounds.ground_y = env.flight_ground_y
   bounds.ceiling_y = math.min(bounds.ceiling_y, env.flight_ground_y + bounds.MaxHeight)
-  if not SpecialItemBehavior.set_gravity(self, false) then return end
+  return bounds
+end
+
+--- 推进一帧飞行：算高度、横向夹紧后写回角色位置；写回失败则本帧作废。
+local function step_flight(self, env, character, pos, bounds, wings, dt)
   local y, next_airborne = SpecialItem.step_flight_y(wings, {
     Y = env.flight_y or pos.y,
     airborne = env.airborne,
@@ -452,7 +505,7 @@ function SpecialItemBehavior.update_flight(self, dt)
   if not write_position(character, x, y, z) then return end
   env.flight_y = y
   env.airborne = next_airborne
-  if not env.airborne then
+  if not next_airborne then
     SpecialItemBehavior.set_gravity(self, true)
     env.flight_y = nil
     env.flight_ground_y = nil
@@ -460,30 +513,55 @@ function SpecialItemBehavior.update_flight(self, dt)
   SpecialItemBehavior.publish(self)
 end
 
+--- 起跳/维持飞行：先取包围盒、再关重力，任一失败本帧不动。
+local function engage_flight(self, env, character, pos, wings, dt)
+  local bounds = flight_bounds(env, pos)
+  if not bounds then return end
+  if not SpecialItemBehavior.set_gravity(self, false) then return end
+  step_flight(self, env, character, pos, bounds, wings, dt)
+end
+
+function SpecialItemBehavior.update_flight(self, dt)
+  local env = self.special_item_env
+  if env.effect ~= "wings" or env.restoring then return end
+  local character = SpecialItemBehavior.character_of(self)
+  local pos = read_position(character)
+  if not pos then return end
+  local wings = cfg().Wings
+  if landed_above(env, pos, wings) then env.airborne = false end
+  if not env.holding and not env.airborne then
+    disengage_flight(self, env)
+    return
+  end
+  engage_flight(self, env, character, pos, wings, dt)
+end
+
+--- 单个在线玩家的呼吸命中目标；是自己或读不到坐标时返回 nil。
+local function player_breath_target(self, player, other)
+  if other == player then return nil end
+  local ok_pos, pos = EngineRead.read_player_position(other, "SpecialItemPhase.breath_targets")
+  local ok_uid, other_uid = EngineRead.read_user_id(other, "SpecialItemPhase.breath_targets")
+  if not (ok_pos and pos) then return nil end
+  return {
+    key = "player:" .. tostring(ok_uid and other_uid or nil),
+    pos = pos,
+    apply = function(amount)
+      if type(self.apply_hit) == "function" then
+        self:apply_hit(self:new_hit(player, "specialBreath"), other, amount)
+      end
+    end,
+  }
+end
+
 local function breath_player_targets(self, env, player)
   local targets = {}
   local online_players = env.online_players
-  if type(online_players) == "function" then
-    local ok, list = pcall(online_players)
-    if ok and type(list) == "table" then
-      for _, other in ipairs(list) do
-        if other ~= player then
-          local ok_pos, pos = EngineRead.read_player_position(other, "SpecialItemPhase.breath_targets")
-          local ok_uid, other_uid = EngineRead.read_user_id(other, "SpecialItemPhase.breath_targets")
-          if ok_pos and pos then
-            targets[#targets + 1] = {
-              key = "player:" .. tostring(ok_uid and other_uid or nil),
-              pos = pos,
-              apply = function(amount)
-                if type(self.apply_hit) == "function" then
-                  self:apply_hit(self:new_hit(player, "specialBreath"), other, amount)
-                end
-              end,
-            }
-          end
-        end
-      end
-    end
+  if type(online_players) ~= "function" then return targets end
+  local ok, list = pcall(online_players)
+  if not (ok and type(list) == "table") then return targets end
+  for _, other in ipairs(list) do
+    local target = player_breath_target(self, player, other)
+    if target then targets[#targets + 1] = target end
   end
   return targets
 end
@@ -498,25 +576,41 @@ local function breath_fish_list(self, env)
   return fish
 end
 
+--- 鱼条目对应的载体：可能直接带 body，也可能再包一层 carrier。
+local function breath_entry_carrier(entry)
+  return entry and (entry.carrier or entry)
+end
+
+--- 载体身上可命中的坐标：优先身体位置，身体读不到时退到载体自身。
+local function breath_fish_body_pos(carrier)
+  local body = carrier and carrier.body
+  return body and read_position(body) or read_position(carrier)
+end
+
+--- 单条鱼的呼吸命中目标：先走 apply_hit，未生效再交鱼的 fish_carrier 结算伤害。
+local function fish_breath_target(self, env, player, carrier, pos, entry)
+  return {
+    key = "fish:" .. tostring(entry.Id or carrier.Id or "unknown"),
+    pos = pos,
+    apply = function(amount)
+      local hit = self:new_hit(player, "specialBreath")
+      if type(self.apply_hit) == "function" and self:apply_hit(hit, carrier, amount) then return end
+      local fish_carrier = env.fish_carrier
+      if fish_carrier and type(fish_carrier.Damage) == "function" then
+        fish_carrier:Damage(carrier, amount, hit)
+      end
+    end,
+  }
+end
+
+--- 把可命中的鱼载体追加为呼吸目标；死鱼与读不到坐标的鱼跳过。
 local function append_breath_fish(self, env, player, fish, targets)
   if type(fish) ~= "table" then return end
   for _, entry in pairs(fish) do
-    local carrier = entry and (entry.carrier or entry)
-    local body = carrier and carrier.body
-    local pos = body and read_position(body) or read_position(carrier)
+    local carrier = breath_entry_carrier(entry)
+    local pos = breath_fish_body_pos(carrier)
     if carrier and not carrier.dead and pos then
-      targets[#targets + 1] = {
-        key = "fish:" .. tostring(entry.Id or carrier.Id or "unknown"),
-        pos = pos,
-        apply = function(amount)
-          local hit = self:new_hit(player, "specialBreath")
-          if type(self.apply_hit) == "function" and self:apply_hit(hit, carrier, amount) then return end
-          local fish_carrier = env.fish_carrier
-          if fish_carrier and type(fish_carrier.Damage) == "function" then
-            fish_carrier:Damage(carrier, amount, hit)
-          end
-        end,
-      }
+      targets[#targets + 1] = fish_breath_target(self, env, player, carrier, pos, entry)
     end
   end
 end
@@ -551,23 +645,19 @@ function SpecialItemBehavior.update_breath(self, current)
   end
 end
 
-function SpecialItemBehavior.cast_breath(self)
-  local env = self.special_item_env
-  local player = env.player
-  if env.restoring or env.effect ~= "godzilla" then return SpecialItemBehavior.fail(self, "breath", "not-godzilla") end
-  if env.memos.can_act:now() ~= true then return SpecialItemBehavior.fail(self, "breath", "not-alive") end
-  local character = SpecialItemBehavior.character_of(self)
-  local pos = read_position(character)
-  if not pos then return SpecialItemBehavior.fail(self, "breath", "no-character") end
-  local bc = breath_cfg()
-  if SpecialItemBehavior.breath_remaining(self) > 0 then return SpecialItemBehavior.fail(self, "breath", "cooldown") end
+--- 读角色旋转并摊平出朝向；读失败打一条日志、朝向分量退化时返回 nil（失败码由调用方给）。
+local function resolve_forward(player, character)
   local rot_ok, rotation, rot_reason = EngineRead.read_field(character, "Rotation", "SpecialItemPhase.cast_breath")
   if not rot_ok then
     print("[SpecialItemPhase] 角色旋转读取失败", tostring(player and player.UserId), tostring(rot_reason))
-    return SpecialItemBehavior.fail(self, "breath", "no-forward")
+    return nil
   end
-  local forward = flat_forward(rotation, player and player.UserId)
-  if not forward then return SpecialItemBehavior.fail(self, "breath", "no-forward") end
+  return flat_forward(rotation, player and player.UserId)
+end
+
+--- 开一段龙息：写冷却、建账本、下发锁定通知并回执；返回本段起始时间。
+local function begin_breath(self, env, bc, pos, forward)
+  local player = env.player
   local current = now_of(env)
   SpecialItemBehavior.write_cooldown(self, bc.CooldownSec)
   local origin = { x = pos.x, y = pos.y, z = pos.z }
@@ -595,28 +685,54 @@ function SpecialItemBehavior.cast_breath(self)
     notice = "playerBreath",
   })
   SpecialItemBehavior.reply(self, { ok = true, action = "breath", endsAt = current + bc.DurationSec })
+  return current
+end
+
+function SpecialItemBehavior.cast_breath(self)
+  local env = self.special_item_env
+  local player = env.player
+  if env.restoring or env.effect ~= "godzilla" then return SpecialItemBehavior.fail(self, "breath", "not-godzilla") end
+  if env.memos.can_act:now() ~= true then return SpecialItemBehavior.fail(self, "breath", "not-alive") end
+  local character = SpecialItemBehavior.character_of(self)
+  local pos = read_position(character)
+  if not pos then return SpecialItemBehavior.fail(self, "breath", "no-character") end
+  local bc = breath_cfg()
+  if SpecialItemBehavior.breath_remaining(self) > 0 then return SpecialItemBehavior.fail(self, "breath", "cooldown") end
+  local forward = resolve_forward(player, character)
+  if not forward then return SpecialItemBehavior.fail(self, "breath", "no-forward") end
+  begin_breath(self, env, bc, pos, forward)
   SpecialItemBehavior.publish(self)
   return true
 end
 
 -- ===== 请求入口 =====
 
+--- 请求前置校验：必须来自本人、树没被拆、会话仍活，且载荷是表。
+local function action_allowed(self, sender, payload)
+  local player = self.special_item_env.player
+  if sender ~= player or (self.tree and self.tree.is_detached == true) then return false end
+  if self.session_alive:now() == false then return false end
+  return type(payload) == "table"
+end
+
+--- 处理飞行（fly）动作：按住起飞要过频限，松开不计频限；非翅膀态一律回失败。
+local function handle_fly_action(self, env, payload)
+  local release = payload.holding ~= true
+  if not release and rate_limited(env, "SpecialItemAction") then return end
+  if env.restoring or env.effect ~= "wings" or env.memos.can_act:now() ~= true then
+    env.holding = false
+    return SpecialItemBehavior.fail(self, "fly", "not-wings")
+  end
+  env.holding = payload.holding == true
+  return true
+end
+
 function SpecialItemBehavior.on_action(self, sender, payload)
   local env = self.special_item_env
-  local player = env.player
-  if sender ~= player or (self.tree and self.tree.is_detached == true) then return end
-  if self.session_alive:now() == false then return end
-  if type(payload) ~= "table" then return end
+  if not action_allowed(self, sender, payload) then return end
   SpecialItemBehavior.reconcile(self)
   if payload.action == "fly" then
-    local release = payload.holding ~= true
-    if not release and rate_limited(env, "SpecialItemAction") then return end
-    if env.restoring or env.effect ~= "wings" or env.memos.can_act:now() ~= true then
-      env.holding = false
-      return SpecialItemBehavior.fail(self, "fly", "not-wings")
-    end
-    env.holding = payload.holding == true
-    return true
+    return handle_fly_action(self, env, payload)
   end
   if payload.action == "breath" then
     if rate_limited(env, "SpecialItemAction") then return end

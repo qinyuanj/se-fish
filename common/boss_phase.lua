@@ -112,87 +112,79 @@ function M.percent_of(health, max_health)
     return percent
 end
 
----@param state table
----@param now number
----@param _dt number
----@param input table { Health, MaxHealth, Alive, Target, Pos? }
----@return table events { Phase, PhaseChanged?, From?, To?, Skipped?, Percent, Attack?, Interrupted?, Reason? }
-function M.update(state, now, _dt, input)
-    now = now_(now)
-    input = input or {}
-    state.stats.frames = state.stats.frames + 1
-    local events = { Phase = state.Phase, Percent = state.Percent, interrupted = false }
+-- 死亡：清空待发攻击并记一次打断。
+local function interrupt_on_death(state, now, events)
+    state.alive = false
+    if not state.pending then return end
+    events.interrupted = true
+    events.Reason = 'death'
+    state.stats.interrupts = state.stats.interrupts + 1
+    state.Log[#state.Log + 1] = { at = now, Kind = 'interrupt', Reason = 'death',
+        Attack = state.pending.Name }
+    state.pending = nil
+end
 
-    if input.alive == false then
-        if state.pending then
-            events.interrupted = true
-            events.Reason = 'death'
-            state.stats.interrupts = state.stats.interrupts + 1
-            state.Log[#state.Log + 1] = { at = now, Kind = 'interrupt', Reason = 'death',
-                Attack = state.pending.Name }
-        end
-        state.pending = nil
-        state.alive = false
-        return events
-    end
-    state.alive = true
+-- 目标与站位：坐标非法按无目标/不更新处理。
+local function apply_input(state, input)
     state.Target = isPoint(input.Target) and vec3_of(input.Target) or nil
     if isPoint(input.pos) then state.pos = vec3_of(input.pos) end
+end
 
-    local percent = M.percent_of(input.Health, input.MaxHealth)
-    if percent then
-        state.Percent = percent
-        local target = 1
-        for index, threshold in ipairs(state.cfg.Thresholds) do
-            if percent < threshold.Percent then target = index + 1 end
-        end
-        local current = phaseIndex(state.cfg, state.Phase)
-        if target > current then
-            local list = chain(state.cfg)
-            local target_entry = list[target]
-            if target_entry then
-                local skipped = {}
-                for index = current + 1, target - 1 do
-                    local step = list[index]
-                    if step then skipped[#skipped + 1] = step.Phase end
-                end
-                events.phase_changed = true
-                events.From = state.Phase
-                events.to = target_entry.Phase
-                events.skipped = skipped
-                state.Phase = target_entry.Phase
-                state.stats.transitions = state.stats.transitions + 1
-                state.stats.skipped = state.stats.skipped + #skipped
-                state.Log[#state.Log + 1] = { at = now, Kind = 'phase', From = events.From,
-                    to = events.to, Percent = percent, skipped = skipped }
-                resetCooldowns(state, now)
-            end
-        end
+-- 阶段推进：按血量定目标档位，跨档记 skipped 并重置冷却。
+local function advance_phase(state, now, events, percent)
+    state.Percent = percent
+    local target = 1
+    for index, threshold in ipairs(state.cfg.Thresholds) do
+        if percent < threshold.Percent then target = index + 1 end
     end
-    events.Phase = state.Phase
-    events.Percent = state.Percent
-
-    if state.pending and not state.Target then
-        local name = state.pending.Name
-        state.pending = nil
-        events.interrupted = true
-        events.Reason = 'lostTarget'
-        state.stats.interrupts = state.stats.interrupts + 1
-        state.cooldown[name] = now + intervalOf(state, name)
-        state.Log[#state.Log + 1] = { at = now, Kind = 'interrupt', Reason = 'lostTarget', Attack = name }
+    local current = phaseIndex(state.cfg, state.Phase)
+    if target <= current then return end
+    local list = chain(state.cfg)
+    local target_entry = list[target]
+    if not target_entry then return end
+    local skipped = {}
+    for index = current + 1, target - 1 do
+        local step = list[index]
+        if step then skipped[#skipped + 1] = step.Phase end
     end
-    if not state.Target then return events end
+    events.phase_changed = true
+    events.From = state.Phase
+    events.to = target_entry.Phase
+    events.skipped = skipped
+    state.Phase = target_entry.Phase
+    state.stats.transitions = state.stats.transitions + 1
+    state.stats.skipped = state.stats.skipped + #skipped
+    state.Log[#state.Log + 1] = { at = now, Kind = 'phase', From = events.From,
+        to = events.to, Percent = percent, skipped = skipped }
+    resetCooldowns(state, now)
+end
 
-    if state.pending then
-        if now >= state.pending.ready_at then
-            local pending = state.pending
-            state.pending = nil
-            state.cooldown[pending.Name] = now + intervalOf(state, pending.Name)
-            events.Attack = M.land(state, now, pending)
-        end
-        return events
-    end
+-- 丢失目标：打断待发攻击并按间隔重置冷却。
+local function interrupt_lost_target(state, now, events)
+    if not state.pending then return end
+    if state.Target then return end
+    local name = state.pending.Name
+    state.pending = nil
+    events.interrupted = true
+    events.Reason = 'lostTarget'
+    state.stats.interrupts = state.stats.interrupts + 1
+    state.cooldown[name] = now + intervalOf(state, name)
+    state.Log[#state.Log + 1] = { at = now, Kind = 'interrupt', Reason = 'lostTarget', Attack = name }
+end
 
+-- 待发攻击：有 pending 即接管本帧后续（到点才落伤）。
+local function land_pending(state, now, events)
+    if not state.pending then return false end
+    if now < state.pending.ready_at then return true end
+    local pending = state.pending
+    state.pending = nil
+    state.cooldown[pending.Name] = now + intervalOf(state, pending.Name)
+    events.Attack = M.land(state, now, pending)
+    return true
+end
+
+-- 攻击选择：首个冷却到期且在射程内的招式；带前摇先挂 pending。
+local function start_attack(state, now, events)
     for _, name in ipairs(attackSet(state)) do
         local readyAt = state.cooldown[name] or 0
         if now >= readyAt and withinRange(state, name) then
@@ -205,9 +197,35 @@ function M.update(state, now, _dt, input)
                 events.Attack = M.land(state, now, { Name = name, Damage = damageOf(state, name),
                     lethal = attack.OneShot == true })
             end
-            return events
+            return
         end
     end
+end
+
+---@param state table
+---@param now number
+---@param _dt number
+---@param input table { Health, MaxHealth, Alive, Target, Pos? }
+---@return table events { Phase, PhaseChanged?, From?, To?, Skipped?, Percent, Attack?, Interrupted?, Reason? }
+function M.update(state, now, _dt, input)
+    now = now_(now)
+    input = input or {}
+    state.stats.frames = state.stats.frames + 1
+    local events = { Phase = state.Phase, Percent = state.Percent, interrupted = false }
+    if input.alive == false then
+        interrupt_on_death(state, now, events)
+        return events
+    end
+    state.alive = true
+    apply_input(state, input)
+    local percent = M.percent_of(input.Health, input.MaxHealth)
+    if percent then advance_phase(state, now, events, percent) end
+    events.Phase = state.Phase
+    events.Percent = state.Percent
+    interrupt_lost_target(state, now, events)
+    if not state.Target then return events end
+    if land_pending(state, now, events) then return events end
+    start_attack(state, now, events)
     return events
 end
 

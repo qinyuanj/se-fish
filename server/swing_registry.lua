@@ -7,13 +7,17 @@ local clock_now = nil
 function M.set_clock(now)
     clock_now = type(now) == 'function' and now or nil
 end
+-- 时钟取值是否可用：pcall 成功、是数字、非 NaN、有限；两条取钟路径共用同一口径。
+local function clock_value_ok(ok, value)
+    return ok and type(value) == 'number' and value == value and math.abs(value) < math.huge
+end
 local function swingClock()
     if clock_now then
         local ok, now = pcall(clock_now)
-        if ok and type(now) == 'number' and now == now and math.abs(now) < math.huge then return now end
+        if clock_value_ok(ok, now) then return now end
     end
     local ok, now = pcall(function() return game:GetService('World'):GetServerTime() end)
-    if ok and type(now) == 'number' and now == now and math.abs(now) < math.huge then return now end
+    if clock_value_ok(ok, now) then return now end
     print('[SwingRegistry] 读取服务端时钟失败', tostring(now))
 end
 local function swingAlive(entry)

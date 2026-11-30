@@ -38,18 +38,34 @@ local Assets = {
     },
 }
 
+--- 品级色只补缺：已交付的 VisualColor 不被占位覆盖（重复 Apply 保持幂等）。
+local function fill_grade_color(fish)
+    fish.VisualColor = fish.VisualColor or Assets.Grades[fish.Grade]
+end
+
+--- 图标：显式配置优先；与鱼同 id 的掉落物统一用占位鱼图标，其余按分类图标。
+local function item_icon(category, item, fish)
+    return item.Icon or (fish and 'official://image/11164' or category.Icon)
+end
+
+--- 图标色优先级：显式配置 > 物品专属色 > 同 id 鱼的品级色 > 白色兜底。
+local function item_icon_color(item, id, fish)
+    return item.IconColor or Assets.ItemColors[id]
+        or (fish and fish.VisualColor) or { 255, 255, 255, 255 }
+end
+
+--- 占位显示层：只补图标 / 分类模型 / 颜色，判定数值一个都不碰。
 function Assets.apply(cfg)
     for _, fish in pairs(cfg.Fish) do
-        fish.VisualColor = fish.VisualColor or Assets.Grades[fish.Grade]
+        fill_grade_color(fish)
     end
     for id, item in pairs(cfg.Items.Definitions) do
         local category = Assets.Categories[item.Type]
         if category then
             local fish = cfg.Fish[id]
-            item.Icon = item.Icon or (fish and 'official://image/11164' or category.Icon)
+            item.Icon = item_icon(category, item, fish)
             item.Visual = item.Visual or category
-            item.IconColor = item.IconColor or Assets.ItemColors[id]
-                or (fish and fish.VisualColor) or { 255, 255, 255, 255 }
+            item.IconColor = item_icon_color(item, id, fish)
         end
     end
 end

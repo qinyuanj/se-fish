@@ -239,25 +239,40 @@ function GMBehavior.create_nodes(self)
   end)
 end
 
+--- 结果行文案：成功/失败文案 + 可选伤害后缀。
+---@param value table
+---@return string
+local function result_text(value)
+  local text
+  if value.ok then
+    text = "服务端确认：" .. tostring(value.action or "操作") .. " 成功"
+  else
+    text = "操作失败：" .. tostring(value.reason or "请求未通过")
+  end
+  if value.damage then text = text .. "，伤害=" .. tostring(value.damage) end
+  return text
+end
+
+--- 状态快照回填输入框：金币、强化等级与存档槽。
+---@param self GMPanelHandle
+---@param value table
+local function apply_snapshot(self, value)
+  local snapshot = value.snapshot
+  if type(snapshot) ~= "table" then return end
+  if snapshot.coin ~= nil then self.inputs.coin.Text = tostring(snapshot.coin) end
+  if snapshot.upgrade_level ~= nil then self.inputs.upgrade_level.Text = tostring(snapshot.upgrade_level) end
+  local status = value.status
+  if status and status.slot ~= nil then self.inputs.slot.Text = tostring(status.slot) end
+end
+
 --- GM 回包投影：结果行文案与状态快照回填输入框。
 ---@param self GMPanelHandle
 ---@param es table EffectScope
 function GMBehavior.on_result_projection(self, es)
   local value = es:d(self.ctx.store.gm_result)
   if type(value) ~= "table" then return end
-  local result = self.result
-  if value.ok then
-    result.Text = "服务端确认：" .. tostring(value.action or "操作") .. " 成功"
-  else
-    result.Text = "操作失败：" .. tostring(value.reason or "请求未通过")
-  end
-  if value.damage then result.Text = result.Text .. "，伤害=" .. tostring(value.damage) end
-  local snapshot = value.snapshot
-  if type(snapshot) == "table" then
-    if snapshot.coin ~= nil then self.inputs.coin.Text = tostring(snapshot.coin) end
-    if snapshot.upgrade_level ~= nil then self.inputs.upgrade_level.Text = tostring(snapshot.upgrade_level) end
-    if value.status and value.status.slot ~= nil then self.inputs.slot.Text = tostring(value.status.slot) end
-  end
+  self.result.Text = result_text(value)
+  apply_snapshot(self, value)
 end
 
 local function mount(scope, ctx)

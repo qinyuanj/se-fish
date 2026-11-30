@@ -83,7 +83,7 @@ function SlotBehavior.resolve_own_slot(self, pos)
   return ViewUtil.slot_hit(pos, self.slot_rects, GameCfg.Items.ContainerId.ItemBar)
 end
 
---- 落点归属：先认本视图格位，再交给外部跨容器解析（与背包共用 ViewUtil.slot_at_position）。
+--- 落点归属：先认本视图格位，再交给外部跨容器解析。
 SlotBehavior.slot_at_position = ViewUtil.slot_at_position
 
 --- 默认 ItemBarAction 上行。
@@ -97,10 +97,10 @@ local function emit_action(ctx, action, value)
   end
 end
 
---- 把落点解析器交给外部（跨容器拖拽）；卸载时以 nil 收回（实现见 ViewUtil.register_drop_resolver）。
+--- 把落点解析器交给外部（跨容器拖拽）；卸载时以 nil 收回。
 SlotBehavior.register_drop_resolver = ViewUtil.register_drop_resolver
 
---- 建单个格位节点：底板按钮 + 图标 + 文案 + 数量，层级统一走 Tokens.Z。
+--- 建单个格位节点：底板、图标、文案、数量，层级统一走 Tokens.Z。
 ---@param self MainHudItemBarHandle
 ---@param cs table
 ---@param init_cell table
@@ -194,29 +194,31 @@ function SlotBehavior.on_slot_touch_moved(self, touch, slot_index)
   self:handle_press_move(slot_index, moved)
 end
 
+--- 落点格是否与源格不同。
+local function is_other_slot(target, source)
+  if target == nil then return false end
+  return target.container ~= source.container or target.index ~= source.index
+end
+
 --- 拖拽换格判定（支持道具栏内换格及跨容器拖入背包）。
 ---@param self MainHudItemBarHandle
 ---@param source table|nil
 ---@param slot_index number
 ---@param ended any
 function SlotBehavior.apply_drag_drop(self, source, slot_index, ended)
-  if source == nil or source.container ~= GameCfg.Items.ContainerId.ItemBar
-    or source.index ~= slot_index or ended == nil or source.began == nil then
+  if ended == nil or source == nil or source.began == nil
+    or source.container ~= GameCfg.Items.ContainerId.ItemBar or source.index ~= slot_index then
     return
   end
-  if math.abs(ended.x - source.began.x) < DRAG_THRESHOLD_PX
-    and math.abs(ended.y - source.began.y) < DRAG_THRESHOLD_PX then
+  if math.abs(ended.x - source.began.x) < DRAG_THRESHOLD_PX and math.abs(ended.y - source.began.y) < DRAG_THRESHOLD_PX then
     return
   end
   local target = self:slot_at_position(ended)
-  if target ~= nil and (target.container ~= source.container or target.index ~= source.index) then
-    self.send_action("MoveSlot", {
-      from = source.container,
-      index = source.index,
-      target = target.container,
-      slot = target.index,
-    })
-  end
+  if not is_other_slot(target, source) then return end
+  self.send_action("MoveSlot", {
+    from = source.container, index = source.index,
+    target = target.container, slot = target.index,
+  })
 end
 
 --- 抬起：先判拖拽换格，再判点按 / 长按投掷。
@@ -255,7 +257,36 @@ function SlotBehavior.on_slot_clicked(self, slot_index)
   self.send_action("SelectSlot", slot_index)
 end
 
---- 格位渲染：占位、图标与颜色、文案、数量、选中高亮与背包展开期层级提升。
+-- 选中态底色：选中高亮，其余（含 nil）用常规色。
+local function slot_background_color(selected)
+  return make_color(selected and COLORS.SELECTED or COLORS.NORMAL)
+end
+
+-- 层级：背包展开期抬到内容层，其余留 HUD 层。
+local function slot_z_orders(elevated)
+  if elevated then
+    return Tokens.Z.BACKPACK_CONTENT, Tokens.Z.BACKPACK_CONTENT + 2, Tokens.Z.BACKPACK_LABEL
+  end
+  return Tokens.Z.HUD_CONTENT, Tokens.Z.HUD_ACCENT, Tokens.Z.HUD_ACCENT + 2
+end
+
+-- 图标：仅在可见且有物品时画，字段缺沿用上一帧。
+local function apply_icon(icon, data)
+  icon.Visible = data.visible == true and data.has_item == true
+  if not icon.Visible then return end
+  if data.icon ~= nil then icon.Image = data.icon end
+  if type(data.icon_color) == "table" then icon.Color = make_color(data.icon_color) end
+end
+
+-- 文案与数量：没有物品时一并隐藏（写空串而不是 nil，避免沿用上一帧）。
+local function apply_text(nodes, data, show_item)
+  nodes.label.Text = data.label or ""
+  nodes.label.Visible = show_item
+  nodes.count.Text = data.count_text or ""
+  nodes.count.Visible = show_item
+end
+
+--- 格位渲染：图标与颜色、文案、数量、选中高亮与层级提升。
 ---@param nodes table
 ---@param rs table
 ---@param item_state table
@@ -266,10 +297,7 @@ local function render_slot(nodes, rs, item_state)
   end
   local show = data.visible == true
   local show_item = show and data.has_item == true
-  local elevated = data.backpack_open == true
-  local bg_z = elevated and Tokens.Z.BACKPACK_CONTENT or Tokens.Z.HUD_CONTENT
-  local icon_z = elevated and (Tokens.Z.BACKPACK_CONTENT + 2) or Tokens.Z.HUD_ACCENT
-  local text_z = elevated and Tokens.Z.BACKPACK_LABEL or (Tokens.Z.HUD_ACCENT + 2)
+  local bg_z, icon_z, text_z = slot_z_orders(data.backpack_open == true)
   nodes.background.LocalZOrder = bg_z
   nodes.icon.LocalZOrder = icon_z
   nodes.label.LocalZOrder = text_z
@@ -277,22 +305,9 @@ local function render_slot(nodes, rs, item_state)
 
   nodes.background.Visible = show
   nodes.background.TouchEnabled = show
-  nodes.background.ButtonNormalColor = make_color(
-    data.selected and COLORS.SELECTED or COLORS.NORMAL
-  )
-  nodes.icon.Visible = show_item
-  if show_item then
-    if data.icon ~= nil then
-      nodes.icon.Image = data.icon
-    end
-    if type(data.icon_color) == "table" then
-      nodes.icon.Color = make_color(data.icon_color)
-    end
-  end
-  nodes.label.Text = data.label or ""
-  nodes.label.Visible = show_item
-  nodes.count.Text = data.count_text or ""
-  nodes.count.Visible = show_item
+  nodes.background.ButtonNormalColor = slot_background_color(data.selected)
+  apply_icon(nodes.icon, data)
+  apply_text(nodes, data, show_item)
 end
 
 --- 挂单个格位：建节点、三条交互连接与渲染 Effect。
@@ -331,7 +346,10 @@ function SlotBehavior.mount_slot_node(self, cs, dock_key, slot_index, item_state
   end)
 end
 
---- 同步单个格位：记录命中矩形，已有则原地刷新，否则建 State 与 dock Effect。
+--- 定义字段，缺省为 nil。
+local function def_field(def, key) return def ~= nil and def[key] or nil end
+
+--- 同步单个格位：已有则原地刷新，否则建 State 与 dock Effect。
 ---@param self MainHudItemBarHandle
 ---@param slot_index number
 ---@param layout table
@@ -350,17 +368,11 @@ function SlotBehavior.sync_slot(self, slot_index, layout, slots, hud_visible, bp
   end
 
   local entry = slots[slot_index]
-  ---@type any
   local def = entry ~= nil and GameCfg.Items.Definitions[entry.itemId] or nil
   local slot_data = {
-    index = slot_index,
-    cell = cell,
-    visible = hud_visible,
-    backpack_open = bp_open,
-    selected = selected_slot == slot_index,
-    has_item = def ~= nil,
-    icon = def ~= nil and def.Icon or nil,
-    icon_color = def ~= nil and def.IconColor or nil,
+    index = slot_index, cell = cell, visible = hud_visible, backpack_open = bp_open,
+    selected = selected_slot == slot_index, has_item = def ~= nil,
+    icon = def_field(def, "Icon"), icon_color = def_field(def, "IconColor"),
     label = item_display_name(entry, def),
     count_text = def ~= nil and tostring(entry.count) or "",
   }
@@ -368,16 +380,16 @@ function SlotBehavior.sync_slot(self, slot_index, layout, slots, hud_visible, bp
   local existing = self.slot_entries[dock_key]
   if existing ~= nil then
     existing.state:set(slot_data)
-  else
-    local item_state = State.new("ItemBarSlotState:" .. dock_key, slot_data)
-    self.slot_entries[dock_key] = { state = item_state, index = slot_index }
-    self.slot_dock:call(dock_key, Effect.new("ItemBarSlotNode:" .. dock_key, function(cs)
-      self:mount_slot_node(cs, dock_key, slot_index, item_state)
-    end))
+    return
   end
+  local item_state = State.new("ItemBarSlotState:" .. dock_key, slot_data)
+  self.slot_entries[dock_key] = { state = item_state, index = slot_index }
+  self.slot_dock:call(dock_key, Effect.new("ItemBarSlotNode:" .. dock_key, function(cs)
+    self:mount_slot_node(cs, dock_key, slot_index, item_state)
+  end))
 end
 
---- 格位同步体：扩容增量挂载、缩容自动卸载、关屏隐藏；展开背包时保留可见并提至遮罩之上以支持双向拖拽。
+--- 格位同步体：扩容挂载、缩容卸载、关屏隐藏；展开背包时保留可见并提至遮罩之上。
 ---@param self MainHudItemBarHandle
 ---@param es table
 function SlotBehavior.sync_slots(self, es)

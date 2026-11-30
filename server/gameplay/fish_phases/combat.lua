@@ -10,18 +10,28 @@ local CombatBehavior = {}
 
 local move_warning_payload = MoveWarning.payload
 
-function CombatBehavior.is_target_valid(self, player, pos, params)
-    local env = self.combat_env
-    local readPosition = env.readPosition
-    if not player or not self.Vitals or not self.Vitals:can_take_damage(player) then return false end
+--- 玩家当前可命中的身体位置：无角色、无控制器、已死亡或引擎读不到坐标时返回 nil。
+local function living_position(readPosition, player)
     local character = player.Character
     local controller = character and character.Controller
-    local cp = controller and controller.Health and controller.Health > 0 and readPosition(character)
+    if not controller then return nil end
+    if not (controller.Health and controller.Health > 0) then return nil end
+    return readPosition(character)
+end
+
+--- 平距是否仍在仇恨范围内；未配范围（或没给参照点）视为不限。
+local function within_aggro(cp, pos, params)
+    if not params or type(params.AggroRange) ~= 'number' or not pos then return true end
+    local dx, dz = cp.x - pos.x, cp.z - pos.z
+    return dx * dx + dz * dz <= params.AggroRange * params.AggroRange
+end
+
+function CombatBehavior.is_target_valid(self, player, pos, params)
+    local readPosition = self.combat_env.readPosition
+    if not player or not self.Vitals or not self.Vitals:can_take_damage(player) then return false end
+    local cp = living_position(readPosition, player)
     if not cp then return false end
-    if params and type(params.AggroRange) == 'number' and pos then
-        local dx, dz = cp.x - pos.x, cp.z - pos.z
-        if dx * dx + dz * dz > params.AggroRange * params.AggroRange then return false end
-    end
+    if not within_aggro(cp, pos, params) then return false end
     return true, cp
 end
 
@@ -39,9 +49,32 @@ function CombatBehavior.set_target_override(self, fish, player)
     return true
 end
 
+--- 收集本轮可命中目标与在场玩家集；候选带威胁值与平距，供 AiTarget 排序。
+local function collect_candidates(self, fish, pos, params)
+    local distanceSq = self.combat_env.distanceSq
+    local candidates, present = {}, {}
+    for _, player in ipairs(self:players()) do
+        present[player] = true
+        local valid, cp = self:is_target_valid(player, pos, params)
+        if valid then
+            candidates[#candidates + 1] = { player = player, pos = cp,
+                damage = fish.threat and fish.threat[player] or 0, distance = distanceSq(pos, cp) }
+        end
+    end
+    return candidates, present
+end
+
+--- 清掉已离场或已不可命中的仇恨记录，避免威胁值表随战斗无限增长。
+local function prune_threats(self, fish, pos, params, present)
+    if not fish.threat then return end
+    for player in pairs(fish.threat) do
+        if not present[player] or not self:is_target_valid(player, pos, params) then
+            fish.threat[player] = nil
+        end
+    end
+end
+
 function CombatBehavior.choose_target(self, fish, pos, params)
-    local env = self.combat_env
-    local distanceSq = env.distanceSq
     local adapter = self.AiTarget
     local override = fish.target_override
     if override then
@@ -52,22 +85,8 @@ function CombatBehavior.choose_target(self, fish, pos, params)
         end
         fish.target_override = nil
     end
-    local candidates, present = {}, {}
-    for _, player in ipairs(self:players()) do
-        present[player] = true
-        local valid, cp = self:is_target_valid(player, pos, params)
-        if valid then
-            candidates[#candidates + 1] = { player = player, pos = cp,
-                damage = fish.threat and fish.threat[player] or 0, distance = distanceSq(pos, cp) }
-        end
-    end
-    if fish.threat then
-        for player in pairs(fish.threat) do
-            if not present[player] or not self:is_target_valid(player, pos, params) then
-                fish.threat[player] = nil
-            end
-        end
-    end
+    local candidates, present = collect_candidates(self, fish, pos, params)
+    prune_threats(self, fish, pos, params, present)
     local ranked = adapter:select(fish, candidates)
     local top = ranked[1]
     return top and top.player or nil, top and top.pos or nil
@@ -188,9 +207,56 @@ function CombatBehavior.advance_jump(self, fish, now, _pos, params)
     end
 end
 
+--- 腾空（跳跃/俯冲）中逃脱时先把身体压回移动中心的地面高度，再按落地后的坐标继续。
+local function ground_escape_body(fish, body, pos, readPosition)
+    local moveName = fish.Move and fish.Move.Name
+    if moveName ~= 'dive' and moveName ~= 'jump' then return pos end
+    local ground = fish.Move.Center.y
+    local ok, err = pcall(function() body.Position = Vector3.New(pos.x, ground, pos.z) end)
+    if not ok then print('[FishTree] 腾空逃脱落地失败', fish.Id, tostring(err)) end
+    return readPosition(body) or pos
+end
+
+--- 是否该转入逃脱：到点必逃；腾空中先落地；未入水不逃；已在水相不逃。
+local function escape_due(fish, pos, now, inWater)
+    if now >= fish.flee_at then return true end
+    local moveName = fish.Move and fish.Move.Name
+    local airborne = (moveName == 'dive' or moveName == 'jump') and pos.y > fish.Move.Center.y + 0.1
+    if airborne then return false end
+    if not inWater(pos) then return false end
+    return not (fish.Phase and fish.Phase.Phase == 'water')
+end
+
+--- 收尾逃脱：清招式/受击/携带者状态，切到 escaping 相并从朝水方向重新起跑。
+local function begin_escape(self, fish, body, pos, now, readPosition)
+    local env = self.combat_env
+    pos = ground_escape_body(fish, body, pos, readPosition)
+    if self.Ability then self.Ability:remove_fish(fish) end
+    self:end_bite(fish, 'gone')
+    self:end_move(fish, 'gone')
+    self:end_boss_attack(fish, 'timeout')
+    self:release_carried(fish, nil, 'timeout')
+    fish.Aquatic = nil
+    fish.wake_at, fish.MoveName = nil, nil
+    self:set_state(fish, self.State.escaping)
+    fish.straight_escape = true
+    if fish.combat_rotation then body.Rotation = fish.combat_rotation end
+    self:set_heading(fish, env.towardWater(pos))
+    print('[FishTree] 精英开始逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
+    self:publish_combat(fish)
+    self:update_escaping(fish, now)
+end
+
+--- Modifier 控制（冰冻/定身）判定；没有 Modifier 依赖时恒为 false。
+local function controlled_now(self, fish)
+    if not (self.Modifier and self.Modifier.is_controlled) then return false end
+    local ok, controlled = pcall(self.Modifier.is_controlled, self.Modifier, fish)
+    return ok and controlled
+end
+
 function CombatBehavior.update_combat(self, fish, now)
     local env = self.combat_env
-    local readPosition, inWater, towardWater = env.readPosition, env.inWater, env.towardWater
+    local readPosition, inWater = env.readPosition, env.inWater
     local body = fish.carrier.body
     local pos = readPosition(body)
     if not pos then
@@ -198,40 +264,14 @@ function CombatBehavior.update_combat(self, fish, now)
         self:remove(fish)
         return
     end
-    local moveName = fish.Move and fish.Move.Name
-    local diving = moveName == 'dive'
-    local jumping = moveName == 'jump'
-    local airborne = (diving or jumping) and pos.y > fish.Move.Center.y + 0.1
-    if now >= fish.flee_at or (not airborne and inWater(pos) and not (fish.Phase and fish.Phase.Phase == 'water')) then
-        if diving or jumping then
-            local ground = fish.Move.Center.y
-            local ok, err = pcall(function() body.Position = Vector3.New(pos.x, ground, pos.z) end)
-            if not ok then print('[FishTree] 腾空逃脱落地失败', fish.Id, tostring(err)) end
-            pos = readPosition(body) or pos
-        end
-        if self.Ability then self.Ability:remove_fish(fish) end
-        self:end_bite(fish, 'gone')
-        self:end_move(fish, 'gone')
-        self:end_boss_attack(fish, 'timeout')
-        self:release_carried(fish, nil, 'timeout')
-        fish.Aquatic = nil
-        fish.wake_at, fish.MoveName = nil, nil
-        self:set_state(fish, self.State.escaping)
-        fish.straight_escape = true
-        if fish.combat_rotation then body.Rotation = fish.combat_rotation end
-        self:set_heading(fish, towardWater(pos))
-        print('[FishTree] 精英开始逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
-        self:publish_combat(fish)
-        self:update_escaping(fish, now)
+    if escape_due(fish, pos, now, inWater) then
+        begin_escape(self, fish, body, pos, now, readPosition)
         return
     end
     self:refresh_moving_combat(fish, now)
-    if self.Modifier and self.Modifier.is_controlled then
-        local ok, paralyzed = pcall(self.Modifier.is_controlled, self.Modifier, fish)
-        if ok and paralyzed then
-            pcall(function() body.LinearVelocity = Vector3.New(0, 0, 0) end)
-            return
-        end
+    if controlled_now(self, fish) then
+        pcall(function() body.LinearVelocity = Vector3.New(0, 0, 0) end)
+        return
     end
     local combat = GameCfg.Fish[fish.fish_id].Combat
     if self:boss_phase_enabled(fish.fish_id) then
@@ -268,15 +308,19 @@ function CombatBehavior.refresh_moving_combat(self, fish, now)
     self:publish_combat(fish)
 end
 
+--- 找战斗状态广播通道：优先注入的 combat_publisher，其次 RemoteEvent；都没有时返回 nil。
+local function combat_publisher_of(self)
+    if self.combat_publisher then return self.combat_publisher end
+    if not self.combat_re then return nil end
+    return function(payload) self.combat_re:FireAllClients(payload) end
+end
+
 function CombatBehavior.publish_combat(self, fish, gone)
     local species = GameCfg.Fish[fish.fish_id]
     if not (species and species.Combat) then return end
     if gone and not fish.combat_published then return end
     fish.combat_published = not gone and fish.State ~= self.State.escaping
-    local publish = self.combat_publisher
-    if not publish and self.combat_re then
-        publish = function(payload) self.combat_re:FireAllClients(payload) end
-    end
+    local publish = combat_publisher_of(self)
     if not publish then return end
     local ok, err = pcall(publish, self:combat_payload(fish, gone))
     if not ok then print('[FishTree] 战斗状态广播失败', 'fish=' .. tostring(fish.Id), tostring(err)) end
@@ -308,6 +352,12 @@ CombatPhase.install = FishBehaviorKit.install_behavior(CombatBehavior,
     { 'distanceSq', 'readPosition', 'flatDirection', 'towardWater', 'inWater', 'publishBite' },
     'combat_env', 'CombatPhase.install')
 
+-- 离场原因：鱼还在表里算相位切换，已消失则用调用方给的词（gone/died）收尾。
+local function cleanup_exit_reason(gone, dead)
+    if gone then return dead end
+    return 'phase'
+end
+
 function CombatPhase.mount(host, fish, ps)
     ps:subscribe(host:frame_clock().on_frame, function(frame)
         local now = host:begin_phase_frame(fish, frame and frame.now)
@@ -320,12 +370,12 @@ function CombatPhase.mount(host, fish, ps)
     end)
     ps:on_cleanup(function()
         local gone = host.Fish[fish.Id] ~= fish
-        local reason = gone and 'gone' or 'phase'
+        local reason = cleanup_exit_reason(gone, 'gone')
         host:end_boss_attack(fish, reason)
         host:end_air_attacks(fish, reason)
         host:end_bite(fish, reason)
         host:end_move(fish, reason)
-        if fish.Carry then host:release_carried(fish, nil, gone and 'died' or 'phase') end
+        if fish.Carry then host:release_carried(fish, nil, cleanup_exit_reason(gone, 'died')) end
     end)
 end
 

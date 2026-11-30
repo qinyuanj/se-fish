@@ -10,6 +10,37 @@ local ViewUtil = require("client.views.view_util")
 
 local MessageView = {}
 
+-- 消息快照 → 文本：只有 { text = "..." } 形态的消息算有效输入。
+local function message_text(message)
+  if type(message) ~= "table" then return nil end
+  return message.text
+end
+
+-- 文本 → 可显示文本：非字符串与空串都不上屏。
+local function visible_text(text)
+  if type(text) ~= "string" then return nil end
+  if text == "" then return nil end
+  return text
+end
+
+-- 下一条已显示文本：隐藏时清空，换了文本时记新值，其余保持上一次。
+local function next_shown_text(text, last_text)
+  if text == nil then return nil end
+  if text ~= last_text then return text end
+  return last_text
+end
+
+-- 一次投影的完整裁决（纯值，不发副作用）：文案、显隐、是否要淡入淡出、下一条基准。
+local function project_message(message, last_text)
+  local text = visible_text(message_text(message))
+  return {
+    text = text or "",
+    visible = text ~= nil,
+    fade_in = text ~= nil and text ~= last_text,
+    next_text = next_shown_text(text, last_text),
+  }
+end
+
 function MessageView.mount(scope, ctx, options)
   options = options or {}
   local resolution = ViewUtil.get_resolution(ctx, options)
@@ -54,17 +85,13 @@ function MessageView.mount(scope, ctx, options)
 
   local last_shown_text = nil
   scope:effect("MessageProjection", function(es)
-    local message = es:d(ctx.store.message)
-    local text = type(message) == "table" and message.text or nil
-    local visible = type(text) == "string" and text ~= ""
-    label.Text = visible and text or ""
-    toast.Visible = visible
-    label.Visible = visible
-    if visible and text ~= last_shown_text then
-      last_shown_text = text
+    local projection = project_message(es:d(ctx.store.message), last_shown_text)
+    last_shown_text = projection.next_text
+    label.Text = projection.text
+    toast.Visible = projection.visible
+    label.Visible = projection.visible
+    if projection.fade_in then
       Primitives.tween_fade_in(toast, 0.92, Tokens.ANIM.FAST)
-    elseif not visible then
-      last_shown_text = nil
     end
   end)
 end

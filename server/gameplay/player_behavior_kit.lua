@@ -27,6 +27,92 @@ function PlayerBehaviorKit.sorted_keys(map)
   return keys
 end
 
+-- 取玩家树上的环境字段（行为表方法的 self 实参是玩家树，环境挂在自己的字段名上）。
+---@param self table 玩家树
+---@param spec { env_field: string, bag_key: string }
+---@return table env
+local function env_of(self, spec) return self[spec.env_field] end
+
+-- 意图表里是否有未结清的意图：等待交付或已付款待投。
+---@param intents table
+---@return boolean
+local function has_pending_intent(intents)
+  for _, intent in pairs(intents) do
+    if intent.state == "awaiting" or intent.state == "paid" then return true end
+  end
+  return false
+end
+
+-- 帧相位活跃值：有待交付或未结清的 intent 即为活跃。
+---@param value table 意图袋
+---@return boolean
+local function frame_active_value(value)
+  if next(value.deliveries) ~= nil then return true end
+  return has_pending_intent(value.intents)
+end
+
+-- 帧相位活跃判定：已销毁不再订阅。
+---@param self table 玩家树
+---@param spec table
+local function sync_frame_active_of(self, spec)
+  local env = env_of(self, spec)
+  if env.lifecycle.disposed then return end
+  env.frame_active:set(frame_active_value(PlayerBehaviorKit.bag(env.data, spec.bag_key)))
+end
+
+-- 存档草稿落账后同步回树；已销毁不再同步。
+---@param self table 玩家树
+---@param spec table
+local function sync_tree_of(self, spec)
+  local env = env_of(self, spec)
+  if not env.lifecycle.disposed then env.tree:sync_from_data(env.data) end
+end
+
+-- 本回合的平台会话令牌；没有会话时返回 nil。
+---@param self table 玩家树
+---@param spec table
+---@return string|nil
+local function current_token_of(self, spec)
+  local env = env_of(self, spec)
+  local session = env.save and env.save.sessions[env.player.UserId]
+  return session and session.token or nil
+end
+
+-- 写档完成回调：释放 working 锁 → 成功时同步树 → 重算帧活跃 → 回 done。
+---@param methods table
+---@param self table 玩家树
+---@param env table
+---@param done fun(ok: boolean|nil, result: any, operation: table)
+local function after_write(methods, self, env, done, ok, result, operation)
+  env.working = nil
+  if ok then methods.sync_tree(self) end
+  methods.sync_frame_active(self)
+  done(ok, result, operation)
+end
+
+-- 单次写档：占用 working 锁 → execute → 成功时同步树并重算帧活跃 → 回 done；
+-- 未被接受时释放锁并回一条失败包（各模块的 reply 契约）。
+---@param behavior table 行为表（reply 只能从行为表取）
+---@param methods table
+---@param self table 玩家树
+---@param spec table
+---@return boolean accepted
+---@return string|nil failure
+local function write_of(behavior, methods, self, spec, kind, transform, done)
+  local env = env_of(self, spec)
+  if env.lifecycle.disposed or env.working then return false, "pending" end
+  local operation, reason = env.save:next_operation(env.player, kind)
+  if not operation then return false, reason or "pending" end
+  env.working = true
+  local accepted, failure = env.save:execute(env.player, env.data, operation, transform,
+    function(ok, result) after_write(methods, self, env, done, ok, result, operation) end)
+  if not accepted then
+    env.working = nil
+    behavior.reply(self, { ok = false, reason = failure, deliveryPending = true })
+  end
+  return accepted, failure
+end
+
 --- 造一套意图推进方法，并交回对应的取袋函数。
 --- 生成的 write 走 behavior.reply 回失败包（各模块自己的频道），故不在这里固定频道。
 ---@param behavior table 行为表（self 的实参形态是玩家树，reply 只能从行为表取）
@@ -36,58 +122,12 @@ end
 function PlayerBehaviorKit.methods(behavior, spec)
   local methods = {}
   local function bag(data) return PlayerBehaviorKit.bag(data, spec.bag_key) end
-  local function env_of(self) return self[spec.env_field] end
 
-  -- 帧相位活跃判定：有待交付或未结清的 intent 才订阅 on_frame 推进。
-  function methods.sync_frame_active(self)
-    local env = env_of(self)
-    if env.lifecycle.disposed then return end
-    local value = bag(env.data)
-    local active = next(value.deliveries) ~= nil
-    if not active then
-      for _, intent in pairs(value.intents) do
-        if intent.state == "awaiting" or intent.state == "paid" then
-          active = true
-          break
-        end
-      end
-    end
-    env.frame_active:set(active)
-  end
-
-  -- 存档草稿落账后同步回树；已销毁不再同步。
-  function methods.sync_tree(self)
-    local env = env_of(self)
-    if not env.lifecycle.disposed then env.tree:sync_from_data(env.data) end
-  end
-
-  -- 本回合的平台会话令牌；没有会话时返回 nil。
-  function methods.current_token(self)
-    local env = env_of(self)
-    local session = env.save and env.save.sessions[env.player.UserId]
-    return session and session.token or nil
-  end
-
-  -- 单次写档：占用 working 锁 → execute → 成功时同步树并重算帧活跃 → 回 done；
-  -- 未被接受时释放锁并回一条失败包（各模块的 reply 契约）。
+  function methods.sync_frame_active(self) return sync_frame_active_of(self, spec) end
+  function methods.sync_tree(self) return sync_tree_of(self, spec) end
+  function methods.current_token(self) return current_token_of(self, spec) end
   function methods.write(self, kind, transform, done)
-    local env = env_of(self)
-    if env.lifecycle.disposed or env.working then return false, "pending" end
-    local operation, reason = env.save:next_operation(env.player, kind)
-    if not operation then return false, reason or "pending" end
-    env.working = true
-    local accepted, failure = env.save:execute(env.player, env.data, operation, transform,
-      function(ok, result)
-        env.working = nil
-        if ok then methods.sync_tree(self) end
-        methods.sync_frame_active(self)
-        done(ok, result, operation)
-      end)
-    if not accepted then
-      env.working = nil
-      behavior.reply(self, { ok = false, reason = failure, deliveryPending = true })
-    end
-    return accepted, failure
+    return write_of(behavior, methods, self, spec, kind, transform, done)
   end
 
   return methods, bag

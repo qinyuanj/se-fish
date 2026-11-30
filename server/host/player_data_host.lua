@@ -60,12 +60,17 @@ local function isPositiveInt(value)
     return Number.is_finite_number(value) and value == math.floor(value) and value >= 1
 end
 
+-- 槽位类动作的取值校验：正整数且不超过目标容器容量。
+local function within_capacity(value, capacity)
+    return isPositiveInt(value) and value <= capacity
+end
+
 local function validActionValue(action, value, data)
     if action == 'SelectSlot' or action == 'DiscardSlot' or action == 'EatSlot' then
-        return isPositiveInt(value) and value <= data:ItemBarCapacity()
+        return within_capacity(value, data:ItemBarCapacity())
     end
     if action == 'MoveToItemBar' then
-        return isPositiveInt(value) and value <= data:BackpackCapacity()
+        return within_capacity(value, data:BackpackCapacity())
     end
     if action == 'SelectBait' and value == nil then return true end
     return type(value) == 'string' and data:HasBait(value)
@@ -121,24 +126,32 @@ local function discard_context(ctx, entry)
     ctx.will_drop = held.kind == 'slot' and held.slot == ctx.slot
 end
 
+local OPERATION_KINDS = { eat = true, discard = true, attack = true }
+
+-- 攻击只要求武器在手；其它操作要求格位有货。
+local function bad_weapon(ctx)
+    if type(ctx.weapon) ~= 'string' or ctx.data:WeaponCount(ctx.weapon) < 1 then return 'bad-weapon' end
+    return nil
+end
+
+local function prepare_attack(ctx)
+    local reason = bad_weapon(ctx)
+    if not reason then return true end
+    deny(ctx, reason)
+    return false
+end
+
 local function prepare_operation(ctx)
-    local data = ctx.data
-    if ctx.op ~= 'eat' and ctx.op ~= 'discard' and ctx.op ~= 'attack' then
+    if not OPERATION_KINDS[ctx.op] then
         deny(ctx, 'unknown-op')
         return false
     end
-    if ctx.op == 'attack' then
-        if type(ctx.weapon) ~= 'string' or data:WeaponCount(ctx.weapon) < 1 then
-            deny(ctx, 'bad-weapon')
-            return false
-        end
-        return true
-    end
-    if not isPositiveInt(ctx.slot) or ctx.slot > data:ItemBarCapacity() then
+    if ctx.op == 'attack' then return prepare_attack(ctx) end
+    if not isPositiveInt(ctx.slot) or ctx.slot > ctx.data:ItemBarCapacity() then
         deny(ctx, 'bad-slot')
         return false
     end
-    ctx.entry = data.data.containers[GameCfg.Items.ContainerId.ItemBar][ctx.slot]
+    ctx.entry = ctx.data.data.containers[GameCfg.Items.ContainerId.ItemBar][ctx.slot]
     discard_context(ctx, ctx.entry)
     return true
 end
@@ -178,22 +191,39 @@ local function commit_drop(ctx)
     return ok
 end
 
--- 副作用：吃东西结算饥饿/熟度，属性道具应用成长，并同步 PlayerTree 与存档镜像。
-local function settle_effects(ctx, result)
-    local host, player = ctx.host, ctx.player
-    if ctx.op == 'eat' and result.itemId and result.action ~= 'potion' and host.Vitals then
-        host.Vitals:eat(player, result.itemId, result.cooked)
+-- 吃：普通食物结算饥饿与熟度；属性道具交给成长，不在这里吃。
+local function settle_eat(ctx, result)
+    if ctx.op ~= 'eat' or not result.itemId or result.action == 'potion' or not ctx.host.Vitals then return end
+    ctx.host.Vitals:eat(ctx.player, result.itemId, result.cooked)
+end
+
+local function growth_failed(ok, applied)
+    return not ok or type(applied) ~= 'table' or not applied.Ok
+end
+
+-- 属性道具：应用成长，失败只记日志，不打断本帧其它同步。
+local function apply_growth(host, player)
+    local runtime = host.runtime
+    if not runtime or type(runtime.apply_player_growth) ~= 'function' then return end
+    local ok, applied = pcall(runtime.apply_player_growth, runtime, player)
+    if growth_failed(ok, applied) then
+        print('[PlayerDataHost] 成长应用失败', player.UserId, tostring(applied))
     end
-    host:sync_player_tree(player)
-    if result.action == 'potion' and host.runtime and type(host.runtime.apply_player_growth) == 'function' then
-        local ok, applied = pcall(host.runtime.apply_player_growth, host.runtime, player)
-        if not ok or not (type(applied) == 'table' and applied.Ok) then
-            print('[PlayerDataHost] 成长应用失败', player.UserId, tostring(applied))
-        end
-    end
-    if result.action == 'potion' and host.Vitals and type(host.Vitals.sync_growth) == 'function' then
+end
+
+local function settle_potion(host, player, result)
+    if result.action ~= 'potion' then return end
+    apply_growth(host, player)
+    if host.Vitals and type(host.Vitals.sync_growth) == 'function' then
         host.Vitals:sync_growth(player)
     end
+end
+
+-- 副作用：吃东西结算饥饿/熟度，属性道具应用成长，并同步 PlayerTree 与存档镜像。
+local function settle_effects(ctx, result)
+    settle_eat(ctx, result)
+    ctx.host:sync_player_tree(ctx.player)
+    settle_potion(ctx.host, ctx.player, result)
 end
 
 local function transform_attack(ctx, target, held)
@@ -364,12 +394,16 @@ local function bind_item_bar_request(host)
     end)
 end
 
+-- 只有道具栏与背包之间可以互移格位。
+local function is_item_bar_container(container)
+    local ids = GameCfg.Items.ContainerId
+    return container == ids.ItemBar or container == ids.Backpack
+end
+
 local function apply_item_bar_move_slot(host, player, data, payload)
     if save_paused(host, player) then return end
-    local ids = GameCfg.Items.ContainerId
     local from, index, target, slot = payload.from, payload.index, payload.target, payload.slot
-    local valid = (from == ids.ItemBar or from == ids.Backpack)
-        and (target == ids.ItemBar or target == ids.Backpack)
+    local valid = is_item_bar_container(from) and is_item_bar_container(target)
         and isPositiveInt(index)
         and isPositiveInt(slot)
     if not valid or not item_bar_recd_ok(player) then return end
@@ -380,55 +414,89 @@ local function apply_item_bar_move_slot(host, player, data, payload)
     end
 end
 
+local ITEM_BAR_SETTERS = { EatBait = eatBait, EatSlot = eatSlot }
+
+-- 吃诱饵、吃格位有专门结算；其余按方法名直调并广播。
+local function run_item_bar_method(host, player, data, method, value)
+    local setter = ITEM_BAR_SETTERS[method]
+    if setter then
+        setter(host, player, data, value)
+        return true
+    end
+    if not data[method](data, value) then return false end
+    host:send_item_bar(player)
+    notifyEquippedBait(host, player, method, value)
+    return true
+end
+
+local function persist_if_changed(host, player, data, revision_before, method)
+    if data.revision == revision_before then return end
+    persist_player_data(host, player, data, 'item_bar:' .. method)
+end
+
 local function apply_item_bar_action(host, player, data, action, payload)
-    local method = type(action) == 'string' and ITEM_BAR_ACTIONS[action]
+    local method = ITEM_BAR_ACTIONS[action]
     if not method or save_paused(host, player) then return end
     local value = payload.value
     if not validActionValue(action, value, data) or not item_bar_recd_ok(player) then return end
     local revision_before = data.revision
-    if method == 'EatBait' then
-        eatBait(host, player, data, value)
-    elseif method == 'EatSlot' then
-        eatSlot(host, player, data, value)
-    elseif data[method](data, value) then
-        host:send_item_bar(player)
-        notifyEquippedBait(host, player, method, value)
-    else
+    if not run_item_bar_method(host, player, data, method, value) then return end
+    host:sync_player_tree(player)
+    persist_if_changed(host, player, data, revision_before, method)
+end
+
+-- 拾取与丢弃由世界结算，其余动作只动道具栏。
+local WORLD_ITEM_ACTIONS = { Pickup = true, Drop = true }
+
+local function world_save_of(world)
+    local env = world.ground_loot_env
+    return env and env.opts and env.opts.save
+end
+
+-- 世界用了别的存档时，玩家数据没就绪或写档已暂停就不落地，免得快照互相覆盖。
+local function foreign_world_blocked(host, player, raw, world_save)
+    if world_save == host.Save then return false end
+    return not raw.inited or save_paused(host, player)
+end
+
+-- 世界动作前置：玩家数据就绪、限流通过、世界可用。
+local function world_action_context(host, player)
+    local raw = player and DataMap[player.UserId]
+    if not raw or raw.Player ~= player or raw.load_state ~= 'ready' then return nil end
+    if not item_bar_recd_ok(player) then return nil end
+    local world = world_of(host)
+    if not world then return nil end
+    return world, raw, world_save_of(world)
+end
+
+-- 先尽力交给世界结算，再用调用方存档落地。
+local function run_world_item_action(host, player, action, payload)
+    local world, raw, world_save = world_action_context(host, player)
+    if not world then return end
+    if foreign_world_blocked(host, player, raw, world_save) then return end
+    if not dispatch_world_item_action(world, action, player, payload) then return end
+    if world_save == host.Save then return end
+    persist_player_data(host, player, raw, 'item_bar:' .. action)
+end
+
+local function handle_item_bar_payload(host, player, payload)
+    if type(payload) ~= 'table' then return end
+    local action = payload.action
+    if WORLD_ITEM_ACTIONS[action] then return run_world_item_action(host, player, action, payload) end
+    local data = host:get_data_inst(player)
+    if not data then return end
+    if action == 'MoveSlot' then return apply_item_bar_move_slot(host, player, data, payload) end
+    if action == 'Operate' then
+        if item_bar_recd_ok(player) then host:operate(player, data, payload) end
         return
     end
-    host:sync_player_tree(player)
-    if data.revision ~= revision_before then
-        persist_player_data(host, player, data, 'item_bar:' .. method)
-    end
+    apply_item_bar_action(host, player, data, action, payload)
 end
 
 function PlayerDataHost:start()
     bind_item_bar_request(self)
     _G.REUtil:get_re('ItemBarAction').OnServerEvent:Connect(function(player, payload)
-        if type(payload) ~= 'table' then return end
-        local action = payload.action
-        if action == 'Pickup' or action == 'Drop' then
-            local raw = player and DataMap[player.UserId]
-            if not raw or raw.Player ~= player or raw.load_state ~= 'ready' then return end
-            local world = item_bar_recd_ok(player) and world_of(self)
-            if not world then return end
-            local world_save = world.ground_loot_env and world.ground_loot_env.opts and world.ground_loot_env.opts.save
-            if world_save ~= self.Save and (not raw.inited or save_paused(self, player)) then return end
-            if dispatch_world_item_action(world, action, player, payload) and world_save ~= self.Save then
-                persist_player_data(self, player, raw, 'item_bar:' .. action)
-            end
-            return
-        end
-        local data = self:get_data_inst(player)
-        if not data then return end
-        if action == 'MoveSlot' then
-            return apply_item_bar_move_slot(self, player, data, payload)
-        end
-        if action == 'Operate' then
-            if item_bar_recd_ok(player) then self:operate(player, data, payload) end
-            return
-        end
-        apply_item_bar_action(self, player, data, action, payload)
+        handle_item_bar_payload(self, player, payload)
     end)
 end
 

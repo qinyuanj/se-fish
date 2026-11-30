@@ -27,27 +27,27 @@ function LiftedBehavior.resolve_lifter(self, fish, liftunit)
     end
 end
 
-function LiftedBehavior.on_lifted(self, fish, liftunit)
-    local env = self.lifted_env
-    local cfg, createUnit = env.cfg, env.createUnit
-    if self.Fish[fish.Id] ~= fish or fish.State ~= self.State.await_lift then return end
-    local holder = self:resolve_lifter(fish, liftunit)
-    local character = holder and holder.Character
-    if not character or self.held[holder.UserId] then
-        print('[FishTree] 抓举回调找不到空手的抓举者', fish.Id)
-        return
-    end
+---回调是否仍属于这条鱼的等待抓举阶段
+local function lift_pending(self, fish)
+    return self.Fish[fish.Id] == fish and fish.State == self.State.await_lift
+end
+
+---在当前抓举者身上建顶鱼挂点；失败返回 nil 与错误（pcall 失败时是原始错误对象）
+local function create_mount(self, fish, character)
+    local cfg, create_unit = self.lifted_env.cfg, self.lifted_env.createUnit
     local offset = cfg().LiftSocketOffset
-    local ok, mount = pcall(createUnit, self, 'SkeletalSocketMount', {
+    local ok, mount = pcall(create_unit, self, 'SkeletalSocketMount', {
         Name = 'FishMount_' .. tostring(fish.Id),
         Parent = character,
         SocketName = cfg().LiftSocket,
         SocketOffset = Vector3.New(offset.x, offset.y, offset.z),
     })
-    if not ok or not mount then
-        print('[FishTree] 顶鱼挂点创建失败', fish.Id, tostring(mount))
-        return
-    end
+    if not ok or not mount then return nil, mount end
+    return mount
+end
+
+---挂点成功后落状态与持有关系，并通知客户端与 cast 状态机
+local function attach_lifted(self, fish, holder, mount)
     fish.mount = mount
     fish.holder = holder
     self:set_state(fish, self.State.held)
@@ -57,6 +57,22 @@ function LiftedBehavior.on_lifted(self, fish, liftunit)
     pcall(function() fish.carrier.body.Parent = mount end)
     print('[FishTree] 举起', holder.UserId, fish.fish_id, fish.mult, 'fish=' .. tostring(fish.Id))
     if self.cast then self.cast:PushState(holder) end
+end
+
+function LiftedBehavior.on_lifted(self, fish, liftunit)
+    if not lift_pending(self, fish) then return end
+    local holder = self:resolve_lifter(fish, liftunit)
+    local character = holder and holder.Character
+    if not character or self.held[holder.UserId] then
+        print('[FishTree] 抓举回调找不到空手的抓举者', fish.Id)
+        return
+    end
+    local mount, err = create_mount(self, fish, character)
+    if not mount then
+        print('[FishTree] 顶鱼挂点创建失败', fish.Id, tostring(err))
+        return
+    end
+    attach_lifted(self, fish, holder, mount)
 end
 
 function LiftedBehavior.get_held(self, player)
@@ -116,32 +132,54 @@ function LiftedPhase.update(host, fish, now)
     end
 end
 
+---抓举者丢失的原因：会话断开算离场，其余按失能
+local function abort_reason(session)
+    return session:now() == false and 'leave' or 'life'
+end
+
+---抓举者存活事实是否已丢失（角色存活或会话任一失效即丢失）
+local function lifter_lost(es, alive, session)
+    if not alive then return false end
+    if not session then return false end
+    return not (es:d(alive) and es:d(session))
+end
+
+---当前状态还接受抓举者存活通知
+local function accepts_holder_alive(host, fish)
+    return fish.State == host.State.held or fish.State == host.State.await_lift
+end
+
+---HolderAlive 效果体：抓举者丢失时按当前阶段释放
+local function on_holder_alive(es, host, fish)
+    local holder_tree = es:d(fish.holder_tree_state)
+    fish.holder_tree = holder_tree
+    if not holder_tree then return end
+    if not accepts_holder_alive(host, fish) then return end
+    local alive = holder_tree.memos and holder_tree.memos.is_alive
+    local session = holder_tree.session_alive
+    if not lifter_lost(es, alive, session) then return end
+    local reason = abort_reason(session)
+    if fish.State == host.State.held then
+        host:release(fish, reason)
+        return
+    end
+    host:release_await_lift(fish, reason)
+end
+
+---收尾：先销毁挂点再清字段（沿用拆分前的顺序）
+local function destroy_mount(fish)
+    local mount = fish.mount
+    if mount then pcall(function() mount:Destroy() end) end
+    fish.mount = nil
+end
+
 function LiftedPhase.mount(host, fish, ps)
-    ps:effect('HolderAlive', function(es)
-        local holder_tree = es:d(fish.holder_tree_state)
-        fish.holder_tree = holder_tree
-        if not holder_tree then return end
-        if fish.State ~= host.State.held and fish.State ~= host.State.await_lift then return end
-        local alive = holder_tree.memos and holder_tree.memos.is_alive
-        local session = holder_tree.session_alive
-        if not alive or not session then return end
-        if not es:d(alive) or not es:d(session) then
-            local reason = session:now() == false and 'leave' or 'life'
-            if fish.State == host.State.held then
-                host:release(fish, reason)
-            elseif fish.State == host.State.await_lift then
-                host:release_await_lift(fish, reason)
-            end
-        end
-    end)
+    ps:effect('HolderAlive', function(es) on_holder_alive(es, host, fish) end)
     ps:subscribe(host:frame_clock().on_frame, function(frame)
         local now = host:begin_phase_frame(fish, frame and frame.now)
         if now then LiftedPhase.update(host, fish, now) end
     end)
-    ps:on_cleanup(function()
-        if fish.mount then pcall(function() fish.mount:Destroy() end) end
-        fish.mount = nil
-    end)
+    ps:on_cleanup(function() destroy_mount(fish) end)
 end
 
 return LiftedPhase

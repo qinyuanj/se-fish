@@ -25,6 +25,31 @@ local function pass_through(unit)
     return okCollide and collide == false
 end
 
+--- 鱼是否仍归属本管理器且处于指定阶段。
+local function in_state(self, fish, state)
+    if self.Fish[fish.Id] ~= fish then return false end
+    return fish.State == state
+end
+
+--- 携带者刚体；未挂携带者时返回 nil。
+local function carrier_body(fish)
+    local carrier = fish.carrier
+    if not carrier then return nil end
+    return carrier.body
+end
+
+--- 放下点：有刚体就取刚体位置，读不到再回落到锚点。
+local function drop_position(env, body, anchor)
+    if not body then return anchor end
+    return env.readPosition(body) or anchor
+end
+
+--- 逃脱剩余时长：鱼种缺配时按 1 秒兜底。
+local function flee_deadline(species, now)
+    if not species then return now + 1 end
+    return now + (species.EscapeSec or 1)
+end
+
 function EscapingBehavior.speed(self, fish)
     local env = self.escaping_env
     local cfg = env.cfg
@@ -59,11 +84,11 @@ end
 
 function EscapingBehavior.release_await_lift(self, fish, reason)
     local env = self.escaping_env
-    local readPosition, cfg, towardWater = env.readPosition, env.cfg, env.towardWater
-    if self.Fish[fish.Id] ~= fish or fish.State ~= self.State.await_lift then return false end
+    local cfg, towardWater = env.cfg, env.towardWater
+    if not in_state(self, fish, self.State.await_lift) then return false end
     local owner = fish.Owner
-    local body = fish.carrier and fish.carrier.body
-    local pos = body and readPosition(body) or fish.Anchor
+    local body = carrier_body(fish)
+    local pos = drop_position(env, body, fish.Anchor)
     local now = self:now()
     local species = GameCfg.Fish[fish.fish_id]
     if body then
@@ -77,7 +102,7 @@ function EscapingBehavior.release_await_lift(self, fish, reason)
     fish.escape_by = owner
     fish.turn_at = now + cfg().TurnSec
     fish.ray_at = now
-    fish.flee_at = now + (species and species.EscapeSec or 1)
+    fish.flee_at = flee_deadline(species, now)
     if reason == 'leave' then
         fish.Owner = nil
         fish.holder = nil
@@ -123,58 +148,93 @@ local function release_detach_body(self, env, fish, holder)
     return body, origin
 end
 
+--- 是否走飞行档案分支：普通/稀有鱼种一律不走。
+local function wants_flight(self, species, fish_id)
+    if species.Grade == 'normal' or species.Grade == 'rare' then return false end
+    return self:flight_profile(fish_id) ~= nil
+end
+
+--- 飞行档案分支：起飞失败时回落到普通逃脱。
+local function release_flight(self, env, fish, species, pos, body, now)
+    fish.flee_at = now + (species.EscapeSec or 180)
+    body.LinearVelocity = Vector3.New(0, 0, 0)
+    if not self:start_flight(fish, now) then
+        print('[FishTree] 飞行档案或边界缺失，回落普通逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
+        self:set_heading(fish, env.towardWater(pos))
+    end
+end
+
+--- 首领阶段分支：进战斗态并开出首领相位。
+local function release_boss(self, fish, species, pos, body, now)
+    self:set_state(fish, self.State.Combat)
+    fish.flee_at = now + (species.EscapeSec or 300)
+    fish.combat_position = pos
+    fish.combat_rotation = body.Rotation
+    fish.Phase = BossPhase.new(GameCfg.Ability.BossPhase, now, pos)
+    fish.phase_at = now
+    fish.Yaw = 0
+    body.LinearVelocity = Vector3.New(0, 0, 0)
+end
+
+--- 战斗鱼种分支：进战斗态、初始化战斗参数并按需装备技能。
+local function release_combat(self, fish, species, pos, body, now)
+    self:set_state(fish, self.State.Combat)
+    fish.flee_at = now + species.EscapeSec
+    fish.combat_position = pos
+    fish.combat_rotation = body.Rotation
+    body.LinearVelocity = Vector3.New(0, 0, 0)
+    local combat_params = GameCfg.FishCombat[species.Combat]
+    ---@cast combat_params table?
+    if combat_params then
+        fish.bite_aim = nil
+        FishBehaviors.init(fish, now, combat_params, species)
+    end
+    if self.Ability and GameCfg.Ability.FishAbilities[species.Combat] then
+        self.Ability:equip_fish(fish)
+    end
+    self:publish_combat(fish)
+end
+
 --- 放下后的状态分流：飞行、首领阶段、战斗或普通逃脱。
----@param self table 逃脱阶段句柄
----@param env table 逃脱阶段的环境依赖
----@param fish table 目标鱼
----@param species table 鱼种配置
----@param pos table? 放下位置
----@param body table 刚体
----@param now number 当前时间
 local function release_species_phase(self, env, fish, species, pos, body, now)
-    if species.Grade ~= 'normal' and species.Grade ~= 'rare' and self:flight_profile(fish.fish_id) then
-        fish.flee_at = now + (species.EscapeSec or 180)
-        body.LinearVelocity = Vector3.New(0, 0, 0)
-        if not self:start_flight(fish, now) then
-            print('[FishTree] 飞行档案或边界缺失，回落普通逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
-            self:set_heading(fish, env.towardWater(pos))
-        end
+    if wants_flight(self, species, fish.fish_id) then
+        release_flight(self, env, fish, species, pos, body, now)
     elseif self:boss_phase_enabled(fish.fish_id) then
-        self:set_state(fish, self.State.Combat)
-        fish.flee_at = now + (species.EscapeSec or 300)
-        fish.combat_position = pos
-        fish.combat_rotation = body.Rotation
-        fish.Phase = BossPhase.new(GameCfg.Ability.BossPhase, now, pos)
-        fish.phase_at = now
-        fish.Yaw = 0
-        body.LinearVelocity = Vector3.New(0, 0, 0)
+        release_boss(self, fish, species, pos, body, now)
     elseif species.Combat then
-        self:set_state(fish, self.State.Combat)
-        fish.flee_at = now + species.EscapeSec
-        fish.combat_position = pos
-        fish.combat_rotation = body.Rotation
-        body.LinearVelocity = Vector3.New(0, 0, 0)
-        local combat_params = GameCfg.FishCombat[species.Combat]
-        ---@cast combat_params table?
-        if combat_params then
-            fish.bite_aim = nil
-            FishBehaviors.init(fish, now, combat_params, species)
-        end
-        if self.Ability and GameCfg.Ability.FishAbilities[species.Combat] then
-            self.Ability:equip_fish(fish)
-        end
-        self:publish_combat(fish)
+        release_combat(self, fish, species, pos, body, now)
     elseif pos then
         self:set_heading(fish, env.towardWater(pos))
     end
 end
 
+--- 放下时清掉持有登记。
+local function release_forget_holder(self, fish, holder)
+    if holder and self.held[holder.UserId] == fish then self.held[holder.UserId] = nil end
+end
+
+--- 离场：按鱼种逃生时长兜底，并解除归属。
+local function release_leave(fish, species, now)
+    fish.flee_at = now + (species.EscapeSec or 1)
+    fish.Owner = nil
+    fish.holder = nil
+end
+
+--- 'drop' 且不在水里时上报岸边掉落事实。
+local function notify_drop_shore(self, env, fish, holder, pos, reason)
+    if reason ~= 'drop' or not holder or not self.Quest then return end
+    if pos and env.inWater(pos) then return end
+    self.next_fact_id = (self.next_fact_id or 0) + 1
+    self.Quest:notify('DropShore', holder, { itemId = fish.fish_id,
+        eventId = 'drop:' .. tostring(fish.Id) .. ':' .. tostring(self.next_fact_id) })
+end
+
 function EscapingBehavior.release(self, fish, reason)
     local env = self.escaping_env
-    if self.Fish[fish.Id] ~= fish or fish.State ~= self.State.held then return false end
+    if not in_state(self, fish, self.State.held) then return false end
     if self.ai then self.ai:custom(fish) end
     local holder = fish.holder
-    if holder and self.held[holder.UserId] == fish then self.held[holder.UserId] = nil end
+    release_forget_holder(self, fish, holder)
     local body, origin = release_detach_body(self, env, fish, holder)
     local now = self:now()
     self:set_state(fish, self.State.escaping)
@@ -187,16 +247,10 @@ function EscapingBehavior.release(self, fish, reason)
     ---@cast species FishEscapingSpecies
     release_species_phase(self, env, fish, species, pos, body, now)
     if reason == 'leave' then
-        fish.flee_at = now + (species.EscapeSec or 1)
-        fish.Owner = nil
-        fish.holder = nil
+        release_leave(fish, species, now)
     end
     print('[FishTree] 放下', holder and holder.UserId, reason, fish.fish_id, 'fish=' .. tostring(fish.Id))
-    if reason == 'drop' and holder and self.Quest and not (pos and env.inWater(pos)) then
-        self.next_fact_id = (self.next_fact_id or 0) + 1
-        self.Quest:notify('DropShore', holder, { itemId = fish.fish_id,
-            eventId = 'drop:' .. tostring(fish.Id) .. ':' .. tostring(self.next_fact_id) })
-    end
+    notify_drop_shore(self, env, fish, holder, pos, reason)
     self:enforce_escape_cap(holder, fish)
     if self.cast and holder then self.cast:PushState(holder) end
     return true
@@ -251,29 +305,33 @@ function EscapingBehavior.wall_ahead(self, fish, pos)
     return false
 end
 
-function EscapingBehavior.update_escaping(self, fish, now)
-    local env = self.escaping_env
-    local readPosition, inWater, cfg, towardWater = env.readPosition, env.inWater, env.cfg, env.towardWater
+--- 到期且不直线逃离的在逃鱼移除。
+local function drop_if_expired(self, fish, now)
     if fish.flee_at and now >= fish.flee_at and not fish.straight_escape then
         self:remove(fish)
-        return
+        return true
     end
-    local pos = readPosition(fish.carrier.body)
-    if not pos then
-        print('[FishTree] 在逃的鱼坐标异常，移除', 'fish=' .. tostring(fish.Id))
-        self:remove(fish)
-        return
-    end
-    local zone = inWater(pos)
-    if zone then
-        print('[FishTree] 逃回水里', zone.Id, fish.fish_id, 'fish=' .. tostring(fish.Id))
-        self:remove(fish)
-        return
-    end
-    if fish.heading and fish.applied_speed ~= self:speed(fish) then
-        self:set_heading(fish, fish.heading.x, fish.heading.z)
-    end
-    if fish.straight_escape then return end
+    return false
+end
+
+--- 坐标异常的在逃鱼移除并告警。
+local function drop_bad_position(self, fish, pos)
+    if pos then return false end
+    print('[FishTree] 在逃的鱼坐标异常，移除', 'fish=' .. tostring(fish.Id))
+    self:remove(fish)
+    return true
+end
+
+--- 已逃回水里的鱼移除并记日志。
+local function drop_in_water(self, fish, zone)
+    if not zone then return false end
+    print('[FishTree] 逃回水里', zone.Id, fish.fish_id, 'fish=' .. tostring(fish.Id))
+    self:remove(fish)
+    return true
+end
+
+--- 到点朝水转向与射线避障：把朝向维护收在一处。
+local function steer_toward_water(self, fish, pos, now, cfg, towardWater)
     if now >= fish.turn_at then
         fish.turn_at = now + cfg().TurnSec
         self:set_heading(fish, towardWater(pos))
@@ -285,6 +343,20 @@ function EscapingBehavior.update_escaping(self, fish, now)
             self:set_heading(fish, -h.z, h.x)
         end
     end
+end
+
+function EscapingBehavior.update_escaping(self, fish, now)
+    local env = self.escaping_env
+    local readPosition, inWater, cfg, towardWater = env.readPosition, env.inWater, env.cfg, env.towardWater
+    if drop_if_expired(self, fish, now) then return end
+    local pos = readPosition(fish.carrier.body)
+    if drop_bad_position(self, fish, pos) then return end
+    if drop_in_water(self, fish, inWater(pos)) then return end
+    if fish.heading and fish.applied_speed ~= self:speed(fish) then
+        self:set_heading(fish, fish.heading.x, fish.heading.z)
+    end
+    if fish.straight_escape then return end
+    steer_toward_water(self, fish, pos, now, cfg, towardWater)
 end
 
 --- 把行为表挂到管理器上；方法名与签名沿用拆分前的 Mgr 方法，依赖从 mgr.escaping_env 读取。

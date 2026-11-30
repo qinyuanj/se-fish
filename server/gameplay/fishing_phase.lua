@@ -9,9 +9,7 @@ local State = require("common.packages.spoke.api").State
 local FishingPhaseRead = require("server.gameplay.fishing_phase_read")
 
 local FishingPhase = {}
--- 钓竿阶段行为表：拆分前都是 FishingPhase.mount 体内的闭包，方法名、参数顺序与返回值不变，
--- 调用方照旧 handle:method(...)。句柄持阶段状态（session / active_reel / 计数器等），
--- 依赖统一从 handle.fishing_env 读取，字段名沿用拆分前的局部变量名。
+-- 钓竿阶段行为表：方法名与参数顺序不变，状态在句柄上，依赖在 handle.fishing_env。
 local FishingBehavior = {}
 
 local now_of = FishingPhaseRead.now_of
@@ -52,7 +50,6 @@ function FishingBehavior.destroy_line(self)
   end
 end
 
--- 下行推送统一走 EngineRead.fire_client（取 RE 事件 + pcall），两个通道只差频道名。
 local function fire_on(channel, tag)
   return function(self, payload)
     local env = self.fishing_env
@@ -73,11 +70,16 @@ function FishingBehavior.holding_info(self)
   return nil
 end
 
+-- 拒绝原因只在有原因时进载荷。
+local function publish_result(reason)
+  return reason and { reason = reason } or nil
+end
+
 function FishingBehavior.publish(self, reason)
   if self.cleaned then return end
   local session = self.session
   if not session then
-    self:fire_cast({ phase = "idle", holding = self:holding_info(), result = reason and { reason = reason } or nil })
+    self:fire_cast({ phase = "idle", holding = self:holding_info(), result = publish_result(reason) })
     return
   end
   local species = session.fishId and GameCfg.Fish[session.fishId]
@@ -92,7 +94,7 @@ function FishingBehavior.publish(self, reason)
     mult = session.mult,
     reelSession = session.reelSession,
     holding = self:holding_info(),
-    result = reason and { reason = reason } or nil,
+    result = publish_result(reason),
   })
 end
 
@@ -135,10 +137,7 @@ function FishingBehavior.can_cast(self)
   return true
 end
 
-function FishingBehavior.begin_cast(self, payload)
-  local env = self.fishing_env
-  local tree = env.tree
-  local remote = env.remote
+local function cast_precheck(self, tree)
   if self.session then
     self:publish()
     self:fire_cast({ phase = self.session.phase, castId = self.session.castId, result = { reason = "alreadyCasting" } })
@@ -150,36 +149,47 @@ function FishingBehavior.begin_cast(self, payload)
     return false
   end
   if tree.sync_from_data then tree:sync_from_data(tree.data) end
-  local slot, entry, definition = selected_rod(tree, payload)
-  if not entry then
-    self:publish("invalidRod")
-    return false
-  end
-  local character = character_of(tree)
-  if not character then
-    self:publish("unavailable")
-    return false
-  end
-  ---@type boolean, any, any
+  return true
+end
+
+local function compute_landing(self, character)
+  ---@type boolean, any
   local ok, landing, zone = pcall(cast_landing, character)
-  if not ok then
-    print("[FishingPhase] 计算落点失败", env.player.UserId, tostring(landing))
-    self:publish("unavailable")
-    return false
+  if ok and landing and zone then return landing, zone end
+  if ok then
+    local reason = "unavailable"
+    if landing then reason = "invalidLanding" end
+    self:fire_cast({ phase = "idle", result = { reason = reason, landing = landing }, holding = self:holding_info() })
+    return nil
   end
-  if not landing or not zone then
-    self:fire_cast({
-      phase = "idle",
-      result = { reason = landing and "invalidLanding" or "unavailable", landing = landing },
-      holding = self:holding_info(),
-    })
-    return false
-  end
-  if remote and type(remote.check_recd) == "function"
-    and remote:check_recd(env.player, "CastAction", GameCfg.Casting.ActionCooldownSec) then
-    self:publish("cooldown")
-    return false
-  end
+  print("[FishingPhase] 计算落点失败", self.fishing_env.player.UserId, tostring(landing))
+  self:publish("unavailable")
+end
+
+local function cast_target(self, tree, payload)
+  local slot, entry, definition = selected_rod(tree, payload)
+  if not entry then self:publish("invalidRod") return nil end
+  local character = character_of(tree)
+  if not character then self:publish("unavailable") return nil end
+  local landing, zone = compute_landing(self, character)
+  if not landing then return nil end
+  return slot, definition, landing, zone
+end
+
+local function cooldown_blocked(self, remote, player)
+  if not remote or type(remote.check_recd) ~= "function" then return false end
+  if not remote:check_recd(player, "CastAction", GameCfg.Casting.ActionCooldownSec) then return false end
+  self:publish("cooldown")
+  return true
+end
+
+function FishingBehavior.begin_cast(self, payload)
+  local env = self.fishing_env
+  local tree = env.tree
+  if not cast_precheck(self, tree) then return false end
+  local slot, definition, landing, zone = cast_target(self, tree, payload)
+  if not slot then return false end
+  if cooldown_blocked(self, env.remote, env.player) then return false end
   local bait_ok, bait_id = self:consume_bait()
   if not bait_ok then
     self:publish("baitUnavailable")
@@ -209,24 +219,35 @@ function FishingBehavior.begin_cast(self, payload)
   return true
 end
 
+local function boss_bait_of(session)
+  local baits = GameCfg.Casting.BossBait
+  if not session.baitId or not baits then return nil end
+  return baits[session.baitId]
+end
+
+local function forced_fish(self)
+  local debug_cfg = GameCfg.Debug
+  if not debug_cfg or debug_cfg.Enabled ~= true then return nil end
+  return self.next_fish
+end
+
+local function pick_fish(self, session, env)
+  local boss = boss_bait_of(session)
+  local forced = forced_fish(self)
+  local fish_id = boss
+  if forced then fish_id = forced.fishId or boss end
+  if fish_id then return fish_id, forced end
+  fish_id = FishCatch.select(GameCfg.Casting.Zones[session.zoneId], session.rodLevel, session.baitId, env.random_fn)
+  return fish_id, forced
+end
+
 function FishingBehavior.hook_now(self)
   local env = self.fishing_env
   local tree = env.tree
   local session = self.session
   if not session or session.phase ~= "cast" then return end
   if now_of(tree) < session.hookAt then return end
-  local boss = session.baitId and GameCfg.Casting.BossBait and GameCfg.Casting.BossBait[session.baitId]
-  local forced = GameCfg.Debug and GameCfg.Debug.Enabled and self.next_fish or nil
-  ---@type string?
-  local fish_id = forced and forced.fishId or boss
-  if not fish_id then
-    fish_id = FishCatch.select(
-      GameCfg.Casting.Zones[session.zoneId],
-      session.rodLevel,
-      session.baitId,
-      env.random_fn
-    )
-  end
+  local fish_id, forced = pick_fish(self, session, env)
   if not fish_id then
     self:clear_session("noFish")
     return
@@ -284,54 +305,55 @@ function FishingBehavior.finish_reel(self, outcome, notify)
   self:clear_session()
 end
 
+local function record_landing(compendium, player, current)
+  if not compendium or type(compendium.record_landing) ~= "function" then return end
+  local ok, recorded, reason = pcall(compendium.record_landing, compendium, player, {
+    fishId = current.fishId, mult = current.mult, reelSerial = current.reelSerial,
+  })
+  if not ok then
+    print("[FishingPhase] 图鉴入账失败", player.UserId, tostring(recorded))
+  elseif not recorded and reason ~= "replay" then
+    print("[FishingPhase] 图鉴未入账", player.UserId, current.fishId, tostring(reason))
+  end
+end
+
+local function landing_position(character)
+  if not character then return nil end
+  local origin = character.Position
+  local rotation = character.Rotation
+  if not origin or not rotation or type(rotation.GetForward) ~= "function" then return nil end
+  local forward = rotation:GetForward()
+  local length = forward and math.sqrt(forward.x * forward.x + forward.z * forward.z) or 0
+  local dx, dz = 0.0, 0.0
+  if length >= 0.01 then
+    dx = GameCfg.Casting.LandingOffset * forward.x / length
+    dz = GameCfg.Casting.LandingOffset * forward.z / length
+  end
+  return { x = origin.x + dx, y = origin.y + GameCfg.Casting.LandingHeight, z = origin.z + dz }
+end
+
+local function spawn_landed(fish_unit, player, current, tree)
+  if not fish_unit or type(fish_unit.spawn_landed) ~= "function" then return end
+  local position = landing_position(character_of(tree))
+  if not position then return end
+  local ok, fish, err = pcall(fish_unit.spawn_landed, fish_unit, player, {
+    fishId = current.fishId, mult = current.mult,
+  }, position)
+  if not ok then
+    print("[FishingPhase] 上岸生成活鱼失败", player.UserId, tostring(fish))
+  elseif not fish then
+    print("[FishingPhase] 上岸生成活鱼失败", player.UserId, current.fishId, tostring(err))
+  end
+end
+
 function FishingBehavior.land_fish(self, current)
   local env = self.fishing_env
-  local tree = env.tree
   local player = env.player
-  local compendium = env.compendium
-  local fish_unit = env.fish_unit
-  if compendium and type(compendium.record_landing) == "function" then
-    local ok, recorded, reason = pcall(compendium.record_landing, compendium, player, {
-      fishId = current.fishId, mult = current.mult, reelSerial = current.reelSerial,
-    })
-    if not ok then
-      print("[FishingPhase] 图鉴入账失败", player.UserId, tostring(recorded))
-    elseif not recorded and reason ~= "replay" then
-      print("[FishingPhase] 图鉴未入账", player.UserId, current.fishId, tostring(reason))
-    end
-  end
-  local character = character_of(tree)
-  local origin = character and character.Position
-  local rotation = character and character.Rotation
-  if origin and rotation and type(rotation.GetForward) == "function" and fish_unit
-    and type(fish_unit.spawn_landed) == "function" then
-    local forward = rotation:GetForward()
-    local length = forward and math.sqrt(forward.x * forward.x + forward.z * forward.z) or 0
-    local dx, dz = 0.0, 0.0
-    if length >= 0.01 then
-      dx = GameCfg.Casting.LandingOffset * forward.x / length
-      dz = GameCfg.Casting.LandingOffset * forward.z / length
-    end
-    local position = {
-      x = origin.x + dx,
-      y = origin.y + GameCfg.Casting.LandingHeight,
-      z = origin.z + dz,
-    }
-    local ok, fish, err = pcall(fish_unit.spawn_landed, fish_unit, player, {
-      fishId = current.fishId, mult = current.mult,
-    }, position)
-    if not ok then
-      print("[FishingPhase] 上岸生成活鱼失败", player.UserId, tostring(fish))
-    elseif not fish then
-      print("[FishingPhase] 上岸生成活鱼失败", player.UserId, current.fishId, tostring(err))
-    end
-  end
+  record_landing(env.compendium, player, current)
+  spawn_landed(env.fish_unit, player, current, env.tree)
   local quest = env.quest
   if quest and type(quest.notify) == "function" then
-    quest:notify("Land", player, {
-      itemId = current.fishId,
-      eventId = "reel:" .. tostring(current.reelSession),
-    })
+    quest:notify("Land", player, { itemId = current.fishId, eventId = "reel:" .. tostring(current.reelSession) })
   end
 end
 
@@ -348,32 +370,39 @@ function FishingBehavior.advance_whole_second_decay(self, active_reel, now)
   return true, nil
 end
 
-function FishingBehavior.accept_clicks(self, payload)
-  local env = self.fishing_env
-  local tree = env.tree
-  local reel = self.active_reel
+local function click_allowed(tree)
+  local states = tree.states
+  if not states then return true end
+  if states.is_paralyzed and states.is_paralyzed:now() == true then return false end
+  if states.life_phase and states.life_phase:now() ~= "alive" then return false end
+  return true
+end
+
+local function click_source_ok(self, reel, payload)
   if not reel or not self.session or self.session.phase ~= "hooked" then return false end
   if type(payload) ~= "table" or payload.s ~= reel.id then return false end
-  if type(tree.request_action) == "function" and tree:request_action("reel") ~= true then
-    return false
-  end
-  if tree.states and tree.states.is_paralyzed and tree.states.is_paralyzed:now() == true then
-    return false
-  end
-  if tree.states and tree.states.life_phase and tree.states.life_phase:now() ~= "alive" then
-    return false
-  end
-  local now = now_of(tree)
+  local tree = self.fishing_env.tree
+  if type(tree.request_action) == "function" and tree:request_action("reel") ~= true then return false end
+  return click_allowed(tree)
+end
+
+local function grace_expired(self, reel, now)
+  local zero_at = reel.progress.zero_at
+  if not zero_at then return false end
+  if now <= zero_at + GameCfg.ReelIn.GraceSec then return false end
+  local outcome = reel.progress:advance(now)
+  if not outcome then return false end
+  self:finish_reel(outcome, true)
+  return true
+end
+
+function FishingBehavior.accept_clicks(self, payload)
+  local reel = self.active_reel
+  if not click_source_ok(self, reel, payload) then return false end
+  local now = now_of(self.fishing_env.tree)
   local result = reel.receiver:accept(now, payload)
   if result.Status ~= RateLimit.Result.Ok then return false end
-  local grace_deadline = reel.progress.zero_at and reel.progress.zero_at + GameCfg.ReelIn.GraceSec
-  if grace_deadline and now > grace_deadline then
-    local expired = reel.progress:advance(now)
-    if expired then
-      self:finish_reel(expired, true)
-      return true
-    end
-  end
+  if grace_expired(self, reel, now) then return true end
   local _, decayed = self:advance_whole_second_decay(reel, now)
   if decayed then return true end
   local outcome = reel.progress:advance(now, result.accepted, 0)
@@ -427,37 +456,34 @@ end
 
 -- ===== 帧驱动与生命周期 =====
 
-function FishingBehavior.tick(self)
-  local env = self.fishing_env
-  local tree = env.tree
-  if self.cleaned or not self.session then return end
-  if self.session.phase == "cast" then
+local function settle_idle(self, tree)
+  local session = self.session
+  if session.phase == "cast" then
     self:hook_now()
     return
   end
-  if self.session.phase == "landed" and self.session.idleAt and now_of(tree) >= self.session.idleAt then
+  if session.phase == "landed" and session.idleAt and now_of(tree) >= session.idleAt then
     self:clear_session()
+  end
+end
+
+function FishingBehavior.tick(self)
+  local tree = self.fishing_env.tree
+  if self.cleaned or not self.session then return end
+  if self.session.phase ~= "hooked" then
+    settle_idle(self, tree)
     return
   end
-  if not self.active_reel or self.session.phase ~= "hooked" then return end
+  local reel = self.active_reel
+  if not reel then return end
   local now = now_of(tree)
-  local stepped, decay_outcome = self:advance_whole_second_decay(self.active_reel, now)
+  local stepped, decay_outcome = self:advance_whole_second_decay(reel, now)
   if decay_outcome then return end
   if stepped then
-    self.active_reel.lastReport = now
-    self:fire_reel({
-      action = "progress",
-      session = self.active_reel.id,
-      progress = self.active_reel.progress.Progress,
-      accepted = 0,
-    })
+    reel.lastReport = now
+    self:fire_reel({ action = "progress", session = reel.id, progress = reel.progress.Progress, accepted = 0 })
   end
-
-  if self.active_reel and self.session and self.session.phase == "hooked" and self.active_reel.progress.zero_at
-    and now > self.active_reel.progress.zero_at + GameCfg.ReelIn.GraceSec then
-    local outcome = self.active_reel.progress:advance(now)
-    if outcome then self:finish_reel(outcome, true) end
-  end
+  if grace_expired(self, reel, now) then return end
 end
 
 function FishingBehavior.on_life_phase(self)
@@ -545,7 +571,6 @@ local function wire_scope(self)
 end
 
 --- 组装钓竿阶段句柄：状态字段留在句柄上，依赖装进 handle.fishing_env，方法由 FishingBehavior 提供。
---- 对外方法名、参数顺序与返回值沿用拆分前的返回表，调用方照旧 handle:method(...)。
 function FishingPhase.mount(scope, tree, opts)
   opts = type(opts) == "table" and opts or {}
   ---@type table<string, any>

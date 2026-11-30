@@ -64,31 +64,57 @@ function FishBehaviorKit.begin_combat_frame(fish, now)
     return dt
 end
 
-function FishBehaviorKit.chase_step(mgr, fish, pos, tpos, dt, params, label, skip_idle, plain_id)
-    if mgr.ai then
-        local target = mgr:choose_target(fish, pos, params)
-        if not target then mgr.ai:custom(fish); return false end
-        mgr:face(fish, FishBehaviorKit.flat_direction(tpos.x - pos.x, tpos.z - pos.z))
-        local previous = fish.official_roll_from
-        fish.official_roll_from = { x = pos.x, y = pos.y, z = pos.z }
-        fish.roll_from = previous
-        mgr.ai:Chase(fish, target.Character, mgr:speed(fish), params.BiteRange, params.AggroRange)
-        return previous ~= nil and (previous.x ~= pos.x or previous.z ~= pos.z)
-    end
-    local body = fish.carrier.body
-    local fx, fz = FishBehaviorKit.flat_direction(tpos.x - pos.x, tpos.z - pos.z)
-    mgr:face(fish, fx, fz, params)
-    local distance = math.sqrt((tpos.x - pos.x)^2 + (tpos.z - pos.z)^2)
-    local step = math.min(mgr:speed(fish) * dt, math.max(0, distance - params.BiteRange))
-    if skip_idle and step <= 0 then return false end
+-- 上一帧翻滚起点与当前位的位移判定（AI 路径用它判断本帧是否在动）
+local function roll_moved(previous, pos)
+    if previous == nil then return false end
+    return previous.x ~= pos.x or previous.z ~= pos.z
+end
+
+-- AI 接管时的追击：交给官方 AI 追赶，返回本帧是否真的挪动过
+local function chase_via_ai(mgr, fish, pos, tpos, params)
+    local target = mgr:choose_target(fish, pos, params)
+    if not target then mgr.ai:custom(fish); return false end
+    mgr:face(fish, FishBehaviorKit.flat_direction(tpos.x - pos.x, tpos.z - pos.z))
+    local previous = fish.official_roll_from
+    fish.official_roll_from = { x = pos.x, y = pos.y, z = pos.z }
+    fish.roll_from = previous
+    mgr.ai:Chase(fish, target.Character, mgr:speed(fish), params.BiteRange, params.AggroRange)
+    return roll_moved(previous, pos)
+end
+
+-- 本帧位移目标点：沿朝向推进 step（朝向缺失时原地）
+local function step_position(pos, fx, fz, step)
+    return Vector3.New(pos.x + (fx or 0) * step, pos.y, pos.z + (fz or 0) * step)
+end
+
+-- 把目标点写回载体；写入被引擎拒绝时只记日志，不向上抛
+local function apply_body_step(body, fish, pos, fx, fz, step, label, plain_id)
     local moved, err = pcall(function()
-        body.Position = Vector3.New(pos.x + (fx or 0) * step, pos.y, pos.z + (fz or 0) * step)
+        body.Position = step_position(pos, fx, fz, step)
     end)
     if not moved then
         print('[FishTree] ' .. label .. '追击位移失败',
             plain_id and fish.Id or ('fish=' .. tostring(fish.Id)), tostring(err))
     end
     return moved
+end
+
+-- 无 AI 时的位移追击：先转向，再按速度推进（不越过咬距），返回本帧是否位移
+local function chase_via_body(mgr, fish, pos, tpos, dt, params, label, skip_idle, plain_id)
+    local body = fish.carrier.body
+    local fx, fz = FishBehaviorKit.flat_direction(tpos.x - pos.x, tpos.z - pos.z)
+    mgr:face(fish, fx, fz, params)
+    local distance = math.sqrt((tpos.x - pos.x)^2 + (tpos.z - pos.z)^2)
+    local step = math.min(mgr:speed(fish) * dt, math.max(0, distance - params.BiteRange))
+    if skip_idle and step <= 0 then return false end
+    return apply_body_step(body, fish, pos, fx, fz, step, label, plain_id)
+end
+
+function FishBehaviorKit.chase_step(mgr, fish, pos, tpos, dt, params, label, skip_idle, plain_id)
+    if mgr.ai then
+        return chase_via_ai(mgr, fish, pos, tpos, params)
+    end
+    return chase_via_body(mgr, fish, pos, tpos, dt, params, label, skip_idle, plain_id)
 end
 
 function FishBehaviorKit.advance_head_move(mgr, fish, move, now, pos, params, damage)
