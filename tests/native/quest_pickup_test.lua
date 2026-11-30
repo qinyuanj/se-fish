@@ -65,6 +65,7 @@ describe('拾取蚯蚓推进九步新手任务的第一次计数', function()
     assert.is_false(on_ground(loot_id), '成功拾取后地面还留着这一份蚯蚓')
     assert.same(1, quest:get_state(player).count, '成功拾取后任务计数没有推进')
     assert.same(1, link:data(player).extra.quest.count, '任务计数没有落进权威存档')
+    assert.same(bait_before + 1, link:data(player).data.Bait.worm, '拾取的蚯蚓没有落进权威存档')
   end)
 
   it('重复事件与失败事件都不重复推进库存与任务', function()

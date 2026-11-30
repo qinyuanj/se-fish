@@ -170,14 +170,6 @@ local function try_pickup(helpers, self, player, loot_id)
     if current == nil or not player_can_act(tree) or save_busy(env, player) then return end
     if not can_accept(items_cfg, tree, current.itemId, current.kind == "bait" and (current.count or 1) or 1) then return end
     if not grant(items_cfg, tree, current) then return end
-    -- 拾取事实与库存、地面清理同批落账：旧 MgrLoot 的 PickBait 通知在 #301 拆分时漏迁。
-    if tree.quest then
-      tree.quest:notify("PickBait", player, {
-        itemId = current.itemId,
-        count = current.kind == "bait" and (current.count or 1) or 1,
-        eventId = "loot:" .. id,
-      })
-    end
     local zone = helpers.zone_of(env.zones, current.zoneId)
     if zone and zone.ground_loot then zone.ground_loot:drop(current.key) end
     committed = env.records[id] == nil
@@ -187,6 +179,14 @@ local function try_pickup(helpers, self, player, loot_id)
     return false, "rejected"
   end
   persist_player_inventory(helpers, env, player, "loot:pickup")
+  -- 库存快照先落账，任务队列再从最新数据复制草稿，避免覆盖本次拾取。
+  if row.kind == "bait" and tree.quest then
+    tree.quest:notify("PickBait", player, {
+      itemId = row.itemId,
+      count = row.count or 1,
+      eventId = "loot:" .. id,
+    })
+  end
   helpers.publish(env)
   helpers.reply(env, player, { ok = true, action = "Pickup", id = id })
   return true
