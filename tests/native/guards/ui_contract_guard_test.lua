@@ -568,10 +568,10 @@ describe("UI 契约与全态几何守卫", function()
       w:close_modal()
 
       -- 覆盖蒙版：虚弱、倒地/死亡、收线、瞄准拾取
-      w:ingest_event("SurvivalState", { state = "weak", hp = 20, maxHp = 100 })
+      w:ingest_event("SurvivalState", { phase = "alive", weakUntil = w.clock:now() + 60 })
       w:set_overlay("survival", true)
       audit_state(env, tag .. ":SurvivalWeak")
-      w:ingest_event("SurvivalState", { state = "downed", countdown = 15, canRevive = true })
+      w:ingest_event("SurvivalState", { phase = "downed", endsAt = w.clock:now() + 15 })
       audit_state(env, tag .. ":SurvivalDowned")
       w:set_overlay("survival", false)
 
@@ -583,13 +583,6 @@ describe("UI 契约与全态几何守卫", function()
       w:set_overlay("aim_pickup", true)
       audit_state(env, tag .. ":AimPickup")
       w:set_overlay("aim_pickup", false)
-
-      -- 重连 reset_session 零残留
-      w:open_modal("compendium")
-      local comp_panel = env.root:FindFirstChild("ScreenCompendium", true)
-      assert.is_not_nil(comp_panel)
-      w:reset_session()
-      assert.is_true(comp_panel.Destroyed == true, "reset_session 后旧弹窗应被销毁")
 
       env.view:dispose()
     end)

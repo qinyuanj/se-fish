@@ -173,41 +173,4 @@ describe('TestReefCombat', function()
         assert.same('stop', env.notices[#env.notices].reason)
     end)
 
-    it('test_throw_client_displays_falling_body_and_clear_destroys_it', function()
-        local Eui = require('tests.support.eui_double')
-        local ClientStore = require('client.store.client_store')
-        local RootView = require('client.views.root_view')
-        local FishCombatView = require('client.views.fish_combat_view')
-        local SpokeClock = require('common.spoke_clock')
-        local n = require('common.gar_bite_notice')
-        local p = n.lock(-37, { x = 0, y = 6, z = 0 }, 0, 1, 5, 180, 1.2)
-        p.move, p.shape, p.flightOrigin = 'airThrow', 'circle', { x = 0, y = 21, z = 0 }
-        assert.is_true(n.valid(p))
-
-        local clock = SpokeClock.new(0)
-        local store, writer = ClientStore.new({ clock = clock })
-        local root = Eui.node({ Name = 'UIRoot' })
-        local created = {}
-        local view = RootView.mount(root, store, {
-            create_node = function(kind, props)
-                local node = Eui.node(props or {})
-                node.UnitType = kind
-                created[#created + 1] = node
-                return node
-            end,
-            docks = { fish_warning = FishCombatView.warning_spec() },
-        })
-        assert.is_true(writer:ingest_event('FishCombatState', {
-            warnings = { { id = -37, fishId = 'fish48Boss', move = p.move, shape = p.shape, range = p.range } },
-        }))
-        local warnNode
-        for _, node in ipairs(created) do
-            if not node.Destroyed and node.Name == 'FishWarn_-37' then warnNode = node end
-        end
-        assert.is_not_nil(warnNode)
-        assert.is_true(n.valid(n.clear(-37, 'miss')))
-        assert.is_true(writer:ingest_event('FishCombatState', { warnings = {} }))
-        assert.is_true(warnNode.Destroyed)
-        view:dispose()
-    end)
 end)

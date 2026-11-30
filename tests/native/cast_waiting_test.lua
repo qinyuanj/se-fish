@@ -38,7 +38,7 @@ describe("抛竿与等待上钩（ServerRuntime）", function()
     assert.are.equal(1, env:alive_units("CastLine_"))
   end)
 
-  it("test_invalid_rod_and_missing_bait_are_rejected", function()
+  it("test_invalid_rod_is_rejected_and_missing_bait_still_casts", function()
     env = Host.new({ bait = false })
     env:cast({ action = "Cast", slot = 1, itemId = "not-a-rod" })
     assert.are.equal("invalidRod", env:last_state().result.reason)

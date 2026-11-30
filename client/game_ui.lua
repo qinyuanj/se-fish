@@ -14,22 +14,6 @@ function GameUI:get_ui_root()
     return euiMgr:GetRootNode()
 end
 
-function GameUI:find_child_ui_node(node, name)
-    if not node or not name then return nil end
-    if not node.GetChildren then return nil end
-    local children = node:GetChildren()
-    if not children then return nil end
-    for _, child in ipairs(children) do
-        if child and child.Name == name then
-            return child
-        end
-        local nested = self:find_child_ui_node(child, name)
-        if nested then return nested end
-    end
-    return nil
-end
-
-
 function GameUI:apply_text(target, text)
     if not target then return end
     if target.SetText then

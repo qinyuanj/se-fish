@@ -10,6 +10,7 @@
 --   7. 服务端 progress 回包不带 q，客户端没法确认在途批次。
 -- it 名字沿用旧方法名，注册顺序 = LuaUnit sortedPairs 的实际执行顺序。
 local ReelDisplay = require('common.reel_display')
+local GameCfg = require('common.game_cfg')
 
 -- 只读夹具：与旧套件一样在文件顶层共享，用例不修改它。
 local cfg = { Initial = 50, DecayPerSec = 5, ClickGain = 5, Tolerance = 5, ChaseSec = 0.18, PendingTimeoutSec = 1 }
@@ -29,7 +30,7 @@ describe('本地收线显示（ReelDisplay）', function()
     end
     assert.near(40 - 5 * 0.18, d:value(0.18), 1e-9)
     assert.near(40 - 5 * 0.5, d:value(0.5), 1e-9)
-    assert.is_true(cfg.ChaseSec >= 0.15 and cfg.ChaseSec <= 0.2)
+    assert.is_true(GameCfg.ReelIn.ChaseSec >= 0.15 and GameCfg.ReelIn.ChaseSec <= 0.2)
   end)
 
   it('test_clamped_batch_is_corrected_downward', function()

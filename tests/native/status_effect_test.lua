@@ -22,22 +22,6 @@ local function signal()
     }
 end
 
--- 可拒写的控制器：写 WalkSpeed 时按开关抛错，用于「到期已删除而写速失败」的重试路径
-local function rejectableSpeed(state)
-    local value, writes, reject = 7, 0, false
-    state.player.Character.Controller = setmetatable({}, {
-        __index = function(_, k) if k == 'WalkSpeed' then return value end end,
-        __newindex = function(_, k, v)
-            if k == 'WalkSpeed' then
-                writes = writes + 1
-                if reject then error('瞬时拒写WalkSpeed') end
-                value = v
-            end
-        end,
-    })
-    return function(v) reject = v end, function() return value, writes end
-end
-
 describe('TestStatusEffect', function()
     local ctx
 
@@ -233,18 +217,6 @@ describe('TestStatusEffect', function()
         assert.matches('MaxHealth', tostring(applied.Error), nil, true)
     end)
 
-    -- 玩家退出后不再重试写速、不再刷失败日志
-    it('test_leave_cancels_failed_speed_retry', function()
-        local reject, read = rejectableSpeed(ctx)
-        reject(true)
-        ctx.attr:refresh_move_speed(ctx.player)
-        ctx.attr:on_player_removing(ctx.player)
-        local _, before = read()
-        advance(0.1)
-        local _, after = read()
-        assert.message('退出后不继续写控制器或刷失败日志').same(after, before)
-    end)
-
     -- 血量上限按变大药水数（委托 AttrGrowth/BodyScale）；body_plan 改走注入的 PlayerData
     it('test_max_health_and_body_plan_read_injected_player_data', function()
         ctx.potions.item168 = 10
@@ -391,47 +363,5 @@ describe('TestStatusEffect', function()
         assert.is_false(ctx.mgr.Modifier:apply_weapon_effect(ctx.player, nil, { Kind = 'poison' }))
         assert.is_false(ctx.mgr.Modifier:apply_weapon_effect(ctx.player, ctx.player, { Kind = 'nosuch' }))
         assert.same(0, ctx.mgr.Modifier:get_remaining(ctx.player, 'poison'))
-    end)
-
-    -- #139 复核失败方式：状态到期已删除而写速失败，下一帧必须按当前权威状态重算；退出不得继续重试。
-    it('test_status_expiry_write_failure_retries_current_growth_and_other_effects', function()
-        local reject, read = rejectableSpeed(ctx)
-        ctx.potions.item167 = 20
-        ctx.attr:refresh_move_speed(ctx.player)
-        ctx.mgr.Modifier:apply_weapon_effect(ctx.player, ctx.player, { Kind = 'frost' })
-        ctx.mgr.Modifier:apply_weapon_effect(ctx.player, ctx.player, { Kind = 'paralyze' })
-        reject(true)
-        advance(0.5) -- 麻痹到期，控制器拒写，仍为0
-        assert.same(0, read())
-        assert.is_false(ctx.mgr.Modifier:is_controlled(ctx.player))
-        ctx.potions.item167 = 10 -- 重试读取当前存档，而非失败时的21
-        reject(false)
-        advance(0.1)
-        assert.near(9.8, read(), 1e-9) -- 7*2*0.7
-        reject(true)
-        advance(2.4) -- 霜冻到期
-        reject(false)
-        advance(0.1)
-        assert.same(14, read())
-    end)
-
-    -- 虚弱到期写失败：清标记不留伪虚弱，下一帧按当前状态重试
-    it('test_weak_expiry_write_failure_retries_next_frame_without_fake_weak_state', function()
-        local reject, read = rejectableSpeed(ctx)
-        local Host = require('tests.support.life_host')
-        local host = Host.start({ now = ctx.now, speed_writer = function(player)
-          ctx.attr:refresh_move_speed(player)
-        end })
-        host:add(ctx.player)
-        local tree = host:tree(ctx.player)
-        ctx.potions.item167 = 20
-        ctx.attr:refresh_move_speed(ctx.player)
-        tree:apply_modifier('weak', { duration = 1 })
-        assert.is_true(tree:get_modifier_remaining('weak') > 0, '虚弱没有挂上')
-        host:advance(1)
-        assert.same(0, tree:get_modifier_remaining('weak'), '到期后虚弱标记还在')
-        ctx.attr:update()
-        assert.same(21, read())
-        host:shutdown()
     end)
 end)

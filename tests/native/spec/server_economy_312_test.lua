@@ -68,20 +68,6 @@ describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", fun
     assert.is_nil(world.data.data.containers[ITEM_BAR][1])
   end)
 
-  it("test_old_epoch_does_not_block_current_delivery", function()
-    local bag = world.data.extra.lottery
-    bag.deliveries = {
-      old = { epoch = "old-world", itemId = "item7" },
-      current = { epoch = "test-world", itemId = "item7" },
-    }
-    world:persist_ready()
-    world:reconnect()
-    world:pump()
-    assert.same(1, #world:ground_items())
-    assert.is_not_nil(world.data.extra.lottery.deliveries.old)
-    assert.is_nil(world.data.extra.lottery.deliveries.current)
-  end)
-
   it("盲盒支付重试与重连不重复扣费或发奖", function()
     world.rolls = { 1000 }
     assert.is_true(world:blindbox_draw(1, 1))

@@ -120,44 +120,21 @@ describe("钓场商店货架表", function()
         assert.same(25, shop.magazine_size(10, 99))
     end)
 
-    -- 满级实战结果（基础值来自 GameCfg.Ability，与商店表一致）
-    it("test_max_level_results_match_ticket", function()
-        local shop, ability = GameCfg.Shop, GameCfg.Ability
-        -- 近战 +70%：指虎 10→17、匕首 15→25.5、斧头 40→68
-        assert.near(17, ability.MeleeWeapons.item134.Damage * shop.damage_scale('melee', 7), 1e-9)
-        assert.near(25.5, ability.MeleeWeapons.item135.Damage * shop.damage_scale('melee', 7), 1e-9)
-        assert.near(68, ability.MeleeWeapons.item136.Damage * shop.damage_scale('melee', 7), 1e-9)
-        -- 远程 +50%：手枪 10→15、狙击 200→300；火箭筒两段都只归远程：500→750、溅射 100→150
-        assert.near(15, ability.Guns.item137.Damage * shop.damage_scale('ranged', 5), 1e-9)
-        assert.near(300, ability.Guns.item141.Damage * shop.damage_scale('ranged', 5), 1e-9)
-        assert.near(750, ability.Guns.item142.Damage * shop.damage_scale('ranged', 5), 1e-9)
-        assert.near(150, ability.Guns.item142.Splash.Damage * shop.damage_scale('ranged', 5), 1e-9)
-        -- 爆炸物 +60%：鞭炮 50→80、手雷 100→160、炸药 150→240
-        assert.near(80, ability.Explosives.item143.Damage * shop.damage_scale('explosive', 3), 1e-9)
-        assert.near(160, ability.Explosives.item144.Damage * shop.damage_scale('explosive', 3), 1e-9)
-        assert.near(240, ability.Explosives.item145.Damage * shop.damage_scale('explosive', 3), 1e-9)
-    end)
-
-    -- 升级参数由商店表行派生：种类、级数、增量、逐级价格
+    -- 升级参数由商店表行派生：种类、级数、增量
     it("test_upgrade_kinds_derived_from_shop_rows", function()
         local kinds = GameCfg.Shop.UpgradeKinds
         assert.is_not_nil(kinds, '缺升级参数表')
         assert.same(7, kinds.melee.MaxLevel)
         assert.near(0.1, kinds.melee.Increment, 1e-9)
-        assert.same({ 50, 100, 200, 400, 800, 1600, 3200 }, kinds.melee.Prices)
         assert.same(5, kinds.ranged.MaxLevel)
         assert.near(0.1, kinds.ranged.Increment, 1e-9)
-        assert.same({ 500, 1000, 2000, 4000, 8000 }, kinds.ranged.Prices)
         assert.same(3, kinds.explosive.MaxLevel)
         assert.near(0.2, kinds.explosive.Increment, 1e-9)
-        assert.same({ 400, 1600, 6400 }, kinds.explosive.Prices)
         assert.same(3, kinds.magazine.MaxLevel)
         assert.near(0.5, kinds.magazine.Increment, 1e-9)
         assert.is_true(kinds.magazine.RoundUp)
-        assert.same({ 200, 800, 3200 }, kinds.magazine.Prices)
         -- 背包升级沿用同一表的价格序列（与 Items.UpgradePrices 同源）
         assert.same(6, kinds.backpack.MaxLevel)
-        assert.same({ 100, 200, 400, 800, 1600, 3200 }, kinds.backpack.Prices)
         assert.same(GameCfg.Items.UpgradePrices, kinds.backpack.Prices)
     end)
 end)

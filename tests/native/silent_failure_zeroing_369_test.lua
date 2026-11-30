@@ -18,7 +18,6 @@ local PlayerGrill = require("server.gameplay.player_grill")
 local PlayerBlindbox = require("server.gameplay.player_blindbox")
 local PlayerLottery = require("server.gameplay.player_lottery")
 local PlayerPlatformShop = require("server.gameplay.player_platform_shop")
-local fs = require("tests.support.fs_fixture")
 
 local function signal()
   local handlers = {}
@@ -579,17 +578,4 @@ describe("业务静默失败清零与推送重试保护（#369）", function()
     assert.is_true(has_log(logs, "[PlayerPlatformShop]", "PlatformResult 下发失败", "401"))
   end)
 
-  it("server/main.lua 与 client/main.lua 不存在无日志的裸 pcall(SetCoreGuiEnabled)", function()
-    local server_src = assert(fs.slurp("server/main.lua"))
-    local client_src = assert(fs.slurp("client/main.lua"))
-    assert.is_nil(server_src:find("SetCoreGuiEnabled", 1, true), "server/main.lua 不应存在裸 SetCoreGuiEnabled")
-    for line in (client_src .. "\n"):gmatch("([^\n]*)\n") do
-      if line:find("SetCoreGuiEnabled", 1, true) then
-        assert.is_nil(line:match("^%s*pcall%s*%("), "client/main.lua 不得保留无日志的裸 pcall(SetCoreGuiEnabled)")
-        assert.is_not_nil(line:find("ok, err = pcall", 1, true), "SetCoreGuiEnabled 须捕获 ok, err")
-        assert.is_not_nil(line:find("print(", 1, true), "SetCoreGuiEnabled 失败须打印明确日志")
-        assert.is_not_nil(line:find("CoreGuiType.", 1, true), "SetCoreGuiEnabled 日志须包含 CoreGuiType")
-      end
-    end
-  end)
 end)

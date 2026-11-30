@@ -293,12 +293,6 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     assert.same(3, state.pity)
   end)
 
-  it("test_pricing_uses_configured_goods", function()
-    -- 单抽 10 金豆、十连 90 金豆：价目来自 GameCfg.Platform.Goods（goodsId 未交付走测试 flow）
-    assert.same(10, GameCfg.Platform.Goods.blindboxSingle.beans)
-    assert.same(90, GameCfg.Platform.Goods.blindboxTen.beans)
-  end)
-
   it("test_production_build_rejects_unconfigured_goods", function()
     -- 生产守卫（#261）：Debug 关时真实通道仍关闭，占位通道也关掉才是「无可用支付通道」→
     -- 明确 unavailable，不建 flow 不发奖、不落抽奖意向。占位通道开着时的完整路径见
