@@ -4,8 +4,9 @@
 
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
 local Number = require('common.number')
+local FishProceduralPose = require('server.host.fish_procedural_pose')
 
----@alias FishAnimState 'idle'|'move'|'attack'|'stun'
+---@alias FishAnimState 'idle'|'lifted'|'move'|'attack'|'stun'
 
 ---@class FishAnimSpec
 ---@field clip string
@@ -19,7 +20,7 @@ local Number = require('common.number')
 ---@field anim_group ('A'|'B'|'C')?
 ---@field ready_at number?
 ---@field ready_fired boolean
----@field desired_state 'idle'|'move'|'stun'
+---@field desired_state 'idle'|'lifted'|'move'|'stun'
 ---@field pending_attack boolean
 ---@field active_key string?
 ---@field attack_until number?
@@ -38,6 +39,7 @@ local FishAnimation = {}
 
 FishAnimation.STATE = {
     IDLE = 'idle',
+    LIFTED = 'lifted',
     MOVE = 'move',
     ATTACK = 'attack',
     STUN = 'stun',
@@ -59,16 +61,20 @@ FishAnimation.SPEED = {
 ---@type table<table, FishAnimRecord>
 FishAnimation.records = {}
 
+---@type FishGroupCHandler
+FishAnimation.DEFAULT_GROUP_C_HANDLER = FishProceduralPose
+
 ---@type FishGroupCHandler?
-FishAnimation.group_c_handler = nil
+FishAnimation.group_c_handler = FishProceduralPose
 
 local VALID_SUSTAINED = {
     idle = true,
+    lifted = true,
     move = true,
     stun = true,
 }
 
---- 预留给 #442 的 C 组无骨骼动画扩展挂钩注册入口。
+--- 注册 C 组无骨骼动画扩展挂钩（默认绑定 FishProceduralPose）。
 ---@param handler FishGroupCHandler?
 function FishAnimation.register_group_c_handler(handler)
     FishAnimation.group_c_handler = type(handler) == 'table' and handler or nil
@@ -135,7 +141,7 @@ local function safe_play_animation(body, spec)
 end
 
 ---@param record FishAnimRecord
----@param state 'idle'|'move'|'stun'
+---@param state 'idle'|'lifted'|'move'|'stun'
 ---@return FishAnimSpec?
 local function resolve_sustained_spec(record, state)
     local entry = record.entry

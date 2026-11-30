@@ -173,7 +173,7 @@ function Mgr.players(_)
     return players and players:GetPlayers() or {}
 end
 
-local DEFAULT_ANIM_STATE = { IDLE = 'idle', MOVE = 'move', STUN = 'stun' }
+local DEFAULT_ANIM_STATE = { IDLE = 'idle', LIFTED = 'lifted', MOVE = 'move', STUN = 'stun' }
 
 local function safe_now(self)
     local ok, value = pcall(self.now, self)
@@ -182,8 +182,11 @@ end
 
 local function semantic_anim_state(state)
     local anim = MgrFishCarrier.ANIM_STATE or DEFAULT_ANIM_STATE
-    if state == Mgr.State.await_lift or state == Mgr.State.held or state == Mgr.State.wild then
+    if state == Mgr.State.await_lift or state == Mgr.State.wild then
         return anim.IDLE
+    end
+    if state == Mgr.State.held then
+        return anim.LIFTED or anim.IDLE
     end
     if state == Mgr.State.escaping or state == Mgr.State.flying or state == Mgr.State.Combat then
         return anim.MOVE

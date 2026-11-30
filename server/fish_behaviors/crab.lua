@@ -51,6 +51,7 @@ local function step_jab_move(mgr, fish, now, pos, params, move)
     local slot = jab_slots(now - move.at, FishBehaviorKit.boss_windup(fish, 'jab'), params)
     if slot > (move.last_slot or -1) then
         move.last_slot = slot
+        if mgr.trigger_attack_anim then mgr:trigger_attack_anim(fish, now) end
         jab_hit(mgr, fish, move, pos, params)
     end
     if now < move.strike_at - 1e-9 then return end
