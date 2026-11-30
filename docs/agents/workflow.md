@@ -118,12 +118,12 @@
 - 合并前确认 `mergeStateStatus` 为 `CLEAN`，`pending` 与 `blocked` 均不算通过。
 - 叠栈 PR 合并底层分支时保留基分支，待上层 PR 改基到 `main` 或合入后再删。GitHub 删除基分支会直接关闭下游 PR，且重建同名分支无法重开（#326 实测）。
 
-## 架构图与人工验收
+## 架构图与质量工具
 
 架构图与质量工具共用 DSH 的 `dsh-uml-viewer` 插件面板。
 
 - **架构图。** 机器真源在根目录 `policy.edn`，生成图在 `docs/uml/se-fish.edn`（只由插件工具 `uml_ir` 生成，不手编）。七层职责与依赖门禁见 [架构分层与依赖门禁](../architecture.md)，层归属声明在 `tools/arch_policy.lua`。
-- **质量工具与人工验收。** `uml_crap`、`uml_mutate`、`uml_dry` 只出报告、不设 CI 门槛，业务范围真源在 `uml-quality.json` 与 `policy.edn`（定义见 `GLOSSARY.md`「Business scope」）。三项工具由人在插件面板发起，agent 只在收到面板请求时调用，并在交付说明中列为待人工发起项。
+- **质量工具与发起方式。** `uml_crap`、`uml_mutate`、`uml_dry` 只出报告、不设 CI 门槛，业务范围真源在 `uml-quality.json` 与 `policy.edn`（定义见 `GLOSSARY.md`「Business scope」）。`uml_crap` 与 `uml_dry` 复核函数复杂度与重复度，agent 按需直接调用；`uml_mutate` 一轮变异测试最耗时并写入 `.metrics/mutate/` 快照，调用前取得用户确认，未确认时在交付说明列为待人工发起项。
 - **产物目录。** `.metrics/` 保留质量快照并纳入版本管理，`target/` 放覆盖率与 mutation worker 临时文件并已忽略。无函数定义的配置或转发模块不生成 mutation 快照。
 
 质量工具复核口径以插件发布结果记录与 `.metrics/` 快照为准。
