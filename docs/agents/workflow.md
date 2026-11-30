@@ -1,136 +1,160 @@
 # 开发工作流
 
-修改代码、运行测试、同步宿主或操作编辑器前，以及整理过程产物时，读取本文。
-
-## 工程用语
-
-- **se-fish**：本图的 Lua 源码仓库。
-- **Seam / 接缝**：不修改调用处源码即可切换行为的位置。声明时必须配对指明启用点（`Enabling Point`），且至少具备两个适配器。本仓工具链唯一实例为 `tools/seam.lua`，见 [ADR-0017](../adr/0017-windows-native-only.md)。
-  _Avoid_: 把零外部依赖的被测入口、防腐层（`ACL`）、`Fake`、`Spy`、夹具（`Fixture` / `Harness`）、探针（`Probe`）或迁移过渡回调统称为「接缝」。各类位置使用各自专词。
-- **Business scope / 业务范围**：质量工具与架构图共用的源码集合，包含三端 `packages/` 子树；机器真源是根目录 `uml-quality.json` 与 `policy.edn`，决策见 [ADR-0043](../adr/0043-packages-inside-business-scope.md)。
-  _Avoid_: 业务树、指标采集范围、mutation 范围、scope（单独使用时）
-  与**玩法实现**（三端业务代码）不是一回事，两者不混用，见 [ADR-0029](../adr/0029-scope-completeness-and-placeholder-first.md) 第一节。
-- **Checkout / 仓库检出**：本仓的 git 工作树（含 worktree），是唯一跑 Lua、测试与工具链的地方；仓库内路径一律相对、`/` 分隔，离开仓库写正斜杠加盘符。
-  _Avoid_: 开发端、本机、repo copy
-- **Host directory / 宿主目录**：编辑器 `code init` 绑定的本地 Lua 工程目录，根有 `eggy.json`，是部署目的地；与仓库检出分别管理，两者只经 `deploy` 与 `sync` 往来。路径与绑定方式见下方「工具链」。
-  _Avoid_: 部署端、本机、deploy target
-- **部署树**：镜像进宿主目录的仓库根 `client/`、`common/`、`server/`；仓库根其余内容不部署。宿主内不归本仓库管理的内容由 `sync` 回灌，镜像粒度与操作细节见下方「工具链」。
-  _Avoid_: 源码树（指仓库全部时）
-- **quality gate**：质量工具（CRAP、mutation、DRY）的结果处理规则：由 dsh-uml-viewer 插件自带的标准工具发布快照与结果记录（`validResult`、实际退出码），指标只出报告，不设门槛；范围见 **Business scope**，agent 只在收到面板请求时调用插件工具。
+修改代码、运行测试、同步宿主、操作编辑器或整理过程产物前，读取本文。
 
 ## 工具链
 
-Lua 命令使用 **Lua 5.4**，命令名统一 `lua`，执行前用 `lua -v` 核对；`tools/cli.lua` 入口在非 5.4 解释器下直接退 1，不提供带版本号后缀的解释器别名。Lua 5.5 对循环变量重新赋值会报 `attempt to assign to const variable`，遇到此错误先检查版本。
+### 运行前提
 
-**仓库 ↔ 编辑器。** 本仓默认不做 VS Code Eggitor 插件开发（插件只用于导出 `data/`，见 `AGENTS.md`「生成内容」与 [ADR-0042](../adr/0042-no-plugin-dev-data-export-only-exception.md)）：一等入口是 `editor-cli`（编辑器侧：`status`、`play`、`code`、`log`，通用用法见技能 `eggy-se-editor-cli`）与 `lua tools/cli.lua`（仓库侧，子命令见 `--help`）。已有包装命令的操作用包装命令，不手拼编辑器副作用。试玩走显式入口 `editor-cli play start` / `editor-cli play stop`（`play restart` 同理）：起停成功只表示请求已提交，必须轮询 `editor-cli status --json` 到 `in_game_runtime` / `edit_mode` 符合预期再进入下一步。
+- **Lua 解释器。** 统一使用 Lua 5.4，命令名为 `lua`。执行前可用 `lua -v` 核对；遇到 `attempt to assign to const variable` 先检查是否误用了 Lua 5.5。
+- **busted 环境。** `test` 子命令依赖 PATH 上的 `busted`。用 Git Bash 执行 `luarocks --local install busted` 安装，并将 `%APPDATA%\luarocks\bin` 加入 PATH。
+- **平台基准。** Windows 原生是测试、覆盖率与 CRAP 的标准环境（CI 运行 `windows-latest`）；macOS 未做实机验证。
+- **仓库与编辑器边界。** 日常操作以 `lua tools/cli.lua`（仓库侧）与 `editor-cli`（编辑器侧）为一等入口。本仓默认不做 VS Code Eggitor 插件开发，插件仅用于导出 `data/`（[ADR-0042](../adr/0042-no-plugin-dev-data-export-only-exception.md)）。
+- **编辑器实测与授权。** `editor-cli` 的项目实测坑与风险步确认规则见 [编辑器 CLI 取证](editor-cli.md)，操作编辑器前先读。
 
-- `lua tools/cli.lua deploy`：**仓库 → 编辑器宿主目录的唯一同步路径**，将三端一级子树字节镜像到宿主目录（经 `tools/seam.lua` 调用 `robocopy /MIR`，镜像前打印将被删掉的宿主多余文件；宿主三端根下仓库已删的散文件或子树同样先删）；robocopy 缺失时在镜像前以退出码 3 失败。编辑器开着本图时执行 validate → 有差异时 `code push` → `code diff` 复核，push 后仍不一致才返回失败。三端内本地已删的地图文件用 `code push --delete --yes` 删掉；三端外的地图独有文件（`temp/` 等编辑器生成物）只提示保留，两类同时出现时不推送（#167）。跨接缝约定见 [ADR-0017](../adr/0017-windows-native-only.md)。编辑器没开该图或 `editor-cli` 不可用时，收尾只打印「编辑器收尾跳过」并以退出码 0 结束——这只代表磁盘已镜像，地图内存仍是旧代码；打开编辑器后必须重跑 `deploy` 补推，确认 `code validate` → `code push` → `code diff` 走完。收尾结果另输出独立一行 `editor_verified=true`（编辑器内代码已校验/同步）或 `editor_verified=false reason=<短原因>`（跳过，原因取 `missing-editor-cli` / `missing-eggy-json` / `map-not-open` / `map-offline`），供脚本判读。
-- `lua tools/cli.lua sync`：将宿主目录的 API 存根、`data/` 回灌仓库（宿主 `data/` 由 VS Code Eggitor 插件从编辑器导出，插件在本仓仅此用途）；`eggy.json` 不回灌，见下方「编辑器工程 ≠ 仓库检出」；三端 `packages/` 由仓库管理，也不回灌。
-- `lua tools/cli.lua naming [--recon|--apply|--check] [--layer l3a|l3b|all] [--root <目录>]`：命名改名 codemod 与旧名字符串键守卫（#337）。`--recon` 只列将要改的 `文件:行 旧名 -> 新名`，`--apply` 才落盘且要求目标 git 工作区干净（只用于父提交 worktree）；映射与 keydefs 在 `tools/naming/data/`，口径见 [ADR-0034](../adr/0034-self-written-code-snake-case.md)。`--root` 用于在父提交的干净 worktree 上重放历史层：L3a 对应 `b3a1855`（父提交 `e2a59d1`），L3b 对应 `9685b9e`（父提交 `c75e740`）。`--check` 与 `tests/native/guards/naming_string_keys_test.lua` 共用规则，发现字符串字面量里的旧方法名时报文件与行号。
-- `lua tools/cli.lua docs sync`：显式同步 SE 官方手册到已忽略的 `.toolcache/se-manual/`，覆盖 `lua/00–22`、教程与 API 总索引及 API 索引所列最新 changelog；`docs sync api <类型名或官方 URL>` 按需加入一个 `game_api` 成员页。每个纯文本文件头记录官方 URL、UTC 拉取时间与正文的 SHA-256，日志另记官网文件名提供的版本；所有核心页面下载并解析成功后才写入，失败保留旧缓存。`lua tools/cli.lua docs search <查询>` 只检索本地缓存、无需网络或编辑器，命中给出本地文件行号与官方来源 URL；缓存为空时先跑 `docs sync`，精确成员详情仍可走 `editor-cli api get` / 官方单页兜底。同步依赖 PATH 上的 `curl`，检索不依赖它。
-- `lua tools/cli.lua screenshot [--window <标题子串>] [--screen] [--out <文件.png>]`：截图取证的唯一入口（不用 editor-cli 原生 `screenshot`——它在虚拟屏上会抓出黑帧或停在旧帧，#185；本入口被遮挡也能取当前帧），缺省后台抓屏（`PrintWindow`），输出落 `tmp/`。选窗、虚拟屏与判帧新旧的实测坑见 [editor-cli.md「截图」](editor-cli.md)，取证前先跑 `--info`。
-- `lua tools/cli.lua acceptance [--check|--write|--update-baseline|--infer]`：验收矩阵的统一校验入口（#326），矩阵入口见 [条款矩阵](../acceptance/README.md)（接手先读 [交接说明](../acceptance/handover.md)），判定逻辑在 `tools/acceptance.lua`，用法与退出码看 `--help`。状态从证据文件反推，`--infer` 单独列出；同一判定随 fast 车道跑（`tests/native/guards/acceptance_matrix_test.lua`）。
-- `lua tools/cli.lua emmylua [--update-baseline]`：EmmyLua 诊断门禁（[ADR-0038](../adr/0038-emmylua-agentic-coding-quality-gate.md)），固定 `emmylua_check 0.25.1`，扫描三端自写代码、排除 `tests/` 与 `packages/`；只拦 `tools/emmylua_baseline.txt` 基线外的新诊断。pre-commit 在 `test guards` 之后运行它，CI 随 `full` job 作为 required 门禁运行。
-  **Ratchet / 棘轮**：验收基线的单向闸门，已取证数只升。_Avoid_: 阈值、配额、budget、上限
-- `lua tools/cli.lua size [--update-baseline|--report]`：单文件 token 预算门禁（[ADR-0041](../adr/0041-token-budget-gate.md)），口径 `se-fish-budget-v1`（纯 Lua 近似分词器，与 cl100k_base 中位偏差 +2%）；扫描范围同 emmylua 门禁，单文件超过 5500 tokens 且不在 `tools/size_baseline.txt` 里即失败。`--report` 只列超限清单，`--update-baseline` 只在没有新超限时收窄基线（棘轮只许减少）。pre-commit 在 `test guards` 之后、`emmylua` 之前运行它。
-- 官方包升级、直接调用接口与编辑器预设依赖见 [官方包接入参考](../packages-reference.md)。技能包预设命令见 `lua tools/cli.lua ability-presets --help`。
-- **临时产物**：agent 手工产物（验证中间文件、单据正文草稿）放仓库 `tmp/`，任务结束时删掉本任务产生的文件。脚本自建自删的目录由脚本收尾。
-- **Test lane / 测试车道**四条：单测放 `tests/native/`，slow 放 `tests/native/slow/`，**条款断言**放 `tests/native/spec/`，**门禁型**放 `tests/native/guards/`；共享夹具放 `tests/support/`，探针放 `tests/probes/`（手工探针，不入任何车道）。日常运行 `lua tools/cli.lua test`（缺省 fast），收尾运行 `lua tools/cli.lua test full`（= fast + slow + spec），单独跑条款或门禁用 `lua tools/cli.lua test spec` / `lua tools/cli.lua test guards`；`--` 之后的参数原样透传给 busted。车道真源是根目录 `.busted`，共享初始化在 `tests/native/helper.lua`。
-  _Avoid_: 验收车道、代码收尾门、lane（单独使用时）、test suite、test group
-  - `busted` 命令：`test` 子命令与人手 shell 统一用 PATH 上的 `busted`（不在 PATH 时 CLI 退出码 3）。它由 LuaRocks 装在 `%APPDATA%\luarocks\bin`，该目录必须在 PATH 里；安装命令 `luarocks --local install busted` 在 Git Bash 里执行。
-  - `--jobs N`：把车道按文件分给 N 个 busted 进程并跑（1..8，缺省 1 即串行）。文件表从 `.busted` 现读、按文件字节数装箱；写固定路径的车道段（slow）始终串行，段序与 `.busted` 的 ROOT 顺序相同；每片内部按文件名字典序跑，跨片并发，所以用例的整体交错顺序与串行不同（文件级隔离靠 `.busted` 的 auto-insulate，不靠顺序）。12 逻辑核实测 fast 约 15 秒 → 4.3 秒、full 约 27 秒 → 10 秒、guards 5.3 秒 → 1.9 秒；8 路之后收益饱和（每路都要重新读盘）。并行时 `--` 之后只收 busted 选项：再给 ROOT 参数与分片冲突，按用法错误退 2。
+### 仓库 CLI 与关键坑
+
+完整子命令清单与参数以 `lua tools/cli.lua --help` 和 `lua tools/cli.lua <子命令> --help` 为准。下方只记工具不会主动提示的约定与坑。
+
+- `worktree-init` / `git-hook-init`：新建 worktree 后在根目录运行一次 `lua tools/cli.lua worktree-init`，安装或升级本地 `pre-commit`（提交前按序运行 `test guards`、`size`、`emmylua`，已有非本仓 hook 不覆盖）。
+- `deploy`：仓库到宿主目录的唯一同步路径（[ADR-0017](../adr/0017-windows-native-only.md)）。编辑器未打开本图或 `editor-cli` 不可用时退出码仍为 0，但这只代表磁盘已镜像，地图内存仍是旧代码。脚本与人工一律以末行 `editor_verified=true` 或 `editor_verified=false reason=<原因>` 判读；跳过时在打开编辑器后重跑 `deploy` 补推。
+- `sync`：将宿主目录的 API 存根与 `data/` 回灌仓库，不回灌 `eggy.json` 与三端 `packages/`。
+- `screenshot`：截图取证唯一入口（替代 `editor-cli` 原生截图，避免虚拟屏黑帧或旧帧）。取证前先执行 `--info`，详见 [编辑器 CLI 取证](editor-cli.md)。
+- `docs`：`docs search <查询>` 离线检索 `.toolcache/se-manual/`。缓存为空时先执行 `docs sync`（依赖 PATH 上的 `curl`）。
+- `acceptance`：验收矩阵入口见 [条款矩阵](../acceptance/README.md)，接手先读 [交接说明](../acceptance/handover.md)。
+- `ability-presets` 与官方包：升级、直调接口与编辑器预设依赖见 [官方包接入参考](../packages-reference.md)。
+- `naming` / `emmylua` / `size`：口径分别见 [ADR-0034](../adr/0034-self-written-code-snake-case.md)、[ADR-0038](../adr/0038-emmylua-agentic-coding-quality-gate.md) 与 [ADR-0041](../adr/0041-token-budget-gate.md)。
+
+### 宿主目录与 eggy.json
+
+- 宿主目录默认为 `C:/Users/<用户名>/Desktop/dev/eggy/LuaSource_钓鱼怎么这么危险啊喂！`。需要覆盖时设置环境变量 `EGGY_WORKSPACE` 为正斜杠 Windows 路径，空串视作未设置。
+- 仓库检出与宿主目录分开管理，只经 `deploy` 与 `sync` 往来。
+- `code init` 绑定写在宿主目录的 `eggy.json`。仓库根的 `eggy.json` 只保留 `{"isSEMap": true}`，由 `tests/native/guards/eggy_json_guard_test.lua` 守卫。
+- 手动调用 `editor-cli code *` 时传 `--workspace <宿主目录>`，否则会报 `CODE_BINDING_INVALID`。
+
+### 试玩起停
+
+试玩起停执行 `editor-cli play start`、`editor-cli play stop` 或 `editor-cli play restart`。命令成功只表示请求已提交，必须轮询 `editor-cli status --json` 直到 `in_game_runtime` 或 `edit_mode` 符合预期后再继续。
+
+### 测试车道
+
+车道配置真源在根目录 `.busted`，共享初始化在 `tests/native/helper.lua`。
+
+| 车道 | 命令 | 覆盖目录 | 用途 |
+|---|---|---|---|
+| `fast` | `lua tools/cli.lua test` | `tests/native/`、`tests/native/guards/` | 日常迭代默认车道 |
+| `full` | `lua tools/cli.lua test full` | `fast` 加 `tests/native/slow/`、`tests/native/spec/` | 收尾全量校验 |
+| `guards` | `lua tools/cli.lua test guards` | `tests/native/guards/` | 仓库不变量门禁 |
+| `spec` | `lua tools/cli.lua test spec` | `tests/native/spec/` | 验收条款黑盒断言 |
+
+共享夹具放在 `tests/support/`，手工探针放在 `tests/probes/`（不入任何车道）。
+
+并行执行加 `--jobs N`（1 到 8，12 逻辑核下 8 路后收益饱和）。`tests/native/slow/` 写固定路径，并行模式下仍自动串行。开启 `--jobs` 时，`--` 之后只传 busted 选项，不传 ROOT 路径。
 
 ### 试玩存档隔离
 
-- **Production save / 正式存档**：QA 不得写入。
-  _Avoid_: 主存档、线上档、main save
-- **QA save slot / QA 存档槽**：试玩验收必须使用。会话开始在试玩前执行 `lua tools/cli.lua qa-slot new`，再执行 `lua tools/cli.lua deploy`；会话内槽位固定，同槽重进不要重新 `new`。
-  _Avoid_: 验收存档槽、acceptance-slot、沙盒存档、sandbox save、test save
-- `lua tools/cli.lua qa-slot off` 只切回正式存档配置，不删除任何存档。
-- **Save key / 存档 key**：拼接以 `server/host/save_host.lua` 为实现真源。
-  _Avoid_: 存档 ID、档位号、save id
+试玩验收一律使用 QA 存档槽，不写入正式存档。
 
-**架构图（dsh-uml-viewer）。** 看图与图上操作用 DSH 的 dsh-uml-viewer 插件面板；根目录 `policy.edn` 是架构图的机器真源，生成图在 `docs/uml/se-fish.edn`（不要手编）。七层职责与依赖方向见 [架构分层与依赖门禁](../architecture.md)，层归属唯一声明在 `tools/arch_policy.lua`。修改三端代码或 `policy.edn` 后用插件工具 `uml_ir` 重新生成图；面板请求的处理顺序与 `validResult` 校验以插件注入规则为准。
+1. 会话开始且试玩前，执行 `lua tools/cli.lua qa-slot new`。
+2. 执行 `lua tools/cli.lua deploy`，把槽位配置镜像进宿主目录并同步到编辑器。
+3. 会话内保持同一槽位，同槽重进时不重新执行 `new`。
+4. 切回正式存档配置时执行 `lua tools/cli.lua qa-slot off`，该命令只切配置，不删存档。
 
-- `target/` 放覆盖率与 mutation worker，属于忽略的临时产物；`.metrics/` 保留质量快照并纳入版本管理。viewer 从 `.metrics/crap.edn`、`.metrics/mutate/*.edn` 加载指标，缺少任一指标的类卡片为红色。无函数定义的配置或转发模块不生成 mutation 快照；当前工具不测试模块顶层语句。
-- **Windows 原生**：full／fast、coverage 与 CRAP 的标准环境是 Windows。PR 与 `main` 的 full 由 GitHub Actions `windows-latest` 执行；coverage 与 CRAP 的实机数据仍来自本机仓库检出。**macOS 未实机验证，没有实机数据**。
-
-**worktree 起手式。** 新建 worktree 后在其根执行一次：
-
-```bash
-lua tools/cli.lua worktree-init
-```
-
-- 安装本地 `pre-commit`（提交前运行 `test guards`、`size`、`emmylua`）；可重复执行，已有其他 hook 不覆盖。参数见 `--help`。美术创作工作流已移除（保留在 tag `art-workflow-archive-v1`），不再复制上游 `blender-*` skill。
-
-**美术资产。** 美术创作工作流（Meshy、无头 Blender、动画碰撞探针等）已从主线移除，完整保留在 git tag `art-workflow-archive-v1`；尺寸口径见 [ADR-0004](../adr/0004-fish-asset-scale.md)。资产本体不进本仓，正式资产走编辑器导入。
-
-**宿主目录专用于镜像。** 默认由 `USERPROFILE` 推导：`C:/Users/<用户名>/Desktop/dev/eggy/LuaSource_钓鱼怎么这么危险啊喂！`。可用 `EGGY_WORKSPACE` 覆盖，值写正斜杠 Windows 路径（如 `C:/Users/<用户名>/Desktop/dev/eggy/LuaSource_钓鱼怎么这么危险啊喂！`）；空串当作未设置。
-
-**编辑器工程 ≠ 仓库检出。** `code init` 绑定只在宿主目录那份 `eggy.json`（`projectID`、`mapDir` 等本机信息）。仓库那份只留 `{"isSEMap": true}`，SessionStart hook 从 cwd 向上找它且只认这个键；其他键由 `tests/native/guards/eggy_json_guard_test.lua` 随 fast 车道拦住（#166）。手动执行 code-* 时用 `--workspace` 指向宿主目录，值写正斜杠 Windows 路径；在仓库里不带 `--workspace` 会报 `CODE_BINDING_INVALID`，`deploy` 已带此参数。手工复核直接看 `lua tools/cli.lua deploy` 的收尾输出。
-
-**编辑器 CLI 取证。** 目标命令的 `--help`、试玩与截图、保存与重开、风险步闸门（推送、场景写入；部署、试玩、地图保存与重开免授权）等项目实测都记在 [editor-cli.md](editor-cli.md)。操作前先读它。
+存档 key 的拼接真源在 `server/host/save_host.lua`。
 
 ## 测试纪律
 
-- **试玩优先**：新增验证尽量只用编辑器 E2E，复杂功能以试玩证明可用；起停走 `editor-cli play start` / `editor-cli play stop`，操作见 skill `eggy-se-qa`。
-- **先列失败方式**：确需单独测试某个系统时，先列出所有可能失败的方式，再写代码；代码写完后不补写单测。
-- **局部开发、全量收尾**：开发期间用 `lua tools/cli.lua test` 验证；业务功能仍按需试玩，收尾执行下面的全部检查。
-- **可复现取证**：每次试玩保留可重跑的触发步骤（`input` 命令、探针文件）与对应证据（`log grep` 命中行、截图路径）。
-- **只写有失败方式的用例**：用例分五类——①行为（分支、边界、失败路径）、②跨真源守卫（`data/` ↔ `GameCfg` ↔ 代码里的 id 引用、表间绑定）、③复述（断言等价于把实现或配置再写一遍）、④重复覆盖（同一行为在多个文件各测一遍）、⑤基架自测（只保护 `tests/support/` 夹具或 `tools/` 工具本身）。只写 ①②；③④⑤不写，遇到就删，删时记一行「原来拦住哪种失败 / 删掉后由谁接手」。门禁型（`arch_policy_test`、`eggy_json_guard_test` 这类挡仓库不变量的）不在此列：一律放 `tests/native/guards/`，走 guards 车道、不计入验收基线的遗留测试数。共享夹具若复刻反直觉的宿主行为，可设独立契约门禁，但必须同时有业务用例消费；否则仍按⑤删除。
-- **按文件算耗时，不按用例算**：九成用例短于 busted 的一个计时 tick（15.6 ms），删单条用例几乎不减墙钟——减时间靠删或合并**文件**、降低用例里的循环规模。参数矩阵用两两覆盖（每对因子取值至少配过一次）而不是全组合。断言消息只在失败分支里拼（`if not cond then fail(fmt, ...) end`），写在断言参数里等于每个通过的断言都付一次 `string.format` 的钱（`main_hud_layout_test` 实测 2825 ms → 176 ms）。
+- **试玩优先。** 复杂玩法改动以编辑器 E2E 试玩证明可用，操作流程见技能 `verify-se-fish`。每次试玩保留可重跑的触发步骤（`input` 命令或探针文件）与对应证据（`log grep` 命中行、截图路径）。
+- **用例准入。** 测试只保留两类。第一类是行为用例，覆盖分支、边界与失败路径。第二类是跨真源守卫，校验 `data/`、`GameCfg` 与代码间的 ID 引用和表间绑定。复述实现或配置、跨文件重复覆盖、以及只测 `tests/support/` 或 `tools/` 自身而无业务用例消费的基架自测一律删除，删时记一行「原拦哪种失败 / 现由谁接手」。
+- **门禁归属。** 拦截仓库不变量的测试（如 `arch_policy_test`、`eggy_json_guard_test`）一律放在 `tests/native/guards/`，不计入验收基线。
+- **控制测试墙钟。** busted 单计时 tick 为 15.6 ms，减墙钟靠合并或精简测试文件、缩小循环规模，而不是删单条用例。参数矩阵采用两两覆盖替代全组合。断言消息只在失败分支拼接（`if not cond then fail(fmt, ...) end`），避免通过的断言反复调用 `string.format`。
 
 ## 按改动选测试
 
-不跑 full 时，用下面的判定式说明「为什么够用」；从上往下读，先命中先执行，判不清就落 full。逐车道/逐文件的原始数据、闭包与 fast+guards 原型见 [#395](https://github.com/qinyuanj/se-fish/issues/395)。
+不跑 `full` 时，按下面五条判定式从上到下匹配，先命中先执行，判不清直接跑 `full`。原始测量数据与对拍过程见 [#395](https://github.com/qinyuanj/se-fish/issues/395)。
 
-- **判定式 1（纯文档）**：改了什么——只改 `docs/**/*.md` 或根 `AGENTS.md` / `GLOSSARY.md` / `CODING_STANDARDS.md`。必须跑——`test guards`。可以跳过——fast、slow、spec。跳过的已知代价——链接、锚点、归属与验收矩阵仍由 guards 覆盖，但代码行为零验证。谁补证——PR 作者贴 CI `full` check 的 guards 结果并确认 diff 无代码，reviewer 复核；CI 对纯文档 PR 走同一快速路径。
-- **判定式 2（只改测试）**：改了什么——只在 `tests/`。必须跑——该文件所属车道（slow 不在 `lua tools/cli.lua test` 的车道表里，用 `busted tests/native/slow` 单跑）；改 `tests/support/` 时，把消费该夹具的车道一起跑。可以跳过——其余车道。跳过的已知代价——若夹具还有别的消费方而没跑那条车道，失败只会在 CI 暴露。谁补证——作者列出夹具消费方与所跑车道；CI `full` 兜底。
-- **判定式 3（三端代码，车道归属清晰，用于本地迭代）**：改了什么——`client/`、`common/`、`server/` 中的文件，且改动文件都出现在 fast 用例的覆盖集里（用一次 `busted --coverage` 或 #395 的覆盖清单判定），没有触及判定式 4 的路径。必须跑——`test fast`（guards 已含在 fast 内）。可以跳过——spec、slow。跳过的已知代价——spec 的跨端契约与 slow 的 `tools/` transport 不验；按 #395 的对拍，fast+guards 只覆盖 57.1% 的受影响用例（漏 42.9%，主要是 spec）。谁补证——本地迭代由作者记录；开 PR 前按后面的门槛补 full，或由 reviewer 写明接受该风险。
-- **判定式 4（跨车道依赖）**：改了什么——触及 `common/` 共享件、`server/gameplay/`、`server/host/`、`server/server_runtime.lua`、`tools/`、`policy.edn`、`.busted`、`tests/support/`，或同时改两端以上。必须跑——`test full`。可以跳过——无。跳过的已知代价——无。谁补证——CI `full`。
-- **判定式 5（判不清）**：改了什么——闭包与覆盖结论冲突、选择集为空或比 full 还慢、新目录尚未登记。必须跑——`test full`。可以跳过——无。跳过的已知代价——无。谁补证——CI `full`。
+| 序号 | 改动范围 | 必跑 | 可跳过 | 跳过代价 | 补证责任 |
+|---|---|---|---|---|---|
+| 1 | 仅改 `docs/**/*.md` 或根 `README.md` / `AGENTS.md` / `GLOSSARY.md` / `CODING_STANDARDS.md` | `test guards` | `fast`、`slow`、`spec` | 零代码行为验证，仅校验文档与矩阵不变量 | PR 作者贴 `guards` 结果并确认无代码 diff，CI 走同一快速路径 |
+| 2 | 仅改 `tests/` | 改动文件所属车道（`slow` 用 `busted tests/native/slow`）；改 `tests/support/` 时加跑全部消费车道 | 其余车道 | 遗漏夹具消费方时失败延后至 CI | 作者列出消费方与所跑车道，CI `full` 兜底 |
+| 3 | 仅改三端单侧文件，均在 `fast` 覆盖集内，且不命中第 4 条（限本地迭代） | `test fast` | `spec`、`slow` | 不验跨端契约与工具链 transport，#395 对拍漏 42.9% 受影响用例 | 本地由作者记录；开 PR 前补 `full` 或由 reviewer 书面接受风险 |
+| 4 | 触及 `common/` 共享件、`server/gameplay/`、`server/host/`、`server/server_runtime.lua`、`tools/`、`policy.edn`、`.busted`、`tests/support/`，或同时改两端以上 | `test full` | 无 | 无 | CI `full` |
+| 5 | 结论冲突、选择集为空、选集耗时接近 `full` 或新目录未登记 | `test full` | 无 | 无 | CI `full` |
 
-**为什么不是一张车道表。** 实测 192 个测试文件、1653 个用例：fast 1090 / guards 114 / slow 28 / spec 421；逐文件串行墙钟 fast 20.9 s、guards 7.6 s、slow 3.4 s、spec 15.9 s，8 路并行 full 13.56 s、fast 6.38 s、guards 3.50 s。闭包原型对最近 30 个三端提交的 26 个非聚合提交对拍：召回 85.2%、精确 90.4%；但选出的 113 个用例实测 13.57 s，和 full 13.56 s 打平；fast+guards 的召回只有 57.1%。所以「选得准」不等于「省时间」——省时间只在纯文档（3.5 s vs 13.5 s）和本地迭代（fast 6.4 s vs full 13.5 s）成立。
+**不按模块维护自动选测表的原因。** #395 实测 192 个测试文件、1653 个用例（8 路并行下 `full` 13.56 s、`fast` 6.38 s、`guards` 3.50 s）。基于依赖闭包的选测原型对拍召回 85.2%，但选出用例耗时 13.57 s，与 `full` 持平。省时间只在纯文档（3.5 s）与本地迭代（6.4 s）成立。
 
-**判定式只决定跑什么，不自动改变「完成判据」里的 full 要求。** 是否允许不带 full 开 PR、在什么风险下允许，由人定（见 #395 的待决项）；定案前按「完成判据」执行。
+判定式只决定当下跑哪条车道，不改变 [完成判据](#完成判据) 对 `full` 的要求。
 
 ### full 通过不能证明什么
 
-- **不证明实机可玩。** #392 的 full 是 `1611 successes / 0 failures / 0 errors`，之后仍靠试玩修掉 `ground_loot` 的宿主对象判断、`fish_carrier` 注入与 UI 颜色/进度条问题；四渔区验收至今未签收。
-- **不证明覆盖率或断言质量。** `.metrics/mutate` 的 99 份快照里只有 43 份能对上当前路径，56 份是改名/重构前的死路径；覆盖率只证明执行过，不证明断言能抓住变异。
-- **不证明工具链 transport。** slow 的 4 个文件覆盖 `tools/deploy.lua`、`tools/sync_plan.lua`、`tools/qa_slot.lua` 的真实子进程路径，fast 没有对应用例；但 `lua tools/cli.lua test slow` 会以「未知车道」退出 2，slow 只能由 full 带上（或直接 `busted tests/native/slow`）。它的去留是待决项，不是既成事实。
-- **不证明 PR 的验收条款。** 条款矩阵与验收证据是另一套真源，full 绿不等于 `docs/acceptance/` 的条款已取证。
+- **不证明实机可玩。** 离线单测全绿后仍可能存在宿主对象判定、注入或 UI 渲染问题，必须以试玩取证。
+- **不证明覆盖率或断言质量。** 覆盖率只说明代码执行过，`.metrics/mutate/` 中尚有旧路径死快照。
+- **不证明 `test slow` 可经 CLI 单跑。** `tests/native/slow/` 覆盖 `tools/deploy.lua`、`tools/sync_plan.lua`、`tools/qa_slot.lua` 的真实子进程路径，但 `lua tools/cli.lua test slow` 会以未知车道退出 2，只能随 `full` 运行或直接执行 `busted tests/native/slow`。
+- **不证明验收条款已取证。** 条款矩阵与证据文件是独立真源，`full` 绿不等于 `docs/acceptance/` 条款完成取证。
 
-### 待决（由人定，不在本文替选）
+### 待决
 
-- 允许在什么风险下跳过 full 直接开 PR。证据见 #395：除纯文档外，自动选择没有省时间且漏约 15%。
-- slow 车道的去留：修成可单跑 / 并进 guards / 删除。观测：4 文件 28 用例 3.39 s 串行，是 `tools/deploy.lua`、`tools/sync_plan.lua`、`tools/qa_slot.lua` transport 的唯一覆盖；`lua tools/cli.lua test slow` 退出 2 是 CLI 没有 slow 车道，不是用例失败；历史提交里 4 个文件都随引入当次的修复/迁移落地，没找到它事后抓过回归的证据。
+以下两项由人决定，本文不代作选择。
+
+- 允许在什么风险下跳过 `full` 直接开 PR（#395 实测除纯文档外自动选测既不省时又漏约 15%）。
+- `slow` 车道的去留（修成可单跑、并入 `guards` 或删除）。
 
 ## 完成判据
 
-代码改动按顺序执行，全部通过才算完成。新 checkout 执行 `lua tools/cli.lua worktree-init` 会安装本地 `pre-commit`，已有 checkout 可单独执行 `lua tools/cli.lua git-hook-init`（带自家签名头的旧版 hook 会自动升级）；提交前自动依次运行 `lua tools/cli.lua test guards`、`lua tools/cli.lua size` 与 `lua tools/cli.lua emmylua`，重复安装幂等，已有其他 hook 不覆盖。PR 与 `main` 推送由 [test.yml](../../.github/workflows/test.yml) 的单一 `full` job 执行，check-run context `full`（PR 界面显示 `test / full`）是 `main` 的唯一 required status check：代码 PR 与 `push(main)` 依次运行 `lua tools/cli.lua test full --jobs <2× 核数，下限 4、上限 8>`（GitHub 托管 runner 是 4 逻辑核 → 8 片，实测 24.0 秒 → 12.3 秒）与 `lua tools/cli.lua size`、`lua tools/cli.lua emmylua`；仅修改白名单纯文档（`docs/**/*.md`，及根 `AGENTS.md` / `GLOSSARY.md` / `CODING_STANDARDS.md`）的 PR 在同一 `full` job 内走快速路径，只跑 `lua tools/cli.lua test guards --jobs <同上>`，任何非白名单变更或变更检测异常一律兜底全量。Lua 5.4.6 / LuaRocks 3.12.2 / Busted 2.3.0-1 直接从本仓 Release `ci-toolchain-v1` 下载预构建包并校验 SHA-256（需升级版本时由 [build-ci-toolchain.yml](../../.github/workflows/build-ci-toolchain.yml) 手动重打并回填摘要），`.emmylua` 按版本哈希经 `actions/cache@v6` 缓存；PR 同分支连续推送开启并发取消，`push(main)` 按 `run_id` 独立分组不取消。下表其余每一项仍由 agent 显式执行，质量工具由人运行，见表后的「人工验收」。
+代码改动按顺序完成下表全部适用项才算交付完成。
 
 | 检查 | 通过条件 |
 |---|---|
-| `lua tools/cli.lua test full`（收尾） | 含 slow 车道，全部用例通过，末行匹配 `N successes / 0 failures / 0 errors / 0 pending : T seconds`，退出码 0。`--jobs N` 并行时这一行由工具把各分片聚合后最后打印，T 是两位小数的墙钟（串行时是 busted 自己那行） |
-| `lua tools/cli.lua emmylua`（本地门禁） | `emmylua_check 0.25.1` 跑完且没有基线外诊断，退出码 0；CI 随 `full` 强制执行 |
-| `lua tools/cli.lua size`（本地门禁） | 没有基线外超限文件，退出码 0；CI 随 `full` 强制执行 |
-| `lua tools/cli.lua deploy` 后复核 `code validate` | `ok=true`、`data.valid=true`、`data.is_se_map=true`，`data.issues` 与 `meta.warnings` 均为空 |
-| validate 通过后全套试玩 | 每条验收现象都有取证产物；`log trace` 本轮窗口有效且无错误 |
-| 本轮改动提交到分支后、合入 main 前，对 `<基线>...HEAD` 跑 `/code-review`（改动尚未提交时用 `git diff <基线>` 的范围） | 取得 Standards / Spec 两轴结论；硬性违规已修复，或在交付说明里逐条写明 |
+| `lua tools/cli.lua test full` | 含 `slow` 与 `spec`，退出码 0，末行匹配 `N successes / 0 failures / 0 errors / 0 pending : T seconds` |
+| `lua tools/cli.lua size` | 退出码 0，无 `tools/size_baseline.txt` 外超限文件 |
+| `lua tools/cli.lua emmylua` | 退出码 0，无 `tools/emmylua_baseline.txt` 外诊断 |
+| `lua tools/cli.lua deploy` | 末行 `editor_verified=true`；随行 `code validate` 返回 `ok=true`、`data.valid=true`、`data.is_se_map=true`，`data.issues` 与 `meta.warnings` 为空 |
+| 试玩取证 | 运行时、界面或场景改动具备可重跑步骤、截图与日志证据；本轮 `log trace` 无错误 |
+| `/code-review` | 合入 `main` 前对 `<基线>...HEAD`（未提交时用 `git diff <基线>`）取得 Standards 与 Spec 两轴结论，硬性违规已修复或在交付说明逐条列明 |
 
-**美术诊断任务**：任务单明确允许以失败或阻塞报告交付时，完成诊断须逐项记录实际校验结果、缺失或未完成的检查、停止位置、产物绝对路径和重跑命令，并在任务单保留证据索引。交付说明开头分别说明离线校验是否通过、是否已向 eggitor 发布、是否完成游戏内验收；未执行的阶段写“未执行”。诊断任务结案不改变上表的资产交付门槛，后续发布仍须取得当前输入的合格报告。
+### CI 与合并
 
-**人工验收**：质量工具由人在 dsh-uml-viewer 插件面板上发起，标准工具环境（含 crapper 要求的 cluacov 1.0.0）由人按插件文档准备。agent 在交付说明里把 `uml_crap`、`uml_mutate`、`uml_dry` 列为待人工在面板发起的项；是否通过以插件发布的结果记录和 `.metrics/` 快照为准。
+- PR 与 `push(main)` 由 [test.yml](../../.github/workflows/test.yml) 的单一 `full` job 校验（PR 页面显示 `test / full`），它是 `main` 唯一的 required status check。纯文档 PR 在同一 job 内走 `guards` 快速路径。
+- 合并前确认 `mergeStateStatus` 为 `CLEAN`，`pending` 与 `blocked` 均不算通过。
+- 叠栈 PR 合并底层分支时保留基分支，待上层 PR 改基到 `main` 或合入后再删。GitHub 删除基分支会直接关闭下游 PR，且重建同名分支无法重开（#326 实测）。
 
-## 提 PR 与叠栈合并
+## 架构图与人工验收
 
-- **先合底层，再改基合上层**：B 栈在 A 上时，合 A 后把 B 的 base 改成 `main` 再合。
-- **合底层不要删基分支**：GitHub 在基分支被删时会直接关闭下游 PR，且重建同名基分支也无法重开（#326 实测），只能从同一 head 分支新开一个 PR 承接。确认上层已改基或已合入后再删。
-- **合并前确认 `mergeStateStatus` 为 `CLEAN`**：`full` 是 `main` 唯一的 required status check，pending 与 blocked 都不算通过。
+架构图与质量工具共用 DSH 的 `dsh-uml-viewer` 插件面板。
+
+- **架构图。** 机器真源在根目录 `policy.edn`，生成图在 `docs/uml/se-fish.edn`（只由插件工具 `uml_ir` 生成，不手编）。七层职责与依赖门禁见 [架构分层与依赖门禁](../architecture.md)，层归属声明在 `tools/arch_policy.lua`。
+- **质量工具与人工验收。** `uml_crap`、`uml_mutate`、`uml_dry` 只出报告、不设 CI 门槛，业务范围真源在 `uml-quality.json` 与 `policy.edn`（定义见 `GLOSSARY.md`「Business scope」）。三项工具由人在插件面板发起，agent 只在收到面板请求时调用，并在交付说明中列为待人工发起项。
+- **产物目录。** `.metrics/` 保留质量快照并纳入版本管理，`target/` 放覆盖率与 mutation worker 临时文件并已忽略。无函数定义的配置或转发模块不生成 mutation 快照。
+
+质量工具复核口径以插件发布结果记录与 `.metrics/` 快照为准。
+
+| 工具 | 参考标准 | 处置 |
+|---|---|---|
+| `uml_crap` / crapper | 单函数 CRAP 低于 10 | 拆分函数或补行为用例后重跑 |
+| `uml_dry` / dryer | 重复 rank 达到 `uml-quality.json` 的 `dryerOptions` 阈值（当前 0.82） | 消除重复；调整阈值需单独决策并同步机器真源 |
+| `uml_mutate` / mutator | 覆盖未测路径、杀死存活变异、删除死代码 | 只认路径仍有效的快照，忽略改名前的死路径 |
 
 ## 产物归属
 
-执行过程产物（调研全文、验证台账、验收记录、开发计划）贴进对应 issue 的评论；`docs/` 只留长期参考（术语、技术难点、ADR、跨轮复用的技术选型调查）。放进 `docs/research/` 的文档必须从 `AGENTS.md`、`docs/agents/` 或 ADR 留一条指针——没人指向的调研等于不存在，`doc_link_guard_test` 会拦下零引用的 research 文档。`eggy-dev-plan` 默认的 `docs/plan/` 输出在本仓库改为 issue 评论。
+- **过程产物。** 调研全文、验证台账、验收记录、开发计划与动作日志贴入对应 issue 评论或交付说明，不在仓库另建日志文件。
+- **长期文档。** `docs/` 只留长期参考（术语、技术难点、ADR、跨轮调研）。放入 `docs/research/` 的文档必须在 `AGENTS.md`、`docs/agents/` 或 ADR 留一条指针，`doc_link_guard_test` 会拦截零引用调研文档。
+- **临时文件。** agent 手工生成的中间文件与草稿放在仓库 `tmp/`，任务结束时删除本任务产生的文件。脚本自建的目录由脚本自行清理。
+- **交接授权台账。** 交接或续接摘要必须附授权台账，逐条写明「用户授权原文 → 覆盖动作 → 已用完 / 未用」。写不出原文的动作按未授权处理，续接方须重新确认。部署、试玩、地图保存与重开免授权（见 [编辑器 CLI 取证](editor-cli.md)），不入台账。
 
-**交接摘要**：写交接或续接摘要时附授权台账，逐条列「用户授权原文 → 覆盖的动作 → 已用完 / 未用」；台账里写不出原文的动作视为未授权，续接方须重新取得确认。部署、试玩、地图保存与重开不需要授权（见 [editor-cli.md](editor-cli.md)），不必入台账。
+## 工程用语
+
+本节定义工作流专用词。玩法领域术语与 `Business scope / 业务范围` 以 `GLOSSARY.md` 为准。
+
+| 术语 | 含义 | 禁用词 / 边界 |
+|---|---|---|
+| **se-fish** | 本图的 Lua 源码仓库 | 无 |
+| **Checkout / 仓库检出** | 本仓 git 工作树（含 worktree），唯一运行 Lua、测试与工具链的位置；仓内用相对 `/` 路径，仓外写盘符加 `/` | 开发端、本机、repo copy |
+| **Host directory / 宿主目录** | 编辑器 `code init` 绑定的本地 Lua 工程目录，根有 `eggy.json` | 部署端、本机、deploy target |
+| **部署树** | 镜像进宿主目录的仓库根 `client/`、`common/`、`server/` | 源码树（指仓库全部时） |
+| **Seam / 接缝** | 不改调用处源码即可切换行为的位置，声明时须配对启用点（`Enabling Point`）且至少有两个适配器；本仓工具链唯一实例为 `tools/seam.lua`（[ADR-0017](../adr/0017-windows-native-only.md)） | 勿把无外部依赖的被测入口、`ACL`、`Fake`、`Spy`、`Fixture`、`Harness`、`Probe` 统称为接缝 |
+| **Test lane / 测试车道** | `.busted` 定义的四条测试任务（`fast` / `full` / `guards` / `spec`） | 验收车道、代码收尾门、lane（单独用）、test suite、test group |
+| **Ratchet / 棘轮** | 单向只收紧或只抬升的门禁基线（如验收已取证数、EmmyLua 诊断、文件 token 预算） | 阈值、配额、budget、上限 |
+| **Production save / 正式存档** | 线上玩家存档，QA 试玩不得写入 | 主存档、线上档、main save |
+| **QA save slot / QA 存档槽** | `qa-slot` 生成的隔离试玩槽位 | 验收存档槽、acceptance-slot、沙盒存档、sandbox save、test save |
+| **Save key / 存档 key** | 存档键值，拼接真源在 `server/host/save_host.lua` | 存档 ID、档位号、save id |
+| **quality gate** | `dsh-uml-viewer` 质量工具的快照发布与记录规则，只出报告不设门槛 | 无 |
