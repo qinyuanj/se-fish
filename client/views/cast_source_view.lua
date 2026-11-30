@@ -1,5 +1,6 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
+local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local ViewUtil = require("client.views.view_util")
 
 local CastSourceView = {}
@@ -99,11 +100,15 @@ function CastSourceBehavior.sync(self, state)
   self:clear()
   self.current = key
   local p = state.hookPosition
-  local ok, created = pcall(create_world, ctx, "WorldUnit", {
+  local mesh = FishCustomAssets.resolve_mesh(fish)
+  local unit_props = {
     Name = "CastSource_" .. tostring(state.castId), Position = vector(p),
-    RenderMeshId = "official://mesh/" .. tostring(fish.Model), PhysicsActive = false, CanQuery = false,
-    ModelColor1 = ViewUtil.color(fish.VisualColor),
-  })
+    RenderMeshId = mesh, PhysicsActive = false, CanQuery = false,
+  }
+  if not FishCustomAssets.is_custom_mesh(mesh) then
+    unit_props.ModelColor1 = ViewUtil.color(fish.VisualColor)
+  end
+  local ok, created = pcall(create_world, ctx, "WorldUnit", unit_props)
   if not ok or not created then
     self.current = nil
     print("[CastSourceView] 创建来源失败", tostring(created))

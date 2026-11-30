@@ -1,5 +1,6 @@
 
 local GameCfg = require("common.game_cfg")
+local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local Number = require("common.number")
 local DamageNotice = require("common.damage_notice")
 local CarryMount = require("common.carry_mount")
@@ -43,10 +44,12 @@ end
 local function resolveMesh(opts, cfg)
 	opts = opts or {}
 	cfg = cfg or GameCfg.FishCarrier or {}
-	if is_non_empty_str(opts.RenderMeshId) then return opts.RenderMeshId end
-	if is_non_empty_str(cfg.RenderMeshId) then return cfg.RenderMeshId end
+	if is_non_empty_str(opts.RenderMeshId) then return FishCustomAssets.resolve_mesh(opts.RenderMeshId) end
+	if is_non_empty_str(cfg.RenderMeshId) then return FishCustomAssets.resolve_mesh(cfg.RenderMeshId) end
 	local id = opts.model_id or cfg.model_id
-	if id ~= nil and id ~= "" then return "official://mesh/" .. tostring(id) end
+	if id ~= nil and id ~= "" then return FishCustomAssets.resolve_mesh(id) end
+	local species = opts.fish_id and GameCfg.Fish[opts.fish_id] or nil
+	if species then return FishCustomAssets.resolve_mesh(species) end
 	return nil
 end
 
@@ -293,10 +296,12 @@ function Mgr:spawn(opts)
 		AngularDamping = opts.AngularDamping,
 	}
 	if opts.GravityEnabled == nil then values.GravityEnabled = true end
-	local species = GameCfg.Fish[opts.fish_id]
-	---@cast species { VisualColor?: { [1]: number, [2]: number, [3]: number, [4]: number } }?
-	local tint = species and species.VisualColor
-	if tint then values.ModelColor1 = Color.New(tint[1], tint[2], tint[3], tint[4]) end
+	if not FishCustomAssets.is_custom_mesh(mesh) then
+		local species = GameCfg.Fish[opts.fish_id]
+		---@cast species { VisualColor?: { [1]: number, [2]: number, [3]: number, [4]: number } }?
+		local tint = species and species.VisualColor
+		if tint then values.ModelColor1 = Color.New(tint[1], tint[2], tint[3], tint[4]) end
+	end
 	local body = createUnit("WorldUnit", values)
 	if not body then return nil, "body-create-failed" end
 	local carrier = self:attach(body, opts)

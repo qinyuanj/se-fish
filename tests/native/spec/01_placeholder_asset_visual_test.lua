@@ -17,6 +17,7 @@
 --   6. 放下后状态没离开「举着」、本体没回世界，或挂点没销毁。
 local GameCfg = require('common.game_cfg')
 local PlaceholderAssets = require('common.cfg.placeholder_assets')
+local FishCustomAssets = require('common.cfg.fish_custom_assets')
 
 local function signal()
   local slots = {}
@@ -35,23 +36,46 @@ end
 -- 显示字段白名单：占位层只能写这些键。判定字段一个都不许出现在这里。
 local DISPLAY_FIELDS = { VisualColor = true, Icon = true, IconColor = true, Visual = true }
 
--- 官方资产表（编辑器导出、只读）做独立真源：值形如 official://image/<号>、official://mesh/<号>。
--- 导出器把重名条目注释掉了（--["鱼"] = "official://image/11164"），那些 id 在引擎里仍然有效，
--- 所以整份导出按文本扫一遍：出现在文件里的 id 才算存在，抄错一位就查不到。
-local AssetIds = {}
+-- 双真源资产表（只读，按 ADR-0042 不手改 data/CustomAsset.lua）：
+-- 1. 官方资产（official://...）来自 data/OfficialAsset.lua；
+-- 2. 自定义资产（custom://...）来自 data/CustomAsset.lua 与 docs/art-model-inventory.md 有效段
+--    （排除「## 清理记录」已删除的历史 URI）联合校验，抄错一位即拦截。
+local OfficialAssetIds = {}
 do
   local handle = assert(io.open('data/OfficialAsset.lua', 'rb'), '读不到 data/OfficialAsset.lua')
   local text = handle:read('a')
   handle:close()
-  for id in text:gmatch('official://[a-z]+/%d+') do AssetIds[id] = true end
+  for id in text:gmatch('official://[a-z]+/%d+') do OfficialAssetIds[id] = true end
+end
+
+local CustomAssetIds = {}
+do
+  local custom_handle = assert(io.open('data/CustomAsset.lua', 'rb'), '读不到 data/CustomAsset.lua')
+  local custom_text = custom_handle:read('a')
+  custom_handle:close()
+  for id in custom_text:gmatch('custom://[%w_]+') do CustomAssetIds[id] = true end
+
+  local inv_handle = assert(io.open('docs/art-model-inventory.md', 'rb'), '读不到 docs/art-model-inventory.md')
+  local inv_text = inv_handle:read('a')
+  inv_handle:close()
+  local cleanup_pos = inv_text:find('## 清理记录', 1, true)
+  local active_inv = cleanup_pos and inv_text:sub(1, cleanup_pos - 1) or inv_text
+  for id in active_inv:gmatch('custom://[%w_]+') do CustomAssetIds[id] = true end
 end
 
 local function assert_asset(id, where)
-  assert.is_truthy(AssetIds[id], where .. ' 指向官方资产表里不存在的资源：' .. tostring(id))
+  assert.is_string(id, where .. ' 缺少有效资产 URI')
+  if id:sub(1, 11) == 'official://' then
+    assert.is_truthy(OfficialAssetIds[id], where .. ' 指向官方资产表里不存在的资源：' .. tostring(id))
+  elseif id:sub(1, 9) == 'custom://' then
+    assert.is_truthy(CustomAssetIds[id], where .. ' 指向自定义资产双真源中不存在的资源：' .. tostring(id))
+  else
+    error(where .. ' 使用了非法资产 URI 前缀：' .. tostring(id))
+  end
 end
 
 local function worldMesh(species)
-  return 'official://mesh/' .. tostring(species.Model)
+  return FishCustomAssets.resolve_mesh(species)
 end
 
 -- 一个最小假世界：够 MgrFishCarrier:Spawn / MgrFishUnit:spawn_landed 建本体、受击体与挂点。
@@ -203,15 +227,46 @@ describe('条款 1-14 占位资源只替换显示', function()
     end
   end)
 
-  -- 占位与正式资源 ID 都要能在官方资产表里解析到；否则「可见」在引擎里是空的。
-  it('1-14 占位与正式资源 ID 都指向官方资产表里真实存在的条目', function()
+  -- 双真源校验：全部 56 种生物（47 种自定义 + 9 种官方占位）、2 个摆渡载具与哥斯拉挂件均真实存在。
+  it('1-14 占位与自定义资源 ID 都指向双真源中真实存在的条目', function()
     local fishCount, itemCount = 0, 0
+    local custom_assets, official_sources = {}, {}
+    local unimported_ids = {
+      alligatorGar = true, fish16Boss = true,
+      item81 = true, item87 = true,
+      item83 = true, item89 = true,
+      item84 = true, item90 = true,
+      item85 = true, item91 = true,
+      item86 = true, item92 = true,
+      fish47Elite = true, fish48Boss = true,
+    }
     for id, species in pairs(GameCfg.Fish) do
       fishCount = fishCount + 1
-      assert_asset(worldMesh(species), '鱼种 ' .. id .. ' 的世界模型')
+      local mesh = worldMesh(species)
+      assert_asset(mesh, '鱼种 ' .. id .. ' 的世界模型')
       assert.is_not_nil(species.VisualColor, id .. ' 缺品级色')
       assert.same(4, #species.VisualColor, id .. ' 的品级色不是四元色')
+      if unimported_ids[id] then
+        assert.is_false(FishCustomAssets.is_custom_mesh(mesh), id .. ' 为未导入生物，应保留官方占位模型')
+        assert.is_nil(FishCustomAssets.get_species_asset(id), id .. ' 不应出现在自定义资产表')
+        official_sources[species.SourceId] = true
+      else
+        assert.is_true(FishCustomAssets.is_custom_mesh(mesh), id .. ' 应已接入自定义模型')
+        local entry = assert(FishCustomAssets.get_species_asset(id), id .. ' 缺少自定义资产条目')
+        assert.are.equal(entry.Mesh, mesh)
+        custom_assets[entry.AssetName] = true
+      end
     end
+    local custom_species_count, official_species_count = 0, 0
+    for _ in pairs(custom_assets) do custom_species_count = custom_species_count + 1 end
+    for _ in pairs(official_sources) do official_species_count = official_species_count + 1 end
+    assert.are.equal(47, custom_species_count, '已导入自定义鱼种数量应为 47')
+    assert.are.equal(9, official_species_count, '未导入官方占位鱼种数量应为 9')
+
+    assert_asset(FishCustomAssets.Ferry.cart, '摆渡车模型')
+    assert_asset(FishCustomAssets.Ferry.boat, '摆渡船模型')
+    assert_asset(FishCustomAssets.GodzillaMini, '迷你哥斯拉挂件模型')
+
     for id, item in pairs(GameCfg.Items.Definitions) do
       itemCount = itemCount + 1
       assert_asset(item.Icon, '物品 ' .. id .. ' 的图标')
@@ -221,6 +276,46 @@ describe('条款 1-14 占位资源只替换显示', function()
       assert.same(4, #item.IconColor, id .. ' 的图标色不是四元色')
     end
     assert.is_true(fishCount > 0 and itemCount > 0, '配置没有装载')
+  end)
+
+  it('1-14 自定义模型接入不改任何鱼种判定数值，item10/item11 按鱼名归位且火山区 8 种全为自定义模型', function()
+    local raw_fish = assert(loadfile('common/cfg/fish.lua'))().Definitions
+    for id, raw in pairs(raw_fish) do
+      local actual = GameCfg.Fish[id]
+      assert.is_not_nil(actual, id .. ' 在 GameCfg.Fish 中缺失')
+      for _, key in ipairs(JUDGMENT) do
+        assert.same(raw[key], actual[key], id .. ' 的判定字段 ' .. key .. ' 不得被模型接入改动')
+      end
+    end
+
+    local catfish_rare = assert(FishCustomAssets.get_species_asset('item10'))
+    local bass_rare = assert(FishCustomAssets.get_species_asset('item11'))
+    assert.are.equal('fish_005', catfish_rare.AssetName, 'item10（极品鲶鱼）应解析为 fish_005')
+    assert.are.equal('fish_004', bass_rare.AssetName, 'item11（极品鲈鱼）应解析为 fish_004')
+    assert.are.equal(FishCustomAssets.get_species_asset('catfish').Mesh, FishCustomAssets.resolve_mesh(GameCfg.Fish.item10))
+    assert.are.equal(FishCustomAssets.get_species_asset('bass').Mesh, FishCustomAssets.resolve_mesh(GameCfg.Fish.item11))
+
+    local volcano_assets = {}
+    for id, species in pairs(GameCfg.Fish) do
+      if species.ZoneId == 'volcanoIsland' then
+        assert.are_not.equal('7000546', species.Model, id .. ' 不得继续硬编码为 7000546')
+        assert.is_true(FishCustomAssets.is_custom_mesh(species), id .. ' 应解析为自定义模型')
+        volcano_assets[FishCustomAssets.get_species_asset(id).AssetName] = true
+      end
+    end
+    local volcano_count = 0
+    for _ in pairs(volcano_assets) do volcano_count = volcano_count + 1 end
+    assert.are.equal(8, volcano_count, '火山区 8 种生物应全部解析为独立自定义模型')
+
+    -- 校验动画分组统计：A 组 25 种、B 组 6 种、C 组 16 种，且默认 Calibration 为 nil
+    local group_counts = { A = 0, B = 0, C = 0 }
+    for _, entry in pairs(FishCustomAssets.Entries) do
+      group_counts[entry.AnimGroup] = (group_counts[entry.AnimGroup] or 0) + 1
+      assert.is_nil(entry.Calibration, entry.AssetName .. ' 默认 Calibration 应为 nil')
+    end
+    assert.same({ A = 25, B = 6, C = 16 }, group_counts)
+    assert.same({ 'fish_015_a_attack_1', 'fish_015_a_attack_2' }, FishCustomAssets.Entries.fish_015.Anims.attack)
+    assert.are.equal('fish_015_a_walk', FishCustomAssets.Entries.fish_015.Anims.walk)
   end)
 end)
 
@@ -313,8 +408,8 @@ describe('条款 1-15 七区鱼与首领的代码路径（可见 / 可打 / 可�
       for _, id in ipairs({ row.boss, row.fish[1] }) do
         local fish = assert(Unit:spawn_landed(player, { fishId = id, mult = 1.37 }, vec(10, 2, -18)))
         assert.same(Unit.State.await_lift, fish.State, id .. ' 上岸后不是待抓举')
-        assert.are.equal('official://mesh/' .. tostring(GameCfg.Fish[id].Model),
-          fish.carrier.body.RenderMeshId, id .. ' 的世界模型不是占位模型')
+        assert.are.equal(FishCustomAssets.resolve_mesh(GameCfg.Fish[id]),
+          fish.carrier.body.RenderMeshId, id .. ' 的世界模型解析不一致')
         assert.is_true(fish.carrier.body.Liftable, id .. ' 的本体不可举起')
 
         fish.carrier.body.OnLiftedBegin:Fire(character)
@@ -333,5 +428,30 @@ describe('条款 1-15 七区鱼与首领的代码路径（可见 / 可打 / 可�
       end
     end
     assert.is_true(drops >= 7, '七区首领与鱼没有全部跑到放下')
+  end)
+
+  it('1-15 自定义鱼生成时跳过 ModelColor1 染色，未导入官方占位鱼保留 ModelColor1 染色', function()
+    local custom_checked, official_checked = 0, 0
+    for id, species in pairs(GameCfg.Fish) do
+      local carrier = assert(Carrier:spawn({
+        Position = vec(0, 2, 0),
+        fish_id = id,
+        MaxHealth = species.Health,
+        model_id = species.Model,
+        GravityEnabled = false,
+      }))
+      local expected_mesh = FishCustomAssets.resolve_mesh(species)
+      assert.are.equal(expected_mesh, carrier.body.RenderMeshId, id .. ' 的 RenderMeshId 解析错误')
+      if FishCustomAssets.is_custom_mesh(expected_mesh) then
+        assert.is_nil(carrier.body.ModelColor1, id .. ' 为自定义模型，生成时不得设置 ModelColor1')
+        custom_checked = custom_checked + 1
+      else
+        assert.is_not_nil(carrier.body.ModelColor1, id .. ' 为官方占位模型，生成时应保留 ModelColor1 染色')
+        official_checked = official_checked + 1
+      end
+      Carrier:despawn(carrier)
+    end
+    assert.is_true(custom_checked >= 47, '应覆盖全部 47 种自定义鱼条目')
+    assert.is_true(official_checked >= 9, '应覆盖全部 9 种官方占位鱼条目')
   end)
 end)

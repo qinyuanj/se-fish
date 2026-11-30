@@ -101,14 +101,14 @@ describe('内容标记纯台账', function()
     end
   end)
 
-  it('火山岛鱼与盲盒的实现状态进入台账，占位模型不回归', function()
-    local volcano = cfg.Fish.fish49Elite or cfg.Fish.volcano1
+  it('火山岛鱼与盲盒的实现状态进入台账，自定义模型接入不回归', function()
+    local FishCustomAssets = require('common.cfg.fish_custom_assets')
     local found
-    for id, fish in pairs(cfg.Fish) do
+    for _, fish in pairs(cfg.Fish) do
       if fish.ZoneId == 'volcanoIsland' then found = fish break end
     end
     assert.is_truthy(found, '火山岛鱼不存在')
-    assert.are.equal('7000546', found.Model)
+    assert.is_true(FishCustomAssets.is_custom_mesh(found.Model), '火山岛鱼应已接入自定义模型')
     assert.is_true(Ledger.Fish[found.Id].implemented, found.Id)
     for _, row in ipairs(cfg.Content.Blindbox.Entries) do
       assert.is_true(Ledger.Blindbox[row.number].implemented, row.source)

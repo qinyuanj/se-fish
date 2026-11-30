@@ -645,7 +645,6 @@ GameCfg.Casting.Zones['volcanoIsland.water'] = sourceCastRows.volcanoIsland
 for _, species in pairs(GameCfg.Fish) do
     ---@cast species table<string, any>
     if species.ZoneId == 'volcanoIsland' then
-        species.Model = '7000546'
         if species.Grade == 'elite' then species.Combat = 'mosasaur' end
         if species.Grade == 'boss' then species.Combat = 'godzilla' end
     end
@@ -981,9 +980,7 @@ GameCfg.ReelIn = {
     PendingTimeoutSec = 1,
 }
 
--- RenderMeshId 的写法：**official://mesh/<模型号>**；PhysicsMeshId 创建时可省略，缺省就取 RenderMeshId
---   反面样例：official://preset/9000092 也能建出来，但那是空壳（Size=(1,1,1)、无几何）——
---   别拿预设号当 mesh id。
+-- 官方占位鱼网格注册表（自定义网格见 common/cfg/fish_custom_assets.lua）
 GameCfg.FishCarrier = {
     Models = {
         ["7000544"] = { Name = "大马哈鱼", Mesh = "official://mesh/7000544", Preset = "official://preset/9000092" },
@@ -1035,6 +1032,7 @@ GameCfg.FishCombatLabel = {
     IdleColor = { 255, 255, 255, 255 },
 }
 
+require('common.cfg.fish_custom_assets').apply(GameCfg)
 GameCfg.PlaceholderAssets = require('common.cfg.placeholder_assets')
 GameCfg.PlaceholderAssets.apply(GameCfg)
 
