@@ -227,51 +227,16 @@ end
 --- 取节点上托管的 "LabelButtonText" 子标签；测试替身与引擎节点通用，取不到返回 nil。
 ---@param node any
 ---@return any|nil
-local function find_label_child(node)
+function Layout.apply(node, r)
+  if node == nil or r == nil then return node end
+  node.Position, node.Size = Tokens.vec2(r.x, r.y), Tokens.vec2(r.w, r.h)
   local ok_find, sub = pcall(function()
     return node.FindFirstChild and node:FindFirstChild("LabelButtonText", false) or nil
   end) -- 兼容测试替身与引擎节点
-  if not ok_find then
-    return nil
-  end
-  return sub
-end
-
---- 取按钮文字安全内边距三元组；未登记时给出 nil / nil / 0。
----@param node any
----@return number|nil pad_x, number|nil pad_y, number offset_y
-local function label_metrics_triple(node)
-  local m = button_label_metrics[node]
-  if m == nil then
-    return nil, nil, 0
-  end
-  return m.x, m.y, m.dy
-end
-
---- 按登记的三元组重排子标签（与按钮保持零错位）。
----@param sub any
----@param node any
----@param r { x: number, y: number, w: number, h: number }
-local function apply_label_rect(sub, node, r)
-  local pad_x, pad_y, offset_y = label_metrics_triple(node)
-  local sub_r = Layout.button_label_rect(r.w, r.h, pad_x, pad_y, offset_y)
-  sub.Position = Tokens.vec2(sub_r.x, sub_r.y)
-  sub.Size = Tokens.vec2(sub_r.w, sub_r.h)
-end
-
---- 把矩形应用到 EUI 节点（同时同步按钮内部托管的子标签安全区，保持零错位）。
----@param node any
----@param r { x: number, y: number, w: number, h: number }
----@return any
-function Layout.apply(node, r)
-  if node == nil or r == nil then
-    return node
-  end
-  node.Position = Tokens.vec2(r.x, r.y)
-  node.Size = Tokens.vec2(r.w, r.h)
-  local sub = find_label_child(node)
-  if sub ~= nil then
-    apply_label_rect(sub, node, r)
+  if ok_find and sub ~= nil then
+    local m = button_label_metrics[node]
+    local sub_r = Layout.button_label_rect(r.w, r.h, m and m.x or nil, m and m.y or nil, m and m.dy or 0)
+    sub.Position, sub.Size = Tokens.vec2(sub_r.x, sub_r.y), Tokens.vec2(sub_r.w, sub_r.h)
   end
   return node
 end
