@@ -45,6 +45,16 @@ M.Ferry = {
 
 M.GodzillaMini = 'custom://0h576wxaCb0l7b0m2'
 
+-- 极品自定义鱼统一金色特效配置（#435 实机探针锁定唯一选型：OfficialAsset.effect["金光点点"]）
+M.PrimeVfx = {
+    Name = '金光点点',
+    EffectId = 'official://effect/432',
+    Duration = -1,
+    ForceLoop = true,
+    LiveScale = 0.8,
+    GroundScale = 0.65,
+}
+
 ---@type table<string, FishCustomAssetEntry>
 M.Entries = {
     -- 组 A：通用鱼类 3 动画（25 种）
@@ -200,6 +210,37 @@ end
 function M.is_custom_mesh(uri_or_species)
     local uri = type(uri_or_species) == 'table' and M.resolve_mesh(uri_or_species) or uri_or_species
     return type(uri) == 'string' and uri:sub(1, 9) == 'custom://'
+end
+
+--- 判断某鱼种是否应挂载极品自定义金色特效：
+--- 必须同时满足「属于已导入 47 种自定义鱼」且「Grade == 'rare'（极品）」。
+---@param species_or_id table|string|nil
+---@param fish_table? table<string, table>
+---@return boolean
+function M.should_attach_prime_vfx(species_or_id, fish_table)
+    local species = type(species_or_id) == 'table' and species_or_id
+        or (type(species_or_id) == 'string' and type(fish_table) == 'table' and fish_table[species_or_id] or nil)
+    if type(species) ~= 'table' or species.Grade ~= 'rare' then
+        return false
+    end
+    return M.get_species_asset(species) ~= nil
+end
+
+--- 构造极品金色 EffectUnit 的标准创建参数（不设 Parent，避免 SE 父跟随模式屏蔽 Position 同步）。
+---@param name string
+---@param position any
+---@param scale? number
+---@return table
+function M.build_prime_vfx_props(name, position, scale)
+    local s = (type(scale) == 'number' and scale > 0) and scale or M.PrimeVfx.LiveScale
+    return {
+        Name = name,
+        Position = position,
+        EffectId = M.PrimeVfx.EffectId,
+        Duration = M.PrimeVfx.Duration,
+        ForceLoop = M.PrimeVfx.ForceLoop,
+        Scale = Vector3.New(s, s, s),
+    }
 end
 
 --- 将 47 种已导入自定义鱼的模型 URI 写入 cfg.Fish（仅改 Model 显示字段，不改任何判定数值）。
