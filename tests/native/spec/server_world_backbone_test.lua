@@ -1037,7 +1037,7 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
     assert.equals(1, #local_sig.handlers)
 
     -- 变更金币并触发离场 + 同账号立即重进
-    mgrs.PlayerDataHost:get_data_inst(p1):AddCoin(42)
+    mgrs.PlayerDataHost:get_data_inst(p1):add_coin(42)
     players_service.PlayerRemoving:Fire(p1)
     local p2 = make_host_player(6001)
     players_service.PlayerAdded:Fire(p2)

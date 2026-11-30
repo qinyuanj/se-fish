@@ -16,7 +16,7 @@ function FishCatch.select(rows, rodLevel, baitId, random)
     end
 end
 
-function FishCatch.Multiplier(random)
+function FishCatch.multiplier(random)
     return random(100, 200) / 100
 end
 
@@ -29,7 +29,7 @@ function FishCatch.weight(species, mult)
     return math.floor(species.BaseWeight * percent(mult) + 0.5 + 1e-9) / 100
 end
 
-function FishCatch.Price(species, mult)
+function FishCatch.price(species, mult)
     return math.floor(species.BasePrice * percent(mult or 1) / 100 + 1e-9)
 end
 

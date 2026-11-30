@@ -267,7 +267,7 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     assert.is_nil(world:saved(1472).extra.collection.weights.bass)
     world:persist_ready()
     world:reconnect()
-    assert.same(200, world.data:PersonalBestScaled("bass"))
+    assert.same(200, world.data:personal_best_scaled("bass"))
   end)
 
   it("任务乱序与重复事实不推进、不发奖，部分计数跨重进且按新 epoch 去重", function()
@@ -373,9 +373,9 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     world:request("GMAction", { action = "Item", itemId = "worm", count = 5, target = other.UserId })
     assert.same(bait + 5, otherData.data.Bait.worm)
     world:request("GMAction", { action = "Item", itemId = "starterRod", count = 2 })
-    assert.same(2, world.data:ItemCount("starterRod"))
+    assert.same(2, world.data:item_count("starterRod"))
     assert.is_nil(world.data.data.Bait.starterRod)
-    local snapshot = world.data:GetItemBarSnapshot()
+    local snapshot = world.data:get_item_bar_snapshot()
     assert.is_not_nil(snapshot.slots)
     assert.is_not_nil(snapshot.backpack)
     GameCfg.Debug.Enabled = false
@@ -388,10 +388,10 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     world:request("GMAction", { action = "ApplyState", coin = 101 })
     assert.same(101, world.data.data.FishCoin)
     assert.is_true(world:last_result("GMResult").status.autosavePaused)
-    local before = world.data:GetItemBarSnapshot()
+    local before = world.data:get_item_bar_snapshot()
     world:request("GMAction", { action = "ApplyState", coin = 500, upgrade_level = 99 })
     assert.same(101, world.data.data.FishCoin)
-    assert.same(before.upgrade_level, world.data:GetItemBarSnapshot().upgrade_level)
+    assert.same(before.upgrade_level, world.data:get_item_bar_snapshot().upgrade_level)
     world.failWrites = true
     world:request("GMAction", { action = "SaveState" })
     assert.is_false(world:last_result("GMResult").ok)
@@ -645,7 +645,7 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     local saved = { player_data = PlayerGM.player_data, Save = PlayerGM.Save }
     local target = world:add_player(2600, "GM")
     local pushes = {}
-    local data = { AddCoin = function(_, amount) return amount == 7 end }
+    local data = { add_coin = function(_, amount) return amount == 7 end }
     local tree = {
       player = target,
       sync_from_data = function(_, patch, opts)

@@ -151,7 +151,7 @@ describe('TestPrizeGrowthPotion', function()
     end)
 
     local function drink(itemId)
-        assert.is_true(ctx.data:AddItem(itemId, 1))
+        assert.is_true(ctx.data:add_item(itemId, 1))
         local function operate()
             ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player, { action = 'Operate', op = 'eat', slot = 1 })
             return ctx.player.last_result
@@ -177,17 +177,17 @@ describe('TestPrizeGrowthPotion', function()
         assert.is_true(drink('item167').ok)
         ctx.data.extra.growth.potions.item168 = 9
         assert.is_true(drink('item168').ok)
-        assert.is_true(ctx.data:GrantWeapon('item165', 1)) -- 黄金AK47
-        assert.is_true(ctx.data:GrantWeapon('item152', 1)) -- 淬毒匕首
-        local snapshot = ctx.data:Serialize()
+        assert.is_true(ctx.data:grant_weapon('item165', 1)) -- 黄金AK47
+        assert.is_true(ctx.data:grant_weapon('item152', 1)) -- 淬毒匕首
+        local snapshot = ctx.data:serialize()
         local PlayerData = require('server.data.player_data')
         local again = PlayerData.new({ UserId = 13961, SetAttribute = function() end })
-        again:Init()
-        assert.is_true(again:ApplySave(snapshot))
+        again:init()
+        assert.is_true(again:apply_save(snapshot))
         assert.same(20, again:potion_count('item167'))
         assert.same(10, again:potion_count('item168'))
-        assert.same(1, again:WeaponCount('item165'))
-        assert.same(1, again:WeaponCount('item152'))
+        assert.same(1, again:weapon_count('item165'))
+        assert.same(1, again:weapon_count('item152'))
     end)
 
     -- 统一规格 §2：加速最多 20 个；第 20 个生效，第 21 个拒绝且不扣格、不触发成长应用
@@ -202,7 +202,7 @@ describe('TestPrizeGrowthPotion', function()
         local capped = drink('item167')
         assert.same({ ok = false, op = 'eat', reason = 'potion-capped' }, capped)
         assert.same(20, ctx.data:potion_count('item167'))
-        assert.message('超限不扣格').same('item167', ctx.data:GetItemBarSnapshot().slots[1].itemId)
+        assert.message('超限不扣格').same('item167', ctx.data:get_item_bar_snapshot().slots[1].itemId)
         assert.message('超限不再触发成长应用').same(1, #ctx.growth)
     end)
 end)

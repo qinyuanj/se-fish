@@ -67,7 +67,7 @@ function PlatformShopBehavior.settle(self, draft, intent, key)
     local amount = coin_amount(offer)
     if not amount then return nil, "unavailable" end
     local before = draft.data.FishCoin
-    if not draft:AddCoin(amount, nil, "coinpage:" .. intent.goods) then return nil, "coin" end
+    if not draft:add_coin(amount, nil, "coinpage:" .. intent.goods) then return nil, "coin" end
     return {
       ok = true, action = "CoinGrant", goods = intent.goods, name = offer.name,
       coin = amount, coinBefore = before, coinAfter = draft.data.FishCoin,
@@ -77,7 +77,7 @@ function PlatformShopBehavior.settle(self, draft, intent, key)
   if not row or not row.itemId then return nil, "unavailable" end
   local total, granted, overflow = row.count * (intent.count and math.max(1, intent.count) or 1), 0, 0
   for index = 1, total do
-    if draft:AddItem(row.itemId) then
+    if draft:add_item(row.itemId) then
       granted = granted + 1
     else
       overflow = overflow + 1

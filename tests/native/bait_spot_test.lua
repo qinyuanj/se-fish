@@ -41,7 +41,7 @@ local function host()
   runtime:start(); runtime:mark_started()
   return { runtime = runtime, events = events, created = created, clock = clock,
     add = function(_, p)
-      local data = PlayerData.new(p); data:Init(); data.load_state = "ready"; data.Player = p
+      local data = PlayerData.new(p); data:init(); data.load_state = "ready"; data.Player = p
       data_of[p.UserId] = data; players[#players + 1] = p
       runtime:on_player_added(p); runtime:on_save_ready(p, data)
       return data
@@ -79,7 +79,7 @@ describe("TestBaitSpot", function()
     local data = env:add(p)
     local tree = env.runtime:get_player_tree(p.UserId)
     local bar = {}
-    for i = 1, data:ItemBarCapacity() do bar[i] = { itemId = "carp", count = 1, containerId = "itemBar" } end
+    for i = 1, data:item_bar_capacity() do bar[i] = { itemId = "carp", count = 1, containerId = "itemBar" } end
     tree:set_item_bar(bar)
     local id
     for _, row in ipairs(env.rows()) do if row.spotId == "a" then id = row.id end end

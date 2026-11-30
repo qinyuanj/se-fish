@@ -12,7 +12,7 @@ function PlatformHost:now()
     return EngineRead.server_time(self)
 end
 
-function PlatformHost:reply(player, payload)
+function PlatformHost.reply(_self, player, payload)
     _G.REUtil:get_re('PlatformResult'):FireClient(player, payload)
 end
 
@@ -100,11 +100,12 @@ local function resolve(mgr, player, flow, outcome, payload)
             if not ok then print('[PlatformHost] flow 回调失败', player.UserId, tostring(err)) end
         end
         local task = game and game.GetService and game:GetService('Task')
+        ---@cast task Task?
         if task and type(task.Spawn) == 'function' then task:Spawn(deliver) else deliver() end
     end
 end
 
-function PlatformHost:can_purchase(_player, goodsKey)
+function PlatformHost.can_purchase(_self, _player, goodsKey)
     if type(GameCfg.Platform.Goods[goodsKey]) ~= 'table' then return false, 'invalid' end
     if debugEnabled() or (placeholderAllowed() and placeholderGoodsId('goods', goodsKey)) then return true end
     return false, closedReason()
@@ -167,7 +168,7 @@ function PlatformHost:resolve_placeholder(player, outcome)
     return true
 end
 
-function PlatformHost:on_goods_purchase_completed(goodsId, _num, _player)
+function PlatformHost.on_goods_purchase_completed(_self, goodsId, _num, _player)
     -- 公开信号无订单身份，旧单/重复单无法与当前 flow 安全关联，保持关闭。
     print('[PlatformHost] 缺可信交付身份，忽略真实购买信号', tostring(goodsId))
 end
@@ -186,7 +187,7 @@ function PlatformHost:handle_test_action(player, payload)
     return true
 end
 
-function PlatformHost:Share(player, purpose)
+function PlatformHost:share(player, purpose)
     if not EngineRead.is_valid_player(player) then return false, 'invalid' end
     local pcfg = GameCfg.Platform
     local share = pcfg.Share or {}
@@ -203,7 +204,7 @@ function PlatformHost:handle_action(player, payload)
     if type(payload) ~= 'table' then return false end
     if self.shop_action and SHOP_ACTIONS[payload.action] then return self.shop_action(player, payload) end
     if payload.action == 'Share' then
-        self:Share(player, payload.purpose)
+        self:share(player, payload.purpose)
         return true
     end
     if payload.action == 'PlaceholderOutcome' then
@@ -225,6 +226,7 @@ end
 
 function PlatformHost:start()
     local ok_svc, commodity = pcall(function() return game:GetService('CommodityService') end)
+    ---@cast commodity CommodityService?
     if ok_svc and commodity and commodity.GoodsPurchaseCompleted then
         local ok, err = pcall(function()
             commodity.GoodsPurchaseCompleted:Connect(function(goodsId, goodsNum, player)

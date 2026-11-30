@@ -33,14 +33,14 @@ describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", fun
   end)
 
   it("抽奖拒绝普通鱼获与烤鱼，极品信物的扣除和金币大奖同批结算", function()
-    assert.is_true(world.data:AddItem("carp"))
+    assert.is_true(world.data:add_item("carp"))
     assert.is_false(world:lottery_draw(1, 1))
-    assert.same(1, world.data:ItemCount("carp"))
+    assert.same(1, world.data:item_count("carp"))
 
     world.data.data.containers[ITEM_BAR][1] = nil
     world:give_premium("item31", 2, { grilled = true })
     assert.is_false(world:lottery_draw(1, 2))
-    assert.same(1, world.data:ItemCount("item31"))
+    assert.same(1, world.data:item_count("item31"))
 
     world.data.data.containers[ITEM_BAR][1] = nil
     world:give_premium("item31", 2)
@@ -64,7 +64,7 @@ describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", fun
     assert.same({ kind = "weapon", itemId = "item154", name = "黄金匕首" }, result.prize)
     assert.is_nil(result.coins)
     assert.same(0, world.data.data.FishCoin)
-    assert.same(1, world.data:WeaponCount("item154"))
+    assert.same(1, world.data:weapon_count("item154"))
     assert.is_nil(world.data.data.containers[ITEM_BAR][1])
   end)
 
@@ -74,19 +74,19 @@ describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", fun
     local requestId = next(world.data.extra.lottery.intents)
     assert.is_true(world:blindbox_draw(1, 1))
     world:resolve_platform("success")
-    assert.same(1, world.data:ItemCount("item7"))
-    local sequence = world.data:Serialize().meta.sequence
+    assert.same(1, world.data:item_count("item7"))
+    local sequence = world.data:serialize().meta.sequence
     assert.is_true(world:blindbox_query(1, requestId))
-    assert.same(sequence, world.data:Serialize().meta.sequence)
+    assert.same(sequence, world.data:serialize().meta.sequence)
     world:reconnect()
-    assert.same(1, world.data:ItemCount("item7"))
+    assert.same(1, world.data:item_count("item7"))
     assert.is_true(world:blindbox_query(1, requestId))
     assert.is_true(world:last_result("BlindboxResult").recovered)
-    assert.same(1, world.data:ItemCount("item7"))
+    assert.same(1, world.data:item_count("item7"))
   end)
 
   it("地图商店商品满库存时保留独立待交付意图并只落地一次", function()
-    while world.data:AddItem("carp") do end
+    while world.data:add_item("carp") do end
     world:persist_ready()
     assert.is_true(world:platform_action({ action = "Purchase", goods = "adrenaline1", seq = 1 }))
     local requestId = next(world.data.extra.platformShop.intents)
@@ -108,14 +108,14 @@ describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", fun
     assert.is_true(world:platform_action({ action = "BuyCoin", goods = "coinPouch", seq = 1 }))
     world:resolve_platform("success")
     assert.same(600, world.data.data.FishCoin)
-    local sequence = world.data:Serialize().meta.sequence
+    local sequence = world.data:serialize().meta.sequence
     assert.is_true(world:platform_action({ action = "BuyCoin", goods = "coinPouch", seq = 1 }))
     assert.same(600, world.data.data.FishCoin)
-    assert.same(sequence, world.data:Serialize().meta.sequence)
+    assert.same(sequence, world.data:serialize().meta.sequence)
   end)
 
   it("盲盒仅待处理期间按需订阅帧，交付重试后退出且新工作可恢复", function()
-    while world.data:AddItem("carp") do end
+    while world.data:add_item("carp") do end
     world:persist_ready()
     local active_frames = track_frame_subscriptions(world)
     world:reconnect()
@@ -159,7 +159,7 @@ describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", fun
   end)
 
   it("平台商店仅待处理期间按需订阅帧，交付重试后退出且新工作可恢复", function()
-    while world.data:AddItem("carp") do end
+    while world.data:add_item("carp") do end
     world:persist_ready()
     local active_frames = track_frame_subscriptions(world)
     world:reconnect()
@@ -211,7 +211,7 @@ describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", fun
         if value == userdata_player then return "userdata" end
         return real_type(value)
       end
-      local ok, reason = world.platform:Share(userdata_player, "invite")
+      local ok, reason = world.platform:share(userdata_player, "invite")
       assert.is_false(ok)
       assert.not_same("invalid", reason)
       local reply = world:last_result("PlatformResult")

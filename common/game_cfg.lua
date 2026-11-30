@@ -433,7 +433,7 @@ function GameCfg.Items.sale_price(itemId, mult, cooked)
     local species = type(itemId) == 'string' and GameCfg.Fish[itemId]
     if species then
         local fish_cooked = rate and FishCatch.cooked_price(species, mult, rate)
-        return fish_cooked or FishCatch.Price(species, mult)
+        return fish_cooked or FishCatch.price(species, mult)
     end
     local def = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId]
     local base = type(def) == 'table' and def.BasePrice

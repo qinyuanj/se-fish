@@ -51,7 +51,7 @@ function SquadDockBehavior.members(self, player)
   return out
 end
 
-function SquadDockBehavior.Count(self, player)
+function SquadDockBehavior.count(self, player)
   local party = self.parties[self:party_id_of(player) or 0]
   return party and #party.Members or 0
 end
@@ -230,7 +230,7 @@ end
 
 function SquadDockBehavior.invite(self, player, target_user_id)
   if type(target_user_id) ~= "number" then self:reply(player, "Invite", false, "invalid"); return end
-  if self:party_id_of(player) and self:Count(player) >= GameCfg.Party.MaxMembers then
+  if self:party_id_of(player) and self:count(player) >= GameCfg.Party.MaxMembers then
     self:reply(player, "Invite", false, "full"); return
   end
   local target = self.online[target_user_id]

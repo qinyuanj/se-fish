@@ -16,7 +16,7 @@ function GrillCurve.is_burnt(elapsed, cfg)
     return type(elapsed) == 'number' and elapsed >= cfg.BurnSec
 end
 
-function GrillCurve.Format(rate)
+function GrillCurve.format(rate)
     return string.format('%.2f', rate)
 end
 

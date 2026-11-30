@@ -11,6 +11,11 @@ local SignalRouter = require('server.host.world_signal_router')
 local Mgr = { States = {}, requested = {} }
 local isValidPlayer = SignalRouter.is_valid_player
 
+local function read_service(name)
+    local host = rawget(_G, 'game')
+    return host and host:GetService(name) or nil
+end
+
 local function cfg()
     return GameCfg.Story
 end
@@ -24,7 +29,7 @@ function Mgr:fallback(player, state, reason)
     self:send_fallback(player)
 end
 
-function Mgr:send_fallback(player)
+function Mgr.send_fallback(_self, player)
     _G.REUtil:get_re('StoryNotice'):FireClient(player, {
         text = cfg().FallbackText, lines = cfg().Lines or { cfg().FallbackText },
         read_key = cfg().ReadKey or 'opening', title = cfg().Title or '欢迎来到钓场',
@@ -207,13 +212,16 @@ local function flush_pending(self, player, state)
     return state.leave ~= nil and state.phase ~= 'saving'
 end
 
+---@type fun(self: PlayerStoryHost, player: any, state: table)
 local flush_attempt
 
 --- 排一次离场重试；每次会话只排一次，避免 Task 里自旋。
 local function flush_retry(self, player, state)
     if state.retrying then return end
+    local task = read_service('Task')
+    if not task then return end
     state.retrying = true
-    game:GetService('Task'):Spawn(function() flush_attempt(self, player, state) end)
+    task:Spawn(function() flush_attempt(self, player, state) end)
 end
 
 function flush_attempt(self, player, state)
@@ -256,7 +264,9 @@ end
 
 --- 按 UserId 在在线玩家表里找玩家；找不到返回 nil（update 的超时降级段）。
 local function online_player_by_user_id(user_id)
-    for _, player in ipairs(game:GetService('Players'):GetPlayers()) do
+    local players = read_service('Players')
+    if not players then return nil end
+    for _, player in ipairs(players:GetPlayers()) do
         if player.UserId == user_id then return player end
     end
     return nil

@@ -184,7 +184,7 @@ describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function(
         resolve_carrier = function(_, target)
           return type(target) == "table" and target.carrier or nil
         end,
-        Damage = function(_, carrier, amount)
+        damage = function(_, carrier, amount)
           carrier.Damage = (carrier.Damage or 0) + amount
           carrier.hits = (carrier.hits or 0) + 1
           return true, amount

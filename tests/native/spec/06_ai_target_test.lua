@@ -482,7 +482,7 @@ describe('接线验收：霜之新星命中经武器入口挂霜冻（6-26）', 
         character.Position = v3(0, 0, 5)
         env.target = { UserId = 92, Character = character }
         env.rayHit = { Instance = env.target.Character, Position = v3(0, 0, 5) }
-        env.data = { GetItemBarSnapshot = function()
+        env.data = { get_item_bar_snapshot = function()
                 return { held = { kind = 'weapon', id = 'item163' }, weapons = { item163 = 1 } }
             end, magazine_size = function(_, base) return base end }
         local SpokeClock = require('common.spoke_clock')
@@ -498,7 +498,7 @@ describe('接线验收：霜之新星命中经武器入口挂霜冻（6-26）', 
             player = env.player, data = env.data, clock = env.clock,
             states = { held = heldState, selected_weapon = selectedState, weapons = weaponsState },
             memos = { can_act = canActState, weapon_damage_scales = scalesState },
-            get_item_bar_snapshot = function() return env.data:GetItemBarSnapshot() end,
+            get_item_bar_snapshot = function() return env.data:get_item_bar_snapshot() end,
         }
         local weaponHandle
         env.spokeTree = spoke.SpokeTree.spawn(spoke.Effect.new('AiTarget626', function(scope)

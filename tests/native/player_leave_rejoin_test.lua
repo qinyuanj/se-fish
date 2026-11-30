@@ -203,7 +203,7 @@ describe('TestPlayerLeaveRejoin', function()
     end)
 
     it('test_final_leave_snapshot_is_drained_before_new_claim', function()
-        env.data:get_data_inst(env.a):AddCoin(17)
+        env.data:get_data_inst(env.a):add_coin(17)
         env.players.PlayerRemoving:Fire(env.a)
         local b = join(env.a.UserId)
         assert.same('pending', b.attrs.SaveState)

@@ -50,7 +50,7 @@ local function _applyDamage(target, damage, hit)
 	if M.services.FishCarrier:resolve_carrier(target) then
 		return (M.services.Vitals:apply_hit(hit, target, damage))
 	end
-	local players = game:GetService("Players")
+	local players = game:GetService("Players") ---@cast players Players?
 	local targetPlayer = players and players.GetPlayerFromCharacter and players:GetPlayerFromCharacter(target)
 	if targetPlayer then
 		return (M.services.Vitals:apply_hit(hit, targetPlayer, damage))
@@ -78,6 +78,17 @@ local function _applyHitPower(target, power, owner)
 	elseif target.ApplyForceToCenterOfMass then target:ApplyForceToCenterOfMass(force) end
 end
 
+---@param world any
+---@param prefab any
+---@param pos any -- EggyAPI 的 Vector3 未声明 operator add，pos + offset 会被推导为 number
+---@param rot Quaternion
+---@param scale Vector3
+---@return Unit[]?
+local function load_unit_asset_by_rps(world, prefab, pos, rot, scale)
+	if not world or not world.LoadUnitAssetByRPS then return nil end
+	return world:LoadUnitAssetByRPS(prefab, pos, rot, scale)
+end
+
 local function _createHitSfx(anchor_script, target)
 	local prefab = anchor_script:GetAttribute("ABILITY_ANOSTATE_HIT_SFX")
 	local pos = (prefab and prefab ~= "") and _getPosition(target) or nil
@@ -85,12 +96,16 @@ local function _createHitSfx(anchor_script, target)
 	local scale = _safeScale(anchor_script:GetAttribute("ABILITY_ANOSTATE_HIT_SFX_SCALE"), Vector3.New(1, 1, 1))
 	local rotation = _eulerDegToQuat(anchor_script:GetAttribute("ABILITY_ANOSTATE_HIT_SFX_ROTATION"))
 	local offset = anchor_script:GetAttribute("ABILITY_ANOSTATE_BULLET_HITSFXOFFSET") or Vector3.New(0, 0, 0)
-	local units = game:GetService("World"):LoadUnitAssetByRPS(prefab, pos + offset, rotation, scale)
+	local world = game:GetService("World")
+	local units = load_unit_asset_by_rps(world, prefab, pos + offset, rotation, scale)
 	if units and units[1] then
 		local sfx = units[1]
-		game:GetService("TimerService"):CreateTimer(1, HIT_SFX_LIFETIME, false, function()
-			pcall(function() sfx:Destroy() end)
-		end)
+		local timer_service = game:GetService("TimerService") ---@cast timer_service TimerService?
+		if timer_service then
+			timer_service:CreateTimer(1, HIT_SFX_LIFETIME, false, function()
+				pcall(function() sfx:Destroy() end)
+			end)
+		end
 	end
 end
 
@@ -115,7 +130,8 @@ local WEAPON_UNIT_FLAGS = { "ModelVisible", "PhysicsActive", "CanCollide", "CanT
 local function spawn_weapon(anchor_script, owner, swing_seq, state)
 	local prefab = anchor_script:GetAttribute("ABILITY_ANOSTATE_USE_PERFAB") or ""
 	if prefab == "" then return end
-	local World = game:GetService("World")
+	local World = game:GetService("World") ---@cast World World?
+	if not World then return end
 	local mount = World:CreateUnit("SkeletalSocketMount", {
 		Name = "ToolMount_" .. tostring(owner.UnitId) .. "_" .. tostring(swing_seq),
 		Parent = owner,
@@ -130,7 +146,7 @@ local function spawn_weapon(anchor_script, owner, swing_seq, state)
 		print("[melee_hit] WARNING: CreateAsset failed:", prefab)
 		return
 	end
-	local weapon_unit = assets[1]
+	local weapon_unit = assets[1] ---@cast weapon_unit BasePart
 	weapon_unit.Parent = mount
 	weapon_unit.Scale = _safeScale(anchor_script:GetAttribute("ABILITY_ANOSTATE_SCALE"), Vector3.New(1, 1, 1))
 	for _, flag in ipairs(WEAPON_UNIT_FLAGS) do
@@ -170,7 +186,8 @@ local function start_swing(run)
 	local manager = ability_script and ability_script.Parent
 	local owner = manager and manager.Parent
 	if not owner or not owner.UnitId then return end
-	local player = game:GetService("Players"):GetPlayerFromCharacter(owner)
+	local players = game:GetService("Players") ---@cast players Players?
+	local player = players and players:GetPlayerFromCharacter(owner)
 	local hit_box = {
 		offset = anchor_script:GetAttribute("ABILITY_ANOSTATE_HITBOX_OFFSET") or Vector3.New(0, 1, 0),
 		scale = _safeScale(anchor_script:GetAttribute("ABILITY_ANOSTATE_HITBOX_SCALE"), Vector3.New(2, 2, 2)),
@@ -202,7 +219,8 @@ local function start_swing(run)
 	local yaw = (sync_facing == nil or sync_facing) and _getYaw(owner) or 0.0
 	local c, s = math.cos(yaw), math.sin(yaw)
 	local center = owner_pos + Vector3.New(hit_box.offset.x * c + hit_box.offset.z * s, hit_box.offset.y, -hit_box.offset.x * s + hit_box.offset.z * c)
-	local tu = game:GetService("World"):CreateUnit("TriggerUnit", {
+	local world = game:GetService("World") ---@cast world World?
+	local tu = world and world:CreateUnit("TriggerUnit", {
 		PhysicsMeshId = TRIGGER_BOX_PREFAB_ID,
 		Scale = hit_box.scale,
 		Position = center,
@@ -210,6 +228,7 @@ local function start_swing(run)
 		Name = "MeleeHitBox_" .. tostring(owner.UnitId) .. "_" .. tostring(swing_seq),
 	})
 	if not tu then print("[melee_hit] WARNING: failed to create trigger unit"); return end
+	---@cast tu TriggerUnit
 	state.tu = tu
 	local hit = {
 		anchor_script = anchor_script,
@@ -225,7 +244,7 @@ local function start_swing(run)
 			process_hit(hit, other_unit)
 		end)
 	end)
-	local physics = game:GetService("PhysicsService")
+	local physics = game:GetService("PhysicsService") ---@cast physics PhysicsService?
 	local units = physics and physics.GetPartsInPart and physics:GetPartsInPart(tu)
 	if type(units) == "table" then
 		for _, unit in ipairs(units) do process_hit(hit, unit) end
@@ -240,7 +259,8 @@ function M.Attach(anchor_script, services)
 	for _, name in ipairs(REQUIRED_SERVICES) do
 		assert(M.services[name], "[melee_hit] 缺少行为依赖: " .. name)
 	end
-	if not game:GetService("RunService"):IsServer() then return end
+	local run_service = game:GetService("RunService") ---@cast run_service RunService?
+	if not run_service or not run_service:IsServer() then return end
 	if (anchor_script:GetAttribute("Duration") or 0) <= 0 then
 		print("[melee_hit] WARNING: Duration 必须 > 0（命中盒随锚点生命周期回收）")
 		return

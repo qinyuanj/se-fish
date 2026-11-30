@@ -178,7 +178,11 @@ function RootView.mount(root_node, store, options)
   if type(store) ~= "table" then error("RootView.mount 需要只读 ClientStore", 2) end
 
   options = options or {}
-  local node_factory = options.create_node or function(kind, props) return game:GetService("World"):CreateUnit(kind, props) end
+  local node_factory = options.create_node or function(kind, props)
+    local world = game:GetService("World")
+    ---@cast world World
+    return world:CreateUnit(kind, props)
+  end
   local active_docks = {}
   local services = {}
   if type(options.services) == "table" then

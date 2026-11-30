@@ -48,7 +48,7 @@ function Probe.drop(player,id)
     log('drop',id)
 end
 
-function Probe.Damage(id,amount)
+function Probe.damage(id,amount)
     local Fish=fishHost()
     local fish=assert(Probe.owned[id],'不是探针创建的鱼')
     assert(Fish.Fish[id]==fish and amount>0 and amount==math.floor(amount),'目标或伤害无效')

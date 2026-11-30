@@ -25,7 +25,7 @@ describe('TestGrowthCleanup', function()
 
     local function init()
         local data = ctx.player_data.new({ UserId = 1, SetAttribute = function() end })
-        data:Init()
+        data:init()
         return data
     end
 
@@ -33,7 +33,7 @@ describe('TestGrowthCleanup', function()
     it('test_debug_switch_restores_grant_into_containers', function()
         local fresh = assert(loadfile('common/game_cfg.lua'))()
         GameCfg.Debug = { Enabled = true, InitialGrants = fresh.Debug.InitialGrants }
-        local state = init():GetItemBarSnapshot()
+        local state = init():get_item_bar_snapshot()
         assert.same('starterRod', state.slots[1].itemId)
         assert.is_true(state.bait.worm >= 1)
         assert.is_nil(state.slots[2])
@@ -57,8 +57,8 @@ describe('TestGrowthCleanup', function()
         fresh.Debug.Enabled = false
         GameCfg.Debug = fresh.Debug
         local data = init()
-        assert.same({}, data:GetItemBarSnapshot().slots)
-        assert.same({}, data:GetItemBarSnapshot().bait)
+        assert.same({}, data:get_item_bar_snapshot().slots)
+        assert.same({}, data:get_item_bar_snapshot().bait)
     end)
 
     -- 鱼竿等级筛选是合法逻辑，不能被成长清理一起删掉

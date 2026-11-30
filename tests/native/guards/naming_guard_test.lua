@@ -196,8 +196,9 @@ describe("方法与配置段命名", function()
       handle:close()
       collect_pascal_names(item, src, found)
     end
-    local seen, bad = {}, {}
+    local present, seen, bad, stale = {}, {}, {}, {}
     for _, item in ipairs(found) do
+      present[item.key] = true
       if not known[item.key] and not seen[item.key] then
         seen[item.key] = true
         bad[#bad + 1] = item.key .. "  首次出现 " .. item.where
@@ -206,6 +207,16 @@ describe("方法与配置段命名", function()
     if #bad > 0 then
       table.sort(bad)
       assert.same({}, bad, "新写的 PascalCase 方法名或 GameCfg 段名（ADR-0034 L3）：\n" .. table.concat(bad, "\n"))
+    end
+    for key in pairs(known) do
+      assert.is_truthy(key:match("^cfg "), BASELINE .. " 已不允许 method 条目，仅保留 GameCfg 段名：" .. key)
+      if not present[key] then
+        stale[#stale + 1] = key
+      end
+    end
+    if #stale > 0 then
+      table.sort(stale)
+      assert.same({}, stale, "基线中残留源码已清零的死条目，请从 " .. BASELINE .. " 删除：\n" .. table.concat(stale, "\n"))
     end
   end)
 end)

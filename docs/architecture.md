@@ -8,7 +8,7 @@
 
 | 层 | 真实命名空间 | 职责 |
 |---|---|---|
-| L1 组合根与运行时编排 | `client.main`、`server.main`、`server.server_runtime` | 唯一组合根与服务端运行时编排器：启动、宿主适配器与玩法树装配、离场三步协议、引擎事件翻译与依赖注入 |
+| L1 组合根与运行时编排 | `client.main`、`server.main`、`server.server_runtime`、`server.runtime` | 唯一组合根与服务端运行时编排器：启动、宿主适配器与玩法树装配、离场三步协议、引擎事件翻译与依赖注入 |
 | L2 Spoke 树与视图层 | `server.gameplay`；`client.views` | 服务端 Spoke 世界/玩家/活鱼树与相位状态机；客户端 Spoke 视图树与输入、交互流程 |
 | L3 响应式状态与物种行为 | `client.store`；`server.fish_behaviors` | 客户端只读响应式状态仓库；按 `Combat` 键注册的全部物种战斗行为，经战斗原语回调上层 |
 | L4 宿主适配层（Host Adapters & Leaf Sinks） | `server.host`、`server.ability_behaviors`、`server.ability_api`、`server.fish_ability`、`server.data.records_adapter`；`client.ui`、`client.game_ui`、`client.host_adapter`、`client.weapon_aim`；`common.engine_read_core`、`common.engine_read`、`common.re_util`、`common.util`、`common.damage_notice`、`common.gar_bite_notice`、`common.host_signal`、`common.store_handle` | 独立宿主适配器与官方包叶子投影层（存档、平台、玩家数据、能力/属性/效果/手持鱼竿叶子、AI/载体/信号路由/交互点、客户端出站协议与 EUI 原语、引擎/协议适配） |
@@ -29,7 +29,7 @@
 - `server.swing_registry`（L5）独立持有带 TTL、一次性消费的挥砍登记，`server.gameplay.player_weapon`（L2）与 `melee_hit`（L4）共同依赖它。时钟异常时拒绝登记与消费；失效读取、施法失败及玩家退出时清除登记，施法失败回复失败。
 - 武器持续效果由 `server/host/modifier_leaf.lua`（经 `PlayerTree`/`PlayerEffects` 与 `entity_modifiers`）实现，近战行为与枪击不经过 `FishAbility` 转发。
 - 三端脚本目录与文件名不得与 SE 内置服务名同名（`World`、`MapData`、`Game`、`Camps`、`*Service` 一类）：编辑器按服务名索引脚本树，同名目录在同步时被整棵跳过并报 warn「不会生效」（2026-11-24 实测 `server/World/`）。原避让目录 `server/world_host` 已按真实职责拆解正名为 `server/gameplay`（L2 领域 Spoke 树与相位）、`server/host`（L4 宿主适配器与叶子投影）与 `server/server_runtime.lua`（L1 运行时编排器）（[ADR-0033](adr/0033-script-names-must-not-shadow-se-services.md)）；新增顶层目录或脚本文件前仍须按保留名核对。
-- Spoke 原生重构单向棘轮（[ADR-0032](adr/0032-spoke-native-lifecycle-architecture.md)）：`common.spoke_clock` 归 L5、`client.store` 归 L3、`server.gameplay` 与 `client.views` 归 L2、`server.server_runtime` 归 L1；新 Spoke 命名空间严禁反向 `require` `server.ability_api` / `server.ability_behaviors` 等存量旧债务模块。`OwnedUnits`、`MgrMap`、旧客户端双轨 UI 已在 #316 删除；`OwnedUnits` 调用、旧式裸 `:Connect(`、`MgrMap` 成员三类水位均为 0，禁止恢复。
+- Spoke 原生架构边界（[ADR-0032](adr/0032-spoke-native-lifecycle-architecture.md)）：`common.spoke_clock` 归 L5、`client.store` 归 L3、`server.gameplay` 与 `client.views` 归 L2、`server.server_runtime` 与 `server.runtime` 归 L1；`server.gameplay`、`server.server_runtime` 与 `server.runtime` 严禁直接 `require` `server.ability_api` / `server.ability_behaviors`（经 `FishAbility` 单向装配）。`OwnedUnits`、`MgrMap`、旧客户端双轨 UI 已在 #316 删除，由命名、入口与无句柄 `:Connect(` 守卫阻止恢复。
 
 ## 可执行门禁
 

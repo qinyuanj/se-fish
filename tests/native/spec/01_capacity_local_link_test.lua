@@ -44,7 +44,7 @@ describe('条款 1-04 八人以上容量的本地连接路径', function()
 
   it('1-04 十条虚拟连接连续加入，每条连接都独立读档就绪并落到自己的存档键', function()
     local players = joinMany(10)
-    assert.same(10, link:Count(), '十条连接没有同时在线')
+    assert.same(10, link:count(), '十条连接没有同时在线')
     local keys = {}
     for _, player in ipairs(players) do
       assert.is_not_nil(link:data(player), player.UserId .. ' 没有读档就绪')
@@ -63,7 +63,7 @@ describe('条款 1-04 八人以上容量的本地连接路径', function()
   it('1-04 有人离开时留下的人不丢状态：小隊、血量、存档键与共享地面实例都在', function()
     local players = joinMany(10)
     squad(players[1], players[2], players[3])
-    link:Save(players[1])
+    link:save(players[1])
     -- 野外挨一刀，血量成为「这一份连接自己的状态」
     assert.is_true(link:hit(players[4], players[5], 'weapon', 30))
     local health = players[5].Character.Controller.Health
@@ -76,9 +76,9 @@ describe('条款 1-04 八人以上容量的本地连接路径', function()
     for _, index in ipairs({ 3, 4, 5, 8, 9 }) do
       assert.is_true(link:leave(players[index]))
     end
-    assert.same(5, link:Count(), '离开五条连接后在线人数不对')
+    assert.same(5, link:count(), '离开五条连接后在线人数不对')
 
-    assert.same(2, link.managers.Party:Count(players[1]), '剩下两名队员的小隊没了')
+    assert.same(2, link.managers.Party:count(players[1]), '剩下两名队员的小隊没了')
     assert.is_true(link.managers.Party:same_party(players[1], players[2]))
     assert.same(GameCfg.Vitals.MaxHealth, players[1].Character.Controller.Health, '别人的离开改了留下的人的血量')
     assert.same(health, players[5].Character.Controller.Health, '离开的连接带走了自己的血量（读档会回来）')
@@ -92,11 +92,11 @@ describe('条款 1-04 八人以上容量的本地连接路径', function()
   it('1-04 连续两轮全员加入离开，存档键与服务端状态都不丢且不被复制', function()
     local players = joinMany(10)
     squad(players[1], players[2], players[3])
-    for _, player in ipairs(players) do link:Save(player) end
+    for _, player in ipairs(players) do link:save(player) end
     local keys = {}
     for _, player in ipairs(players) do keys[player.UserId] = link.managers.Save:key(player.UserId) end
     for _, player in ipairs(players) do assert.is_true(link:leave(player)) end
-    assert.same(0, link:Count(), '第一轮没有全部离场')
+    assert.same(0, link:count(), '第一轮没有全部离场')
     for userId, key in pairs(keys) do
       assert.is_not_nil(link.values[key], '离场把 ' .. userId .. ' 的存档键丢了')
     end
@@ -105,7 +105,7 @@ describe('条款 1-04 八人以上容量的本地连接路径', function()
     for _, index in ipairs({ 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 }) do
       again[index] = link:join(3000 + index, { position = ARENA })
     end
-    assert.same(10, link:Count(), '第二轮没有全部回来')
+    assert.same(10, link:count(), '第二轮没有全部回来')
     for _, player in ipairs(again) do
       assert.same(keys[player.UserId], link.managers.Save:key(player.UserId),
         player.UserId .. ' 重连换了一条存档键（状态被复制成第二份）')
@@ -122,7 +122,7 @@ describe('条款 1-04 八人以上容量的本地连接路径', function()
     local before = link.managers.Save:key(players[2].UserId)
     -- 先制造在途写入，再发出离场且不等它结算：这正是真实断线重连的时序
     local data = link:data(players[2])
-    assert.is_true(link.managers.Save:Save(players[2].UserId, data:Serialize(), 'test'))
+    assert.is_true(link.managers.Save:save(players[2].UserId, data:serialize(), 'test'))
     link:leave_raw(players[2])
     assert.is_not_nil(link.leaving[players[2].UserId], '离场没有进入结算中')
 

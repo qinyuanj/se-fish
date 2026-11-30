@@ -100,7 +100,7 @@ function Mgr:handle(player, payload)
     _G.REUtil:get_re('CompendiumState'):FireClient(player, state)
 end
 
-function Mgr:weight(fishId, mult)
+function Mgr.weight(_self, fishId, mult)
     local species = GameCfg.Fish[fishId]
     return species and FishCatch.weight(species, mult) or nil
 end

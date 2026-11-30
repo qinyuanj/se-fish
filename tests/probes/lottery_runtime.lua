@@ -68,7 +68,7 @@ local coinsPaid, consumed = 0, 0
 for _ = 1, N do
     -- 每次投一件未烤极品罗非鱼（基础价 3）：直接摆进第 1 格，走真实抽奖运行时
     local bar = data.data.containers[ITEM_BAR]
-    for slot = 1, data:ItemBarCapacity() do bar[slot] = nil end
+    for slot = 1, data:item_bar_capacity() do bar[slot] = nil end
     bar[1] = { itemId = 'item7', count = 1, containerId = ITEM_BAR }
     local result = assert(draw_slot(1))
     consumed = consumed + 1
@@ -139,7 +139,7 @@ local weaponGrants = 0
 for _, p in ipairs(patterns) do
     if p.tripleReward.kind == 'weaponChoice' then
         for _, itemKey in ipairs(p.tripleReward.itemKeys) do
-            weaponGrants = weaponGrants + data:WeaponCount(itemKey)
+            weaponGrants = weaponGrants + data:weapon_count(itemKey)
         end
     end
 end
@@ -159,7 +159,7 @@ for i, p in ipairs(patterns) do
 end
 for i, p in ipairs(patterns) do
     local bar = data.data.containers[ITEM_BAR]
-    for slot = 1, data:ItemBarCapacity() do bar[slot] = nil end
+    for slot = 1, data:item_bar_capacity() do bar[slot] = nil end
     bar[1] = { itemId = 'item7', count = 1, containerId = ITEM_BAR }
     local roll = bounds[i]
     local reward = p.tripleReward
@@ -176,7 +176,7 @@ for i, p in ipairs(patterns) do
     local placement
     if reward.kind == 'weaponChoice' then
         local itemId = reward.itemKeys[1]
-        placement = result.prize.itemId == itemId and data:WeaponCount(itemId) >= 1
+        placement = result.prize.itemId == itemId and data:weapon_count(itemId) >= 1
             and data.data.containers[ITEM_BAR][1] == nil
     else
         local entry = data.data.containers[ITEM_BAR][1]

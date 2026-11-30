@@ -76,12 +76,12 @@ end
 local function player(id) return { UserId = id, SetAttribute = function() end } end
 local function pending(id)
     local data = PlayerData.new(player(id))
-    data:Init(true)
+    data:init(true)
     return data
 end
 local function fresh(id)
     local data = PlayerData.new(player(id))
-    data:Init()
+    data:init()
     return data
 end
 -- 只调 Migrate 的用例不需要 Init；IsValidSave 也走同一条路径。
@@ -131,8 +131,8 @@ describe('TestSaveArrayMeta', function()
             local snapshot = realSnapshot()
             snapshot.bar = { __count = 0 }
             snapshot.bp = { { i = 2, id = 'eelMeat', n = 1 }, __count = 7 }
-            assert.is_true(data:CompleteLoad(snapshot))
-            assert.same(1, data:ItemCount('eelMeat'))
+            assert.is_true(data:complete_load(snapshot))
+            assert.same(1, data:item_count('eelMeat'))
             assert.is_nil(data.data.containers[GameCfg.Items.ContainerId.ItemBar][1])
         end)
         local joined = table.concat(logs, '\n')
@@ -144,7 +144,7 @@ describe('TestSaveArrayMeta', function()
     it('test_markerless_old_snapshot_and_migration_output_unchanged', function()
         local plain = realSnapshot()
         plain.bar.__count, plain.bp.__count = nil, nil
-        local saved = migrator(97):Migrate(plain)
+        local saved = migrator(97):migrate(plain)
         assert.is_not_nil(saved)
         assert.same(2, saved.v)
         assert.same('garMeat', saved.bar[1].id)
@@ -153,7 +153,7 @@ describe('TestSaveArrayMeta', function()
         assert.is_false(hasCountKey(saved))
         -- 入参原地不被改写（迁移只作用于副本）。
         local upstream = realSnapshot()
-        assert.is_not_nil(migrator(98):Migrate(upstream))
+        assert.is_not_nil(migrator(98):migrate(upstream))
         assert.same(2, upstream.bar.__count)
         assert.same(1, upstream.v)
     end)
@@ -163,20 +163,20 @@ describe('TestSaveArrayMeta', function()
         env.values.u80 = copy(realSnapshot())
         local p = { UserId = 80, SetAttribute = function(_, key, value) env.attributes[key] = value end }
         local data = PlayerData.new(p)
-        data:Init(true)
+        data:init(true)
         env.save:load_into(p, data)
         drain()
         assert.same('ready', env.attributes.SaveState)
         assert.same('ready', data.load_state)
         assert.is_true(data.inited)
         assert.same(4966, data.data.FishCoin)
-        assert.same(1, data:ItemCount('garMeat'))
-        assert.same(1, data:ItemCount('eelMeat'))
-        assert.is_false(hasCountKey(data:Serialize()))
+        assert.same(1, data:item_count('garMeat'))
+        assert.same(1, data:item_count('eelMeat'))
+        assert.is_false(hasCountKey(data:serialize()))
         assert.is_false(hasCountKey(env.values.u80))
         -- 就绪后普通写路径同样不把平台标记带进库。
-        assert.is_true(data:AddCoin(1))
-        assert.is_true(env.save:Save(80, data:Serialize(), 'probe'))
+        assert.is_true(data:add_coin(1))
+        assert.is_true(env.save:save(80, data:serialize(), 'probe'))
         drain()
         assert.same(4967, env.values.u80.coin)
         assert.is_false(hasCountKey(env.values.u80))
@@ -186,47 +186,47 @@ describe('TestSaveArrayMeta', function()
         env.values.u81 = copy(realSnapshot())
         local p = { UserId = 81, SetAttribute = function() end }
         local data = PlayerData.new(p)
-        data:Init(true)
+        data:init(true)
         env.save:load_into(p, data)
         drain()
         local op = env.save:next_operation(p, 'probe')
         local result
         -- 写回包带 __count：修复前 value.meta 会把标记带进 data.SaveMeta 并写进下一次快照。
         assert.is_true(env.save:execute(p, data, op, function(draft)
-            draft:AddCoin(3)
+            draft:add_coin(3)
             return { awarded = 3 }
         end, function(ok, value) result = { ok, value } end))
         drain()
         assert.is_true(result[1])
         assert.same(4969, data.data.FishCoin)
         assert.is_nil(data.save_meta.operations.__count)
-        assert.is_false(hasCountKey(data:Serialize()))
+        assert.is_false(hasCountKey(data:serialize()))
         assert.is_false(hasCountKey(env.values.u81))
     end)
 
     it('test_platform_marker_never_relaxes_corruption_rejection', function()
         local hole = realSnapshot()
         hole.bp = { [1] = { i = 2, id = 'eelMeat', n = 1 }, [3] = { i = 3, id = 'tilapia', n = 1 }, __count = 3 }
-        local saved, reason = migrator(92):Migrate(hole)
+        local saved, reason = migrator(92):migrate(hole)
         assert.is_nil(saved)
         assert.same('库存序列不连续', reason)
 
         local badInstance = realSnapshot()
         badInstance.bar = { { i = 2, id = 'garMeat', n = 0 }, __count = 1 }
-        saved, reason = migrator(93):Migrate(badInstance)
+        saved, reason = migrator(93):migrate(badInstance)
         assert.is_nil(saved)
         assert.same('物品实例损坏', reason)
 
         local strayKey = realSnapshot()
         strayKey.bar = { { i = 2, id = 'garMeat', n = 1 }, abc = { i = 3, id = 'shrimpRod', n = 1 }, __count = 1 }
-        saved, reason = migrator(94):Migrate(strayKey)
+        saved, reason = migrator(94):migrate(strayKey)
         assert.is_nil(saved)
         assert.same('库存结构损坏', reason)
 
         -- 只有「恰好名为 __count 且值是非负整数」才认作平台标记，其它形态照旧当损坏拒绝。
         local bogusMarker = realSnapshot()
         bogusMarker.bar = { { i = 2, id = 'garMeat', n = 1 }, __count = 'two' }
-        saved, reason = migrator(95):Migrate(bogusMarker)
+        saved, reason = migrator(95):migrate(bogusMarker)
         assert.is_nil(saved)
         assert.same('库存结构损坏', reason)
 
@@ -234,7 +234,7 @@ describe('TestSaveArrayMeta', function()
         local understated = realSnapshot()
         understated.bar = { { i = 2, id = 'garMeat', n = 1 }, { i = 3, id = 'shrimpRod', n = 1 }, __count = 1 }
         local logs = capturePrint(function()
-            saved = migrator(96):Migrate(understated)
+            saved = migrator(96):migrate(understated)
         end)
         assert.is_not_nil(saved)
         assert.same(2, #saved.bar)
@@ -244,7 +244,7 @@ describe('TestSaveArrayMeta', function()
 
     it('test_real_cloud_snapshot_with_platform_count_marker_loads_ready', function()
         local data = pending(90)
-        assert.is_true(data:CompleteLoad(realSnapshot()))
+        assert.is_true(data:complete_load(realSnapshot()))
         assert.same('ready', data.load_state)
         assert.same(4966, data.data.FishCoin)
         assert.same(6, data.data.upgrade_level)
@@ -262,7 +262,7 @@ describe('TestSaveArrayMeta', function()
         assert.same('tilapia', bp[3].itemId)
         assert.same(1.42, bp[3].mult)
         -- 平台标记不得进入内存，也不得被下一次 Serialize 写回库。
-        assert.is_false(hasCountKey(data:Serialize()))
+        assert.is_false(hasCountKey(data:serialize()))
     end)
 
     it('test_strip_export_is_a_deep_copy_that_drops_only_the_marker', function()
@@ -282,15 +282,15 @@ describe('TestSaveArrayMeta', function()
 
     it('test_v2_meta_operations_marker_is_stripped_from_memory_and_write', function()
         local source = fresh(99)
-        local snapshot = source:Serialize()
+        local snapshot = source:serialize()
         snapshot.meta.sequence = 1
         snapshot.meta.operations = { { id = '99:1', sequence = 1, kind = 'probe', result = { coin = 7 } }, __count = 1 }
         snapshot.bar = { __count = 0 }
         local data = pending(99)
-        assert.is_true(data:CompleteLoad(snapshot))
+        assert.is_true(data:complete_load(snapshot))
         assert.same(1, #data.save_meta.operations)
         assert.same('99:1', data.save_meta.operations[1].id)
         assert.is_nil(data.save_meta.operations.__count)
-        assert.is_false(hasCountKey(data:Serialize()))
+        assert.is_false(hasCountKey(data:serialize()))
     end)
 end)

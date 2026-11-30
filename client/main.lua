@@ -36,7 +36,7 @@ local host_services = ClientHostAdapter.new({
 })
 _G.GM = {
     coin = function(amount, target) host_services.send_gm({ action = "Coin", amount = amount, target = target }) end,
-    Item = function(itemId, count, target) host_services.send_gm({ action = "Item", itemId = itemId, count = count or 1, target = target }) end,
+    item = function(itemId, count, target) host_services.send_gm({ action = "Item", itemId = itemId, count = count or 1, target = target }) end,
     set_health = function(value, target) host_services.send_gm({ action = "SetHealth", value = value, target = target }) end,
     set_hunger = function(value, target) host_services.send_gm({ action = "SetHunger", value = value, target = target }) end,
     next_fish = function(fishId, target) host_services.send_gm({ action = "NextFish", fishId = fishId, target = target }) end,

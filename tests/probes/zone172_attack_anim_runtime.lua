@@ -24,10 +24,10 @@ if PHASE ~= 'fire' and WEAPON ~= 'throw' then
   -- 空手不调 HoldWeapon(nil)：PlayerData isWeapon 对非字符串参数会索引 false 报错（2026-11-04 试玩实测）。
   local held = data.extra.inventory.selection.held
   if WEAPON == 'unarmed' then
-    if held.kind == 'weapon' then data:HoldWeapon(held.id) end
+    if held.kind == 'weapon' then data:hold_weapon(held.id) end
   elseif not (held.kind == 'weapon' and held.id == WEAPON) then
-    data:GrantWeapon(WEAPON, 1)
-    data:HoldWeapon(WEAPON)
+    data:grant_weapon(WEAPON, 1)
+    data:hold_weapon(WEAPON)
   end
   PlayerDataHost:sync_player_tree(player, true)
   print(MARK .. '|' .. WEAPON .. '|held=' .. tostring(held.id))
@@ -53,21 +53,21 @@ if WEAPON == 'throw' then
   local barId = GameCfg.Items.ContainerId.ItemBar
   local bar = data.data.containers[barId]
   local slot
-  for s = 1, data:ItemBarCapacity() do
+  for s = 1, data:item_bar_capacity() do
     local e = bar[s]
     if e and e.itemId == 'item143' and e.count > 0 then slot = s break end
   end
   if not slot then
-    data:AddItem('item143')
-    for s = 1, data:ItemBarCapacity() do
+    data:add_item('item143')
+    for s = 1, data:item_bar_capacity() do
       local e = bar[s]
       if e and e.itemId == 'item143' and e.count > 0 then slot = s break end
     end
     if not slot then
       local bp = data.data.containers[GameCfg.Items.ContainerId.Backpack]
-      for i = 1, data:BackpackCapacity() do
+      for i = 1, data:backpack_capacity() do
         if bp[i] and bp[i].itemId == 'item143' and bp[i].count > 0 then
-          data:MoveSlot(GameCfg.Items.ContainerId.Backpack, i, barId, 1)
+          data:move_slot(GameCfg.Items.ContainerId.Backpack, i, barId, 1)
           slot = 1
           break
         end
@@ -75,7 +75,7 @@ if WEAPON == 'throw' then
     end
   end
   assert(slot, MARK .. ': 无法把 item143 放入道具栏')
-  if data.data.selected_slot ~= slot then data:SelectSlot(slot) end
+  if data.data.selected_slot ~= slot then data:select_slot(slot) end
   PlayerDataHost:sync_player_tree(player, true)
   _G.AAR172Seq = (_G.AAR172Seq or 0) + 1
   local accepted, reply = captureWeaponAction({ action = 'throw', slot = slot, seq = _G.AAR172Seq })

@@ -147,7 +147,7 @@ local function try_recover(env, now)
     end, sync_done(env))
     return true
   end
-  if type(data.CanGrant) == "function" and not data:CanGrant(pending.itemId, 1) then return false end
+  if type(data.can_grant) == "function" and not data:can_grant(pending.itemId, 1) then return false end
   local accepted = execute(env, "grill:recover", nil, function(draft)
     ensure_recovery(draft).grill = nil
     if not place(draft, pending.itemId, pending.mult, rate, false) then

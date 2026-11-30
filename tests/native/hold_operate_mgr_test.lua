@@ -66,53 +66,53 @@ describe("持有操作的服务端分发", function()
 
     -- 攻击占位：首次切武器手持，再次明确未接战斗系统（#128），不结算伤害。
     it("test_attack_hold_first_combat_pending_second", function()
-        assert.is_true(ctx.data:GrantWeapon('item134', 1))
+        assert.is_true(ctx.data:grant_weapon('item134', 1))
         local first = operate({ action = 'Operate', op = 'attack', weapon = 'item134' })
         assert.same({ ok = true, op = 'attack', held = true }, first)
-        assert.same({ kind = 'weapon', id = 'item134', slot = nil }, ctx.data:GetItemBarSnapshot().held)
+        assert.same({ kind = 'weapon', id = 'item134', slot = nil }, ctx.data:get_item_bar_snapshot().held)
         local second = operate({ action = 'Operate', op = 'attack', weapon = 'item134' })
         assert.same({ ok = false, op = 'attack', reason = 'combat-pending' }, second)
-        assert.same(1, ctx.data:WeaponCount('item134'))
+        assert.same(1, ctx.data:weapon_count('item134'))
     end)
 
     -- 丢弃未接 PrepareDrop/CommitDrop：服务端拒绝、不扣物、回明确错误。
     it("test_discard_rejected_without_ground_item_api", function()
-        assert.is_true(ctx.data:AddItem('carp', 1.37))
+        assert.is_true(ctx.data:add_item('carp', 1.37))
         operate({ action = 'Operate', op = 'discard', slot = 1 })
         local result = operate({ action = 'Operate', op = 'discard', slot = 1 })
         assert.same({ ok = false, op = 'discard', reason = 'drop-unavailable' }, result)
-        local snapshot = ctx.data:GetItemBarSnapshot()
+        local snapshot = ctx.data:get_item_bar_snapshot()
         assert.same('carp', snapshot.slots[1].itemId)
         assert.same(1, snapshot.slots[1].count)
     end)
 
     it("test_discard_uses_ground_item_api_when_available", function()
-        assert.is_true(ctx.data:AddItem('bass', 1.99))
+        assert.is_true(ctx.data:add_item('bass', 1.99))
         operate({ action = 'Operate', op = 'discard', slot = 1 })
         local dropped = operate({ action = 'Operate', op = 'discard', slot = 1 })
         assert.same({ ok = false, op = 'discard', reason = 'drop-unavailable' }, dropped)
-        assert.same('bass', ctx.data:GetItemBarSnapshot().slots[1].itemId)
+        assert.same('bass', ctx.data:get_item_bar_snapshot().slots[1].itemId)
     end)
 
     -- 双向拖拽动作：MoveSlot 经 ItemBarAction 通道，换格/越界/非法容器都服务端复验。
     it("test_move_slot_action_dispatches_with_server_validation", function()
-        for _ = 1, 6 do assert.is_true(ctx.data:AddItem('carp', 1.37)) end
-        assert.is_true(ctx.data:GrantItem('duck', 1))
-        local snapshot = ctx.data:GetItemBarSnapshot()
+        for _ = 1, 6 do assert.is_true(ctx.data:add_item('carp', 1.37)) end
+        assert.is_true(ctx.data:grant_item('duck', 1))
+        local snapshot = ctx.data:get_item_bar_snapshot()
         assert.same('duck', snapshot.backpack[5].itemId)
         ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player,
             { action = 'MoveSlot', from = 'backpack', index = 5, target = 'itemBar', slot = 1 })
-        snapshot = ctx.data:GetItemBarSnapshot()
+        snapshot = ctx.data:get_item_bar_snapshot()
         assert.same('duck', snapshot.slots[1].itemId)
         -- 非法容器名：拒绝且无副作用
-        local before = ctx.data:GetItemBarSnapshot()
+        local before = ctx.data:get_item_bar_snapshot()
         ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player,
             { action = 'MoveSlot', from = 'bogus', index = 1, target = 'itemBar', slot = 2 })
-        assert.same(before, ctx.data:GetItemBarSnapshot())
+        assert.same(before, ctx.data:get_item_bar_snapshot())
         -- 越界槽位：拒绝且无副作用
         ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player,
             { action = 'MoveSlot', from = 'itemBar', index = 1, target = 'backpack', slot = 99 })
-        assert.same(before, ctx.data:GetItemBarSnapshot())
+        assert.same(before, ctx.data:get_item_bar_snapshot())
     end)
 
     -- 切手持与实际使用分两次：首次只切手持不消费，再次才经 Vitals 吃掉。
@@ -141,18 +141,18 @@ describe("持有操作的服务端分发", function()
                 }
             end
             local eatenBefore = #ctx.eaten
-            assert.is_true(ctx.data:AddItem('carp', 1.37))
+            assert.is_true(ctx.data:add_item('carp', 1.37))
             local first = operate({ action = 'Operate', op = 'eat', slot = 1, seq = 1 })
             if entry.persistent then assert.same({ 'operate:eat' }, resolvedKinds) end
             assert.same({ ok = true, op = 'eat', held = true }, first)
             assert.same(eatenBefore, #ctx.eaten)
-            assert.same({ kind = 'slot', id = 'carp', slot = 1 }, ctx.data:GetItemBarSnapshot().held)
+            assert.same({ kind = 'slot', id = 'carp', slot = 1 }, ctx.data:get_item_bar_snapshot().held)
             local second = operate({ action = 'Operate', op = 'eat', slot = 1, seq = 2 })
             assert.same({ ok = true, op = 'eat', held = false, itemId = 'carp' }, second)
             assert.same(eatenBefore + 1, #ctx.eaten)
             assert.same('carp', ctx.eaten[#ctx.eaten].itemId)
-            assert.is_nil(ctx.data:GetItemBarSnapshot().held.kind)
-            assert.is_nil(ctx.data:GetItemBarSnapshot().slots[1])
+            assert.is_nil(ctx.data:get_item_bar_snapshot().held.kind)
+            assert.is_nil(ctx.data:get_item_bar_snapshot().slots[1])
             -- 吃完再点：格已空，明确拒绝
             local third = operate({ action = 'Operate', op = 'eat', slot = 1, seq = 3 })
             assert.same({ ok = false, reason = 'empty' }, third)
@@ -186,7 +186,7 @@ describe("持有操作的服务端分发", function()
                 return true
             end,
         }
-        assert.is_true(ctx.data:AddItem('carp', 1.37))
+        assert.is_true(ctx.data:add_item('carp', 1.37))
         operate({ action = 'Operate', op = 'eat', slot = 1, seq = 1 })
         assert.is_true(operate({ action = 'Operate', op = 'eat', slot = 1, seq = 2 }).ok)
         assert.same(1, #ctx.eaten)
@@ -199,31 +199,31 @@ describe("持有操作的服务端分发", function()
 
     -- 药水走同一 eat 通道：两步语义不变；按 PotionLimits 累计，超限拒绝且不扣格。
     it("test_operate_potion_counts_and_caps", function()
-        assert.is_true(ctx.data:AddItem('item167', 1.5))
+        assert.is_true(ctx.data:add_item('item167', 1.5))
         local first = operate({ action = 'Operate', op = 'eat', slot = 1 })
         assert.same({ ok = true, op = 'eat', held = true }, first)
         local second = operate({ action = 'Operate', op = 'eat', slot = 1 })
         assert.same({ ok = true, op = 'eat', held = false, itemId = 'item167', action = 'potion' }, second)
         assert.same(1, ctx.data:potion_count('item167'))
-        assert.is_nil(ctx.data:GetItemBarSnapshot().slots[1])
+        assert.is_nil(ctx.data:get_item_bar_snapshot().slots[1])
         -- 到上限后拒绝且不扣格（再造一格药水）
-        assert.is_true(ctx.data:AddItem('item167', 1.5))
+        assert.is_true(ctx.data:add_item('item167', 1.5))
         ctx.data.extra.growth.potions.item167 = GameCfg.Items.PotionLimits.item167
         operate({ action = 'Operate', op = 'eat', slot = 1 })
         local capped = operate({ action = 'Operate', op = 'eat', slot = 1 })
         assert.same({ ok = false, op = 'eat', reason = 'potion-capped' }, capped)
-        assert.same('item167', ctx.data:GetItemBarSnapshot().slots[1].itemId)
+        assert.same('item167', ctx.data:get_item_bar_snapshot().slots[1].itemId)
         assert.same(GameCfg.Items.PotionLimits.item167, ctx.data:potion_count('item167'))
     end)
 
     -- 换一个槽目标是先切手持：旧手持取消，新槽手持，仍不消费。
     it("test_operate_switch_target_resets_hold", function()
-        assert.is_true(ctx.data:AddItem('carp', 1.37))
-        assert.is_true(ctx.data:AddItem('bass', 1.99))
+        assert.is_true(ctx.data:add_item('carp', 1.37))
+        assert.is_true(ctx.data:add_item('bass', 1.99))
         operate({ action = 'Operate', op = 'eat', slot = 1 })
         local switched = operate({ action = 'Operate', op = 'eat', slot = 2 })
         assert.same({ ok = true, op = 'eat', held = true }, switched)
-        assert.same({ kind = 'slot', id = 'bass', slot = 2 }, ctx.data:GetItemBarSnapshot().held)
+        assert.same({ kind = 'slot', id = 'bass', slot = 2 }, ctx.data:get_item_bar_snapshot().held)
         assert.same(0, #ctx.eaten)
     end)
 end)

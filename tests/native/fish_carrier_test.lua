@@ -263,14 +263,14 @@ describe('TestFishCarrierEngine', function()
       local carrier = mgr:spawn(SPAWN_OPTS)
       carrier.Controller.Health = 10
       assert.same(carrier, mgr:resolve_carrier(carrier.receiver))
-      assert.is_false(mgr:Damage(carrier, 5))
+      assert.is_false(mgr:damage(carrier, 5))
       assert.are.equal(10, carrier.Controller.Health)
       local seen = {}
       mgr.damage_listener = function(target, actual, hit)
         seen[#seen + 1] = { target, actual, hit }
       end
       local hit = { id = 7, category = 'weapon' }
-      local ok, actual = mgr:Damage(carrier, 25, hit)
+      local ok, actual = mgr:damage(carrier, 25, hit)
       assert.is_true(ok)
       assert.are.equal(10, actual)
       assert.same({ { carrier, 10, hit } }, seen)
@@ -289,7 +289,7 @@ describe('TestFishCarrierEngine', function()
       assert.near(2.7, notices[1].amount, 0.00001)
       assert.are.equal(carrier.body.UnitId, notices[1].target_id)
       assert.are.equal(2, notices[1].position.y)
-      mgr:Damage(carrier, 2.4, { id = 1001 })
+      mgr:damage(carrier, 2.4, { id = 1001 })
       assert.near(2.4, notices[2].amount, 0.00001)
       carrier.Controller.Health = 4
       carrier.Controller.HealthChanged:Fire(4)

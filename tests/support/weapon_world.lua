@@ -137,7 +137,7 @@ end
 function M:_add(player, data)
     local ctx = self
     local dataInst = data or PlayerData.new(player)
-    if not dataInst.inited then dataInst:Init() end
+    if not dataInst.inited then dataInst:init() end
     local tree = {
         player = player,
         data = dataInst,
@@ -151,7 +151,7 @@ function M:_add(player, data)
             can_act = state('can_act', true),
             weapon_damage_scales = state('scales', { melee = 1, ranged = 1, explosive = 1 }),
         },
-        get_item_bar_snapshot = function() return dataInst:GetItemBarSnapshot() end,
+        get_item_bar_snapshot = function() return dataInst:get_item_bar_snapshot() end,
     }
     local session = {
         player = player,
@@ -204,7 +204,7 @@ end
 --- 与 PlayerEffects 的 AttrModel 派生同源）。
 function M:sync(player)
     local session = assert(self.sessions[player], '未注册的玩家')
-    local snap = session.data:GetItemBarSnapshot()
+    local snap = session.data:get_item_bar_snapshot()
     session.tree.states.held:set(snap and snap.held or { kind = nil, id = nil, slot = nil })
     session.tree.states.selected_weapon:set(snap and snap.selectedWeapon or nil)
     session.tree.states.weapons:set(snap and snap.weapons or {})
@@ -224,8 +224,8 @@ end
 --- 发放并装备一把武器（存档真源 → 下一次 sync 时投影进树）。
 function M:equip(player, weaponId)
     local data = assert(self.sessions[player], '未注册的玩家').data
-    assert(data:GrantWeapon(weaponId, 1), '发放武器失败')
-    assert(data:HoldWeapon(weaponId), '装备武器失败')
+    assert(data:grant_weapon(weaponId, 1), '发放武器失败')
+    assert(data:hold_weapon(weaponId), '装备武器失败')
 end
 
 --- 公开入口：先同步存档投影，再驱动 PlayerWeapon 的 handle。
@@ -282,15 +282,15 @@ end
 function M:give_explosive(player, itemId, count)
     local data = assert(self.sessions[player], '未注册的玩家').data
     for _ = 1, count or 1 do
-        if not data:AddItem(itemId) then error('道具栏放不下 ' .. tostring(itemId), 2) end
+        if not data:add_item(itemId) then error('道具栏放不下 ' .. tostring(itemId), 2) end
     end
-    local snap = data:GetItemBarSnapshot()
+    local snap = data:get_item_bar_snapshot()
     local slot
     for index, entry in pairs(snap.slots) do
         if entry.itemId == itemId then slot = index break end
     end
     if slot == nil then error('道具栏里没有 ' .. tostring(itemId), 2) end
-    if data.data.selected_slot ~= slot and not data:SelectSlot(slot) then
+    if data.data.selected_slot ~= slot and not data:select_slot(slot) then
         error('选中爆炸物失败: ' .. tostring(slot), 2)
     end
     return slot

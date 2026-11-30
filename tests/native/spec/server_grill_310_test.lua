@@ -64,7 +64,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
 
   local function make_data(player)
     local data = ctx.player_data.new(player)
-    data:Init(true)
+    data:init(true)
     ctx.save:load_into(player, data)
     drain()
     ctx.datas[player.UserId] = data
@@ -199,8 +199,8 @@ describe("服务端烧烤点宿主入口（#310）", function()
   end
 
   local function give_selected(data, item_id, mult, cooked)
-    assert.is_true(data:AddItem(item_id, mult, cooked))
-    assert.is_true(data:SelectSlot(1))
+    assert.is_true(data:add_item(item_id, mult, cooked))
+    assert.is_true(data:select_slot(1))
     local tree = ctx.runtime:get_player_tree(data.Player and data.Player.UserId or nil)
     local owner = nil
     for _, player in ipairs(ctx.players) do
@@ -362,7 +362,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
     give_selected(full_data, FISH, 1)
     assert.is_true(act(full_player, { action = "Start" }).ok)
     advance(2)
-    while full_data:AddItem("tilapia") do end
+    while full_data:add_item("tilapia") do end
     local tree = ctx.runtime:get_player_tree(full_player.UserId)
     tree:sync_from_data(full_data)
     local full = act(full_player, { action = "Takeout" })
@@ -410,7 +410,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
     give_selected(blocked_data, FISH, 1)
     assert.is_true(act(blocked, { action = "Start" }).ok)
     advance(2)
-    while blocked_data:AddItem("tilapia") do end
+    while blocked_data:add_item("tilapia") do end
     ctx.runtime:get_player_tree(blocked.UserId):sync_from_data(blocked_data)
     ctx.runtime:on_player_removing(blocked)
     drain()
@@ -517,7 +517,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
     assert.same(baseline + 1, active_frame_subs, "进入烤制活跃相位后按需订阅 1 条 on_frame")
 
     advance(2)
-    while data:AddItem("tilapia") do end
+    while data:add_item("tilapia") do end
     ctx.runtime:get_player_tree(player.UserId):sync_from_data(data)
     assert.is_false(act(player, { action = "Takeout" }).ok)
     assert.same(baseline, active_frame_subs, "满格冻结为 ready 后须退出烤制活跃相位并退订 on_frame")

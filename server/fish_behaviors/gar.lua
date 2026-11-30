@@ -79,7 +79,7 @@ local function run_toward(mgr, fish, target, pos, tpos, params, body)
     local speed = mgr:speed(fish)
     mgr:face(fish, ux, uz, params)
     if mgr.ai then
-        mgr.ai:Chase(fish, target.Character, speed, params.BiteRange, params.AggroRange)
+        mgr.ai:chase(fish, target.Character, speed, params.BiteRange, params.AggroRange)
         return
     end
     write_linear_velocity(fish, body, '追击', (ux or 0) * speed, 0, (uz or 0) * speed)

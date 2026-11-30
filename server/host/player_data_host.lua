@@ -9,7 +9,7 @@ local Number = require('common.number')
 local PlayerDataHost = { SpokeHost = true }
 local DataMap = {}
 
-function PlayerDataHost:get_data_inst(player)
+function PlayerDataHost.get_data_inst(_self, player)
     local data = player and DataMap[player.UserId]
     if data and data.Player == player and data.inited and data.load_state == 'ready' then return data end
 end
@@ -41,7 +41,7 @@ function PlayerDataHost:on_player_added(player)
         if self:get_data_inst(owner) == source then self:send_item_bar(owner) end
     end)
     DataMap[player.UserId] = data
-    data:Init(self.Save ~= nil)
+    data:init(self.Save ~= nil)
     if self.Save then self.Save:load_into(player, data) end
     self:send_item_bar(player)
 end
@@ -62,18 +62,18 @@ end
 
 local function validActionValue(action, value, data)
     if action == 'SelectSlot' or action == 'DiscardSlot' or action == 'EatSlot' then
-        return isPositiveInt(value) and value <= data:ItemBarCapacity()
+        return isPositiveInt(value) and value <= data:item_bar_capacity()
     end
     if action == 'MoveToItemBar' then
-        return isPositiveInt(value) and value <= data:BackpackCapacity()
+        return isPositiveInt(value) and value <= data:backpack_capacity()
     end
     if action == 'SelectBait' and value == nil then return true end
-    return type(value) == 'string' and data:HasBait(value)
+    return type(value) == 'string' and data:has_bait(value)
 end
 
 local function eatBait(mgr, player, data, value)
     if mgr.Vitals and not mgr.Vitals:can_eat(player, value) then return end
-    if data:EatBait(value) and mgr.Vitals then mgr.Vitals:eat(player, value) end
+    if data:eat_bait(value) and mgr.Vitals then mgr.Vitals:eat(player, value) end
 end
 
 local function eatSlot(mgr, player, data, value)
@@ -82,7 +82,7 @@ local function eatSlot(mgr, player, data, value)
     local entry = value == slot and data.data.containers[GameCfg.Items.ContainerId.ItemBar][slot]
     if not entry or entry.count <= 0 or not mgr.Vitals:can_eat(player, entry.itemId) then return end
     local cooked = GameCfg.Items.cook_rate(entry)
-    local itemId = data:EatSlot(slot)
+    local itemId = data:eat_slot(slot)
     if itemId then mgr.Vitals:eat(player, itemId, cooked) end
 end
 
@@ -104,12 +104,12 @@ local OPERATION_KINDS = { eat = true, discard = true, attack = true }
 local function prepare_operation(ctx)
     if not OPERATION_KINDS[ctx.op] then deny(ctx, 'unknown-op'); return false end
     if ctx.op == 'attack' then
-        if type(ctx.weapon) ~= 'string' or ctx.data:WeaponCount(ctx.weapon) < 1 then
+        if type(ctx.weapon) ~= 'string' or ctx.data:weapon_count(ctx.weapon) < 1 then
             deny(ctx, 'bad-weapon'); return false
         end
         return true
     end
-    if not isPositiveInt(ctx.slot) or ctx.slot > ctx.data:ItemBarCapacity() then
+    if not isPositiveInt(ctx.slot) or ctx.slot > ctx.data:item_bar_capacity() then
         deny(ctx, 'bad-slot'); return false
     end
     local entry = ctx.data.data.containers[GameCfg.Items.ContainerId.ItemBar][ctx.slot]
@@ -141,11 +141,11 @@ local function transform(ctx, target)
     local held = target.extra.inventory.selection.held
     if ctx.op == 'attack' then
         if held.kind == 'weapon' and held.id == ctx.weapon then return nil, 'combat-pending' end
-        if not target:HoldWeapon(ctx.weapon) then return nil, 'bad-weapon' end
+        if not target:hold_weapon(ctx.weapon) then return nil, 'bad-weapon' end
         return { ok = true, op = 'attack', held = true }
     end
     if held.kind ~= 'slot' or held.slot ~= ctx.slot then
-        if not target:HoldSlot(ctx.slot) then return nil, 'empty' end
+        if not target:hold_slot(ctx.slot) then return nil, 'empty' end
         return { ok = true, op = ctx.op, held = true }
     end
     local slot = ctx.slot
@@ -154,7 +154,7 @@ local function transform(ctx, target)
     if ctx.op == 'discard' then
         if not ctx.drop_api then return nil, 'drop-unavailable' end
         local taken = { itemId = entry.itemId, count = entry.count or 1, mult = entry.mult, cooked = entry.cooked, kind = 'item' }
-        if not target:DiscardSlot(slot) then return nil, 'empty' end
+        if not target:discard_slot(slot) then return nil, 'empty' end
         ctx.dropped_entry = taken
         return { ok = true, op = 'discard', held = false, itemId = taken.itemId }
     end
@@ -163,12 +163,12 @@ local function transform(ctx, target)
         local count = target.extra.growth.potions[entry.itemId] or 0
         if limit and count >= limit then return nil, 'potion-capped' end
         target.extra.growth.potions[entry.itemId] = count + 1
-        target:SelectSlot(slot)
-        target:UpdateData(function(d) d.containers[GameCfg.Items.ContainerId.ItemBar][slot] = nil end, true)
+        target:select_slot(slot)
+        target:update_data(function(d) d.containers[GameCfg.Items.ContainerId.ItemBar][slot] = nil end, true)
         return { ok = true, op = 'eat', held = false, itemId = entry.itemId, action = 'potion' }
     end
-    target:SelectSlot(slot)
-    local itemId = target:EatSlot(slot)
+    target:select_slot(slot)
+    local itemId = target:eat_slot(slot)
     if not itemId then return nil, 'empty' end
     return { ok = true, op = 'eat', held = false, itemId = itemId, cooked = GameCfg.Items.cook_rate(entry) }
 end
@@ -238,19 +238,19 @@ function PlayerDataHost:operate(player, data, payload)
 end
 
 local function notifyEquippedBait(mgr, player, method, value)
-    if method ~= 'SelectBait' or value == nil or not mgr.Quest then return end
+    if method ~= 'select_bait' or value == nil or not mgr.Quest then return end
     mgr.next_fact_id = (mgr.next_fact_id or 0) + 1
     mgr.Quest:notify('EquipBait', player, { itemId = value,
         eventId = 'bait:' .. tostring(player.UserId) .. ':' .. tostring(mgr.next_fact_id) })
 end
 
 local ITEM_BAR_ACTIONS = {
-    SelectSlot = 'SelectSlot',
-    SelectBait = 'SelectBait',
-    EatBait = 'EatBait',
-    EatSlot = 'EatSlot',
-    DiscardSlot = 'DiscardSlot',
-    MoveToItemBar = 'MoveToItemBar',
+    SelectSlot = 'select_slot',
+    SelectBait = 'select_bait',
+    EatBait = 'eat_bait',
+    EatSlot = 'eat_slot',
+    DiscardSlot = 'discard_slot',
+    MoveToItemBar = 'move_to_item_bar',
 }
 
 local function item_bar_recd_ok(player)
@@ -264,12 +264,12 @@ end
 
 local function persist_player_data(host, player, data, reason)
     local save = host.Save
-    if save ~= nil and type(save.Save) == 'function' and data and data.inited then
-        save:Save(player.UserId, data:Serialize(), reason)
+    if save ~= nil and type(save.save) == 'function' and data and data.inited then
+        save:save(player.UserId, data:serialize(), reason)
     end
 end
 
-local ITEM_BAR_SETTERS = { EatBait = eatBait, EatSlot = eatSlot }
+local ITEM_BAR_SETTERS = { eat_bait = eatBait, eat_slot = eatSlot }
 local WORLD_ITEM_ACTIONS = { Pickup = true, Drop = true }
 local WORLD_ITEM_FALLBACKS = {
     Pickup = { method = 'try_pickup', run = function(world, player, payload) return world:try_pickup(player, payload.value) end },
@@ -311,7 +311,7 @@ local function handle_item_bar_payload(host, player, payload)
             or not isPositiveInt(index) or not isPositiveInt(slot) or not item_bar_recd_ok(player) then
             return
         end
-        if data:MoveSlot(from, index, target, slot) then
+        if data:move_slot(from, index, target, slot) then
             host:send_item_bar(player)
             host:sync_player_tree(player)
             persist_player_data(host, player, data, 'item_bar:MoveSlot')

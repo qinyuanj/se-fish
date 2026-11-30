@@ -51,8 +51,8 @@ describe('条款 18 存档会话与结算身份', function()
 
   local function seedSnapshot(uid)
     local seed = env.player_data.new(new_player(uid, vec(0, 0, 0)))
-    seed:Init()
-    return seed:Serialize()
+    seed:init()
+    return seed:serialize()
   end
 
   local function storeSnapshot(uid)
@@ -199,8 +199,8 @@ describe('条款 18 存档会话与结算身份', function()
     local player, data = ready(uid, nil, old)
     assert.same('ready', env.save:status(uid).loadState)
 
-    data:AddCoin(20)
-    assert.is_true(env.save:Save(uid, data:Serialize(), 'test'))
+    data:add_coin(20)
+    assert.is_true(env.save:save(uid, data:serialize(), 'test'))
     drain()
     assert.same(20, storeSnapshot(uid).coin)
 
@@ -208,14 +208,14 @@ describe('条款 18 存档会话与结算身份', function()
     local rejoined = new_player(uid, vec(1, 5, 1))
     env.players:on_player_added(rejoined)
     drain()
-    assert.is_false(env.save:Save(uid, old, 'late-callback'))
+    assert.is_false(env.save:save(uid, old, 'late-callback'))
     assert.same(20, storeSnapshot(uid).coin)
 
     -- 版本校验：外部把 revision 改掉后，当前会话的写入也不能盖过去。
     local stored = storeSnapshot(uid)
     stored.meta.revision = stored.meta.revision + 5
     local fresh = env.players:get_data_inst(rejoined)
-    assert.is_true(env.save:Save(uid, fresh:Serialize(), 'version-check'))
+    assert.is_true(env.save:save(uid, fresh:serialize(), 'version-check'))
     drain()
     assert.is_true(env.save:is_paused(uid), '会话与版本冲突必须关闭写入屏障')
     assert.same(stored.meta.revision, storeSnapshot(uid).meta.revision)
@@ -226,7 +226,7 @@ describe('条款 18 存档会话与结算身份', function()
   it('船票结算的正常、失败与重放只落一次账', function()
     local uid = 5202
     local player, data = ready(uid)
-    assert.is_true(data:AddItem(env.route.Outbound.Ticket))
+    assert.is_true(data:add_item(env.route.Outbound.Ticket))
     local anchor = env.anchors[env.route.Outbound.AnchorName].Position
     player.Character.Position = vec(anchor.x, anchor.y, anchor.z)
     local before = #storeSnapshot(uid).meta.operations
@@ -236,7 +236,7 @@ describe('条款 18 存档会话与结算身份', function()
     local first = last_reply('FerryResult').payload
     assert.is_true(first.ok, tostring(first.reason))
     assert.is_not_nil(first.operation)
-    assert.same(0, data:ItemCount(env.route.Outbound.Ticket))
+    assert.same(0, data:item_count(env.route.Outbound.Ticket))
     assert.same(before + 1, #storeSnapshot(uid).meta.operations)
 
     assert.is_true(env.ferry:handle(player, { action = 'Board', route_id = env.route.Id, seq = 2,
@@ -245,7 +245,7 @@ describe('条款 18 存档会话与结算身份', function()
     local replay = last_reply('FerryResult').payload
     assert.is_true(replay.ok)
     assert.same(first.operation.id, replay.operation.id)
-    assert.same(0, data:ItemCount(env.route.Outbound.Ticket))
+    assert.same(0, data:item_count(env.route.Outbound.Ticket))
     assert.same(before + 1, #storeSnapshot(uid).meta.operations, '重放不得再次扣票或记账')
   end)
 
@@ -253,10 +253,10 @@ describe('条款 18 存档会话与结算身份', function()
   it('写档失败时不扣船票、不开航班，也不回成功包', function()
     local uid = 5203
     local player, data = ready(uid)
-    assert.is_true(data:AddItem(env.route.Outbound.Ticket))
+    assert.is_true(data:add_item(env.route.Outbound.Ticket))
     local anchor = env.anchors[env.route.Outbound.AnchorName].Position
     player.Character.Position = vec(anchor.x, anchor.y, anchor.z)
-    assert.is_true(env.save:Save(uid, data:Serialize(), 'test'))
+    assert.is_true(env.save:save(uid, data:serialize(), 'test'))
     drain()
     env.writeFailure = true
     env.ferry:handle(player, { action = 'Board', route_id = env.route.Id, seq = 1 })
@@ -273,7 +273,7 @@ describe('条款 18 存档会话与结算身份', function()
   it('退出重进后重放旧操作只回执不重复结算', function()
     local uid = 5204
     local player, data = ready(uid)
-    assert.is_true(data:AddItem(env.route.Outbound.Ticket))
+    assert.is_true(data:add_item(env.route.Outbound.Ticket))
     local anchor = env.anchors[env.route.Outbound.AnchorName].Position
     player.Character.Position = vec(anchor.x, anchor.y, anchor.z)
     env.ferry:handle(player, { action = 'Board', route_id = env.route.Id, seq = 1 })
@@ -287,13 +287,13 @@ describe('条款 18 存档会话与结算身份', function()
     env.now = env.now + 1
     env.ferry:update()
     drain()
-    assert.same(1, fresh:ItemCount(env.route.Outbound.Ticket), '未完成的船票应回退一次')
+    assert.same(1, fresh:item_count(env.route.Outbound.Ticket), '未完成的船票应回退一次')
 
     local before = #storeSnapshot(uid).meta.operations
     assert.is_true(env.ferry:handle(rejoined, { action = 'Board', route_id = env.route.Id, seq = 2,
       requestId = operation }))
     drain()
-    assert.same(1, fresh:ItemCount(env.route.Outbound.Ticket))
+    assert.same(1, fresh:item_count(env.route.Outbound.Ticket))
     assert.same(before, #storeSnapshot(uid).meta.operations)
     assert.same(0, rejoined.teleports)
   end)
@@ -318,7 +318,7 @@ describe('条款 18 存档会话与结算身份', function()
     assert.is_true(first.ok, tostring(first.reason))
     assert.is_not_nil(first.requestId, '回执要带可重试的请求身份')
     assert.same(1, first.granted)
-    assert.same(1, shop.data:ItemCount(itemId))
+    assert.same(1, shop.data:item_count(itemId))
     assert.same(before + 3, #snapshot().meta.operations, '支付意图、已支付与发奖各落一笔')
 
     shop:clear_events()
@@ -327,7 +327,7 @@ describe('条款 18 存档会话与结算身份', function()
     assert.is_true(replay.ok)
     assert.same(first.requestId, replay.requestId, '重放认得原请求身份')
     assert.same(1, replay.granted, '回执仍是原来那一次发放')
-    assert.same(1, shop.data:ItemCount(itemId), '重放不得重复发奖')
+    assert.same(1, shop.data:item_count(itemId), '重放不得重复发奖')
     assert.same(before + 3, #snapshot().meta.operations, '重放不得再记一笔发放')
     shop:tear_down()
   end)
@@ -377,7 +377,7 @@ describe('条款 18 存档会话与结算身份', function()
     assert.same(5, data.extra.lottery.pity)
     assert.is_true(data.extra.achievements.final)
 
-    local restored = data:Serialize()
+    local restored = data:serialize()
     assert.same(210, restored.extra.survival.health)
     assert.same(140, restored.extra.survival.hunger)
     assert.same(0.2, restored.extra.collection.weights.goldfish)
@@ -400,11 +400,11 @@ describe('条款 18 存档会话与结算身份', function()
     snapshot.bait = { worm = 2, sausage = 1 }
     local _, data = ready(uid, vec(99999, 5, 99999), snapshot)
     assert.same(321, data.data.FishCoin, 'v1 旧档财产必须保留')
-    assert.same(1, data:ItemCount('starterRod'))
-    assert.same(2, data:ItemCount('shrimpTicket'))
+    assert.same(1, data:item_count('starterRod'))
+    assert.same(2, data:item_count('shrimpTicket'))
     assert.same(2, data.data.Bait.worm, 'v1 鱼饵计数必须保留')
     assert.same(1, data.data.Bait.sausage)
-    local roundtrip = data:Serialize()
+    local roundtrip = data:serialize()
     assert.same(1.5, roundtrip.bar[1].m, 'v1 实例倍率必须保留')
     assert.same(1.2, roundtrip.bar[1].k, 'v1 烤制状态必须保留')
     assert.same(env.cfg.Vitals.MaxHealth, data.extra.survival.health, '新增血量字段按默认值填充')
@@ -412,7 +412,7 @@ describe('条款 18 存档会话与结算身份', function()
     assert.same(0, data.extra.survival.weakRemaining, '新增虚弱字段按默认值填充')
     assert.is_table(data.extra.travel.safePoint)
     assert.is_table(data.extra.recovery)
-    assert.same(0, #data:Serialize().meta.operations)
+    assert.same(0, #data:serialize().meta.operations)
     local safe = env.cfg.Zones[1].Scene.SafePoint
     assert.same(vec(safe.x, safe.y, safe.z), env.savedLanding, '非法记录落点须回到同区安全点')
     assert.same(vec(safe.x, safe.y, safe.z), data.extra.travel.safePoint)
@@ -443,7 +443,7 @@ describe('条款 18 存档会话与结算身份', function()
     assert.same('failed', env.save:status(uid).loadState)
     assert.same(77, storeSnapshot(uid).coin, '坏档必须原样保留')
     assert.same(99, storeSnapshot(uid).v)
-    assert.is_false(env.save:Save(uid, seedSnapshot(uid), 'bad-write'))
+    assert.is_false(env.save:save(uid, seedSnapshot(uid), 'bad-write'))
 
     -- 存档尚未就绪时，摆渡结算入口直接拒绝，不扣票也不动其他财产。
     local uid2 = 5208
@@ -463,8 +463,8 @@ describe('条款 18 存档会话与结算身份', function()
     -- 世界侧活鱼与地面物品（共享对象）不是玩家财产。
     local world = { liveFish = { { id = 'fishA' } }, ground_items = { { id = 'dropA' } } }
     env.players.Loot = { Items = world.ground_items, Fish = world.liveFish }
-    data:AddCoin(9)
-    assert.is_true(env.save:Save(uid, data:Serialize(), 'test'))
+    data:add_coin(9)
+    assert.is_true(env.save:save(uid, data:serialize(), 'test'))
     drain()
     local stored = storeSnapshot(uid)
     assert.same(9, stored.coin)

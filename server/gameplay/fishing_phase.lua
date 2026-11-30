@@ -90,8 +90,8 @@ function FishingBehavior.consume_bait(self)
   local env = self.fishing_env
   local tree = env.tree
   local data = tree.data
-  if type(data) ~= "table" or type(data.ConsumeSelectedBait) ~= "function" then return false, nil end
-  local ok, success, bait_id = pcall(data.ConsumeSelectedBait, data)
+  if type(data) ~= "table" or type(data.consume_selected_bait) ~= "function" then return false, nil end
+  local ok, success, bait_id = pcall(data.consume_selected_bait, data)
   if not ok then
     print("[FishingPhase] 消耗鱼饵失败", env.player.UserId, tostring(success))
     return false, nil
@@ -179,7 +179,7 @@ function FishingBehavior.hook_now(self)
   self.next_reel_id = self.next_reel_id + 1
   session.phase, session.fishId = "hooked", fish_id
   session.forcedFishSerial = forced and forced.serial or nil
-  session.mult = FishCatch.Multiplier(env.random_fn)
+  session.mult = FishCatch.multiplier(env.random_fn)
   session.reelSerial = self.next_reel_id
   session.reelSession = tostring(self.next_reel_id) .. ":" .. tostring(env.player.UserId)
   local receiver = RateLimit.new_receiver({

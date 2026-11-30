@@ -74,11 +74,11 @@ local function equippedWeapon(data)
     if not data then return nil end
     local held = data.extra and data.extra.inventory and data.extra.inventory.selection
         and data.extra.inventory.selection.held
-    if type(held) == 'table' and held.kind == 'weapon' and data:WeaponCount(held.id) > 0 then
+    if type(held) == 'table' and held.kind == 'weapon' and data:weapon_count(held.id) > 0 then
         return held.id
     end
     local selected = data.data and data.data.selected_weapon
-    if selected and data:WeaponCount(selected) > 0 then return selected end
+    if selected and data:weapon_count(selected) > 0 then return selected end
     return nil
 end
 local Weapon = {
@@ -199,14 +199,14 @@ local function snapshot(reason)
     if not data then return end
     local c = RT.counts
     say('K', reason, 'coin=' .. tostring(coins(data)), 'worm=' .. tostring(worms(data)),
-        'eelHead=' .. data:ItemCount('eelHead'), 'duck=' .. data:ItemCount('duck'),
-        'garHead=' .. data:ItemCount('garHead'), 'ticket=' .. data:ItemCount('shrimpTicket'),
+        'eelHead=' .. data:item_count('eelHead'), 'duck=' .. data:item_count('duck'),
+        'garHead=' .. data:item_count('garHead'), 'ticket=' .. data:item_count('shrimpTicket'),
         'zone=' .. tostring(data.data.Zone),
         'pick=' .. c.pick, 'feed=' .. c.feed .. '/' .. c.feedTry, 'buy=' .. c.buy .. '/' .. c.buyTry,
         'rejected=' .. c.rejected, 'unsettled=' .. c.unsettled, 'cast=' .. c.cast,
         'hooked=' .. c.hooked, 'landed=' .. c.landed, 'dropped=' .. c.dropped, 'attacks=' .. c.attacks,
         'ended=' .. c.kills, 'moves=' .. c.moves, 'deaths=' .. c.deaths, 'flanks=' .. c.flanks,
-        'dagger=' .. data:WeaponCount(DAGGER.Id), 'equipped=' .. tostring(Weapon:EquippedWeapon(data)),
+        'dagger=' .. data:weapon_count(DAGGER.Id), 'equipped=' .. tostring(Weapon:EquippedWeapon(data)),
         RT.legacy and ('legacy{feedTry=' .. RT.legacy.feedTry .. ' buyTry=' .. RT.legacy.buyTry
             .. ' daggerTries=' .. RT.legacy.daggerTries .. ' 未确认}') or 'legacy=none')
 end
@@ -293,7 +293,7 @@ local ids = GameCfg.Items.ContainerId
 
 local function freeSlots(data)
     local free = 0
-    for _, c in ipairs({ { ids.ItemBar, data:ItemBarCapacity() }, { ids.Backpack, data:BackpackCapacity() } }) do
+    for _, c in ipairs({ { ids.ItemBar, data:item_bar_capacity() }, { ids.Backpack, data:backpack_capacity() } }) do
         local items = data.data.containers[c[1]]
         for i = 1, c[2] do
             local e = items[i]
@@ -308,7 +308,7 @@ local function findEntry(data, predicate)
     local slot, entry = slotOf(data, predicate)
     if slot then return ids.ItemBar, slot, entry end
     local bp = data.data.containers[ids.Backpack]
-    for i = 1, data:BackpackCapacity() do
+    for i = 1, data:backpack_capacity() do
         local e = bp[i]
         if e and e.count > 0 and predicate(e) then return ids.Backpack, i, e end
     end
@@ -328,17 +328,17 @@ local function ensureOnBar(data, predicate)
     local c, i = findEntry(data, predicate)
     if not c then return nil, 'missing' end
     if c == ids.ItemBar then return i end
-    if data:MoveToItemBar(i) then
+    if data:move_to_item_bar(i) then
         RT.counts.moves = RT.counts.moves + 1
         say('MOVE-SLOT', 'MoveToItemBar', 'backpack#' .. i)
         MgrPlayerData:send_item_bar(player)
         return 'moved'
     end
     local bar = itemBar(data)
-    for s = 1, data:ItemBarCapacity() do
+    for s = 1, data:item_bar_capacity() do
         local e = bar[s]
         if e and e.count > 0 and not keepOnBar(e) then
-            if data:MoveSlot(ids.Backpack, i, ids.ItemBar, s) then
+            if data:move_slot(ids.Backpack, i, ids.ItemBar, s) then
                 RT.counts.moves = RT.counts.moves + 1
                 say('MOVE-SLOT', 'MoveSlot swap', 'backpack#' .. i .. ' <-> bar#' .. s, 'out=' .. tostring(e.itemId))
                 MgrPlayerData:send_item_bar(player)
@@ -352,9 +352,9 @@ end
 -- SelectSlot 是开关：已选中再选会取消，所以只在需要切换时调
 local function focus(data, slot)
     if slot == nil then
-        if data.data.selected_slot ~= nil then data:SelectSlot(data.data.selected_slot) end
+        if data.data.selected_slot ~= nil then data:select_slot(data.data.selected_slot) end
     elseif data.data.selected_slot ~= slot then
-        data:SelectSlot(slot)
+        data:select_slot(slot)
     end
     MgrPlayerData:send_item_bar(player)
 end
@@ -380,9 +380,9 @@ local function selectedItem(data)
 end
 
 local function ledger(data, itemId)
-    return { coin = coins(data), worm = worms(data), weapon = data:WeaponCount(DAGGER.Id),
-        rod = hasRod(data) and 1 or 0, item = itemId and data:ItemCount(itemId) or 0,
-        duck = data:ItemCount(chain.BossBait), ticket = data:ItemCount(chain.Result) }
+    return { coin = coins(data), worm = worms(data), weapon = data:weapon_count(DAGGER.Id),
+        rod = hasRod(data) and 1 or 0, item = itemId and data:item_count(itemId) or 0,
+        duck = data:item_count(chain.BossBait), ticket = data:item_count(chain.Result) }
 end
 
 local function ledgerText(l)
@@ -519,10 +519,10 @@ end
 -- 装备匕首：SelectWeapon 是开关，只在未选中时调；EquippedWeapon 复核，被别的手持武器压住时才用 HoldWeapon 切换
 local function equipDagger(data)
     if Weapon:EquippedWeapon(data) == DAGGER.Id then return true end
-    if data.data.selected_weapon ~= DAGGER.Id then data:SelectWeapon(DAGGER.Id) end
+    if data.data.selected_weapon ~= DAGGER.Id then data:select_weapon(DAGGER.Id) end
     if Weapon:EquippedWeapon(data) ~= DAGGER.Id then
         local held = data.extra.inventory.selection.held
-        if held.kind == 'weapon' and held.id ~= DAGGER.Id then data:HoldWeapon(DAGGER.Id) end
+        if held.kind == 'weapon' and held.id ~= DAGGER.Id then data:hold_weapon(DAGGER.Id) end
     end
     MgrPlayerData:send_item_bar(player, true)
     local ok = Weapon:EquippedWeapon(data) == DAGGER.Id
@@ -547,8 +547,8 @@ local function validate(data)
     fn('Weapon:', Weapon, 'Attack') fn('Weapon:', Weapon, 'EquippedWeapon')
     fn('FerryRoute:', Ferry, 'Handle')
     need('FerryRoute.LastSeq', type(Ferry.last_seq) == 'table')
-    for _, name in ipairs({ 'SelectSlot', 'SelectBait', 'SelectWeapon', 'HoldWeapon', 'MoveSlot', 'MoveToItemBar',
-        'ItemCount', 'WeaponCount', 'GetItemBarSnapshot', 'ItemBarCapacity', 'BackpackCapacity' }) do
+    for _, name in ipairs({ 'select_slot', 'select_bait', 'select_weapon', 'hold_weapon', 'move_slot', 'move_to_item_bar',
+        'item_count', 'weapon_count', 'get_item_bar_snapshot', 'item_bar_capacity', 'backpack_capacity' }) do
         need('data:' .. name, type(data[name]) == 'function')
     end
     need('data.Data.Containers', type(data.data.containers) == 'table' and type(data.data.containers[ids.ItemBar]) == 'table'
@@ -568,7 +568,7 @@ local function validate(data)
         return false
     end
     say('CHECK', 'ok', 'dagger.price=' .. tostring(goods.Price),
-        'bar=' .. data:ItemBarCapacity(), 'backpack=' .. data:BackpackCapacity(), 'free=' .. freeSlots(data))
+        'bar=' .. data:item_bar_capacity(), 'backpack=' .. data:backpack_capacity(), 'free=' .. freeSlots(data))
     return true
 end
 
@@ -603,7 +603,7 @@ local function castRod(data, useDuck)
         if not duckSlot then return pause('鸭子饵不在道具栏: ' .. tostring(duckWhy)) end
     end
     if data.data.selected_bait ~= bait then
-        if not data:SelectBait(bait) then return pause('无法挂饵 ' .. bait) end
+        if not data:select_bait(bait) then return pause('无法挂饵 ' .. bait) end
         MgrPlayerData:send_item_bar(player)
     end
     local water, lx, lz = predictLanding()
@@ -755,7 +755,7 @@ local function step()
             return pickBait()
         end
         local v = MgrPlayerData.Vitals or Weapon.Life()
-        if v:can_eat(player, 'worm') and data:EatBait('worm') then
+        if v:can_eat(player, 'worm') and data:eat_bait('worm') then
             v:eat(player, 'worm')
             MgrPlayerData:send_item_bar(player)
             say('EAT', 'worm', 'hungerBefore=' .. hunger)
@@ -763,7 +763,7 @@ local function step()
         end
         return 'wait', 0.5
     end
-    if data:WeaponCount(DAGGER.Id) >= 1 and not equipDagger(data) then
+    if data:weapon_count(DAGGER.Id) >= 1 and not equipDagger(data) then
         return pause('匕首已买到但装备失败，见 EQUIP 日志')
     end
     if RT.pendingUntil and now() < RT.pendingUntil then return 'wait', 0.3 end
@@ -774,7 +774,7 @@ local function step()
         snapshot('done')
         return 'done'
     end
-    if data:ItemCount('shrimpTicket') >= 1 then
+    if data:item_count('shrimpTicket') >= 1 then
         focus(data, nil)
         local wait = needNear({ route.Outbound.AnchorName }, route.Outbound.Radius, route.Outbound.Slack, '摆渡上船')
         if wait then return wait end
@@ -799,7 +799,7 @@ local function step()
         if target and type(hunger) == 'number' and hunger < 180 then
             if worms(data) < 1 then return pickBait() end
             local v = MgrPlayerData.Vitals or Weapon.Life()
-            if v:can_eat(player, 'worm') and data:EatBait('worm') then
+            if v:can_eat(player, 'worm') and data:eat_bait('worm') then
                 v:eat(player, 'worm')
                 MgrPlayerData:send_item_bar(player)
                 say('EAT', 'worm', '战前补给', 'hungerBefore=' .. hunger)
@@ -828,7 +828,7 @@ local function step()
         local p, me = fishPos(live), charPos()
         local dist = p and me and flat(p, me) or nil
         local isBoss = isTarget(live.fish_id)
-        if isBoss and data:WeaponCount(DAGGER.Id) < 1 then
+        if isBoss and data:weapon_count(DAGGER.Id) < 1 then
             if not RT.ignore[live.Id] then
                 RT.ignore[live.Id] = true
                 say('EARLY-BOSS', live.fish_id, '尚无匕首，正常退开等待逃跑，不挑战')
@@ -897,7 +897,7 @@ local function step()
     if meatSlot then focus(data, meatSlot) return feed(data, 'fish/meat') end
 
     -- 3 有首领饵就必钓首领
-    local hasDuck = data:ItemCount(chain.BossBait) >= 1
+    local hasDuck = data:item_count(chain.BossBait) >= 1
     local session = CastProbe.sessions[uid]
     if session then
         local phase = session.session.phase
@@ -927,20 +927,20 @@ local function step()
     end
 
     -- 3.5 成长：无匕首且金币够价（普通鱼卖来的）→ 去商店买；买到后由 equipDagger 装备
-    if data:WeaponCount(DAGGER.Id) < 1 and hasRod(data) and (coins(data) >= (daggerPrice() or math.huge)) then
+    if data:weapon_count(DAGGER.Id) < 1 and hasRod(data) and (coins(data) >= (daggerPrice() or math.huge)) then
         focus(data, nil)
         return buyDagger(data)
     end
 
     -- 空手追鱼失败时仍可用免费蚯蚓正常喂食攒匕首，保留两只供补给与抛竿。
-    if data:WeaponCount(DAGGER.Id) < 1 and hasRod(data) then
+    if data:weapon_count(DAGGER.Id) < 1 and hasRod(data) then
         if worms(data) <= 2 then RT.growthGather = true end
         if RT.growthGather then
             if worms(data) < WORM_TARGET then return pickBait() end
             RT.growthGather = nil
         end
         focus(data, nil)
-        data:SelectBait('worm')
+        data:select_bait('worm')
         return feed(data, 'worm 成长')
     end
 
@@ -949,7 +949,7 @@ local function step()
         if coins(data) >= 5 then focus(data, nil) return buyRod(data) end
         if worms(data) >= 1 then
             focus(data, nil)
-            data:SelectBait('worm')
+            data:select_bait('worm')
             return feed(data, 'worm')
         end
         return pickBait()

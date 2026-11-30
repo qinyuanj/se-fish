@@ -106,7 +106,7 @@ describe('TestCombatBase', function()
             resolve_carrier = function(_, target)
                 if target == carrier or target == carrier.receiver then return carrier, 'fish:91' end
             end,
-            Damage = function(_, target, amount, hit)
+            damage = function(_, target, amount, hit)
                 damageCalls[#damageCalls + 1] = { target, amount, hit }
                 return true, math.min(amount, 7)
             end,

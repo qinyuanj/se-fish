@@ -45,7 +45,7 @@ M.policy = {
     -- Rank 5（L2 Spoke 树与视图层）
     { ids = { 'client.views', 'server.gameplay' } },
     -- Rank 6（L1 组合根与运行时编排）
-    { modules = { 'client.main', 'server.main', 'server.server_runtime' } },
+    { ids = { 'server.runtime' }, modules = { 'client.main', 'server.main', 'server.server_runtime' } },
   },
   cycle_exempt = { '^client%.packages%.', '^server%.packages%.', '^common%.packages%.' },
   forbidden = {
@@ -55,15 +55,12 @@ M.policy = {
     -- 正式代码引用测试夹具会把假数据带进产物（曾生成 108 条假锚点）。
     { name = 'no_test_imports', from = { '^client%.', '^common%.', '^server%.', '^tools%.' },
       to = { '^tests%.' } },
-    -- ADR-0032 单向棘轮：新 Spoke 命名空间严禁反向 require 存量旧债务模块。
+    -- ADR-0032 单向边界：服务端 Spoke 编排与玩法树禁止反向 require 能力宿主叶子模块。
     {
       name = 'spoke_no_legacy_reverse_dep',
       from = {
-        '^common%.spoke_clock$',
         '^server%.gameplay$', '^server%.gameplay%.',
-        '^server%.server_runtime$',
-        '^client%.store$', '^client%.store%.',
-        '^client%.views$', '^client%.views%.',
+        '^server%.server_runtime$', '^server%.runtime$', '^server%.runtime%.',
       },
       to = {
         '^server%.ability_api$', '^server%.ability_behaviors$', '^server%.ability_behaviors%.',

@@ -1,25 +1,15 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
-local BodyScale = require("common.body_scale")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local GroundLootInventory = require("server.gameplay.ground_loot_inventory")
 
 local GroundLoot = {}
-local ITEMS_CFG = GameCfg.Items
-local CONTAINER_IDS = ITEMS_CFG.ContainerId
 
 local function read_pos(pos)
   local ok, vec = EngineRead.read_vec3(pos, "GroundLoot.read_pos")
   if not ok or vec == nil then return nil end
   return vec.x, vec.y, vec.z
-end
-
-local function distance(a, b)
-  local ax, ay, az = read_pos(a)
-  local bx, by, bz = read_pos(b)
-  if ax == nil or bx == nil then return math.huge end
-  local dx, dy, dz = ax - bx, ay - by, az - bz
-  return math.sqrt(dx * dx + dy * dy + dz * dz)
 end
 
 local function zone_of(zones, zone_id)
@@ -31,113 +21,6 @@ local function zone_of(zones, zone_id)
   return nil
 end
 
-local function item_kind(item_id)
-  local def = type(item_id) == "string" and ITEMS_CFG.Definitions[item_id]
-  if type(def) ~= "table" then return nil end
-  if def.Container == CONTAINER_IDS.Bait then return "bait" end
-  if def.Type == "近战武器" or def.Type == "远程武器" then return "weapon" end
-  return "item"
-end
-
-local function capacities(tree)
-  local level = tree.states.upgrade_level and tree.states.upgrade_level:now() or 0
-  if not Number.is_finite_number(level) or level < 0 then level = 0 end
-  level = math.floor(level)
-  return math.min(ITEMS_CFG.ItemBarSlots, ITEMS_CFG.InitialItemBarSlots + level),
-    math.min(ITEMS_CFG.MaxBackpackSlots, ITEMS_CFG.InitialBackpackSlots + level * ITEMS_CFG.BackpackSlotsPerUpgrade)
-end
-
-local function free_slots(items, capacity)
-  local free, used = 0, {}
-  for index, entry in pairs(type(items) == "table" and items or {}) do
-    if type(index) == "number" and type(entry) == "table" and (entry.count or 0) > 0 then used[index] = true end
-  end
-  for index = 1, capacity do
-    if not used[index] then free = free + 1 end
-  end
-  return free
-end
-
-local function can_accept(tree, item_id, count)
-  local kind = item_kind(item_id)
-  if kind == nil or not Number.is_finite_number(count) or count < 1 or count ~= math.floor(count) then return false end
-  if kind == "bait" or kind == "weapon" then return true end
-  if count > 1 then return false end
-  local bar_cap, pack_cap = capacities(tree)
-  return free_slots(tree.states.item_bar:now(), bar_cap) + free_slots(tree.states.backpack:now(), pack_cap) >= 1
-end
-
-local function put_into(items, capacity, entry)
-  local next_items = {}
-  for index = 1, capacity do
-    if items[index] ~= nil then next_items[index] = items[index] end
-  end
-  for index = 1, capacity do
-    local current = next_items[index]
-    if type(current) ~= "table" or (current.count or 0) <= 0 then
-      next_items[index] = entry
-      return next_items, true
-    end
-  end
-  return items, false
-end
-
-local function bumped(src, item_id, count)
-  local out = {}
-  for k, v in pairs(src) do out[k] = v end
-  out[item_id] = (out[item_id] or 0) + count
-  return out
-end
-
-local function grant(tree, spec)
-  local kind, count = item_kind(spec.itemId), spec.count or 1
-  if kind == "bait" then
-    tree:set_bait(bumped(tree.states.bait:now() or {}, spec.itemId, count))
-    return true
-  elseif kind == "weapon" then
-    tree:set_weapons(bumped(tree.states.weapons:now() or {}, spec.itemId, count))
-    return true
-  elseif kind ~= "item" or count > 1 then
-    return false
-  end
-  local bar_cap, pack_cap = capacities(tree)
-  local entry = {
-    itemId = spec.itemId, count = 1, containerId = CONTAINER_IDS.ItemBar,
-    mult = spec.mult, cooked = spec.cooked, saved = spec.cooked ~= nil and { k = spec.cooked } or nil,
-  }
-  local bar, ok_bar = put_into(tree.states.item_bar:now() or {}, bar_cap, entry)
-  if ok_bar then tree:set_item_bar(bar); return true end
-  entry.containerId = CONTAINER_IDS.Backpack
-  local pack, ok_pack = put_into(tree.states.backpack:now() or {}, pack_cap, entry)
-  if ok_pack then tree:set_backpack(pack); return true end
-  return false
-end
-
-local function take_slot(tree, container, index)
-  local is_pack = container == CONTAINER_IDS.Backpack
-  local state = is_pack and tree.states.backpack or tree.states.item_bar
-  local source = state:now() or {}
-  local entry = source[index]
-  if type(entry) ~= "table" or (entry.count or 0) <= 0 or type(entry.itemId) ~= "string" then return nil end
-  local next_items = {}
-  for slot, value in pairs(source) do
-    if slot ~= index then next_items[slot] = value end
-  end
-  if is_pack then
-    tree:set_backpack(next_items)
-  else
-    tree:set_item_bar(next_items)
-    if tree.states.selected_slot:now() == index then tree:set_selected_slot(nil) end
-    local held = tree.states.held:now()
-    if type(held) == "table" and held.kind == "slot" and held.slot == index then tree:set_held(nil) end
-  end
-  return { itemId = entry.itemId, count = entry.count or 1, mult = entry.mult, cooked = entry.cooked, kind = "item" }
-end
-
-local function player_can_act(tree)
-  return tree ~= nil and tree.memos and tree.memos.can_act and tree.memos.can_act:now() == true
-end
-
 local function remote_of(env)
   local remote = env.opts.remote
   return (type(remote) == "table" and type(remote.get_re) == "function") and remote or nil
@@ -145,27 +28,6 @@ end
 
 local function lookup_tree(env, player)
   return type(env.opts.lookup_tree) == "function" and env.opts.lookup_tree(player) or nil
-end
-
-local function save_busy(env, player)
-  local save, uid = env.opts.save, player and player.UserId
-  if save == nil or uid == nil then return false end
-  if type(save.is_paused) == "function" and save:is_paused(uid) then return true end
-  local pd = env.opts.player_data
-  return pd ~= nil and type(pd.get_data_inst) == "function" and pd:get_data_inst(player) == nil
-end
-
-local function persist_player_inventory(env, player, reason)
-  local save, uid = env.opts.save, player and player.UserId
-  if save == nil or uid == nil or type(save.Save) ~= "function" then return end
-  local pd = env.opts.player_data
-  local data = pd ~= nil and type(pd.get_data_inst) == "function" and pd:get_data_inst(player) or nil
-  if data == nil then
-    local tree = lookup_tree(env, player)
-    data = tree and tree.data or nil
-  end
-  if data == nil or not data.inited or type(data.Serialize) ~= "function" then return end
-  save:Save(uid, data:Serialize(), reason)
 end
 
 local function reply(env, player, payload)
@@ -300,13 +162,18 @@ local function allow_remote(env, player, channel, skip_cd)
   if not env.remote_active or env.world:is_disposed() or not tree or tree:is_disposed() then return false end
   local remote = env.opts.remote
   if not skip_cd and type(remote) == "table" and type(remote.check_recd) == "function"
-      and remote:check_recd(player, channel, ITEMS_CFG.ActionCooldownSec) then
+      and remote:check_recd(player, channel, GameCfg.Items.ActionCooldownSec) then
     return false
   end
   return true
 end
 
 local GroundLootHost = {}
+
+GroundLootInventory.install(GroundLootHost, {
+  read_pos = read_pos, zone_of = zone_of, lookup_tree = lookup_tree,
+  reply = reply, publish = publish, place_row = place_row, game_cfg = GameCfg,
+})
 
 function GroundLootHost.place_ground_item(self, zone_id, spec)
   if self:is_disposed() then return false end
@@ -362,47 +229,6 @@ function GroundLootHost.handle_loot_request(self, player, skip_cd)
   return false
 end
 
-function GroundLootHost.try_pickup(self, player, loot_id)
-  local env = self.ground_loot_env
-  if self:is_disposed() then return false, "disposed" end
-  if type(loot_id) ~= "string" and type(loot_id) ~= "number" then return false, "bad" end
-  local id = tostring(loot_id)
-  local row = env.records[id]
-  if row == nil then return false, "missing" end
-  local tree = lookup_tree(env, player)
-  if not player_can_act(tree) then return false, "cannot-act" end
-  if save_busy(env, player) then
-    reply(env, player, { ok = false, action = "Pickup", id = id, reason = "save-busy" })
-    return false, "save-busy"
-  end
-  local ok_ch, character = EngineRead.read_character(player, "GroundLoot.within_reach")
-  if not ok_ch or character == nil then return false, "far" end
-  local ok_pos, pos = EngineRead.read_position(character, "GroundLoot.within_reach")
-  if not ok_pos or pos == nil then return false, "far" end
-  local radius = BodyScale.interaction_radius(character, GameCfg.Loot.PickupRadius) + (GameCfg.Loot.PickupSlack or 0)
-  if distance(pos, { x = row.x, y = row.y, z = row.z }) > radius then return false, "far" end
-  if not can_accept(tree, row.itemId, row.kind == "bait" and (row.count or 1) or 1) then return false, "full" end
-
-  local committed = false
-  SpokeRuntime.batch(function()
-    local current = env.records[id]
-    if current == nil or not player_can_act(tree) or save_busy(env, player) then return end
-    if not can_accept(tree, current.itemId, current.kind == "bait" and (current.count or 1) or 1) then return end
-    if not grant(tree, current) then return end
-    local zone = zone_of(env.zones, current.zoneId)
-    if zone and zone.ground_loot then zone.ground_loot:drop(current.key) end
-    committed = env.records[id] == nil
-  end)
-  if not committed then
-    reply(env, player, { ok = false, action = "Pickup", id = id, reason = "rejected" })
-    return false, "rejected"
-  end
-  persist_player_inventory(env, player, "loot:pickup")
-  publish(env)
-  reply(env, player, { ok = true, action = "Pickup", id = id })
-  return true
-end
-
 function GroundLootHost.on_carrier_killed(self, killed)
   local env = self.ground_loot_env
   if self:is_disposed() or type(killed) ~= "table" or not EngineRead.is_object(killed.position) then return false end
@@ -435,44 +261,6 @@ function GroundLootHost.on_carrier_killed(self, killed)
     end
   end)
   return #placed > 0, placed
-end
-
-function GroundLootHost.try_drop(self, player, container, index, pre_taken)
-  local env = self.ground_loot_env
-  if self:is_disposed() then return false, "disposed" end
-  local tree = lookup_tree(env, player)
-  if not player_can_act(tree) then return false, "cannot-act" end
-  if pre_taken == nil and save_busy(env, player) then
-    reply(env, player, { ok = false, action = "Drop", index = index, reason = "save-busy" })
-    return false, "save-busy"
-  end
-  local state = container == CONTAINER_IDS.ItemBar and tree.states.item_bar
-    or (container == CONTAINER_IDS.Backpack and tree.states.backpack or nil)
-  if state == nil or not Number.is_finite_number(index) or index ~= math.floor(index) or index < 1 then
-    return false, "bad"
-  end
-  local entry = (state:now() or {})[index]
-  if pre_taken == nil and (type(entry) ~= "table" or (entry.count or 0) <= 0) then return false, "empty" end
-  local ok_pos, pos = EngineRead.read_player_position(player, { context = "GroundLoot.try_drop", logger = env.opts.logger })
-  local x, y, z = read_pos(ok_pos and pos or nil)
-  if x == nil then return false, "no-character" end
-  local zone_id = tree.states.zone_id:now()
-  if zone_of(env.zones, zone_id) == nil then zone_id = self.zone_list[1] and self.zone_list[1].id end
-  if zone_of(env.zones, zone_id) == nil then return false, "no-zone" end
-
-  local dropped = false
-  SpokeRuntime.batch(function()
-    if not player_can_act(tree) or (pre_taken == nil and save_busy(env, player)) then return end
-    local taken = take_slot(tree, container, index) or pre_taken
-    if taken == nil then return end
-    dropped = place_row(env, zone_id, {
-      kind = "item", itemId = taken.itemId, count = taken.count or 1, mult = taken.mult,
-      cooked = taken.cooked, x = x + GameCfg.Loot.DropOffset, y = y, z = z,
-    }) ~= nil
-  end)
-  if dropped and pre_taken == nil then persist_player_inventory(env, player, "loot:drop") end
-  reply(env, player, { ok = dropped == true, action = "Drop", index = index })
-  return dropped
 end
 
 function GroundLoot.mount(world, opts)

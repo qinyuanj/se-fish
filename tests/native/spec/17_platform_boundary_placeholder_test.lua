@@ -62,7 +62,7 @@ describe('条款 17-18：分享任务的占位入口', function()
         _G.REUtil = { get_re = env.re.get_re, check_recd = function() return false end }
         env.player = { UserId = 26303, SetAttribute = function() end }
         env.data = assert(loadfile('server/data/player_data.lua'))().new(env.player, function() end)
-        env.data:Init()
+        env.data:init()
         env.platform = assert(loadfile('server/host/platform_host.lua'))()
         env.platform.player_data = { get_data_inst = function(_, player) return player == env.player and env.data end,
             send_item_bar = function() end }
@@ -95,8 +95,8 @@ describe('条款 17-18：分享任务的占位入口', function()
         assert.is_false(GameCfg.Platform.Share.Enabled)
         local coin = env.data.data.FishCoin
         local itemId = GameCfg.Survival.AdrenalineItemId
-        local before = env.data:ItemCount(itemId)
-        assert.is_false(env.platform:Share(env.player, 'tutorial'))
+        local before = env.data:item_count(itemId)
+        assert.is_false(env.platform:share(env.player, 'tutorial'))
         local reply = last_reply()
         assert.is_table(reply, '分享入口必须有回包，不能静默吞掉')
         assert.is_false(reply.ok)
@@ -106,7 +106,7 @@ describe('条款 17-18：分享任务的占位入口', function()
         assert.is_true(#reply.text > 0, '占位也要有玩家可读文案')
         -- 占位不发真实权益：金币与商品件数都不动。
         assert.same(coin, env.data.data.FishCoin)
-        assert.same(before, env.data:ItemCount(itemId))
+        assert.same(before, env.data:item_count(itemId))
     end)
 
     it('经平台操作通道进来的分享请求同样有明确回包', function()
@@ -131,7 +131,7 @@ describe('条款 17-18：分享任务的占位入口', function()
         GameCfg.Platform.Placeholder.Enabled = true
         GameCfg.Platform.Placeholder.AllowInPublish = false
         local itemId = GameCfg.Survival.AdrenalineItemId
-        local items = shop.data:ItemCount(itemId)
+        local items = shop.data:item_count(itemId)
         local coin = shop.data.data.FishCoin
         local function last_reply() return shop:last_result('PlatformResult') end
         local function assert_not_open(reply, what)
@@ -140,7 +140,7 @@ describe('条款 17-18：分享任务的占位入口', function()
             assert.same('not_open', reply.reason, what .. ' 的原因必须是「未开放」')
             assert.is_truthy(tostring(reply.text):find('未开放', 1, true) ~= nil,
                 what .. ' 的回执没说明未开放')
-            assert.same(items, shop.data:ItemCount(itemId), what .. ' 被拒时不得发物品')
+            assert.same(items, shop.data:item_count(itemId), what .. ' 被拒时不得发物品')
             assert.same(coin, shop.data.data.FishCoin, what .. ' 被拒时不得改金币')
             assert.is_false(shop.platform:has_flow(shop.player), what .. ' 被拒时不得建平台 flow')
         end
@@ -194,7 +194,7 @@ describe('条款 17-18：分享任务的占位入口', function()
         GameCfg.Platform.Placeholder.AllowInPublish = true
         local coin = env.data.data.FishCoin
         local itemId = GameCfg.Survival.AdrenalineItemId
-        local before = env.data:ItemCount(itemId)
+        local before = env.data:item_count(itemId)
         -- 分享：不再以「未开放」拒绝，回到占位入口自身的原因与文案；仍不发真实权益
         assert.is_true(env.platform:handle_action(env.player, { action = 'Share', purpose = 'tutorial' }))
         local share = last_reply()
@@ -204,7 +204,7 @@ describe('条款 17-18：分享任务的占位入口', function()
         assert.same('placeholder', share.reason, '显式开放后分享应回到占位入口，而不是「未开放」')
         assert.same(GameCfg.Platform.Share.UnavailableText, share.text)
         assert.same(coin, env.data.data.FishCoin, '占位分享不得改金币')
-        assert.same(before, env.data:ItemCount(itemId), '占位分享不得发物品')
+        assert.same(before, env.data:item_count(itemId), '占位分享不得发物品')
         -- 占位广告：能开出占位 flow，参数来自共享配置的占位广告位
         assert.is_true(env.platform:show_ad(env.player, 'revive', 'revive', function() end),
             '显式开放后占位广告应能开出 flow')

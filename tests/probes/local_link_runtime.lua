@@ -42,7 +42,7 @@ local function run()
         for index = 1, 10 do
             players[index] = link:join(7000 + index, { position = at(ARENA, index) })
         end
-        check('10 条连接同时在线', link:Count() == 10, link:Count())
+        check('10 条连接同时在线', link:count() == 10, link:count())
         local keys, seen, unique = {}, {}, true
         for _, player in ipairs(players) do
             local key = link.managers.Save:key(player.UserId)
@@ -106,7 +106,7 @@ local function run()
                 local player = link.online_players[7000 + index]
                 if player then link:leave(player) end
             end
-            local left = link:Count()
+            local left = link:count()
             local restored = 0
             for index = 1, 10 do
                 local player = link:join(7000 + index, { position = at(ARENA, index) })
@@ -120,7 +120,7 @@ local function run()
         for _ in pairs(link.values) do values = values + 1 end
         -- 10 条主连接 + 1 条中途加入又离开的旁观连接：各一条键，没有第二份状态
         check('存档键数等于连接过的身份数（没有复制第二份状态）', values == 11, values)
-        print(string.format('%s 存档键=%d 在线=%d 地面实例=%d', MARK, values, link:Count(), #link:loot_snapshot()))
+        print(string.format('%s 存档键=%d 在线=%d 地面实例=%d', MARK, values, link:count(), #link:loot_snapshot()))
     end)
     link:close()
     if not ok then error(err, 0) end

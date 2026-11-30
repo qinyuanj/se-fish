@@ -288,7 +288,7 @@ function World:persist_ready()
 end
 
 function World:give_premium(itemId, mult, cooked)
-  assert(self.data:AddItem(itemId, mult, cooked))
+  assert(self.data:add_item(itemId, mult, cooked))
   return 1
 end
 

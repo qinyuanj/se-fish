@@ -65,10 +65,10 @@ end
 
 local function selectEntry(containerId, index)
     if containerId == cfg.Items.ContainerId.ItemBar then
-        data:SelectSlot(index)
+        data:select_slot(index)
     else
-        data:MoveSlot(containerId, index, cfg.Items.ContainerId.ItemBar, 1)
-        data:SelectSlot(1)
+        data:move_slot(containerId, index, cfg.Items.ContainerId.ItemBar, 1)
+        data:select_slot(1)
     end
 end
 
@@ -106,7 +106,7 @@ if tokenA then
     _G.REUtil:get_re('GrillAction'):FireServer({ action = 'Start', seq = nextSeq() })
     log('场景A 信物未确认请求已发（期望 token-warn 且不扣物）')
     task:Wait(0.3)
-    log('场景A 信物仍在库存', data:ItemCount(entryA.itemId))
+    log('场景A 信物仍在库存', data:item_count(entryA.itemId))
 end
 _G.REUtil:get_re('GrillAction'):FireServer({ action = 'Start', seq = nextSeq(), confirm = true })
 
@@ -121,8 +121,8 @@ task:Spawn(function()
     task:Wait(0.5) -- 取出同样是异步落账
     local elapsed = world:GetServerTime() - startedAt
     local back = findCooked(entryA.itemId)
-    log('场景A 取出', 'elapsed=' .. curve.Format(elapsed),
-        '曲线倍率=' .. curve.Format(curve.rate(elapsed, cfg.Grill) or -1),
+    log('场景A 取出', 'elapsed=' .. curve.format(elapsed),
+        '曲线倍率=' .. curve.format(curve.rate(elapsed, cfg.Grill) or -1),
         '格位cooked=' .. tostring(back and back.cooked),
         'saved.k=' .. tostring(back and back.saved and back.saved.k),
         '选中格=' .. tostring(data.data.selected_slot))
@@ -144,7 +144,7 @@ task:Spawn(function()
     log('场景B 烤糊后', '血量后=' .. tostring(after),
         '差值=' .. tostring(before and after and (before - after)),
         '会话=' .. tostring(player.grill_state and player.grill_state.state or '已清'),
-        '库存残留=' .. tostring(data:ItemCount(entryB.itemId)),
+        '库存残留=' .. tostring(data:item_count(entryB.itemId)),
         '待恢复=' .. tostring(data.extra.recovery.grill ~= nil))
     log('观察结束')
 end)

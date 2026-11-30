@@ -18,6 +18,10 @@ local Mgr = {
 }
 
 local isValidPlayer = SignalRouter.is_valid_player
+local function service(name)
+    local host = rawget(_G, 'game')
+    return host and host:GetService(name) or nil
+end
 local function validPlayerId(player) return Records.valid_user_id(isValidPlayer(player) and player.UserId or nil) end
 local function is_finite(value) return type(value) == 'number' and value == value and math.abs(value) ~= math.huge end
 
@@ -88,15 +92,18 @@ function Mgr:flush(fishId)
     local pending = self.pending[fishId]
     if not pending or not pending.entry or pending.writing then return end
     local entry = pending.entry
-    pending.entry = nil
     local cached = self.cache[fishId]
     if cached and not cached.failed and not Records.wins(entry, cached.entry) then
-        if not pending.entry then self.pending[fishId] = nil end
+        pending.entry = nil
+        self.pending[fishId] = nil
         return
     end
+    local task = service('Task')
+    if not task then return end
+    pending.entry = nil
     pending.writing = true
-    game:GetService('Task'):Spawn(function()
-        local ok, won, saved, kind = self.adapter:Submit(fishId, function(current)
+    task:Spawn(function()
+        local ok, won, saved, kind = self.adapter:submit(fishId, function(current)
             return Records.wins(entry, current) and entry or nil
         end)
         pending.writing = false
@@ -152,8 +159,13 @@ function Mgr:read(fishId, done)
         if done then waiting[#waiting + 1] = done end
         return
     end
+    local task = service('Task')
+    if not task then
+        if done then done({ state = 'unavailable', fishId = fishId, error = 'missing-task' }) end
+        return
+    end
     self.reading[fishId] = done and { done } or {}
-    game:GetService('Task'):Spawn(function()
+    task:Spawn(function()
         local ok, entry, kind = self.adapter:read(fishId)
         local waiters = self.reading[fishId] or {}
         self.reading[fishId] = nil
@@ -213,7 +225,7 @@ end
 function Mgr:reconcile(player, state)
     if state.state == 'unavailable' then return end
     local data = self.player_data and self.player_data:get_data_inst(player)
-    local best = data and data.PersonalBestScaled and data:PersonalBestScaled(state.fishId)
+    local best = data and data.personal_best_scaled and data:personal_best_scaled(state.fishId)
     if not best or (state.state == 'ok' and best <= state.scaled) then return end
     self:note_landing(player, state.fishId, Records.unscale(best))
 end

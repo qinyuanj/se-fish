@@ -150,7 +150,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     env.player.CharacterAdded:Fire(env.player.Character)
     assert.same(4, #env.created)
     assert.are.equal(env.player.Character, env.created[3].Parent)
-    Mgr:get_data_inst(env.player):UpdateData(function(data)
+    Mgr:get_data_inst(env.player):update_data(function(data)
       data.containers[GameCfg.Items.ContainerId.ItemBar][1].count = 0
     end, true)
     Mgr:sync_player_tree(env.player)

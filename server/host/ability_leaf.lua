@@ -262,7 +262,9 @@ function AbilityLeaf.mount(s, player_tree, opts)
     ability_env = {
       ability_api = opts.ability_api or default_ability_api(),
       create_asset = type(opts.create_asset) == "function" and opts.create_asset or function(preset_key)
-        return game:GetService("World"):CreateAsset(preset_key)
+        local world = game:GetService("World")
+        ---@cast world World?
+        return world and world:CreateAsset(preset_key) or nil
       end,
       manager_preset = opts.manager_preset or GameCfg.Ability.ManagerPreset,
       initial_abilities = opts.initial_abilities or GameCfg.Ability.InitialAbilities or {},

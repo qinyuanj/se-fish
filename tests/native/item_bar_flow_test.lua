@@ -130,7 +130,7 @@ describe("道具栏的请求流", function()
     it("test_actions_reply_and_broadcast_state", function()
         local action = ctx.events.ItemBarAction.OnServerEvent
         local data = Mgr:get_data_inst(ctx.player)
-        data:UpdateData(function(state) state.Bait.worm = 1 end, true)
+        data:update_data(function(state) state.Bait.worm = 1 end, true)
         action:Fire(ctx.player, { action = 'SelectSlot', value = 1 })
         assert.same(1, ctx.player.lastState.selectedSlot)
         action:Fire(ctx.player, { action = 'SelectBait', value = 'worm' })
@@ -142,16 +142,16 @@ describe("道具栏的请求流", function()
         assert.same(0, ctx.player.lastState.bait.worm)
         assert.is_nil(ctx.player.lastState.selectedBait)
         -- 数据层直接消耗（抛竿）同样广播，不必等下一次动作
-        data:UpdateData(function(state) state.Bait.worm = 1 end, true)
+        data:update_data(function(state) state.Bait.worm = 1 end, true)
         action:Fire(ctx.player, { action = 'SelectBait', value = 'worm' })
         previous = ctx.player.lastState
-        assert.is_true((data:ConsumeSelectedBait()))
+        assert.is_true((data:consume_selected_bait()))
         Mgr:sync_player_tree(ctx.player)
         assert.is_not.equal(ctx.player.lastState, previous)
         assert.same(0, ctx.player.lastState.bait.worm)
         assert.is_nil(ctx.player.lastState.selectedBait)
         -- 客户端主动拉取：回包带上当前选中
-        data:UpdateData(function(state) state.Bait.worm = 1 end, true)
+        data:update_data(function(state) state.Bait.worm = 1 end, true)
         action:Fire(ctx.player, { action = 'SelectBait', value = 'worm' })
         previous = ctx.player.lastState
         ctx.events.RequestItemBar.OnServerEvent:Fire(ctx.player)
@@ -177,7 +177,7 @@ describe("道具栏的请求流", function()
         local data = Mgr:get_data_inst(ctx.player)
         local bar = GameCfg.Items.ContainerId.ItemBar
         local function putFish()
-            data:UpdateData(function(state)
+            data:update_data(function(state)
                 state.containers[bar][1] = { itemId = 'carp', count = 1, containerId = bar, mult = 1.37 }
             end, true)
         end
@@ -185,7 +185,7 @@ describe("道具栏的请求流", function()
         local function holdSlot()
             local held = data.extra.inventory.selection.held
             if held.kind == 'slot' and held.slot == 1 then return end
-            assert.is_true(data:HoldSlot(1))
+            assert.is_true(data:hold_slot(1))
         end
         local world = assert(ctx.runtime:get_world())
         local savedDrop = world.try_drop
@@ -237,7 +237,7 @@ describe("道具栏的请求流", function()
         local data = Mgr:get_data_inst(ctx.player)
         local bar = GameCfg.Items.ContainerId.ItemBar
         local function putFish()
-            data:UpdateData(function(state)
+            data:update_data(function(state)
                 state.containers[bar][2] = { itemId = 'carp', count = 1, containerId = bar }
             end, true)
         end
@@ -279,7 +279,7 @@ describe("道具栏的请求流", function()
 
     it("test_external_item_depletion_broadcasts_state", function()
         ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player, { action = 'SelectSlot', value = 1 })
-        Mgr:get_data_inst(ctx.player):UpdateData(function(data)
+        Mgr:get_data_inst(ctx.player):update_data(function(data)
             data.containers[GameCfg.Items.ContainerId.ItemBar][1].count = 0
         end, true)
         Mgr:sync_player_tree(ctx.player)
@@ -298,7 +298,7 @@ describe("道具栏的请求流", function()
         assert.equal(ctx.player.lastState, previous)
         local stranger = { UserId = ctx.player.UserId }
         action:Fire(stranger, { action = 'DiscardSlot', value = 1 })
-        assert.same('starterRod', Mgr:get_data_inst(ctx.player):GetItemBarSnapshot().slots[1].itemId)
+        assert.same('starterRod', Mgr:get_data_inst(ctx.player):get_item_bar_snapshot().slots[1].itemId)
     end)
 
     -- #52 新手任务「挂饵」事实（失败方式：取消挂饵 / 挂不存在或已用完的饵也报挂饵；
@@ -325,7 +325,7 @@ describe("道具栏的请求流", function()
             assert.same(ctx.player, facts[1].player)
             assert.is_not_nil(facts[1].eventId)
             assert.is_not.equal(facts[1].eventId, facts[2].eventId)
-            Mgr:get_data_inst(ctx.player):UpdateData(function(state) state.Bait.worm = 0 end, true)
+            Mgr:get_data_inst(ctx.player):update_data(function(state) state.Bait.worm = 0 end, true)
             action:Fire(ctx.player, { action = 'SelectBait', value = 'worm' })
             assert.same(2, #facts)
         end)

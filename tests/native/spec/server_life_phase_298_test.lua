@@ -89,7 +89,7 @@ local function make_data(player, overrides)
         deadRemaining = overrides.dead_remaining or 0,
       },
     },
-    ItemCount = function(self, item_id)
+    item_count = function(self, item_id)
       local total = 0
       for _, container in pairs(self.data.containers) do
         for _, entry in pairs(container) do
@@ -100,7 +100,7 @@ local function make_data(player, overrides)
       end
       return total
     end,
-    ConsumeItem = function(self, item_id)
+    consume_item = function(self, item_id)
       for _, container in pairs(self.data.containers) do
         for _, entry in pairs(container) do
           if entry.itemId == item_id and (entry.count or 0) > 0 then
@@ -567,7 +567,7 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     assert.is_true(result.value.ok)
     assert.equals("UseAdrenaline", result.value.action)
     assert.equals(9, result.value.seq)
-    assert.equals(0, data:ItemCount(GameCfg.Survival.AdrenalineItemId), "用掉后必须真的扣道具")
+    assert.equals(0, data:item_count(GameCfg.Survival.AdrenalineItemId), "用掉后必须真的扣道具")
     assert.equals("alive", tree.states.life_phase:now(), "救起后必须回到存活相位")
     assert.is_true(tree.states.health:now() > 1)
   end)

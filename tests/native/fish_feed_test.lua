@@ -56,7 +56,7 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
   end
 
   local function give(itemId, mult)
-    assert.is_true(env.data:AddItem(itemId, mult))
+    assert.is_true(env.data:add_item(itemId, mult))
     local items = env.data.data.containers.itemBar
     for index = 1, 8 do
       if items[index] and items[index].itemId == itemId and items[index].mult == mult then return index end
@@ -64,7 +64,7 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
   end
 
   it('test_feed_selected_bait_takes_one_worm_for_one_coin', function()
-    assert.is_true(env.data:SelectBait('worm'))
+    assert.is_true(env.data:select_bait('worm'))
     local before = env.data.data.Bait.worm
     assert.is_true(feed())
     assert.same(before - 1, env.data.data.Bait.worm)
@@ -76,9 +76,9 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
 
   it('test_feed_selected_fish_takes_that_slot_and_pays_once', function()
     give('carp', 1.1)
-    assert.is_true(env.data:DiscardSlot(1))
+    assert.is_true(env.data:discard_slot(1))
     local slot = give('bass', 1.99)
-    assert.is_true(env.data:SelectSlot(slot))
+    assert.is_true(env.data:select_slot(slot))
     assert.is_true(feed())
     assert.same(11, env.data.data.FishCoin)
     assert.same(11, env.player.attrs.FishCoin)
@@ -107,23 +107,23 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
 
   it('test_fish_price_is_floor_of_base_times_mult_and_defaults_to_one', function()
     local FishCatch = assert(loadfile('common/fish_catch.lua'))()
-    assert.same(11, FishCatch.Price(env.cfg.Fish.bass, 1.99))   -- 6 × 1.99 = 11.94
-    assert.same(9, FishCatch.Price(env.cfg.Fish.goldfish, 1.15)) -- 8 × 1.15 = 9.2
-    assert.same(4, FishCatch.Price(env.cfg.Fish.tilapia, 1.5))   -- 3 × 1.5 = 4.5
-    assert.same(4, FishCatch.Price(env.cfg.Fish.carp, 1.1))      -- 4 × 1.1 = 4.4，防浮点误差
-    assert.same(4, FishCatch.Price(env.cfg.Fish.carp, nil))
+    assert.same(11, FishCatch.price(env.cfg.Fish.bass, 1.99))   -- 6 × 1.99 = 11.94
+    assert.same(9, FishCatch.price(env.cfg.Fish.goldfish, 1.15)) -- 8 × 1.15 = 9.2
+    assert.same(4, FishCatch.price(env.cfg.Fish.tilapia, 1.5))   -- 3 × 1.5 = 4.5
+    assert.same(4, FishCatch.price(env.cfg.Fish.carp, 1.1))      -- 4 × 1.1 = 4.4，防浮点误差
+    assert.same(4, FishCatch.price(env.cfg.Fish.carp, nil))
   end)
 
   it('test_fish_without_mult_pays_base_price', function()
     local slot = give('goldfish', nil)
-    env.data:SelectSlot(slot)
+    env.data:select_slot(slot)
     assert.is_true(feed())
     assert.same(8, env.data.data.FishCoin)
   end)
 
   it('test_last_worm_clears_bait_selection', function()
     env.data.data.Bait.worm = 1
-    env.data:SelectBait('worm')
+    env.data:select_bait('worm')
     assert.is_true(feed())
     assert.same(0, env.data.data.Bait.worm)
     assert.is_nil(env.data.data.selected_bait)
@@ -133,7 +133,7 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
 
   it('test_missing_animation_does_not_block_settlement', function()
     env.anchor.PlayAnimation = nil
-    env.data:SelectBait('worm')
+    env.data:select_bait('worm')
     assert.is_true(feed())
     assert.same(1, env.data.data.FishCoin)
     env.anchor.PlayAnimation = function() error('boom') end
@@ -148,7 +148,7 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
     assert.same({}, env.plays)
     assert.same('nothing', env.replies[#env.replies].reason)
 
-    env.data:SelectSlot(1)              -- 新手鱼竿（BasePrice = 3）
+    env.data:select_slot(1)              -- 新手鱼竿（BasePrice = 3）
     assert.same(1, env.data.data.selected_slot)
     assert.is_true(feed())
     assert.same(env.cfg.Items.sale_price('starterRod'), env.data.data.FishCoin)
@@ -158,7 +158,7 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
   end)
 
   it('test_replayed_or_stale_seq_settles_nothing', function()
-    env.data:SelectBait('worm')
+    env.data:select_bait('worm')
     assert.is_true(send(env.player, { target = 'fisherman', action = 'Feed', seq = 5 }))
     assert.is_true(send(env.player, { target = 'fisherman', action = 'Feed', seq = 5 }), '同操作重放返回原结果但不重复入账')
     assert.is_false(send(env.player, { target = 'fisherman', action = 'Feed', seq = 3 }))
@@ -175,8 +175,8 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
 
   it('test_selected_fish_wins_over_selected_bait', function()
     local slot = give('tilapia', 1.5)
-    env.data:SelectSlot(slot)
-    env.data:SelectBait('worm')
+    env.data:select_slot(slot)
+    env.data:select_bait('worm')
     local worms = env.data.data.Bait.worm
     assert.is_true(feed())
     assert.same(4, env.data.data.FishCoin)
@@ -184,7 +184,7 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
   end)
 
   it('test_server_rechecks_distance_target_action_and_identity', function()
-    env.data:SelectBait('worm')
+    env.data:select_bait('worm')
     local r = env.cfg.Interact.Fisherman.Radius + env.cfg.Interact.Fisherman.Slack
     env.player.Character.Position = vec(env.anchor.Position.x + r + 0.1, 1, 0)
     assert.is_false(feed())

@@ -15,7 +15,7 @@ local function cfg()
 end
 
 -- 持久业务在自己的隔离 draft 内记事实，让扣件/扣费/发货与任务进度同键落账。
-function Mgr:record_fact(draft, kind, payload)
+function Mgr.record_fact(_self, draft, kind, payload)
     local state = QuestSteps.restore(cfg().Steps, draft.extra.quest)
     local counted, advanced = QuestSteps.apply(cfg().Steps, state, {
         kind = kind, itemId = payload.itemId, category = payload.category, count = payload.count,
@@ -83,7 +83,7 @@ function Mgr:refresh_committed(player, data)
     if leave_ready(queue) then release_leave(queue) end
 end
 
-function Mgr:send(player, state)
+function Mgr.send(_self, player, state)
     _G.REUtil:get_re('QuestState'):FireClient(player, state)
 end
 

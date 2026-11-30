@@ -99,7 +99,7 @@ describe('TestSave', function()
         env.new_data = function(userId)
             local p = { UserId = userId, SetAttribute = function() end }
             local data = PlayerData.new(p)
-            data:Init()
+            data:init()
             env.dataInsts[p] = data
             return p, data
         end
@@ -129,14 +129,14 @@ describe('TestSave', function()
 
     it('test_apply_save_rejects_garbage_without_partial_recovery', function()
         local _, d2 = env.new_data(2)
-        local before = d2:Serialize()
-        assert.is_false(d2:ApplySave({
+        local before = d2:serialize()
+        assert.is_false(d2:apply_save({
             v = 1, coin = -50, up = 99, zone = 42,
             bar = { { i = 1, id = 'ghostItem', n = 1 }, { i = 99, id = 'duck', n = 1 }, { i = 2, id = 'duck', n = 'x' } },
             bp = { { i = 1, id = 'shrimpTicket', n = 1 } },
             bait = { sausage = 3, ghostBait = 9, worm = -2 },
         }))
-        assert.same(d2:Serialize(), before)
+        assert.same(d2:serialize(), before)
     end)
 
     it('test_autosave_periodically_saves_online_players', function()
@@ -172,7 +172,7 @@ describe('TestSave', function()
     it('test_commit_uses_update_async_and_survives_cas_conflict', function()
         env.data.data.FishCoin = 10
         env.casConflicts = 1 -- transform 会被调两次（模拟冲突重算）
-        local ok = env.save:commit(1, env.data:Serialize(), 'exchange:eelHead')
+        local ok = env.save:commit(1, env.data:serialize(), 'exchange:eelHead')
         assert.is_true(ok)
         -- 只走 UpdateAsync，不走 SetAsync
         local setOps, updateOps = 0, 0
@@ -186,7 +186,7 @@ describe('TestSave', function()
         -- 记账失败重试：第一次 update 失败也能补上
         env.failUpdate = 1
         env.data.data.FishCoin = 11
-        assert.is_true(env.save:commit(1, env.data:Serialize(), 'ferry:ticket'))
+        assert.is_true(env.save:commit(1, env.data:serialize(), 'ferry:ticket'))
         assert.same(11, env.store.data[env.save:key(1)].coin)
     end)
 
@@ -194,9 +194,9 @@ describe('TestSave', function()
         -- 排空任务还没跑就连来两笔：只落最新快照（旧 Set 不会盖新 commit，反之同理）
         env.deferSpawn = true
         env.data.data.FishCoin = 10
-        assert.is_true(env.save:Save(1, env.data:Serialize(), 'a'))
+        assert.is_true(env.save:save(1, env.data:serialize(), 'a'))
         env.data.data.FishCoin = 20
-        assert.is_true(env.save:commit(1, env.data:Serialize(), 'b'))
+        assert.is_true(env.save:commit(1, env.data:serialize(), 'b'))
         assert.same(0, #env.ops) -- 还没排空
         env.flushSpawns()
         local updates = 0
@@ -214,20 +214,20 @@ describe('TestSave', function()
     it('test_exchange_snapshot_rejoin_has_no_double_grant', function()
         -- 兑换落账后（信物扣了、鸭子发了）序列化；重进读档只能看到一份结果
         local d = env.data
-        assert.is_true(d:AddItem('eelHead'))
+        assert.is_true(d:add_item('eelHead'))
         -- 手动复演兑换落账：扣信物、发鸭子
-        assert.is_true(d:ExchangeSlot(2, 'duck'))
-        assert.same(0, d:ItemCount('eelHead'))
-        assert.same(1, d:ItemCount('duck'))
+        assert.is_true(d:exchange_slot(2, 'duck'))
+        assert.same(0, d:item_count('eelHead'))
+        assert.same(1, d:item_count('duck'))
         env.casConflicts = 0
-        assert.is_true(env.save:commit(1, d:Serialize(), 'exchange:eelHead'))
+        assert.is_true(env.save:commit(1, d:serialize(), 'exchange:eelHead'))
         -- 断线重连：新 Data 读档
         local _, d2 = env.new_data(1)
         local loaded = env.save:load(1)
         assert.is_not_nil(loaded)
-        assert.is_true(d2:ApplySave(loaded))
-        assert.same(1, d2:ItemCount('duck'))     -- 只有一份鸭子
-        assert.same(0, d2:ItemCount('eelHead'))  -- 信物不复活
+        assert.is_true(d2:apply_save(loaded))
+        assert.same(1, d2:item_count('duck'))     -- 只有一份鸭子
+        assert.same(0, d2:item_count('eelHead'))  -- 信物不复活
     end)
 
     it('test_invalid_qa_slot_fails_before_any_key_is_used', function()
@@ -239,30 +239,30 @@ describe('TestSave', function()
     end)
 
     it('test_ledger_tracks_size_and_write_count', function()
-        assert.is_true(env.save:Save(1, env.data:Serialize(), 'a'))
-        assert.is_true(env.save:Save(1, env.data:Serialize(), 'b'))
+        assert.is_true(env.save:save(1, env.data:serialize(), 'a'))
+        assert.is_true(env.save:save(1, env.data:serialize(), 'b'))
         local ledger = env.save.ledger[1]
         assert.is_not_nil(ledger)
         assert.same(2, ledger.writes)
         assert.is_true(ledger.bytes > 0)
         assert.is_not_nil(ledger.last_reason)
         -- 东西越多体积越大
-        local small = env.save:estimate_size(env.data:Serialize())
-        assert.is_true(env.data:AddItem('duck'))
-        assert.is_true(env.data:AddItem('shrimpTicket'))
-        assert.is_true(env.data:AddBait('sausage', 5))
-        local big = env.save:estimate_size(env.data:Serialize())
+        local small = env.save:estimate_size(env.data:serialize())
+        assert.is_true(env.data:add_item('duck'))
+        assert.is_true(env.data:add_item('shrimpTicket'))
+        assert.is_true(env.data:add_bait('sausage', 5))
+        local big = env.save:estimate_size(env.data:serialize())
         assert.is_true(big > small)
     end)
 
     it('test_load_into_applies_save_and_syncs_client', function()
         env.data.data.FishCoin = 66
-        assert.is_true(env.data:AddItem('duck'))
-        env.store.data[env.save:key(9)] = env.data:Serialize()
+        assert.is_true(env.data:add_item('duck'))
+        env.store.data[env.save:key(9)] = env.data:serialize()
         local player9, d9 = env.new_data(9)
         env.save:load_into(player9, d9)
         assert.same(66, d9.data.FishCoin)
-        assert.same(1, d9:ItemCount('duck'))
+        assert.same(1, d9:item_count('duck'))
         assert.same(1, env.syncs) -- 恢复后推了一次 ItemBarState
         -- 新档同样发送 ready 快照。
         env.save:load_into(env.me, env.data)
@@ -271,7 +271,7 @@ describe('TestSave', function()
 
     it('test_load_into_never_discards_old_property_because_of_touched_flag', function()
         env.data.data.FishCoin = 66
-        env.store.data[env.save:key(9)] = env.data:Serialize()
+        env.store.data[env.save:key(9)] = env.data:serialize()
         local player9, d9 = env.new_data(9)
         d9.touched = true
         env.save:load_into(player9, d9)
@@ -280,7 +280,7 @@ describe('TestSave', function()
     end)
 
     it('test_load_retries_then_succeeds_and_gives_up_without_touching_memory', function()
-        env.store.data[env.save:key(1)] = env.data:Serialize()
+        env.store.data[env.save:key(1)] = env.data:serialize()
         -- 前两次失败第三次成功
         env.failGet = 2
         local loaded = env.save:load(1)
@@ -298,7 +298,7 @@ describe('TestSave', function()
         env.failUpdate = 99
         env.data.data.FishCoin = 88
         -- 失败保留原 job 与写身份，恢复后 update 再排空。
-        assert.is_true(env.save:Save(1, env.data:Serialize(), 'test'))
+        assert.is_true(env.save:save(1, env.data:serialize(), 'test'))
         assert.same(88, env.data.data.FishCoin)
         assert.same(0, env.store.data[env.save:key(1)].coin)
         assert.same(env.cfg.Save.MaxRetries - 1, #env.waits)
@@ -312,16 +312,16 @@ describe('TestSave', function()
         d.data.FishCoin = 45
         d.data.upgrade_level = 1
         d.data.Zone = 'shrimpPond'
-        assert.is_true(d:AddItem('duck'))
-        assert.is_true(d:AddItem('shrimpTicket'))
-        assert.is_true(d:AddBait('sausage', 3))
+        assert.is_true(d:add_item('duck'))
+        assert.is_true(d:add_item('shrimpTicket'))
+        assert.is_true(d:add_bait('sausage', 3))
         -- 造一个带倍率的鱼获在背包里
-        assert.is_true(d:AddItem('riverShrimp', 1.14))
-        local snapshot = d:Serialize()
+        assert.is_true(d:add_item('riverShrimp', 1.14))
+        local snapshot = d:serialize()
         assert.same(2, snapshot.v)
         -- 全新玩家读档
         local player2, d2 = env.new_data(2)
-        assert.is_true(d2:ApplySave(snapshot))
+        assert.is_true(d2:apply_save(snapshot))
         assert.same(45, d2.data.FishCoin)
         assert.same(1, d2.data.upgrade_level)
         assert.same('shrimpPond', d2.data.Zone)
@@ -350,8 +350,8 @@ describe('TestSave', function()
                 assert.message('backpack ' .. i).is_nil(b)
             end
         end
-        assert.same(1, d2:ItemCount('duck'))
-        assert.same(1, d2:ItemCount('shrimpTicket'))
+        assert.same(1, d2:item_count('duck'))
+        assert.same(1, d2:item_count('shrimpTicket'))
     end)
 
     it('test_unavailable_service_closes_persistence', function()
@@ -361,8 +361,8 @@ describe('TestSave', function()
             if name == 'DataStoreService' then error('service missing') end
         end }
         assert.is_nil(env.save:load(1))
-        assert.is_false(env.save:Save(1, env.data:Serialize(), 'x'))
-        assert.is_false(env.save:commit(1, env.data:Serialize(), 'x'))
+        assert.is_false(env.save:save(1, env.data:serialize(), 'x'))
+        assert.is_false(env.save:commit(1, env.data:serialize(), 'x'))
         -- 不抛错、不刷屏重试（服务都没有，谈不上限流重试）
         assert.same(0, #env.waits)
     end)

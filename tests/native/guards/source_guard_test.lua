@@ -363,10 +363,18 @@ describe("工程用语守卫", function()
   it("test_seam_file_names_stay_within_allowlist", function()
     local files = vocabulary_files()
     assert.is_true(#files > 0, "工程用语文件名扫描为空，扫描口径失效")
-    local bad = {}
+    local bad, seen = {}, {}
     for _, path in ipairs(files) do
-      if path:lower():find("seam", 1, true) and not SEAM_FILE_ALLOWLIST[path] then
-        bad[#bad + 1] = path .. " 不在 seam 文件名白名单内"
+      if path:lower():find("seam", 1, true) then
+        seen[path] = true
+        if not SEAM_FILE_ALLOWLIST[path] then
+          bad[#bad + 1] = path .. " 不在 seam 文件名白名单内"
+        end
+      end
+    end
+    for path in pairs(SEAM_FILE_ALLOWLIST) do
+      if not seen[path] then
+        bad[#bad + 1] = path .. " 已不存在或不含 seam，请从 SEAM_FILE_ALLOWLIST 移除"
       end
     end
     table.sort(bad)

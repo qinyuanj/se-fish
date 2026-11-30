@@ -9,7 +9,7 @@ local function boot(opts)
   local host = LifeHost.start(opts)
   local player = LifeHost.player(11, 0, 0)
   local data = PlayerData.new(player)
-  data:Init()
+  data:init()
   for key, value in pairs(opts.survival or {}) do
     data.extra.survival[key] = value
   end
@@ -20,7 +20,7 @@ end
 local function join(host, user_id, x)
   local player = LifeHost.player(user_id, x or 0, 0)
   local data = PlayerData.new(player)
-  data:Init()
+  data:init()
   host:add(player, data)
   return player, data, host:tree(player)
 end
@@ -206,7 +206,7 @@ describe("PlayerLife 行为钉", function()
     local result = last_result(host_local)
     assert.is_false(result.value.ok)
     assert.equals("replay", result.value.reason)
-    assert.equals(1, data:ItemCount(item_id))
+    assert.equals(1, data:item_count(item_id))
     assert.equals(0, executions)
     assert.equals("downed", tree.states.life_phase:now())
   end)
