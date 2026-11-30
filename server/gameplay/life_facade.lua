@@ -74,55 +74,6 @@ local function rescue_reply(env, player, result)
   return result
 end
 
---- 校验救援请求载荷并取出序号；不合法返回 nil（拆分前 rescue_action 开头的校验段）。
----@param payload any
----@return number?
-local function rescue_seq(payload)
-  if type(payload) ~= "table" or payload.action ~= GameCfg.Rescue.Action then return nil end
-  local seq = payload.seq
-  if not Number.is_finite_number(seq) or seq ~= math.floor(seq) or seq < 1 or seq > 2147483647 then return nil end
-  return seq
-end
-
---- 解析救援幂等请求：数据、存档与 operation 一并返回，缺失即 nil（拆分前 rescue_action 内解析段）。
----@param env table
----@param player any
----@param payload table
----@param seq number
----@return table?
-local function rescue_request(env, player, payload, seq)
-  local opts = env.opts
-  local data = opts.player_data and opts.player_data:get_data_inst(player)
-  local save = opts.save
-  if not data or not save then return nil end
-  local request_id = payload.operation
-  if request_id ~= nil and type(request_id) ~= "table" then return nil end
-  if request_id == nil then request_id = seq end
-  local operation, mode = save:resolve_request(player, data, "rescue", request_id)
-  if not operation then return nil end
-  return { operation = operation, mode = mode, data = data, save = save }
-end
-
---- 解析救援目标与相位：目标缺失或相位不在可救援区间时返回 nil 与读到的目标 UserId。
----@param env table
----@param payload table
----@return table? found, any target_uid
-local function rescue_target(env, payload)
-  local target = active_player_by_user_id(env, payload.targetUserId, "LifeFacade.rescue_action")
-  local ok_tuid, target_uid = EngineRead.read_user_id(target, "LifeFacade.rescue_action")
-  local target_tree = ok_tuid and env.player_trees[target_uid]
-  local phase = target_tree and target_tree.states.life_phase:now()
-  if not target or not ok_tuid or (phase ~= "downed" and phase ~= "rescuing") then
-    return nil, target_uid
-  end
-  return { target = target, uid = target_uid }
-end
-
---- 救援距离校验：返回 ok/reason 与回包用的目标标识（no-position 用读到的 uid，too-far 用 target.UserId）。
----@param player any
----@param target any
----@param target_uid any
----@return boolean ok, string? reason, any reply_uid
 local function rescue_range_ok(player, target, target_uid)
   local ok_from, from = EngineRead.read_player_position(player, "LifeFacade.rescue_action.from")
   local ok_to, to = EngineRead.read_player_position(target, "LifeFacade.rescue_action.to")
@@ -161,10 +112,8 @@ function LifeBehavior.is_rescuing(self, player)
 end
 
 function LifeBehavior.player_by_user_id(_, user_id)
-  for _, player in pairs(_.life_env.active_players) do
-    if user_id ~= nil and select(2, EngineRead.read_user_id(player, "LifeFacade.player_by_user_id")) == user_id then return player end
-  end
-  return nil
+  if user_id == nil then return nil end
+  return active_player_by_user_id(_.life_env, user_id, "LifeFacade.player_by_user_id")
 end
 
 function LifeBehavior.is_dead(self, player)
@@ -206,34 +155,17 @@ function LifeBehavior.eat(_, player, item_id, cook_rate)
   return tree:eat(item_id, cook_rate)
 end
 
---- 读外部注入的血量上限回调；未注入、非函数或结果非法都返回 nil（max_health_of 的外部来源段）。
----@param env table
----@param player any
----@return number?
-local function configured_max_health(env, player)
-  local provider = env.get_max_health_of
-  if not provider then return nil end
-  local fn = provider()
-  if type(fn) ~= "function" then return nil end
-  local ok, value = pcall(fn, player)
-  if not (ok and Number.is_finite_number(value) and value >= 1) then return nil end
-  return math.floor(value)
-end
-
---- 读玩家树上的 max_health 记账；没有树或记账非法返回 nil（max_health_of 的树内来源段）。
----@param env table
----@param player any
----@return number?
-local function tree_max_health(env, player)
+function LifeBehavior.max_health_of(_, player)
+  local env = _.life_env
+  local fn = env.get_max_health_of and env.get_max_health_of()
+  if type(fn) == "function" then
+    local ok, value = pcall(fn, player)
+    if ok and Number.is_finite_number(value) and value >= 1 then return math.floor(value) end
+  end
   local tree = tree_of(env, player)
   local value = tree and tree.memos.max_health and tree.memos.max_health:now()
   if Number.is_finite_number(value) and value >= 1 then return math.floor(value) end
-  return nil
-end
-
-function LifeBehavior.max_health_of(_, player)
-  local env = _.life_env
-  return configured_max_health(env, player) or tree_max_health(env, player) or GameCfg.Vitals.MaxHealth
+  return GameCfg.Vitals.MaxHealth
 end
 
 function LifeBehavior.snapshot_health(self, player)
@@ -328,61 +260,50 @@ function LifeBehavior.get_state(_, player)
   return { player = player, phase = tree.states.life_phase:now(), tree = tree }
 end
 
---- 幂等重放：把上次请求的结果直接回放给客户端（rescue_action 的 replay 段）。
----@param env table
----@param player any
----@param request table
----@return boolean
-local function rescue_replay(env, player, request)
-  local operation, save, data = request.operation, request.save, request.data
-  return save:execute(player, data, operation, function() return nil, "expired" end,
-    function(ok, result) if ok then result.operation = operation rescue_reply(env, player, result) end end) == true
-end
-
---- 校验救援目标：目标存在、距离够近、目标当前可救，任一不满足即回包并返回 nil（rescue_action 的校验段）。
----@param self table
----@param env table
----@param player any
----@param payload table
----@param seq number
----@return any
-local function rescue_ready_target(self, env, player, payload, seq)
-  local found, target_uid = rescue_target(env, payload)
-  if not found then
-    rescue_reply(env, player, {
-      action = "Rescue", ok = false, reason = "not-downed", seq = seq, targetUserId = payload.targetUserId,
-    })
-    return nil
+function LifeBehavior.rescue_action(self, player, payload)
+  local env = self.life_env
+  if type(payload) ~= "table" or payload.action ~= GameCfg.Rescue.Action then return false end
+  local seq = payload.seq
+  if not Number.is_finite_number(seq) or seq ~= math.floor(seq) or seq < 1 or seq > 2147483647 then return false end
+  if not Number.is_finite_number(payload.targetUserId) then
+    rescue_reply(env, player, { action = "Rescue", ok = false, reason = "invalid", seq = seq })
+    return false
   end
-  local target = found.target
+  local opts = env.opts
+  local data = opts.player_data and opts.player_data:get_data_inst(player)
+  local save = opts.save
+  local request_id = payload.operation
+  if not data or not save or (request_id ~= nil and type(request_id) ~= "table") then return false end
+  local operation, mode = save:resolve_request(player, data, "rescue", request_id ~= nil and request_id or seq)
+  if not operation then return false end
+  if mode == "replay" then
+    return save:execute(player, data, operation, function() return nil, "expired" end,
+      function(ok, result) if ok then result.operation = operation rescue_reply(env, player, result) end end) == true
+  end
+
+  local target = active_player_by_user_id(env, payload.targetUserId, "LifeFacade.rescue_action")
+  local ok_tuid, target_uid = EngineRead.read_user_id(target, "LifeFacade.rescue_action")
+  local target_tree = ok_tuid and env.player_trees[target_uid]
+  local phase = target_tree and target_tree.states.life_phase:now()
+  if not target or not ok_tuid or (phase ~= "downed" and phase ~= "rescuing") then
+    rescue_reply(env, player, { action = "Rescue", ok = false, reason = "not-downed", seq = seq, targetUserId = payload.targetUserId })
+    return false
+  end
   local in_range, range_reason, reply_uid = rescue_range_ok(player, target, target_uid)
   if not in_range then
     rescue_reply(env, player, { action = "Rescue", ok = false, reason = range_reason, seq = seq, targetUserId = reply_uid })
-    return nil
+    return false
   end
   local can, reason = self:can_rescue(target, player)
   if not can then
     rescue_reply(env, player, { action = "Rescue", ok = false, reason = reason, seq = seq, targetUserId = target.UserId })
-    return nil
+    return false
   end
-  return target
-end
 
---- 提交救援：先开救援再落账，写入失败时取消已开的救援并回包（rescue_action 的提交段）。
----@param self table
----@param env table
----@param player any
----@param target any
----@param seq number
----@param request table
----@return boolean
-local function rescue_commit(self, env, player, target, seq, request)
-  local operation, save, data = request.operation, request.save, request.data
   local started, why = self:begin_rescue(target, player)
-  local function draft()
+  return save:execute(player, data, operation, function()
     return { ok = started == true, action = "Rescue", targetUserId = target.UserId, reason = why }
-  end
-  local function written_ok(written, result)
+  end, function(written, result)
     if not written then
       if started then self:cancel_rescue(self:get_state(target)) end
       rescue_reply(env, player, { action = "Rescue", ok = false, reason = tostring(result), seq = seq, targetUserId = target.UserId })
@@ -390,24 +311,7 @@ local function rescue_commit(self, env, player, target, seq, request)
     end
     result.operation = operation
     rescue_reply(env, player, result)
-  end
-  return save:execute(player, data, operation, draft, written_ok) == true
-end
-
-function LifeBehavior.rescue_action(self, player, payload)
-  local env = self.life_env
-  local seq = rescue_seq(payload)
-  if not seq then return false end
-  if not Number.is_finite_number(payload.targetUserId) then
-    rescue_reply(env, player, { action = "Rescue", ok = false, reason = "invalid", seq = seq })
-    return false
-  end
-  local request = rescue_request(env, player, payload, seq)
-  if not request then return false end
-  if request.mode == "replay" then return rescue_replay(env, player, request) end
-  local target = rescue_ready_target(self, env, player, payload, seq)
-  if not target then return false end
-  return rescue_commit(self, env, player, target, seq, request)
+  end) == true
 end
 
 function LifeBehavior.can_rescue(_, target, _rescuer)
