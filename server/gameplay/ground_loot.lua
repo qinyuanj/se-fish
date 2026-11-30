@@ -54,11 +54,16 @@ local function item_kind(item_id)
   return "item"
 end
 
+-- 槽位条目是否已占格：数字键、表条目、数量为正，三者同时成立才算占用。
+local function slot_taken(index, entry)
+  return type(index) == "number" and type(entry) == "table" and (entry.count or 0) > 0
+end
+
 local function occupied(items, capacity)
   local free = 0
   local used = {}
   for index, entry in pairs(type(items) == "table" and items or {}) do
-    if type(index) == "number" and type(entry) == "table" and (entry.count or 0) > 0 then
+    if slot_taken(index, entry) then
       used[index] = true
     end
   end
@@ -104,26 +109,26 @@ local function put_into(items, capacity, entry)
   return items, false
 end
 
-local function grant(tree, spec)
-  local kind = item_kind(spec.itemId)
-  local count = spec.count or 1
-  if kind == "bait" then
-    local bait = {}
-    local current = tree.states.bait:now() or {}
-    for item_id, amount in pairs(current) do bait[item_id] = amount end
-    bait[spec.itemId] = (bait[spec.itemId] or 0) + count
-    tree:set_bait(bait)
-    return true
-  end
-  if kind == "weapon" then
-    local weapons = {}
-    local current = tree.states.weapons:now() or {}
-    for item_id, amount in pairs(current) do weapons[item_id] = amount end
-    weapons[spec.itemId] = (weapons[spec.itemId] or 0) + count
-    tree:set_weapons(weapons)
-    return true
-  end
-  if kind ~= "item" or count > 1 then return false end
+-- 复制「itemId -> 数量」映射并累加一份。
+local function bumped(src, item_id, count)
+  local out = {}
+  for key, amount in pairs(src) do out[key] = amount end
+  out[item_id] = (out[item_id] or 0) + count
+  return out
+end
+
+local function grant_bait(tree, spec, count)
+  tree:set_bait(bumped(tree.states.bait:now() or {}, spec.itemId, count))
+  return true
+end
+
+local function grant_weapon(tree, spec, count)
+  tree:set_weapons(bumped(tree.states.weapons:now() or {}, spec.itemId, count))
+  return true
+end
+
+-- 单份道具入栏：优先快捷栏，满了退背包。
+local function grant_item(tree, spec)
   local bar_cap, pack_cap = capacities(tree)
   local entry = {
     itemId = spec.itemId,
@@ -147,26 +152,52 @@ local function grant(tree, spec)
   return false
 end
 
-local function take_slot(tree, container, index)
-  local is_pack = container == CONTAINER_IDS.Backpack
-  local source = (is_pack and tree.states.backpack or tree.states.item_bar):now() or {}
+local function grant(tree, spec)
+  local kind = item_kind(spec.itemId)
+  local count = spec.count or 1
+  if kind == "bait" then return grant_bait(tree, spec, count) end
+  if kind == "weapon" then return grant_weapon(tree, spec, count) end
+  if kind ~= "item" or count > 1 then return false end
+  return grant_item(tree, spec)
+end
+
+local function slot_entry(source, index)
   local entry = source[index]
-  if type(entry) ~= "table" or (entry.count or 0) <= 0 or type(entry.itemId) ~= "string" then
-    return nil
-  end
+  if type(entry) ~= "table" then return nil end
+  if (entry.count or 0) <= 0 then return nil end
+  if type(entry.itemId) ~= "string" then return nil end
+  return entry
+end
+
+local function without_slot(source, index)
   local next_items = {}
   for slot, value in pairs(source) do
     if slot ~= index then next_items[slot] = value end
   end
+  return next_items
+end
+
+-- 清掉指向被取走槽位的选中态与手持态。
+local function clear_slot_refs(tree, index)
+  if tree.states.selected_slot:now() == index then tree:set_selected_slot(nil) end
+  local held = tree.states.held:now()
+  if type(held) == "table" and held.kind == "slot" and held.slot == index then
+    tree:set_held(nil)
+  end
+end
+
+local function take_slot(tree, container, index)
+  local is_pack = container == CONTAINER_IDS.Backpack
+  local state = is_pack and tree.states.backpack or tree.states.item_bar
+  local source = state:now() or {}
+  local entry = slot_entry(source, index)
+  if entry == nil then return nil end
+  local next_items = without_slot(source, index)
   if is_pack then
     tree:set_backpack(next_items)
   else
     tree:set_item_bar(next_items)
-    if tree.states.selected_slot:now() == index then tree:set_selected_slot(nil) end
-    local held = tree.states.held:now()
-    if type(held) == "table" and held.kind == "slot" and held.slot == index then
-      tree:set_held(nil)
-    end
+    clear_slot_refs(tree, index)
   end
   return {
     itemId = entry.itemId,
@@ -227,28 +258,64 @@ local function save_busy(env, player)
   return false
 end
 
-local function persist_player_inventory(env, player, reason)
+-- 存档写入口：缺 save、UserId 或 Save 方法时返回 nil。
+local function save_sink(env, player)
   local save = env.opts.save
   local uid = player and player.UserId
-  if save == nil or uid == nil or type(save.Save) ~= "function" then return end
+  if save == nil or uid == nil then return nil end
+  if type(save.Save) ~= "function" then return nil end
+  return save, uid
+end
+
+-- 优先取玩家数据实例，其次退到树上挂的 data。
+local function persist_target(env, player)
   local pd = env.opts.player_data
   local data = pd ~= nil and type(pd.get_data_inst) == "function" and pd:get_data_inst(player) or nil
-  if data == nil then
-    local tree = lookup_tree(env, player)
-    data = tree and tree.data or nil
-  end
-  if data ~= nil and data.inited and type(data.Serialize) == "function" then
-    save:Save(uid, data:Serialize(), reason)
-  end
+  if data ~= nil then return data end
+  local tree = lookup_tree(env, player)
+  if tree == nil then return nil end
+  return tree.data
+end
+
+local function persist_player_inventory(env, player, reason)
+  local save, uid = save_sink(env, player)
+  if save == nil then return end
+  local data = persist_target(env, player)
+  if data == nil or not data.inited then return end
+  if type(data.Serialize) ~= "function" then return end
+  save:Save(uid, data:Serialize(), reason)
+end
+
+-- 出现 PascalCase 字段即视为旧形态，直接拒绝。
+local function has_pascal_case_keys(spec)
+  if spec.Position ~= nil then return true end
+  if spec.Count ~= nil then return true end
+  return spec.SpotId ~= nil
+end
+
+local function valid_count(count)
+  if not Number.is_finite_number(count) then return false end
+  if count < 1 then return false end
+  return count == math.floor(count)
+end
+
+local function spec_count(spec)
+  if spec.count == nil then return 1 end
+  return spec.count
+end
+
+local function valid_spot_id(spot_id)
+  if spot_id == nil then return true end
+  return type(spot_id) == "string"
 end
 
 -- 校验投放参数：只接受小写字段形态，非法直接拒绝。
 local function place_args(spec)
   if type(spec) ~= "table" or type(spec.itemId) ~= "string" then return nil end
-  if spec.Position ~= nil or spec.Count ~= nil or spec.SpotId ~= nil then return nil end
-  local count = spec.count == nil and 1 or spec.count
-  if not Number.is_finite_number(count) or count < 1 or count ~= math.floor(count) then return nil end
-  if spec.spotId ~= nil and type(spec.spotId) ~= "string" then return nil end
+  if has_pascal_case_keys(spec) then return nil end
+  local count = spec_count(spec)
+  if not valid_count(count) then return nil end
+  if not valid_spot_id(spec.spotId) then return nil end
   return count
 end
 
@@ -331,45 +398,68 @@ function GroundLootBehavior.register(self, zone_id, spec, count, x, y, z)
   return row
 end
 
+-- bait spot 与普通战利品用不同网格与缩放。
+local function row_mesh_and_scale(env, row)
+  if row.kind ~= "bait" then
+    return GameCfg.Loot.ItemMesh, GameCfg.Loot.ItemScale
+  end
+  return env.spots_cfg.Mesh, env.spots_cfg.Scale or GameCfg.BaitSpots.Scale
+end
+
+local function row_unit_name(row)
+  if row.kind == "bait" then return "BaitSpot_" .. row.id end
+  return "GroundLoot_" .. row.id
+end
+
+local function row_unit_options(env, row)
+  local mesh, scale = row_mesh_and_scale(env, row)
+  return {
+    Name = row_unit_name(row),
+    Position = vec3(row.x, row.y + GameCfg.Loot.Height, row.z),
+    RenderMeshId = mesh,
+    Scale = vec3(scale, scale, scale),
+    PhysicsActive = false,
+    GravityEnabled = false,
+    CanCollide = false,
+    Liftable = false,
+  }
+end
+
+local function spawn_row_unit(env, row)
+  if type(env.create_unit) ~= "function" then return nil end
+  return env.create_unit("WorldUnit", row_unit_options(env, row))
+end
+
+-- 退登记：从 records/order 摘掉本行，并让 bait spot 进入刷新倒计时。
+local function unregister_row(env, row)
+  local id = row.id
+  if env.records[id] == row then
+    env.records[id] = nil
+    for index, value in ipairs(env.order) do
+      if value == id then table.remove(env.order, index) break end
+    end
+  end
+  local spot = row.spotId and env.spot_state[row.spotId]
+  if spot and spot.loot_id == id then
+    spot.loot_id = nil
+    spot.respawn_at = math.floor(env.clock.now()) + env.respawn_sec
+  end
+end
+
 -- 在区域地面挂出单位与清理效果：单位随行销毁，清理时同步退登记与占位。
 function GroundLootBehavior.mount_row(self, zone, row)
   local env = self.ground_loot_env
-  local id = row.id
   zone.ground_loot:effect(row.key, function(es)
-    local unit = nil
-    if type(env.create_unit) == "function" then
-      local mesh = row.kind == "bait" and env.spots_cfg.Mesh or GameCfg.Loot.ItemMesh
-      local scale = row.kind == "bait" and (env.spots_cfg.Scale or GameCfg.BaitSpots.Scale) or GameCfg.Loot.ItemScale
-      unit = env.create_unit("WorldUnit", {
-        Name = (row.kind == "bait" and "BaitSpot_" or "GroundLoot_") .. id,
-        Position = vec3(row.x, row.y + GameCfg.Loot.Height, row.z),
-        RenderMeshId = mesh,
-        Scale = vec3(scale, scale, scale),
-        PhysicsActive = false,
-        GravityEnabled = false,
-        CanCollide = false,
-        Liftable = false,
-      })
-    end
+    local unit = spawn_row_unit(env, row)
     row.unit = unit
     es:on_cleanup(function()
       if unit ~= nil then
         EngineRead.destroy_unit(unit, {
-          context = "GroundLoot.cleanup:" .. tostring(id),
+          context = "GroundLoot.cleanup:" .. tostring(row.id),
           logger = env.opts.logger,
         })
       end
-      if env.records[id] == row then
-        env.records[id] = nil
-        for index, value in ipairs(env.order) do
-          if value == id then table.remove(env.order, index) break end
-        end
-      end
-      local spot = row.spotId and env.spot_state[row.spotId]
-      if spot and spot.loot_id == id then
-        spot.loot_id = nil
-        spot.respawn_at = math.floor(env.clock.now()) + env.respawn_sec
-      end
+      unregister_row(env, row)
     end)
   end)
 end
@@ -405,23 +495,31 @@ function GroundLootBehavior.place(self, zone_id, spec)
   return row.id
 end
 
--- 补一个 bait spot：已有行或区域缺失时跳过，成功则记住行号与下次刷新点。
-function GroundLootBehavior.spawn_spot(self, spot)
-  local env = self.ground_loot_env
-  local state = env.spot_state[spot.Id]
-  if state == nil or state.loot_id ~= nil then return nil end
-  local zone_id = spot.ZoneId
-  if zone_id == nil then
-    local pos = spot.Position or {}
-    zone_id = env.world.zones and nil
-    for _, zone in ipairs(env.world.zone_list or {}) do
-      if zone_id == nil then zone_id = zone.id end
-    end
-    if pos.x == nil then return nil end
+-- 缺省区域取世界区域表的第一项。
+local function first_zone_id(world)
+  for _, zone in ipairs(world.zone_list or {}) do
+    return zone.id
   end
+  return nil
+end
+
+local function spot_zone_id(env, spot)
+  if spot.ZoneId ~= nil then return spot.ZoneId end
+  local pos = spot.Position or {}
+  if pos.x == nil then return nil end
+  return first_zone_id(env.world)
+end
+
+-- 区域必须真实存在，否则这一行挂不出去。
+local function spawn_zone_id(env, spot)
+  local zone_id = spot_zone_id(env, spot)
+  if zone_id == nil then return nil end
   if zone_of(env.zones, zone_id) == nil then return nil end
-  local pos = spot.Position or { x = 0, y = 0, z = 0 }
-  local id = GroundLootBehavior.place(self, zone_id, {
+  return zone_id
+end
+
+local function spot_spec(spot, pos)
+  return {
     kind = "bait",
     itemId = spot.ItemId,
     count = spot.Count or 1,
@@ -429,7 +527,18 @@ function GroundLootBehavior.spawn_spot(self, spot)
     y = pos.y or 0,
     z = pos.z,
     spotId = spot.Id,
-  })
+  }
+end
+
+-- 补一个 bait spot：已有行或区域缺失时跳过，成功则记住行号与下次刷新点。
+function GroundLootBehavior.spawn_spot(self, spot)
+  local env = self.ground_loot_env
+  local state = env.spot_state[spot.Id]
+  if state == nil or state.loot_id ~= nil then return nil end
+  local zone_id = spawn_zone_id(env, spot)
+  if zone_id == nil then return nil end
+  local pos = spot.Position or { x = 0, y = 0, z = 0 }
+  local id = GroundLootBehavior.place(self, zone_id, spot_spec(spot, pos))
   if id ~= nil then
     state.loot_id = id
     state.respawn_at = nil
@@ -449,10 +558,8 @@ function GroundLootBehavior.seed_spots(self)
   end
 end
 
--- 每秒回收到期行，并补刷空着的 bait spot。
-function GroundLootBehavior.on_second(self)
-  local env = self.ground_loot_env
-  local sec = math.floor(env.clock.now())
+-- 收集到点应回收的行 id。
+local function collect_expired(env, sec)
   local expired = {}
   for _, id in ipairs(env.order) do
     local row = env.records[id]
@@ -460,6 +567,12 @@ function GroundLootBehavior.on_second(self)
       expired[#expired + 1] = id
     end
   end
+  return expired
+end
+
+-- 按行 id 退掉区域地面上的对应效果。
+local function drop_expired(self, expired)
+  local env = self.ground_loot_env
   for _, id in ipairs(expired) do
     local row = env.records[id]
     if row then
@@ -467,11 +580,24 @@ function GroundLootBehavior.on_second(self)
       if zone and zone.ground_loot then zone.ground_loot:drop(row.key) end
     end
   end
-  for _, state in pairs(env.spot_state) do
+end
+
+-- 补刷到期的 bait spot。
+local function respawn_spots(self, sec)
+  for _, state in pairs(self.ground_loot_env.spot_state) do
     if state.loot_id == nil and state.respawn_at ~= nil and sec >= state.respawn_at then
       GroundLootBehavior.spawn_spot(self, state.cfg)
     end
   end
+end
+
+-- 每秒回收到期行，并补刷空着的 bait spot。
+function GroundLootBehavior.on_second(self)
+  local env = self.ground_loot_env
+  local sec = math.floor(env.clock.now())
+  local expired = collect_expired(env, sec)
+  drop_expired(self, expired)
+  respawn_spots(self, sec)
   if #expired > 0 then GroundLootBehavior.publish(self) end
 end
 
@@ -488,39 +614,54 @@ function GroundLootBehavior.allow_remote(self, player, channel, skip_cd)
   return true
 end
 
--- 按鱼种掉落表铺开：多份掉落沿 X 轴居中排开。
-function GroundLootBehavior.place_drops(self, zone_id, killed, species, placed)
+-- 无掉落表时整鱼单行落地。
+local function place_single_drop(self, zone_id, killed, placed)
   local origin = killed.position
-  local drops = species.Drops
-  if type(drops) ~= "table" then
-    local id = GroundLootBehavior.place(self, zone_id, {
-      kind = "item",
-      itemId = killed.fishId,
-      count = 1,
-      mult = killed.mult,
-      fishId = killed.fishId,
-      x = origin.x, y = origin.y or 0, z = origin.z,
-    })
-    if id ~= nil then placed[#placed + 1] = id end
-    return
-  end
+  local id = GroundLootBehavior.place(self, zone_id, {
+    kind = "item",
+    itemId = killed.fishId,
+    count = 1,
+    mult = killed.mult,
+    fishId = killed.fishId,
+    x = origin.x, y = origin.y or 0, z = origin.z,
+  })
+  if id ~= nil then placed[#placed + 1] = id end
+end
+
+local function count_drops(drops)
   local total = 0
   for _, drop in ipairs(drops) do total = total + (drop.Count or 0) end
+  return total
+end
+
+local function place_drop_row(self, zone_id, killed, drop, index, total, placed)
+  local origin = killed.position
+  local id = GroundLootBehavior.place(self, zone_id, {
+    kind = "item",
+    itemId = drop.ItemId,
+    count = 1,
+    mult = killed.mult,
+    fishId = killed.fishId,
+    x = origin.x + (index - (total + 1) / 2) * (GameCfg.Loot.DropSpacing or 1),
+    y = origin.y or 0,
+    z = origin.z,
+  })
+  if id ~= nil then placed[#placed + 1] = id end
+end
+
+-- 按鱼种掉落表铺开：多份掉落沿 X 轴居中排开。
+function GroundLootBehavior.place_drops(self, zone_id, killed, species, placed)
+  local drops = species.Drops
+  if type(drops) ~= "table" then
+    place_single_drop(self, zone_id, killed, placed)
+    return
+  end
+  local total = count_drops(drops)
   local index = 0
   for _, drop in ipairs(drops) do
     for _ = 1, drop.Count or 0 do
       index = index + 1
-      local id = GroundLootBehavior.place(self, zone_id, {
-        kind = "item",
-        itemId = drop.ItemId,
-        count = 1,
-        mult = killed.mult,
-        fishId = killed.fishId,
-        x = origin.x + (index - (total + 1) / 2) * (GameCfg.Loot.DropSpacing or 1),
-        y = origin.y or 0,
-        z = origin.z,
-      })
-      if id ~= nil then placed[#placed + 1] = id end
+      place_drop_row(self, zone_id, killed, drop, index, total, placed)
     end
   end
 end
@@ -588,6 +729,43 @@ function GroundLootHost.handle_loot_request(self, player, skip_cd)
   return false
 end
 
+-- bait 整份取走，普通道具每次 1 个。
+local function grant_count(spec)
+  return spec.kind == "bait" and (spec.count or 1) or 1
+end
+
+local function pickup_precheck(self, env, player, tree, row, id)
+  if save_busy(env, player) then
+    GroundLootBehavior.reply(self, player, { ok = false, action = "Pickup", id = id, reason = "save-busy" })
+    return "save-busy"
+  end
+  if not within_reach(player, { x = row.x, y = row.y, z = row.z }) then return "far" end
+  if not can_accept(tree, row.itemId, grant_count(row)) then return "full" end
+  return nil
+end
+
+-- 落袋：复核同一行还在、仍可操作、仍放得下，然后取出效果并真的塞进背包。
+local function pickup_commit(env, player, tree, id)
+  local current = env.records[id]
+  if current == nil or not player_can_act(tree) or save_busy(env, player) then return false end
+  if not can_accept(tree, current.itemId, grant_count(current)) then return false end
+  if not grant(tree, current) then return false end
+  local zone = zone_of(env.zones, current.zoneId)
+  if zone and zone.ground_loot then zone.ground_loot:drop(current.key) end
+  return env.records[id] == nil
+end
+
+local function reply_pickup(self, env, player, id, committed)
+  if not committed then
+    GroundLootBehavior.reply(self, player, { ok = false, action = "Pickup", id = id, reason = "rejected" })
+    return false, "rejected"
+  end
+  persist_player_inventory(env, player, "loot:pickup")
+  GroundLootBehavior.publish(self)
+  GroundLootBehavior.reply(self, player, { ok = true, action = "Pickup", id = id })
+  return true
+end
+
 function GroundLootHost.try_pickup(self, player, loot_id)
   local env = self.ground_loot_env
   if self:is_disposed() then return false, "disposed" end
@@ -597,33 +775,11 @@ function GroundLootHost.try_pickup(self, player, loot_id)
   if row == nil then return false, "missing" end
   local tree = lookup_tree(env, player)
   if not player_can_act(tree) then return false, "cannot-act" end
-  if save_busy(env, player) then
-    GroundLootBehavior.reply(self, player, { ok = false, action = "Pickup", id = id, reason = "save-busy" })
-    return false, "save-busy"
-  end
-  if not within_reach(player, { x = row.x, y = row.y, z = row.z }) then return false, "far" end
-  if not can_accept(tree, row.itemId, row.kind == "bait" and (row.count or 1) or 1) then
-    return false, "full"
-  end
+  local reason = pickup_precheck(self, env, player, tree, row, id)
+  if reason ~= nil then return false, reason end
   local committed = false
-  local function commit()
-    local current = env.records[id]
-    if current == nil or not player_can_act(tree) or save_busy(env, player) then return end
-    if not can_accept(tree, current.itemId, current.kind == "bait" and (current.count or 1) or 1) then return end
-    if not grant(tree, current) then return end
-    local zone = zone_of(env.zones, current.zoneId)
-    if zone and zone.ground_loot then zone.ground_loot:drop(current.key) end
-    committed = env.records[id] == nil
-  end
-  SpokeRuntime.batch(commit)
-  if committed then
-    persist_player_inventory(env, player, "loot:pickup")
-    GroundLootBehavior.publish(self)
-    GroundLootBehavior.reply(self, player, { ok = true, action = "Pickup", id = id })
-    return true
-  end
-  GroundLootBehavior.reply(self, player, { ok = false, action = "Pickup", id = id, reason = "rejected" })
-  return false, "rejected"
+  SpokeRuntime.batch(function() committed = pickup_commit(env, player, tree, id) end)
+  return reply_pickup(self, env, player, id, committed)
 end
 
 function GroundLootHost.on_carrier_killed(self, killed)
@@ -643,6 +799,74 @@ function GroundLootHost.on_carrier_killed(self, killed)
   return #placed > 0, placed
 end
 
+-- 容器标识 -> 对应的状态；非法容器返回 nil。
+local function container_state(tree, container)
+  if container == CONTAINER_IDS.ItemBar then return tree.states.item_bar end
+  if container == CONTAINER_IDS.Backpack then return tree.states.backpack end
+  return nil
+end
+
+local function drop_position(env, player)
+  local ok_pos, pos = EngineRead.read_player_position(player, { context = "GroundLoot.try_drop", logger = env.opts.logger })
+  local x, y, z = read_pos(ok_pos and pos or nil)
+  if x == nil then return nil end
+  return x, y, z
+end
+
+-- 区域不在表里时退到世界区域表的第一项。
+local function drop_zone_id(self, env, zone_id)
+  if zone_of(env.zones, zone_id) == nil then
+    zone_id = self.zone_list[1] and self.zone_list[1].id
+  end
+  if zone_of(env.zones, zone_id) == nil then return nil end
+  return zone_id
+end
+
+-- 槽位号必须是 >= 1 的整数。
+local function valid_slot_index(index)
+  if not Number.is_finite_number(index) then return false end
+  if index ~= math.floor(index) then return false end
+  return index >= 1
+end
+
+local function slot_filled(entry)
+  if type(entry) ~= "table" then return false end
+  return (entry.count or 0) > 0
+end
+
+-- 投放前置校验：容器、槽位、来源快照、角色位置与区域缺一不可。
+local function drop_precheck(self, env, tree, player, container, index, pre_taken)
+  local state = container_state(tree, container)
+  if state == nil then return nil, "bad" end
+  if not valid_slot_index(index) then return nil, "bad" end
+  local source = state:now() or {}
+  if pre_taken == nil and not slot_filled(source[index]) then return nil, "empty" end
+  local x, y, z = drop_position(env, player)
+  if x == nil then return nil, "no-character" end
+  local zone_id = drop_zone_id(self, env, tree.states.zone_id:now())
+  if zone_id == nil then return nil, "no-zone" end
+  return { x = x, y = y, z = z, zone_id = zone_id }
+end
+
+-- 落袋：复核仍可操作、槽位还在，然后把这一格换成地面上的一行。
+local function commit_drop(self, env, tree, player, container, index, pre_taken, target)
+  if not player_can_act(tree) then return false end
+  if pre_taken == nil and save_busy(env, player) then return false end
+  local taken = take_slot(tree, container, index) or pre_taken
+  if taken == nil then return false end
+  local id = GroundLootBehavior.place(self, target.zone_id, {
+    kind = "item",
+    itemId = taken.itemId,
+    count = taken.count or 1,
+    mult = taken.mult,
+    cooked = taken.cooked,
+    x = target.x + GameCfg.Loot.DropOffset,
+    y = target.y,
+    z = target.z,
+  })
+  return id ~= nil
+end
+
 function GroundLootHost.try_drop(self, player, container, index, pre_taken)
   local env = self.ground_loot_env
   if self:is_disposed() then return false, "disposed" end
@@ -652,38 +876,12 @@ function GroundLootHost.try_drop(self, player, container, index, pre_taken)
     GroundLootBehavior.reply(self, player, { ok = false, action = "Drop", index = index, reason = "save-busy" })
     return false, "save-busy"
   end
-  if container ~= CONTAINER_IDS.ItemBar and container ~= CONTAINER_IDS.Backpack then return false, "bad" end
-  if not Number.is_finite_number(index) or index ~= math.floor(index) or index < 1 then return false, "bad" end
-  local source = (container == CONTAINER_IDS.Backpack and tree.states.backpack or tree.states.item_bar):now() or {}
-  local entry = source[index]
-  if pre_taken == nil and (type(entry) ~= "table" or (entry.count or 0) <= 0) then return false, "empty" end
-  local ok_pos, pos = EngineRead.read_player_position(player, { context = "GroundLoot.try_drop", logger = env.opts.logger })
-  local x, y, z = read_pos(ok_pos and pos or nil)
-  if x == nil then return false, "no-character" end
-  local zone_id = tree.states.zone_id:now()
-  if zone_of(env.zones, zone_id) == nil then
-    zone_id = self.zone_list[1] and self.zone_list[1].id
-  end
-  if zone_of(env.zones, zone_id) == nil then return false, "no-zone" end
+  local target, reason = drop_precheck(self, env, tree, player, container, index, pre_taken)
+  if target == nil then return false, reason end
   local dropped = false
-  local function commit_drop()
-    if not player_can_act(tree) then return end
-    if pre_taken == nil and save_busy(env, player) then return end
-    local taken = take_slot(tree, container, index) or pre_taken
-    if taken == nil then return end
-    local id = GroundLootBehavior.place(self, zone_id, {
-      kind = "item",
-      itemId = taken.itemId,
-      count = taken.count or 1,
-      mult = taken.mult,
-      cooked = taken.cooked,
-      x = x + GameCfg.Loot.DropOffset,
-      y = y,
-      z = z,
-    })
-    dropped = id ~= nil
-  end
-  SpokeRuntime.batch(commit_drop)
+  SpokeRuntime.batch(function()
+    dropped = commit_drop(self, env, tree, player, container, index, pre_taken, target)
+  end)
   if dropped and pre_taken == nil then
     persist_player_inventory(env, player, "loot:drop")
   end

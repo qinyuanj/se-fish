@@ -14,15 +14,21 @@ local TOGGLE_H = 56
 local BUBBLE_W = 160
 local BUBBLE_H = 56
 
-local function rows_of(loot)
+--- 掉落表的合法行：表且带 id（优先 id，回落到引擎侧 Id）；顺序不保证，调用方排序。
+local function collect_rows(source)
   local list = {}
-  if type(loot) ~= "table" then return list end
-  local source = type(loot.list) == "table" and loot.list or loot
   for _, row in pairs(source) do
     if type(row) == "table" and (row.id ~= nil or row.Id ~= nil) then
       list[#list + 1] = row
     end
   end
+  return list
+end
+
+local function rows_of(loot)
+  if type(loot) ~= "table" then return {} end
+  local source = type(loot.list) == "table" and loot.list or loot
+  local list = collect_rows(source)
   table.sort(list, function(a, b)
     return tostring(a.id or a.Id) < tostring(b.id or b.Id)
   end)
@@ -34,49 +40,123 @@ local function near(position, row, radius)
   return dist_sq ~= nil and dist_sq <= radius * radius
 end
 
-function GroundLootView.pick_nearest(store, radius)
-  if type(store) ~= "table" then return nil end
-  local position = store.position and store.position:now() or nil
-  local character = store.local_character and store.local_character:now() or nil
-  local loot = store.loot and store.loot:now() or nil
-  if position == nil then return nil end
-  local base_radius = radius or GameCfg.Loot.PickupRadius
-  local effective = BodyScale.interaction_radius(character, base_radius)
-  local limit_sq = effective * effective
-  local best_id, best_dist = nil, nil
+--- 掉落行的稳定标识：优先 id，回落到引擎侧 Id。
+local function row_id(row)
+  return row.id or row.Id
+end
+
+--- 半径内的掉落行；气泡列表与瞄准可用性共用同一把尺子。
+local function rows_near(position, loot, radius)
+  local list = {}
   for _, row in ipairs(rows_of(loot)) do
+    if near(position, row, radius) then
+      list[#list + 1] = row
+    end
+  end
+  return list
+end
+
+--- 拾取半径基线：调用方给定优先，其次全局配置。
+local function base_pickup_radius(options)
+  return options.radius or GameCfg.Loot.PickupRadius
+end
+
+--- 按角色体型折算后的实际交互半径。
+local function effective_radius(options, character, base_radius)
+  return options.radius or BodyScale.interaction_radius(character, base_radius)
+end
+
+--- 响应式读取 store 切片的当前值。
+local function slice_now(store, key)
+  local slice = store[key]
+  return slice and slice:now() or nil
+end
+
+--- 交互半径内最近的一条掉落 id。
+local function nearest_id(position, rows, limit_sq)
+  local best_id, best_dist = nil, nil
+  for _, row in ipairs(rows) do
     local dist_sq = ViewUtil.distance_sq_xyz(position, row)
-    if dist_sq ~= nil and dist_sq <= limit_sq and (best_dist == nil or dist_sq < best_dist) then
-      best_dist = dist_sq
-      best_id = row.id or row.Id
+    if dist_sq ~= nil and dist_sq <= limit_sq then
+      if best_dist == nil or dist_sq < best_dist then
+        best_dist = dist_sq
+        best_id = row_id(row)
+      end
     end
   end
   return best_id
 end
 
+--- 覆盖层里 aim_pickup 是否开启；非表一律视为关闭。
+local function aim_overlay_active(flags)
+  return type(flags) == "table" and flags.aim_pickup == true
+end
+
+--- 通过客户端服务切换瞄准覆盖层；服务缺失或未注入时静默跳过。
+local function set_aim_flag(ctx, active)
+  local fn = ctx.services and ctx.services.set_overlay
+  if type(fn) == "function" then
+    fn("aim_pickup", active == true)
+  end
+end
+
+--- 瞄准可用性：主 HUD 可见、坐标就绪且在交互半径内有掉落。
+local function has_nearby_loot(ms, store, options, base_radius)
+  if ms:d(store.hud_visible) == false then return false end
+  local position = ms:d(store.position)
+  if position == nil then return false end
+  local character = ms:d(store.local_character)
+  return #rows_near(position, ms:d(store.loot), effective_radius(options, character, base_radius)) > 0
+end
+
+--- 服务器 LootResult：满包时提示，其余频道与结果一律忽略。
+local function on_loot_result(ctx, event)
+  if type(event) ~= "table" or event.channel ~= "LootResult" then return end
+  local result = event.payload
+  if type(result) == "table" and result.reason == "full" then
+    ViewUtil.notify(ctx, "背包已满")
+  end
+end
+
+--- 蒙版点击：外部回调优先，其次发送最近掉落，最后收起瞄准层。
+local function aim_pick(ctx, options)
+  if type(options.on_pick) == "function" then
+    options.on_pick(ctx)
+  elseif type(options.send) == "function" then
+    local id = GroundLootView.pick_nearest(ctx.store, options.radius)
+    if id ~= nil then
+      options.send({ action = "Pickup", value = id })
+    end
+  end
+  set_aim_flag(ctx, false)
+end
+
+function GroundLootView.pick_nearest(store, radius)
+  if type(store) ~= "table" then return nil end
+  local position = slice_now(store, "position")
+  if position == nil then return nil end
+  local character = slice_now(store, "local_character")
+  local effective = BodyScale.interaction_radius(character, radius or GameCfg.Loot.PickupRadius)
+  return nearest_id(position, rows_of(slice_now(store, "loot")), effective * effective)
+end
+
 function GroundLootView.bubble_spec(options)
   options = type(options) == "table" and options or {}
-  local base_radius = options.radius or GameCfg.Loot.PickupRadius
+  local base_radius = base_pickup_radius(options)
   return {
     items = function(es, store)
       local loot = es:d(store.loot)
       local position = es:d(store.position)
       local character = es:d(store.local_character)
-      local radius = options.radius or BodyScale.interaction_radius(character, base_radius)
-      local list = {}
-      for _, row in ipairs(rows_of(loot)) do
-        if near(position, row, radius) then
-          list[#list + 1] = row
-        end
-      end
-      return list
+      local radius = effective_radius(options, character, base_radius)
+      return rows_near(position, loot, radius)
     end,
     key_of = function(item)
-      return "loot:" .. tostring(item.id or item.Id)
+      return "loot:" .. tostring(row_id(item))
     end,
     mount = function(scope, ctx, item_signal)
       local row = item_signal:now() or {}
-      local id = row.id or row.Id
+      local id = row_id(row)
       local res = Primitives.resolution(ctx, options) or { x = 1920, y = 1080 }
       Controls.button(scope, ctx, {
         name = "BtnPickup_" .. tostring(id),
@@ -98,34 +178,12 @@ end
 -- 瞄准拾取上下文按钮：摆在右侧 item_action 左侧安全空位，避开 StatusTopLeft / MenuEntry / ActionRight / CenterClear。
 function GroundLootView.aim_toggle_spec(options)
   options = type(options) == "table" and options or {}
-  local base_radius = options.radius or GameCfg.Loot.PickupRadius
+  local base_radius = base_pickup_radius(options)
   return {
     name = "GroundLootAimToggle",
     mount = function(scope, ctx)
-      local function set_aim(active)
-        local fn = ctx.services and ctx.services.set_overlay
-        if type(fn) == "function" then
-          fn("aim_pickup", active == true)
-        end
-      end
-
       local has_nearby = scope:memo("GroundLootNearby", function(ms)
-        if ms:d(ctx.store.hud_visible) == false then
-          return false
-        end
-        local position = ms:d(ctx.store.position)
-        if position == nil then
-          return false
-        end
-        local character = ms:d(ctx.store.local_character)
-        local radius = options.radius or BodyScale.interaction_radius(character, base_radius)
-        local loot = ms:d(ctx.store.loot)
-        for _, row in ipairs(rows_of(loot)) do
-          if near(position, row, radius) then
-            return true
-          end
-        end
-        return false
+        return has_nearby_loot(ms, ctx.store, options, base_radius)
       end)
 
       scope:phase("GroundLootAimTogglePhase", has_nearby, function(ps)
@@ -142,24 +200,16 @@ function GroundLootView.aim_toggle_spec(options)
           font_size = Tokens.FONT_SIZE.BODY,
           z_order = Tokens.Z.HUD_CONTENT,
           on_click = function()
-            local flags = ctx.store.overlays:now()
-            local active = type(flags) == "table" and flags.aim_pickup == true
-            set_aim(not active)
+            set_aim_flag(ctx, not aim_overlay_active(ctx.store.overlays:now()))
           end,
         })
         ps:on_cleanup(function()
-          set_aim(false)
+          set_aim_flag(ctx, false)
         end)
       end)
 
       scope:subscribe(ctx.store.on_server_event, function(event)
-        if type(event) ~= "table" or event.channel ~= "LootResult" then
-          return
-        end
-        local result = event.payload
-        if type(result) == "table" and result.reason == "full" then
-          ViewUtil.notify(ctx, "背包已满")
-        end
+        on_loot_result(ctx, event)
       end)
     end,
   }
@@ -170,25 +220,10 @@ function GroundLootView.aim_spec(options)
   options = type(options) == "table" and options or {}
   return {
     when = function(ms, store)
-      local flags = ms:d(store.overlays)
-      return type(flags) == "table" and flags.aim_pickup == true
+      return aim_overlay_active(ms:d(store.overlays))
     end,
     mount = function(scope, ctx)
       local res = Primitives.resolution(ctx, options) or { x = 1920, y = 1080 }
-      local function handle_pick()
-        if type(options.on_pick) == "function" then
-          options.on_pick(ctx)
-        elseif type(options.send) == "function" then
-          local id = GroundLootView.pick_nearest(ctx.store, options.radius)
-          if id ~= nil then
-            options.send({ action = "Pickup", value = id })
-          end
-        end
-        local set_overlay = ctx.services and ctx.services.set_overlay
-        if type(set_overlay) == "function" then
-          set_overlay("aim_pickup", false)
-        end
-      end
 
       Primitives.dismiss_mask(scope, ctx, {
         name = "AimPickupMask",
@@ -196,7 +231,7 @@ function GroundLootView.aim_spec(options)
         height = res.y,
         z_order = Tokens.Z.OVERLAY_MASK,
         swallow = true,
-        on_click = handle_pick,
+        on_click = function() aim_pick(ctx, options) end,
       })
 
       local layout = MainHudLayout.compute({ width = res.x, height = res.y })

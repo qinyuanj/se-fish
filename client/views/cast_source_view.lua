@@ -18,14 +18,37 @@ local function create_world(ctx, kind, props)
   return nil
 end
 
-local function resolve_reef_hook(state, ctx)
-  local fish = type(state) == "table" and state.fishId and GameCfg.Fish[state.fishId] or nil
+--- 取这条抛竿对应的鱼配置；状态不是表或没有 fishId 时返回 nil。
+local function reef_fish(state)
+  if type(state) ~= "table" then return nil end
+  if not state.fishId then return nil end
+  return GameCfg.Fish[state.fishId]
+end
+
+--- 收线是否仍在进行：没有 reel 服务或服务没有 active 方法时一律算进行中。
+local function reel_busy(ctx, state)
   local reel = ctx.services and ctx.services.reel
-  local active = not reel or type(reel.active) ~= "function" or reel.active(state and state.reelSession)
-  if not active or type(state) ~= "table" or state.phase ~= "hooked" or not fish
-    or fish.ZoneId ~= "reefIsland" or type(state.castId) ~= "number" or ViewUtil.read_vec3(state.hookPosition) == nil then
-    return nil
-  end
+  if not reel then return true end
+  if type(reel.active) ~= "function" then return true end
+  return reel.active(state and state.reelSession)
+end
+
+--- 相位与鱼配置是否够资格挂来源：必须在上钩相位且鱼属于礁石岛。
+local function hook_ready(state, fish)
+  if type(state) ~= "table" then return false end
+  return state.phase == "hooked" and fish ~= nil and fish.ZoneId == "reefIsland"
+end
+
+--- 上钩点位是否可读：castId 是数字且 hookPosition 是合法三维向量。
+local function hook_position_ok(state)
+  if type(state.castId) ~= "number" then return false end
+  return ViewUtil.read_vec3(state.hookPosition) ~= nil
+end
+
+--- 本帧是否该显示礁石抛竿来源：能显示就返回鱼配置，否则 nil。
+local function resolve_reef_hook(state, ctx)
+  local fish = reef_fish(state)
+  if not reel_busy(ctx, state) or not hook_ready(state, fish) or not hook_position_ok(state) then return nil end
   return fish
 end
 
@@ -98,6 +121,47 @@ function CastSourceBehavior.sync(self, state)
   end
 end
 
+--- 读角色当前世界坐标；读不到时三个分量都是 nil。
+local function target_vec(target)
+  local ok, pos = EngineRead.read_position(target, "CastSourceView.on_frame")
+  return ViewUtil.read_vec3(ok and pos or nil)
+end
+
+--- 读上钩点位；状态不是表时返回 nil。
+local function hook_vec(state)
+  if type(state) ~= "table" then return nil end
+  return ViewUtil.read_vec3(state.hookPosition)
+end
+
+--- 收线进度：没有进度来源或读数不是数字时按 50（即 t=0）处理。
+local function reel_progress(reel)
+  if type(reel) ~= "table" then return 50 end
+  if type(reel.progress) ~= "function" then return 50 end
+  local progress = tonumber(reel.progress())
+  if progress == nil then return 50 end
+  return progress
+end
+
+--- 收线进度换算成 0..1 的插值比例：50 以下算 0，100 算 1。
+local function lerp_factor(progress)
+  return math.min(1, math.max(0, (progress - 50) / 50))
+end
+
+--- 写钓线位置：起点跟角色手部、终点跟来源；任一写失败返回 false。
+local function write_line(self, dx, dy, dz, p)
+  local ok_pos, line_pos = EngineRead.new_vector3(dx, dy + 1, dz, "CastSourceView.on_frame")
+  if not ok_pos then return false end
+  if not EngineRead.write_field(self.line, "Position", line_pos, "CastSourceView.on_frame") then return false end
+  return EngineRead.write_field(self.line, "EndPosition", p, "CastSourceView.on_frame")
+end
+
+--- 位置没写全就整体收场：打印失败原因并清掉来源与钓线。
+local function frame_written(self, ok_body, ok_line)
+  if ok_body and ok_line then return end
+  print("[CastSourceView] 更新来源失败")
+  self:clear()
+end
+
 --- 逐帧把来源单位从入水点插值到角色手上，钓线跟随；写失败就清掉。
 ---@param self CastSourceHandle
 function CastSourceBehavior.on_frame(self)
@@ -105,14 +169,10 @@ function CastSourceBehavior.on_frame(self)
   if not self.body or not self.current then return end
   local target = self:character()
   local state = ctx.store.cast:now()
-  local ok_tpos, tpos = EngineRead.read_position(target, "CastSourceView.on_frame")
-  local dx, dy, dz = ViewUtil.read_vec3(ok_tpos and tpos or nil)
-  local ox, oy, oz = ViewUtil.read_vec3(type(state) == "table" and state.hookPosition or nil)
+  local dx, dy, dz = target_vec(target)
+  local ox, oy, oz = hook_vec(state)
   if dx == nil or ox == nil then return end
-  local reel = ctx.services and ctx.services.reel
-  local raw_progress = type(reel) == "table" and type(reel.progress) == "function" and reel.progress() or 50
-  local progress = tonumber(raw_progress) or 50
-  local t = math.min(1, math.max(0, (progress - 50) / 50)) ---@type number
+  local t = lerp_factor(reel_progress(ctx.services and ctx.services.reel))
   local ok_v, p = EngineRead.new_vector3(
     ox + (dx - ox) * t,
     oy + (dy + 2 - oy) * t,
@@ -125,19 +185,8 @@ function CastSourceBehavior.on_frame(self)
   end
   local ok_b = EngineRead.write_field(self.body, "Position", p, "CastSourceView.on_frame")
   local ok_l = true
-  if self.line then
-    local ok_lv, line_pos = EngineRead.new_vector3(dx, dy + 1, dz, "CastSourceView.on_frame")
-    if not ok_lv then
-      ok_l = false
-    else
-      ok_l = EngineRead.write_field(self.line, "Position", line_pos, "CastSourceView.on_frame")
-        and EngineRead.write_field(self.line, "EndPosition", p, "CastSourceView.on_frame")
-    end
-  end
-  if not ok_b or not ok_l then
-    print("[CastSourceView] 更新来源失败")
-    self:clear()
-  end
+  if self.line then ok_l = write_line(self, dx, dy, dz, p) end
+  frame_written(self, ok_b, ok_l)
 end
 
 --- 激活期内接同步投影、逐帧插值与清理。

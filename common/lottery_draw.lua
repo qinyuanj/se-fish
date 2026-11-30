@@ -10,6 +10,11 @@ local function patterns()
     return GameCfg.Lottery.Patterns
 end
 
+-- 抽到的数必须是整值：抽签与选武器共用这一条判定。
+local function is_whole_number(value)
+    return type(value) == 'number' and value == math.floor(value)
+end
+
 function LotteryDraw.roll_axis(rng)
     local list = patterns()
     local total = 0
@@ -35,10 +40,15 @@ function LotteryDraw.roll_axes(rng)
     return axes
 end
 
+-- 后两条轴是否有缺失：任意一条没抽到就按未中奖处理。
+local function tail_missing(b, c)
+    return b == nil or c == nil
+end
+
 function LotteryDraw.evaluate(axes)
     if type(axes) ~= 'table' then return { outcome = 'none' } end
     local a, b, c = axes[1], axes[2], axes[3]
-    if a == nil or b == nil or c == nil then return { outcome = 'none' } end
+    if a == nil or tail_missing(b, c) then return { outcome = 'none' } end
     if a == b and b == c then return { outcome = 'triple', pattern = a } end
     if a == b then return { outcome = 'pair', pattern = a } end
     if b == c then return { outcome = 'pair', pattern = b } end
@@ -52,7 +62,7 @@ function LotteryDraw.choose_weapon(pattern, rng)
     local keys = reward.itemKeys
     if type(keys) ~= 'table' or #keys < 1 then return nil end
     local pick = rngOf(rng)(#keys)
-    if type(pick) ~= 'number' or pick ~= math.floor(pick) or pick < 1 or pick > #keys then return nil end
+    if not is_whole_number(pick) or pick < 1 or pick > #keys then return nil end
     return keys[pick]
 end
 

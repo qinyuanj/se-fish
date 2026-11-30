@@ -374,18 +374,31 @@ for _, row in ipairs(ContentShop.Goods) do
     end
 end
 
+-- 同页排序的名次：当前等级刚好上架的商品（新品）排 0，其余 1。
+local function shop_row_rank(row, level)
+    if row.MinShopLevel == level then return 0 end
+    return 1
+end
+-- 同页排序的比较器：新品优先，其余按编号稳定升序。
+local function shop_row_before(a, b, level)
+    local a_rank = shop_row_rank(a, level)
+    local b_rank = shop_row_rank(b, level)
+    if a_rank ~= b_rank then return a_rank < b_rank end
+    return a.Number < b.Number
+end
+-- 上架判定：锁定商品只有 includeLocked 才出现，未到等级的不上架。
+local function shop_row_listed(row, level, page, include_locked)
+    if row.Page ~= page then return false end
+    if include_locked then return true end
+    return row.MinShopLevel <= level
+end
 function GameCfg.Shop.list_for_page(level, page, includeLocked)
     local rows = {}
     if type(level) ~= 'number' or type(page) ~= 'string' then return rows end
     for _, row in ipairs(GameCfg.Shop.Goods) do
-        if row.Page == page and (includeLocked or row.MinShopLevel <= level) then rows[#rows + 1] = row end
+        if shop_row_listed(row, level, page, includeLocked) then rows[#rows + 1] = row end
     end
-    table.sort(rows, function(a, b)
-        local aNew = a.MinShopLevel == level and 0 or 1
-        local bNew = b.MinShopLevel == level and 0 or 1
-        if aNew ~= bNew then return aNew < bNew end
-        return a.Number < b.Number
-    end)
+    table.sort(rows, function(a, b) return shop_row_before(a, b, level) end)
     return rows
 end
 
@@ -421,10 +434,14 @@ function GameCfg.Items.is_potion(item_or_def)
         or (type(item_or_def) == 'string' and GameCfg.Items.Definitions[item_or_def] or nil)
     return type(def) == 'table' and def.Type == GameCfg.Items.PotionType
 end
+-- 没有现成倍率、但存档里有倍率表时，才去存档里翻（老存档口径）。
+local function needs_saved_rate(entry, rate)
+    return type(rate) ~= 'number' and type(entry.saved) == 'table'
+end
 function GameCfg.Items.cook_rate(entry)
     if type(entry) ~= 'table' then return nil end
     local rate = entry.cooked
-    if type(rate) ~= 'number' and type(entry.saved) == 'table' then
+    if needs_saved_rate(entry, rate) then
         rate = entry.saved.k
         if type(rate) ~= 'number' and entry.saved[GameCfg.Items.CookedFlag] == true then
             rate = GameCfg.Items.CookedPriceScale
@@ -433,18 +450,41 @@ function GameCfg.Items.cook_rate(entry)
     if type(rate) ~= 'number' or rate <= 0 or rate ~= rate or rate >= math.huge then return nil end
     return rate
 end
-function GameCfg.Items.sale_price(itemId, mult, cooked)
-    local rate = cooked == true and GameCfg.Items.CookedPriceScale
-        or type(cooked) == 'number' and cooked or nil
+-- 回收倍率：true 走烤熟档，数字原样用，其余没有倍率。
+local function sale_price_rate(cooked)
+    if cooked == true then return GameCfg.Items.CookedPriceScale end
+    if type(cooked) == 'number' then return cooked end
+    return nil
+end
+-- 鱼获回收价：走 FishCatch，烤熟带倍率；不是鱼返回 nil 交给物品表。
+local function sale_price_fish(itemId, mult, rate)
     local species = type(itemId) == 'string' and GameCfg.Fish[itemId]
-    if species then
-        return rate and FishCatch.cooked_price(species, mult, rate) or FishCatch.Price(species, mult)
-    end
-    local definition = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId]
-    local base = definition and definition.BasePrice
+    if not species then return nil end
+    local cooked = rate and FishCatch.cooked_price(species, mult, rate)
+    if cooked then return cooked end
+    return FishCatch.Price(species, mult)
+end
+-- 非鱼物品的基础价：查不到、没有定价表或定价不是数字都视为不可回收。
+local function sale_price_base(itemId)
+    if type(itemId) ~= 'string' then return nil end
+    local definition = GameCfg.Items.Definitions[itemId]
+    if type(definition) ~= 'table' then return nil end
+    local base = definition.BasePrice
     if type(base) ~= 'number' then return nil end
-    local factor = type(mult) == 'number' and mult or 1
-    return math.floor(base * factor * (rate or 1) + 1e-9)
+    return base
+end
+-- 出售倍率：只认数字，其余按 1 倍。
+local function sale_price_factor(mult)
+    if type(mult) == 'number' then return mult end
+    return 1
+end
+function GameCfg.Items.sale_price(itemId, mult, cooked)
+    local rate = sale_price_rate(cooked)
+    local fish = sale_price_fish(itemId, mult, rate)
+    if fish ~= nil then return fish end
+    local base = sale_price_base(itemId)
+    if base == nil then return nil end
+    return math.floor(base * sale_price_factor(mult) * (rate or 1) + 1e-9)
 end
 
 GameCfg.Achievements = {

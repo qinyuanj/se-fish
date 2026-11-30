@@ -224,10 +224,20 @@ describe("钓场商店统一视图行为", function()
     assert.equals(0, old_button.OnClicked:Count())
   end)
 
-  it("远端失败原因与成功通知共用视图文案", function()
-    for _, reason in ipairs({ "coin", "full", "max", "range", "item", "limit", "level", "stand" }) do
+  it("远端失败原因与成功通知使用玩家可见文案", function()
+    local expected = {
+      coin = "金币不足，可在金币页打开地图商店购买金币",
+      full = "背包已满",
+      max = "已升至上限",
+      range = "离钓场老板太远了",
+      item = "这件商品暂不出售",
+      limit = "该商品已达购买次数上限",
+      level = "请先完成前一级升级",
+      stand = "需要更高等级摊位",
+    }
+    for reason, text in pairs(expected) do
       ctx.writer:ingest_event("ShopResult", { ok = false, reason = reason })
-      assert.same(ShopView.fail_text[reason], ctx.notices[#ctx.notices])
+      assert.same(text, ctx.notices[#ctx.notices], reason)
     end
     ctx.writer:ingest_event("ShopResult", { ok = false, reason = "unknown" })
     assert.same("购买失败", ctx.notices[#ctx.notices])

@@ -209,20 +209,65 @@ local function sanitize_position(pos)
   }, 0, "ClientStore.position"), true
 end
 
+--- 有限数才保留，否则退化成 nil（可选字段用）。
+local function finite_or_nil(value)
+  if Number.is_finite_number(value) then return value end
+end
+
+--- 有限数才保留，否则用兜底值。
+local function finite_or(value, fallback)
+  if Number.is_finite_number(value) then return value end
+  return fallback
+end
+
+--- 字符串才保留，否则退化成 nil（可选字段用）。
+local function string_or_nil(value)
+  if type(value) == "string" then return value end
+end
+
+--- true 才保留，其余退化成 nil。
+local function true_or_nil(value)
+  if value == true then return true end
+end
+
+--- 场景边界四个角都必须是有限数，否则这块几何不可用。
+local ZONE_BOUND_KEYS = { "MinX", "MaxX", "MinZ", "MaxZ" }
+
+local function bounds_usable(bounds)
+  if type(bounds) ~= "table" then return false end
+  for _, key in ipairs(ZONE_BOUND_KEYS) do
+    if not Number.is_finite_number(bounds[key]) then return false end
+  end
+  return true
+end
+
+--- 读场景边界：场景缺失或几何不完整都算读不到。
+local function zone_bounds_of(zones, zone_id)
+  local scene = zones[zone_id]
+  local bounds = scene and scene.Boundary
+  if not bounds_usable(bounds) then return nil end
+  return bounds
+end
+
+--- 点是否落在该边界内。
+local function bounds_contain(bounds, pos)
+  return pos.x >= bounds.MinX and pos.x <= bounds.MaxX
+    and pos.z >= bounds.MinZ and pos.z <= bounds.MaxZ
+end
+
+--- 命中判定：边界可用且包含该点。
+local function zone_contains(zones, zone, pos)
+  local bounds = zone_bounds_of(zones, zone.Id)
+  return bounds ~= nil and bounds_contain(bounds, pos)
+end
+
 local function resolve_zone(pos, zones)
   if pos == nil or type(zones) ~= "table" then
     return nil, nil
   end
   for _, zone in ipairs(GameCfg.Zones) do
-    local scene = zones[zone.Id]
-    local bounds = scene and scene.Boundary
-    if type(bounds) == "table"
-        and Number.is_finite_number(bounds.MinX) and Number.is_finite_number(bounds.MaxX)
-        and Number.is_finite_number(bounds.MinZ) and Number.is_finite_number(bounds.MaxZ) then
-      if pos.x >= bounds.MinX and pos.x <= bounds.MaxX
-          and pos.z >= bounds.MinZ and pos.z <= bounds.MaxZ then
-        return zone.Id, zone.Name
-      end
+    if zone_contains(zones, zone, pos) then
+      return zone.Id, zone.Name
     end
   end
   return nil, nil
@@ -238,31 +283,41 @@ local function normalize_survival(payload)
   end
   return freeze_snapshot({
     phase = phase,
-    endsAt = Number.is_finite_number(payload.endsAt) and payload.endsAt or nil,
-    weakUntil = Number.is_finite_number(payload.weakUntil) and payload.weakUntil or nil,
+    endsAt = finite_or_nil(payload.endsAt),
+    weakUntil = finite_or_nil(payload.weakUntil),
     platformPending = payload.platformPending and true or nil,
   }, 0, "ClientStore.survival")
+end
+
+--- 可选数值字段：缺省合法，给了就必须是有限数。
+local function optional_finite(value)
+  return value == nil or Number.is_finite_number(value)
+end
+
+--- 成员身份字段：userId 必须是有限数，name 必须是字符串。
+local function valid_member_head(member)
+  return Number.is_finite_number(member.userId) and type(member.name) == "string"
+end
+
+--- 阶段字段：缺省当作活着，给了就必须是已知阶段。
+local function member_phase(phase)
+  if phase == nil then return "alive" end
+  if type(phase) ~= "string" or not VALID_SURVIVAL_PHASES[phase] then return nil end
+  return phase
 end
 
 --- 归一化一名队友：字段非法返回 nil 表示整条快照丢弃。
 ---@param member any
 ---@return table|nil
 local function normalize_party_member(member)
-  if type(member) ~= "table"
-      or not Number.is_finite_number(member.userId)
-      or type(member.name) ~= "string" then
+  if type(member) ~= "table" or not valid_member_head(member) then
     return nil
   end
-  if member.health ~= nil and not Number.is_finite_number(member.health) then
+  if not optional_finite(member.health) or not optional_finite(member.max_health) then
     return nil
   end
-  if member.max_health ~= nil and not Number.is_finite_number(member.max_health) then
-    return nil
-  end
-  local phase = member.phase
+  local phase = member_phase(member.phase)
   if phase == nil then
-    phase = "alive"
-  elseif type(phase) ~= "string" or not VALID_SURVIVAL_PHASES[phase] then
     return nil
   end
   return {
@@ -271,8 +326,24 @@ local function normalize_party_member(member)
     health = member.health,
     max_health = member.max_health,
     phase = phase,
-    self = member.self == true or nil,
+    self = true_or_nil(member.self),
   }
+end
+
+--- 邀请载荷的字段校验：时间戳必须是有限数、倒计时不得为负。
+---@param raw any
+---@return boolean
+local function party_invite_fields_ok(raw)
+  if type(raw) ~= "table"
+      or not Number.is_finite_number(raw.fromUserId)
+      or not Number.is_finite_number(raw.expiresInSec)
+      or raw.expiresInSec < 0 then
+    return false
+  end
+  if raw.expiresAt ~= nil and not Number.is_finite_number(raw.expiresAt) then
+    return false
+  end
+  return true
 end
 
 --- 归一化组队邀请；返回 (邀请表或 nil, 载荷是否合法)。
@@ -282,13 +353,7 @@ local function normalize_party_invite(raw)
   if raw == nil then
     return nil, true
   end
-  if type(raw) ~= "table"
-      or not Number.is_finite_number(raw.fromUserId)
-      or not Number.is_finite_number(raw.expiresInSec)
-      or raw.expiresInSec < 0 then
-    return nil, false
-  end
-  if raw.expiresAt ~= nil and not Number.is_finite_number(raw.expiresAt) then
+  if not party_invite_fields_ok(raw) then
     return nil, false
   end
   return {
@@ -299,25 +364,47 @@ local function normalize_party_invite(raw)
   }, true
 end
 
-local function normalize_party(payload)
-  if type(payload) ~= "table" then
-    return nil
-  end
-  if payload.state ~= "none" and payload.state ~= "party" then
-    return nil
-  end
-  if type(payload.members) ~= "table" then
-    return nil
-  end
+--- 状态只有两种取值。
+local function party_state_ok(state)
+  return state == "none" or state == "party"
+end
+
+--- 成员表逐条归一化；任意一人非法就整条丢弃。
+local function normalize_party_members(list)
   local members = {}
-  for i, member in ipairs(payload.members) do
+  for i, member in ipairs(list) do
     local normalized = normalize_party_member(member)
     if normalized == nil then
       return nil
     end
     members[i] = normalized
   end
-  if payload.state == "party" and (not Number.is_finite_number(payload.partyId) or #members < 1) then
+  return members
+end
+
+--- 成员表与状态自洽：成队时必须有 partyId 且至少一名成员。
+local function party_members_ok(payload, members)
+  if members == nil then
+    return false
+  end
+  if payload.state ~= "party" then
+    return true
+  end
+  return Number.is_finite_number(payload.partyId) and #members >= 1
+end
+
+local function normalize_party(payload)
+  if type(payload) ~= "table" then
+    return nil
+  end
+  if not party_state_ok(payload.state) then
+    return nil
+  end
+  if type(payload.members) ~= "table" then
+    return nil
+  end
+  local members = normalize_party_members(payload.members)
+  if not party_members_ok(payload, members) then
     return nil
   end
   local invite, invite_ok = normalize_party_invite(payload.invite)
@@ -329,7 +416,7 @@ local function normalize_party(payload)
     partyId = payload.partyId,
     members = members,
     invite = invite,
-    notice = type(payload.notice) == "string" and payload.notice or nil,
+    notice = string_or_nil(payload.notice),
   }, 0, "ClientStore.party")
 end
 
@@ -348,6 +435,48 @@ local function normalize_table_snapshot(payload)
   return clone_value(payload, 0)
 end
 
+--- 宿主时钟：未就绪或异常时安全降级为 nil，心跳改用 dt 步进。
+local function host_server_time(World)
+  local ok, now = EngineRead.call_method(World, "GetServerTime", "ClientStore.default_host.get_server_time")
+  if not ok then return nil end
+  return finite_or_nil(now)
+end
+
+local function host_local_player(Players)
+  local ok, player = EngineRead.read_field(Players, "LocalPlayer", "ClientStore.default_host.get_local_player")
+  if not ok then return nil end
+  return player
+end
+
+local function host_local_character(Players)
+  local ok_player, player = EngineRead.read_field(Players, "LocalPlayer", "ClientStore.default_host.get_local_character")
+  if not ok_player then return nil end
+  local ok_character, character = EngineRead.read_character(player, "ClientStore.default_host.get_local_character")
+  if not ok_character then return nil end
+  return character
+end
+
+local function host_local_position(Players)
+  local ok_player, player = EngineRead.read_field(Players, "LocalPlayer", "ClientStore.default_host.get_local_position")
+  if not ok_player then return nil end
+  local ok_position, pos = EngineRead.read_player_position(player, "ClientStore.default_host.get_local_position")
+  if not ok_position then return nil end
+  return pos
+end
+
+local function host_read_attr(target, key, label)
+  local ok, value = EngineRead.read_attribute(target, key, label)
+  if not ok then return nil end
+  return value
+end
+
+local function host_attr_signal(player, key)
+  local ok, signal = EngineRead.call_method(player, "GetAttributeChangedSignal",
+    "ClientStore.default_host.get_player_attr_signal", key)
+  if not ok then return nil end
+  return signal
+end
+
 local function default_host()
   local REUtil = require("common.re_util")
   local Players = game:GetService("Players")
@@ -359,43 +488,17 @@ local function default_host()
       return REUtil:get_re(name)
     end,
     heartbeat = RunService.Heartbeat,
-    get_server_time = function()
-      local ok, now = EngineRead.call_method(World, "GetServerTime", "ClientStore.default_host.get_server_time") -- 宿主时钟未就绪或异常时安全降级为 dt 步进
-      return (ok and Number.is_finite_number(now)) and now or nil
-    end,
-    get_local_player = function()
-      local ok, player = EngineRead.read_field(Players, "LocalPlayer", "ClientStore.default_host.get_local_player")
-      return ok and player or nil
-    end,
-    get_local_character = function()
-      local ok_p, player = EngineRead.read_field(Players, "LocalPlayer", "ClientStore.default_host.get_local_character")
-      if not ok_p then return nil end
-      local ok_ch, character = EngineRead.read_character(player, "ClientStore.default_host.get_local_character")
-      return ok_ch and character or nil
-    end,
-    get_local_position = function()
-      local ok_p, player = EngineRead.read_field(Players, "LocalPlayer", "ClientStore.default_host.get_local_position")
-      if not ok_p then return nil end
-      local ok_pos, pos = EngineRead.read_player_position(player, "ClientStore.default_host.get_local_position")
-      return ok_pos and pos or nil
-    end,
+    get_server_time = function() return host_server_time(World) end,
+    get_local_player = function() return host_local_player(Players) end,
+    get_local_character = function() return host_local_character(Players) end,
+    get_local_position = function() return host_local_position(Players) end,
     read_player_attr = function(player, key)
-      local ok, val = EngineRead.read_attribute(
-        player,
-        key,
-        "ClientStore.default_host.read_player_attr"
-      )
-      return ok and val or nil
+      return host_read_attr(player, key, "ClientStore.default_host.read_player_attr")
     end,
     read_char_attr = function(character, key)
-      local ok, val = EngineRead.read_attribute(character,
-        key, "ClientStore.default_host.read_char_attr")
-      return ok and val or nil
+      return host_read_attr(character, key, "ClientStore.default_host.read_char_attr")
     end,
-    get_player_attr_signal = function(player, key)
-      local ok, sig = EngineRead.call_method(player, "GetAttributeChangedSignal", "ClientStore.default_host.get_player_attr_signal", key)
-      return ok and sig or nil
-    end,
+    get_player_attr_signal = function(player, key) return host_attr_signal(player, key) end,
     get_zones = function()
       return ZoneMarkers.Zones
     end,
@@ -501,6 +604,50 @@ local function apply_story_notice(states, cloned)
   states.modal_payload:set(story)
 end
 
+--- 一次成功购买：同编号计数累加。
+local function merge_shop_purchase(purchases, payload)
+  if payload.number then
+    purchases[payload.number] = (purchases[payload.number] or 0) + 1
+  end
+end
+
+--- 一次成功升级：同类等级只涨不跌。
+local function merge_shop_upgrade(upgrade_levels, payload)
+  if payload.kind and payload.level then
+    upgrade_levels[payload.kind] = math.max(upgrade_levels[payload.kind] or 0, payload.level)
+  end
+end
+
+--- 仓库扩容回执顺带抬高仓库等级。
+local function next_storage_level(upgrade_level, payload)
+  if payload.action == "UpgradeStorage" and payload.level then
+    return payload.level
+  end
+  return upgrade_level
+end
+
+--- 在上一份商店进度上叠加本次回执。
+--- 浅拷贝一张表：缺省当空表。
+local function copy_pairs(source)
+  local out = {}
+  for key, value in pairs(source or {}) do out[key] = value end
+  return out
+end
+
+local function shop_progress(previous, payload)
+  local purchases = copy_pairs(previous.purchases)
+  local upgrade_levels = copy_pairs(previous.upgrade_levels)
+  local upgrade_level = previous.upgrade_level or 0
+  if payload.ok then
+    merge_shop_purchase(purchases, payload)
+    merge_shop_upgrade(upgrade_levels, payload)
+    upgrade_level = next_storage_level(upgrade_level, payload)
+  end
+  return {
+    purchases = purchases, upgrade_levels = upgrade_levels, upgrade_level = upgrade_level,
+  }
+end
+
 --- 商店回执：合并购买与升级进度，并同步金币。
 ---@param states table<string, table>
 ---@param _ any 克隆载荷（本动作不用）
@@ -509,21 +656,7 @@ local function apply_shop_result(states, _, payload)
   if type(payload) ~= "table" then
     return
   end
-  local previous = states.shop:now()
-  local purchases, upgrade_levels = {}, {}
-  for key, value in pairs(previous.purchases or {}) do purchases[key] = value end
-  for key, value in pairs(previous.upgrade_levels or {}) do upgrade_levels[key] = value end
-  local upgrade_level = previous.upgrade_level or 0
-  if payload.ok then
-    if payload.number then purchases[payload.number] = (purchases[payload.number] or 0) + 1 end
-    if payload.kind and payload.level then
-      upgrade_levels[payload.kind] = math.max(upgrade_levels[payload.kind] or 0, payload.level)
-    end
-    if payload.action == "UpgradeStorage" and payload.level then upgrade_level = payload.level end
-  end
-  states.shop:set(freeze_snapshot({
-    purchases = purchases, upgrade_levels = upgrade_levels, upgrade_level = upgrade_level,
-  }, 0, "ClientStore.shop"))
+  states.shop:set(freeze_snapshot(shop_progress(states.shop:now(), payload), 0, "ClientStore.shop"))
   if Number.is_finite_number(payload.coinAfter) then
     states.coin:set(math.floor(payload.coinAfter))
   end
@@ -558,17 +691,38 @@ local function snapshot_handlers_of(states)
   return map
 end
 
+--- 正数判定：宽度、射程、时长共用。
+local function valid_positive(value)
+  return Number.is_finite_number(value) and value > 0
+end
+
+--- 鱼 id 必须是正的安全整数。
+local function valid_notice_fish_id(p)
+  if not Number.is_finite_number(p.fishId) or p.fishId == 0 then return false end
+  return p.fishId == math.floor(p.fishId)
+end
+
+--- 可选宽度：缺省合法，给了就必须是正数。
+local function valid_notice_width(p)
+  if p.width == nil then return true end
+  return valid_positive(p.width)
+end
+
+--- 锁定告警的几何字段：落点、朝向、射程、时长都得齐。
+local function valid_lock_geometry(p)
+  if clone_vec3(p.position) == nil or not Number.is_finite_number(p.yaw) then return false end
+  return valid_positive(p.range) and valid_positive(p.duration)
+end
+
 local function valid_notice(p)
-  if type(p) ~= "table" or not Number.is_finite_number(p.fishId)
-      or p.fishId == 0 or p.fishId ~= math.floor(p.fishId) then
+  if type(p) ~= "table" or not valid_notice_fish_id(p) then
     return false
   end
   if p.kind == "clear" then return true end
-  if p.kind ~= "lock" then return false end
-  if p.width ~= nil and (not Number.is_finite_number(p.width) or p.width <= 0) then return false end
-  return clone_vec3(p.position) ~= nil and Number.is_finite_number(p.yaw)
-    and Number.is_finite_number(p.range) and p.range > 0
-    and Number.is_finite_number(p.duration) and p.duration > 0
+  if p.kind ~= "lock" or not valid_notice_width(p) then
+    return false
+  end
+  return valid_lock_geometry(p)
 end
 
 local function notice_expired(entry, now)
@@ -576,30 +730,39 @@ local function notice_expired(entry, now)
     or (Number.is_finite_number(now) and now >= entry.expires_at - 1e-9)
 end
 
+--- 由载荷拼一条锁定告警快照。
+local function warning_entry(payload, now)
+  local started_at = finite_or(now, 0)
+  return {
+    id = payload.fishId, fishId = payload.fishId, kind = "lock",
+    position = clone_vec3(payload.position), yaw = payload.yaw, range = payload.range,
+    halfAngleDeg = finite_or_nil(payload.halfAngleDeg),
+    duration = payload.duration, shape = string_or_nil(payload.shape),
+    width = finite_or_nil(payload.width),
+    move = string_or_nil(payload.move),
+    notice = string_or_nil(payload.notice),
+    landingPoint = clone_vec3(payload.landingPoint),
+    flightOrigin = clone_vec3(payload.flightOrigin),
+    started_at = started_at, expires_at = started_at + payload.duration,
+  }
+end
+
+--- 丢掉已过期与同名的旧告警，其余原样保留。
+local function pruned_warnings(cur, key, now)
+  local next_map = {}
+  for k, v in pairs(cur) do
+    if k ~= key and not notice_expired(v, now) then next_map[k] = v end
+  end
+  return next_map
+end
+
 local function apply_gar_bite_notice(states, _, payload, now)
   if not valid_notice(payload) then return end
   local cur = states.world_warnings:now()
   local key = tostring(payload.fishId)
   if payload.kind == "clear" and cur[key] == nil then return end
-  local next_map = {}
-  for k, v in pairs(cur) do
-    if k ~= key and not notice_expired(v, now) then next_map[k] = v end
-  end
-  if payload.kind == "lock" then
-    local t = Number.is_finite_number(now) and now or 0
-    next_map[key] = {
-      id = payload.fishId, fishId = payload.fishId, kind = "lock",
-      position = clone_vec3(payload.position), yaw = payload.yaw, range = payload.range,
-      halfAngleDeg = Number.is_finite_number(payload.halfAngleDeg) and payload.halfAngleDeg or nil,
-      duration = payload.duration, shape = type(payload.shape) == "string" and payload.shape or nil,
-      width = Number.is_finite_number(payload.width) and payload.width or nil,
-      move = type(payload.move) == "string" and payload.move or nil,
-      notice = type(payload.notice) == "string" and payload.notice or nil,
-      landingPoint = clone_vec3(payload.landingPoint),
-      flightOrigin = clone_vec3(payload.flightOrigin),
-      started_at = t, expires_at = t + payload.duration,
-    }
-  end
+  local next_map = pruned_warnings(cur, key, now)
+  if payload.kind == "lock" then next_map[key] = warning_entry(payload, now) end
   states.world_warnings:set(freeze_snapshot(next_map, 0, "ClientStore.world_warnings"))
 end
 
@@ -672,6 +835,24 @@ function BindingBehavior.clear_player_attr_conns(self)
   self.bound_player = nil
 end
 
+--- 读一项属性并转成数：读不到就当没有。
+local function read_attr_number(read_player_attr, player, key)
+  if type(read_player_attr) ~= "function" then return nil end
+  return tonumber(read_player_attr(player, key))
+end
+
+--- 生命与饥饿四项：缺失或非有限数一律回落到配置上限。
+local function vitals_snapshot(raw)
+  local c = GameCfg.Vitals
+  return {
+    health = finite_or(raw.health, c.MaxHealth),
+    max_health = finite_or(raw.max_health, c.MaxHealth),
+    hunger = finite_or(raw.hunger, c.MaxHunger),
+    max_hunger = finite_or(raw.max_hunger, c.MaxHunger),
+    coin = finite_or_nil(raw.coin),
+  }
+end
+
 --- 读玩家属性同步生命与饥饿，可选同步金币。
 ---@param self ClientStoreBinding
 ---@param player any
@@ -681,24 +862,53 @@ function BindingBehavior.sync_player_vitals(self, player, include_coin)
   if player == nil or type(read_player_attr) ~= "function" then
     return
   end
-  local c = GameCfg.Vitals
-  local raw_health = tonumber(read_player_attr(player, "Health"))
-  local raw_max_health = tonumber(read_player_attr(player, "MaxHealth"))
-  local raw_hunger = tonumber(read_player_attr(player, "Hunger"))
-  local raw_max_hunger = tonumber(read_player_attr(player, "MaxHunger"))
-  local raw_coin = include_coin and tonumber(read_player_attr(player, "FishCoin")) or nil
-  self.writer:update_vitals({
-    health = Number.is_finite_number(raw_health) and raw_health or c.MaxHealth,
-    max_health = Number.is_finite_number(raw_max_health) and raw_max_health or c.MaxHealth,
-    hunger = Number.is_finite_number(raw_hunger) and raw_hunger or c.MaxHunger,
-    max_hunger = Number.is_finite_number(raw_max_hunger) and raw_max_hunger or c.MaxHunger,
-    coin = Number.is_finite_number(raw_coin) and raw_coin or nil,
-  })
+  self.writer:update_vitals(vitals_snapshot({
+    health = read_attr_number(read_player_attr, player, "Health"),
+    max_health = read_attr_number(read_player_attr, player, "MaxHealth"),
+    hunger = read_attr_number(read_player_attr, player, "Hunger"),
+    max_hunger = read_attr_number(read_player_attr, player, "MaxHunger"),
+    coin = include_coin and read_attr_number(read_player_attr, player, "FishCoin") or nil,
+  }))
 end
 
 --- 绑定玩家：换玩家先断上一轮属性信号，再订阅金币与四项生命属性。
 ---@param self ClientStoreBinding
 ---@param player any
+--- 属性信号回调仍然有效：没解绑且玩家没换人。
+local function attr_conn_alive(self, player)
+  return not self.disposed and self.bound_player == player
+end
+
+--- 订阅金币变化。
+local function bind_coin_signal(self, player)
+  local signal = self.get_player_attr_signal(player, "FishCoin")
+  if signal == nil or type(signal.Connect) ~= "function" then return end
+  local conn = signal:Connect(function()
+    if not attr_conn_alive(self, player) then return end
+    local raw = read_attr_number(self.read_player_attr, player, "FishCoin")
+    if Number.is_finite_number(raw) then
+      self.writer:set_coin(raw)
+    end
+  end)
+  self.player_attr_conns[#self.player_attr_conns + 1] = conn
+end
+
+--- 订阅生命与饥饿四项。
+local VITAL_ATTR_KEYS = { "Health", "MaxHealth", "Hunger", "MaxHunger" }
+
+local function bind_vital_signals(self, player)
+  for _, key in ipairs(VITAL_ATTR_KEYS) do
+    local signal = self.get_player_attr_signal(player, key)
+    if signal ~= nil and type(signal.Connect) == "function" then
+      local conn = signal:Connect(function()
+        if not attr_conn_alive(self, player) then return end
+        self:sync_player_vitals(player, false)
+      end)
+      self.player_attr_conns[#self.player_attr_conns + 1] = conn
+    end
+  end
+end
+
 function BindingBehavior.ensure_player_bound(self, player)
   if player == self.bound_player then
     return
@@ -708,52 +918,54 @@ function BindingBehavior.ensure_player_bound(self, player)
     return
   end
   self.bound_player = player
-  local get_player_attr_signal = self.get_player_attr_signal
-  local read_player_attr = self.read_player_attr
-  if type(get_player_attr_signal) == "function" then
-    local coin_sig = get_player_attr_signal(player, "FishCoin")
-    if coin_sig and type(coin_sig.Connect) == "function" then
-      local conn = coin_sig:Connect(function()
-        if self.disposed or self.bound_player ~= player then
-          return
-        end
-        local raw = type(read_player_attr) == "function" and tonumber(read_player_attr(player, "FishCoin")) or nil
-        if Number.is_finite_number(raw) then
-          self.writer:set_coin(raw)
-        end
-      end)
-      self.player_attr_conns[#self.player_attr_conns + 1] = conn
-    end
-    for _, key in ipairs({ "Health", "MaxHealth", "Hunger", "MaxHunger" }) do
-      local sig = get_player_attr_signal(player, key)
-      if sig and type(sig.Connect) == "function" then
-        local conn = sig:Connect(function()
-          if self.disposed or self.bound_player ~= player then
-            return
-          end
-          self:sync_player_vitals(player, false)
-        end)
-        self.player_attr_conns[#self.player_attr_conns + 1] = conn
-      end
-    end
+  if type(self.get_player_attr_signal) == "function" then
+    bind_coin_signal(self, player)
+    bind_vital_signals(self, player)
   end
   self:sync_player_vitals(player, true)
+end
+
+--- 相机距离属性：角色缺失或读取器不可用就当没有。
+local function camera_distance_of(character, read_char_attr)
+  if character == nil or type(read_char_attr) ~= "function" then return nil end
+  return read_char_attr(character, "CameraDistance") or nil
+end
+
+--- 空间传感：当前位置与场景边界。
+local function heartbeat_spatial(writer, get_local_position, get_zones)
+  if type(get_local_position) ~= "function" then return end
+  local pos = get_local_position()
+  local zones = type(get_zones) == "function" and get_zones() or nil
+  writer:update_spatial(pos, zones)
+end
+
+--- 相机传感：本地角色与相机距离。
+local function heartbeat_camera(writer, get_local_character, read_char_attr)
+  if type(get_local_character) ~= "function" then return end
+  local character = get_local_character()
+  writer:update_camera_target(character, camera_distance_of(character, read_char_attr))
+end
+
+--- 一拍心跳：先独立步进时钟，再在同一 batch 内更新空间与相机传感状态。
+local function heartbeat_tick(self, dt)
+  local resolved = self.resolved
+  local get_server_time = resolved.get_server_time
+  local now = type(get_server_time) == "function" and get_server_time() or nil
+  -- 先独立步进时钟（保留跨多秒时 SpokeClock 逐秒 batch 排空语义），再原子更新空间与相机传感状态
+  self.writer:step_clock(dt, now)
+  SpokeRuntime.batch(function()
+    heartbeat_spatial(self.writer, resolved.get_local_position, resolved.get_zones)
+    heartbeat_camera(self.writer, resolved.get_local_character, resolved.read_char_attr)
+  end)
 end
 
 --- 心跳：步进时钟并在同一 batch 内更新空间与相机传感状态。
 ---@param self ClientStoreBinding
 function BindingBehavior.connect_heartbeat(self)
-  local resolved = self.resolved
-  local heartbeat = resolved.heartbeat
+  local heartbeat = self.resolved.heartbeat
   if not heartbeat or type(heartbeat.Connect) ~= "function" then
     return
   end
-  local writer = self.writer
-  local get_server_time = resolved.get_server_time
-  local get_local_position = resolved.get_local_position
-  local get_local_character = resolved.get_local_character
-  local read_char_attr = resolved.read_char_attr
-  local get_zones = resolved.get_zones
   local hb_conn = heartbeat:Connect(function(dt)
     if self.disposed then
       return
@@ -761,22 +973,7 @@ function BindingBehavior.connect_heartbeat(self)
     if type(self.get_local_player) == "function" then
       self:ensure_player_bound(self.get_local_player())
     end
-    local now = type(get_server_time) == "function" and get_server_time() or nil
-    -- 先独立步进时钟（保留跨多秒时 SpokeClock 逐秒 batch 排空语义），再原子更新空间与相机传感状态
-    writer:step_clock(dt, now)
-    SpokeRuntime.batch(function()
-      if type(get_local_position) == "function" then
-        local pos = get_local_position()
-        local zones = type(get_zones) == "function" and get_zones() or nil
-        writer:update_spatial(pos, zones)
-      end
-      if type(get_local_character) == "function" then
-        local character = get_local_character()
-        local raw_dist = (character ~= nil and type(read_char_attr) == "function")
-          and read_char_attr(character, "CameraDistance") or nil
-        writer:update_camera_target(character, raw_dist)
-      end
-    end)
+    heartbeat_tick(self, dt)
   end)
   self.connections[#self.connections + 1] = hb_conn
 end
@@ -846,41 +1043,48 @@ function WriterBehavior.advance_clock(self, seconds)
   prune_world_warnings(self)
 end
 
---- 一条下行事件：登记表频道走快照落地，其余走离散回执。
----@param self ClientStoreHandle
----@param channel any
----@param payload any
----@return boolean
-function WriterBehavior.ingest_event(self, channel, payload)
-  local states = self.states
-  if type(channel) ~= "string" or channel == "" then
-    return false
-  end
-  local entry = self.snapshot_handlers[channel]
-  if entry ~= nil then
-    if entry.ordered_seq and type(payload) == "table"
-      and Number.is_finite_number(payload.seq) and Number.is_finite_number(self.snapshot_seq[channel])
-      and payload.seq <= self.snapshot_seq[channel] then
-      return false
-    end
-    local normalized = entry.normalize(payload)
-    if normalized == nil then
-      return false
-    end
-    if type(payload) == "table" and Number.is_finite_number(payload.seq) then
-      self.snapshot_seq[channel] = payload.seq
-    end
-    SpokeRuntime.batch(function()
-      states.connected:set(true)
-      entry.state:set(normalized)
-      if entry.after ~= nil then
-        entry.after(states, normalized, payload)
-      end
-      self.on_server_event:invoke({ channel = channel, payload = normalized })
-    end)
-    return true
-  end
+--- 快照序号：只有载荷是表且带有限序号时才算数。
+local function snapshot_seq_of(payload)
+  if type(payload) ~= "table" then return nil end
+  return finite_or_nil(payload.seq)
+end
 
+--- 有序频道：序号不比已落地的更新就丢掉这份旧快照。
+local function snapshot_is_stale(self, channel, payload, entry)
+  if not entry.ordered_seq then return false end
+  local seq = snapshot_seq_of(payload)
+  local last = self.snapshot_seq[channel]
+  if seq == nil or not Number.is_finite_number(last) then return false end
+  return seq <= last
+end
+
+--- 有序频道记下落地的序号。
+local function remember_snapshot_seq(self, channel, payload)
+  local seq = snapshot_seq_of(payload)
+  if seq == nil then return end
+  self.snapshot_seq[channel] = seq
+end
+
+--- 快照落地：状态、附带副作用与下行事件在同一 batch 内完成。
+local function ingest_snapshot(self, channel, payload, entry)
+  local normalized = entry.normalize(payload)
+  if normalized == nil then return false end
+  remember_snapshot_seq(self, channel, payload)
+  local states = self.states
+  SpokeRuntime.batch(function()
+    states.connected:set(true)
+    entry.state:set(normalized)
+    if entry.after ~= nil then
+      entry.after(states, normalized, payload)
+    end
+    self.on_server_event:invoke({ channel = channel, payload = normalized })
+  end)
+  return true
+end
+
+--- 离散回执落地。
+local function ingest_discrete(self, channel, payload)
+  local states = self.states
   local cloned = clone_value(payload, 0)
   local discrete = DISCRETE_HANDLERS[channel]
   SpokeRuntime.batch(function()
@@ -891,6 +1095,25 @@ function WriterBehavior.ingest_event(self, channel, payload)
     self.on_server_event:invoke({ channel = channel, payload = cloned })
   end)
   return true
+end
+
+--- 一条下行事件：登记表频道走快照落地，其余走离散回执。
+---@param self ClientStoreHandle
+---@param channel any
+---@param payload any
+---@return boolean
+function WriterBehavior.ingest_event(self, channel, payload)
+  if type(channel) ~= "string" or channel == "" then
+    return false
+  end
+  local entry = self.snapshot_handlers[channel]
+  if entry ~= nil then
+    if snapshot_is_stale(self, channel, payload, entry) then
+      return false
+    end
+    return ingest_snapshot(self, channel, payload, entry)
+  end
+  return ingest_discrete(self, channel, payload)
 end
 
 ---@param self ClientStoreHandle

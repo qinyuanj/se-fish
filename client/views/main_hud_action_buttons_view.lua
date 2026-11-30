@@ -27,6 +27,25 @@ end
 local function default_on_reel_click(_session_id)
 end
 
+--- 取 ctx 上的服务表；ctx 不是表时返回 nil。
+---@param ctx table|nil
+---@return table|nil
+local function operate_services(ctx)
+  if type(ctx) ~= "table" then return nil end
+  return ctx.services
+end
+
+--- 造一条带单调序号的 Operate 报文。
+---@param self MainHudActionButtonsHandle
+---@param payload table
+---@return table
+local function operate_body(self, payload)
+  self.op_seq = self.op_seq + 1
+  local body = { action = "Operate", seq = self.op_seq }
+  for k, v in pairs(payload) do body[k] = v end
+  return body
+end
+
 -- 动作键句柄：状态字段（冷却截止、呼吸高亮、飞行按住、op 序号）与节点、ctx 都留在句柄上；
 -- 方法名沿用拆分前的局部函数名，挂载入口只做装配。
 ---@class MainHudActionButtonsHandle: table<string, any>
@@ -37,7 +56,7 @@ local ActionBehavior = {}
 ---@param self MainHudActionButtonsHandle
 ---@param payload table
 function ActionBehavior.emit_operate(self, payload)
-  local services = type(self.ctx) == "table" and self.ctx.services or nil
+  local services = operate_services(self.ctx)
   if type(services) ~= "table" then
     return
   end
@@ -48,12 +67,7 @@ function ActionBehavior.emit_operate(self, payload)
   if type(services.send_item_bar) ~= "function" then
     return
   end
-  self.op_seq = self.op_seq + 1
-  local body = { action = "Operate", seq = self.op_seq }
-  for k, v in pairs(payload) do
-    body[k] = v
-  end
-  services.send_item_bar(body)
+  services.send_item_bar(operate_body(self, payload))
 end
 
 --- 发一条抛竿 / 收竿类上行。
@@ -240,7 +254,7 @@ end
 ---@param s table EffectBuilder
 ---@param ctx table RootView 上下文
 ---@param options table
----@param resolution { x: number, y: number }
+---@param resolution table|nil 设备分辨率；options.layout 已提供布局时可缺省
 ---@return MainHudActionButtonsHandle
 local function new_view(s, ctx, options, resolution)
   ---@type MainHudActionButtonsHandle

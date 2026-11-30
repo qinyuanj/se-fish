@@ -66,6 +66,11 @@ function CompendiumView.catalog_spec()
   return rows
 end
 
+-- 品级筛选：grade 为空即不限品级；判定单独成句，页内过滤只留页号比较。
+local function grade_matches(row, grade)
+  return grade == nil or row.fish.Grade == grade
+end
+
 function CompendiumView.page_spec(page, grade)
   local all = CompendiumView.catalog_spec()
   local zone = GameCfg.Zones[page]
@@ -76,7 +81,7 @@ function CompendiumView.page_spec(page, grade)
     entries = {},
   }
   for _, row in ipairs(all) do
-    if row.zone == page and (grade == nil or row.fish.Grade == grade) then
+    if row.zone == page and grade_matches(row, grade) then
       view.entries[#view.entries + 1] = {
         id = row.id,
         fish = row.fish,
@@ -103,6 +108,12 @@ local function achievement_text(bag)
   return GameCfg.Achievements.final.Name .. suffix
 end
 
+-- 个人最大钓取重量：未钓取时给占位串，单位与精度只在这一处。
+local function personal_weight_text(personal)
+  if type(personal) == "number" then return string.format("%.2f 千克", personal) end
+  return "尚未钓取"
+end
+
 local function format_fish_detail(row, is_unlocked, bag, record)
   local personal = bag.weights and bag.weights[row.id] or nil
   local record_text = Records.describe(record)
@@ -114,34 +125,115 @@ local function format_fish_detail(row, is_unlocked, bag, record)
     is_unlocked and row.fish.Name or "？？？",
     GRADES[row.fish.Grade] or tostring(row.fish.Grade),
     zone_name(row.fish.ZoneId),
-    type(personal) == "number" and string.format("%.2f 千克", personal) or "尚未钓取",
+    personal_weight_text(personal),
     record_text
   )
 end
 
+--- 顶部摘要：已收集条目数 / 图鉴行总数 / 累计钓取，以及成就行。
 ---@param self CompendiumPanelHandle
 ---@param bag table
-local function refresh_header(self, bag)
+local function refresh_summary(self, bag)
   local collected = 0
   for _, unlocked in pairs(bag.unlocked or {}) do
     if unlocked == true then collected = collected + 1 end
   end
   self.summary.Text = string.format("已收集 %d/%d，累计钓取 %d", collected, #self.views, tonumber(bag.total) or 0)
   self.achievement.Text = achievement_text(bag)
+end
 
-  local total_pages = math.max(1, #GameCfg.Zones)
+--- 页签样式：选中档 tab_active，其余档 tab。
+---@param active boolean
+---@return string
+local function tab_style(active)
+  return active and "tab_active" or "tab"
+end
+
+--- 七区页签与四档品级按钮的选中态。
+---@param self CompendiumPanelHandle
+local function refresh_tabs(self)
   for index, btn in ipairs(self.page_buttons) do
-    Controls.set_button_style(btn, index == self.page and "tab_active" or "tab")
+    Controls.set_button_style(btn, tab_style(index == self.page))
   end
   for id, btn in pairs(self.grade_buttons) do
-    Controls.set_button_style(btn, id == self.grade and "tab_active" or "tab")
+    Controls.set_button_style(btn, tab_style(id == self.grade))
   end
-  if self.page_info then
-    local zone = GameCfg.Zones[self.page]
-    self.page_info.Text = string.format("第 %d/%d 区 · %s", self.page, total_pages, zone and zone.Name or "未知")
-  end
+end
+
+--- 底部页码：第 N/总数 区 · 区名；页码标签缺失时跳过。
+---@param self CompendiumPanelHandle
+---@param total_pages number
+local function refresh_page_info(self, total_pages)
+  if not self.page_info then return end
+  local zone = GameCfg.Zones[self.page]
+  self.page_info.Text = string.format("第 %d/%d 区 · %s", self.page, total_pages, zone and zone.Name or "未知")
+end
+
+---@param self CompendiumPanelHandle
+---@param bag table
+local function refresh_header(self, bag)
+  refresh_summary(self, bag)
+  local total_pages = math.max(1, #GameCfg.Zones)
+  refresh_tabs(self)
+  refresh_page_info(self, total_pages)
   Controls.set_button_enabled(self.prev_btn, self.page > 1, "blue")
   Controls.set_button_enabled(self.next_btn, self.page < total_pages, "blue")
+end
+
+--- 行可见性：同区且同品级。
+---@param self CompendiumPanelHandle
+---@param row table
+---@return boolean
+local function row_visible(self, row)
+  return (row.zone == self.page) and (row.fish.Grade == self.grade)
+end
+
+--- 行文本：未解锁显示占位。
+---@param row table
+---@param is_unlocked boolean
+---@return string
+local function row_text(row, is_unlocked)
+  return is_unlocked and row.fish.Name or "？？？"
+end
+
+--- 未选中行的按钮样式：已解锁卡片，未解锁素面。
+---@param is_unlocked boolean
+---@return string
+local function row_style(is_unlocked)
+  return is_unlocked and "card" or "surface"
+end
+
+--- 可见行按序号摆进左侧列表的栅格。
+---@param row table
+---@param visible_index number
+local function place_row(row, visible_index)
+  local cell = Layout.grid_cell(PANEL_H, PAD, 228, 2, visible_index, ROW_W, ROW_H, ROW_GAP_X, ROW_GAP_Y)
+  Layout.apply(row.node, cell)
+  Layout.apply(row.button, Layout.center_in(ROW_W, ROW_H, ROW_W, ROW_H))
+end
+
+--- 刷新一行：可见性 / 位置 / 文本 / 样式，命中选中行时同步右侧详情。
+---@param self CompendiumPanelHandle
+---@param row table
+---@param bag table
+---@param visible_index number
+---@return number visible_index 本行可见时递增后的序号
+local function refresh_row(self, row, bag, visible_index)
+  local is_unlocked = bag.unlocked and bag.unlocked[row.id] == true
+  local is_visible = row_visible(self, row)
+  row.node.Visible = is_visible
+  if is_visible then
+    visible_index = visible_index + 1
+    place_row(row, visible_index)
+  end
+  Controls.set_button_text(row.button, row_text(row, is_unlocked))
+  if row.id == self.selected then
+    Controls.set_button_style(row.button, "selected")
+    self.detail.Text = format_fish_detail(row, is_unlocked, bag, self.record)
+  else
+    Controls.set_button_style(row.button, row_style(is_unlocked))
+  end
+  return visible_index
 end
 
 ---@param self CompendiumPanelHandle
@@ -149,24 +241,10 @@ function CompendiumBehavior.refresh(self)
   local bag = type(self.snapshot) == "table" and self.snapshot or {}
   refresh_header(self, bag)
 
+  ---@type number
   local visible_index = 0
   for _, row in ipairs(self.views) do
-    local is_unlocked = bag.unlocked and bag.unlocked[row.id] == true
-    local is_visible = (row.zone == self.page) and (row.fish.Grade == self.grade)
-    row.node.Visible = is_visible
-    if is_visible then
-      visible_index = visible_index + 1
-      local cell = Layout.grid_cell(PANEL_H, PAD, 228, 2, visible_index, ROW_W, ROW_H, ROW_GAP_X, ROW_GAP_Y)
-      Layout.apply(row.node, cell)
-      Layout.apply(row.button, Layout.center_in(ROW_W, ROW_H, ROW_W, ROW_H))
-    end
-    Controls.set_button_text(row.button, is_unlocked and row.fish.Name or "？？？")
-    if row.id == self.selected then
-      Controls.set_button_style(row.button, "selected")
-      self.detail.Text = format_fish_detail(row, is_unlocked, bag, self.record)
-    else
-      Controls.set_button_style(row.button, is_unlocked and "card" or "surface")
-    end
+    visible_index = refresh_row(self, row, bag, visible_index)
   end
 end
 

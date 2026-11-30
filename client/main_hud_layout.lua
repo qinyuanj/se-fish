@@ -57,12 +57,16 @@ local function scaledReserved(spec, width, height)
     return fromEdges(l - PAD, r + PAD, b - PAD, t + PAD)
 end
 
+-- 单个控件的四条边并进当前外框；并边规则只在这一处，空集时四条边仍都是 nil。
+local function merge_edges(l, r, b, t, c)
+    local cl, cr, cb, ct = edgesOf(c)
+    return math.min(l or cl, cl), math.max(r or cr, cr), math.min(b or cb, cb), math.max(t or ct, ct)
+end
+
 local function bounds(controls, pad)
     local l, r, b, t
     for _, c in pairs(controls) do
-        local cl, cr, cb, ct = edgesOf(c)
-        l, r = math.min(l or cl, cl), math.max(r or cr, cr)
-        b, t = math.min(b or cb, cb), math.max(t or ct, ct)
+        l, r, b, t = merge_edges(l, r, b, t, c)
     end
     if not l or not r or not b or not t then return nil end
     return fromEdges(l - pad, r + pad, b - pad, t + pad)
@@ -72,6 +76,23 @@ local function clampSlots(n)
     local items = GameCfg.Items
     n = type(n) == 'number' and math.floor(n) or items.InitialItemBarSlots
     return math.max(items.InitialItemBarSlots, math.min(items.ItemBarSlots, n))
+end
+
+-- 归一化入参：非法或缺字段退回设计基准，缺省项在算术里不会变成 nil。
+local function normalize_input(input)
+    local opts = type(input) == 'table' and input or {}
+    local width = type(opts.width) == 'number' and opts.width or DESIGN_W
+    local height = type(opts.height) == 'number' and opts.height or 1080
+    return { width = width, height = height, slots = clampSlots(opts.itemBarSlots), reeling = opts.reeling }
+end
+
+-- 各区域 controls 摊平成 name → rect 索引（旧调用方按控件名直接取）。
+local function flatten_controls(regions)
+    local rects = {}
+    for _, region in pairs(regions) do
+        for name, r in pairs(region.controls) do rects[name] = r end
+    end
+    return rects
 end
 
 -- 1A + 2A + 4px 栅格尺寸表
@@ -94,10 +115,8 @@ local CENTER_HALF_W, CENTER_HALF_H_RATIO = 280, 0.18
 --        ItemBarSlots = { 第 1..N 格 }, panels = { BackpackPanel, MenuDrawer },
 --        reserved = { { name, rect } }, popup = 候选行参数（供 popup_cells） }
 function MainHudLayout.compute(input)
-    input = type(input) == 'table' and input or {}
-    local W = type(input.width) == 'number' and input.width or DESIGN_W
-    local H = type(input.height) == 'number' and input.height or 1080
-    local slots = clampSlots(input.itemBarSlots)
+    local state = normalize_input(input)
+    local W, H, slots = state.width, state.height, state.slots
 
     local reserved, zone = {}, {}
     for _, spec in ipairs(ENGINE_RESERVED) do
@@ -179,7 +198,7 @@ function MainHudLayout.compute(input)
         RELOAD_W, RELOAD_H)
     action.ammo_label = rect(action.reload_button.x, top(action.reload_button) + GAP + AMMO_H / 2,
         RELOAD_W, AMMO_H)
-    if input.reeling then
+    if state.reeling then
         action.reel_close = rect(action.item_action.x, top(action.item_action) + GAP + ACTION_H / 2,
             ACTION_W, ACTION_H)
     end
@@ -203,10 +222,7 @@ function MainHudLayout.compute(input)
         ActionRight = { bounds = bounds(action, 4), controls = action },
         CenterClear = { bounds = centerClear, controls = {} },
     }
-    local rects = {}
-    for _, region in pairs(regions) do
-        for name, r in pairs(region.controls) do rects[name] = r end
-    end
+    local rects = flatten_controls(regions)
     return {
         regions = regions, rects = rects, ItemBarSlots = itemBar,
         panels = { BackpackPanel = backpackPanel, MenuDrawer = menuDrawer },

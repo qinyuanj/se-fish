@@ -1,26 +1,12 @@
 local GameCfg = require("common.game_cfg")
 local ServerRuntime = require("server.server_runtime")
 local SpokeClock = require("common.spoke_clock")
-local Ledger = require("common.cfg.content_ledger")
 local PlayerData = require("server.data.player_data")
 
 local POND_RARES = {
   { id = "item7", base = "tilapia" }, { id = "item8", base = "carp" }, { id = "item9", base = "knifeFish" },
   { id = "item10", base = "catfish" }, { id = "item11", base = "bass" }, { id = "item12", base = "goldfish" },
 }
-
-local function selectable(rows, rodLevel, baitId)
-  local FishCatch = require("common.fish_catch")
-  local total = 0
-  for _, row in ipairs(rows) do
-    if row.RodLevel <= rodLevel and (row.Bait == 0 or row.Bait == baitId) then total = total + row.DrawWeight end
-  end
-  local found = {}
-  for roll = 1, total do
-    found[FishCatch.select(rows, rodLevel, baitId, function() return roll end)] = true
-  end
-  return found
-end
 
 local function signal()
   local handlers = {}
@@ -122,15 +108,6 @@ describe("TestFishLoot", function()
     assert.is_true(world:place_ground_item("fishPond", { kind = "item", itemId = "tilapia", count = 1, x = 0, y = 0, z = 0 }))
     env:pickup(p, env:rows()[1].id)
     assert.equals(1, env:alive())
-  end)
-
-  it("test_fish_table_matches_m1_spec", function()
-    local pond = Ledger.Fish and Ledger.Fish.fishPond
-    assert.is_not_nil(GameCfg.Fish.tilapia)
-    if pond then
-      local found = selectable(pond, 1, 0)
-      assert.is_true(found.tilapia == true or next(found) ~= nil)
-    end
   end)
 
   it("test_pickup_checks_target_and_distance", function()

@@ -122,74 +122,100 @@ function BlindboxBehavior.settle(self, draft, count, key)
   }
 end
 
--- 推进机：先结清已付费 intent，再按顺序落地待交付；每次至多推进一个写档。
-function BlindboxBehavior.pump(self)
-  local env = self.blindbox_env
-  local player, data = env.player, env.data
-  if env.lifecycle.disposed then return end
-  BlindboxBehavior.sync_frame_active(self)
-  if env.working then return end
-  local value = bag(data)
+-- 把平台流水线的 outcome 落到 intent 状态并清理过期条目。
+local function apply_outcome(self, env, key, outcome)
+  BlindboxBehavior.write(self, "blindbox:paid", function(draft)
+    local intent_draft = bag(draft).intents[key]
+    if intent_draft then intent_draft.state = outcome == "success" and "paid" or "cancelled" end
+    prune(bag(draft))
+    return { ok = true }
+  end, function(ok)
+    if ok then env.outcomes[key] = nil; BlindboxBehavior.pump(self) end
+  end)
+end
+
+-- 结清一个 paid intent：抽奖结算、写结果、清账、回包，然后继续推进。
+local function settle_paid_intent(self, _env, intent, key)
+  BlindboxBehavior.write(self, "blindbox", function(draft)
+    local result, reason = BlindboxBehavior.settle(self, draft, intent.count, key)
+    if not result then return nil, reason end
+    local intent_draft = bag(draft).intents[key]
+    intent_draft.state, intent_draft.result = "settled", result
+    prune(bag(draft))
+    return result
+  end, function(ok, result)
+    if not ok then BlindboxBehavior.reply(self, { ok = false, reason = result, deliveryPending = true }) return end
+    BlindboxBehavior.publish(self, result, key)
+    BlindboxBehavior.pump(self)
+  end)
+end
+
+-- 按稳定键序推进一个 intent：有 outcome 先落状态，其次结清 paid；返回 true 表示本轮已占用写档。
+local function pump_intents(self, env, value)
   for _, key in ipairs(sorted_keys(value.intents)) do
     local intent = value.intents[key]
-    local outcome = env.outcomes[key]
-    if outcome then
-      BlindboxBehavior.write(self, "blindbox:paid", function(draft)
-        local intentDraft = bag(draft).intents[key]
-        if intentDraft then
-          intentDraft.state = outcome == "success" and "paid" or "cancelled"
-        end
-        prune(bag(draft))
-        return { ok = true }
-      end, function(ok)
-        if ok then env.outcomes[key] = nil; BlindboxBehavior.pump(self) end
-      end)
-      return
-    elseif intent.state == "paid" then
-      BlindboxBehavior.write(self, "blindbox", function(draft)
-        local result, reason = BlindboxBehavior.settle(self, draft, intent.count, key)
-        if not result then return nil, reason end
-        local intentDraft = bag(draft).intents[key]
-        intentDraft.state, intentDraft.result = "settled", result
-        prune(bag(draft))
-        return result
-      end, function(ok, result)
-        if not ok then BlindboxBehavior.reply(self, { ok = false, reason = result, deliveryPending = true }) return end
-        BlindboxBehavior.publish(self, result, key)
-        BlindboxBehavior.pump(self)
-      end)
-      return
+    if env.outcomes[key] then
+      apply_outcome(self, env, key, env.outcomes[key])
+      return true
+    end
+    if intent.state == "paid" then
+      settle_paid_intent(self, env, intent, key)
+      return true
     end
   end
+  return false
+end
 
-  local origin = player.Character and player.Character.Position
-  if not origin then return end
-  local world = env.opts.world
-  if not world or type(world.place_delivery) ~= "function" then return end
+-- 落地前提：角色坐标、世界替身与 place_delivery 三件齐全。
+local function can_place(origin, world)
+  return origin ~= nil and world ~= nil and type(world.place_delivery) == "function"
+end
+
+-- 落地一件待交付：放置失败保留待下次；成功写档清账并回放结果。总是返回 true（本轮到此为止）。
+local function place_one_delivery(self, env, delivery, key, origin, world)
+  local receipt, reason = world:place_delivery(key, "fishPond", { kind = "item", itemId = delivery.itemId,
+    count = 1, mult = 1, x = origin.x, y = origin.y, z = origin.z + 2 })
+  if not receipt then
+    print("[PlayerBlindbox] 待交付保留", env.player.UserId, key, tostring(reason))
+    return true
+  end
+  BlindboxBehavior.write(self, "blindbox:delivery", function(draft)
+    bag(draft).deliveries[key] = nil
+    return { ok = true }
+  end, function(ok)
+    if ok then
+      local intent = bag(env.data).intents[delivery.intent]
+      if intent and intent.result then BlindboxBehavior.publish(self, intent.result, delivery.intent) end
+      BlindboxBehavior.pump(self)
+    end
+  end)
+  return true
+end
+
+-- 按稳定键序落地待交付：epoch 缺失只打日志跳过，过期跳过，命中当前 epoch 才落地。
+local function pump_deliveries(self, env, value, origin, world)
   for _, key in ipairs(sorted_keys(value.deliveries)) do
     local delivery = value.deliveries[key]
     if delivery.epoch == nil then
-      print("[PlayerBlindbox] 跳过缺少 epoch 的遗留待交付", player.UserId, key)
+      print("[PlayerBlindbox] 跳过缺少 epoch 的遗留待交付", env.player.UserId, key)
     elseif delivery.epoch == env.opts.delivery_epoch then
-      local receipt, reason = world:place_delivery(key, "fishPond", { kind = "item", itemId = delivery.itemId,
-        count = 1, mult = 1, x = origin.x, y = origin.y, z = origin.z + 2 })
-      if not receipt then
-        print("[PlayerBlindbox] 待交付保留", player.UserId, key, tostring(reason))
-        return
-      end
-      BlindboxBehavior.write(self, "blindbox:delivery", function(draft)
-        bag(draft).deliveries[key] = nil
-        return { ok = true }
-      end, function(ok)
-        if ok then
-          local intent = bag(data).intents[delivery.intent]
-          if intent and intent.result then BlindboxBehavior.publish(self, intent.result, delivery.intent) end
-          BlindboxBehavior.pump(self)
-        end
-      end)
-      return
+      if place_one_delivery(self, env, delivery, key, origin, world) then return end
     end
   end
+end
+
+-- 推进机：先结清 intent，再按顺序落地待交付；每次至多推进一个写档。
+function BlindboxBehavior.pump(self)
+  local env = self.blindbox_env
+  if env.lifecycle.disposed then return end
+  BlindboxBehavior.sync_frame_active(self)
+  if env.working then return end
+  local value = bag(env.data)
+  if pump_intents(self, env, value) then return end
+  local origin = env.player.Character and env.player.Character.Position
+  local world = env.opts.world
+  if not can_place(origin, world) then return end
+  pump_deliveries(self, env, value, origin, world)
 end
 
 function BlindboxBehavior.push_state(self)
@@ -213,24 +239,46 @@ function BlindboxBehavior.push_state(self)
   })
 end
 
+-- 动作白名单：只有 Draw / Query 进入购买校验。
+local function is_draw_action(action)
+  return action == "Draw" or action == "Query"
+end
+
+-- 调用者与载荷形态：未销毁、是本人、载荷是表。
+local function is_draw_actor(env, actor, payload)
+  if env.lifecycle.disposed then return false end
+  return actor == env.player and type(payload) == "table"
+end
+
+-- 次数只能是 1 或 10（单抽 / 十连）。
+local function is_draw_count(count)
+  return count == 1 or count == 10
+end
+
+-- 请求序号必须是 1..2147483647 的整数（平台协议口径）。
+local function is_valid_seq(seq)
+  if type(seq) ~= "number" or seq ~= math.floor(seq) then return false end
+  return seq >= 1 and seq <= 2147483647
+end
+
+-- Query 用客户端带来的 requestId，缺失或新请求都回退到会话令牌拼序号键。
+local function draw_key(payload, token, seq)
+  if payload.action == "Query" then return payload.requestId or (token .. ":blindbox:" .. seq) end
+  return token .. ":blindbox:" .. seq
+end
+
 -- 校验请求并解出购买上下文：不合法时返回 nil，调用方直接回 false。
 local function read_draw_request(self, actor, payload)
   local env = self.blindbox_env
-  if env.lifecycle.disposed or actor ~= env.player or type(payload) ~= "table"
-    or (payload.action ~= "Draw" and payload.action ~= "Query") then
-    return nil
-  end
+  if not is_draw_actor(env, actor, payload) or not is_draw_action(payload.action) then return nil end
   local count, seq = payload.count, payload.seq
-  if (count ~= 1 and count ~= 10) or type(seq) ~= "number" or seq ~= math.floor(seq)
-    or seq < 1 or seq > 2147483647 or not env.save or not env.platform then
-    return nil
-  end
+  if not is_draw_count(count) or not is_valid_seq(seq) then return nil end
+  if not env.save or not env.platform then return nil end
   local token = BlindboxBehavior.current_token(self)
   if not token then return nil end
-  local key = payload.action == "Query" and payload.requestId or nil
   return {
     env = env, action = payload.action, count = count, seq = seq, token = token,
-    key = key or token .. ":blindbox:" .. seq,
+    key = draw_key(payload, token, seq),
   }
 end
 
@@ -303,31 +351,47 @@ local function accept_sequence(req)
   return true
 end
 
+-- 在存档草稿上落库 intent，返回写档变换要回的包。
+local function seed_intent(draft, req)
+  local draft_bag = bag(draft)
+  draft_bag.order = (draft_bag.order or 0) + 1
+  draft_bag.seqToken, draft_bag.highSeq = req.token, req.seq
+  draft_bag.intents[req.key] = { state = "awaiting", count = req.count, token = req.token, seq = req.seq, order = draft_bag.order }
+  return { ok = true }
+end
+
+-- 平台流水线的异步结果：记下 outcome，失败回包，再推一次。
+local function on_purchase_outcome(self, env, req)
+  return function(outcome)
+    if BlindboxBehavior.is_disposed(self) then return end
+    env.outcomes[req.key] = outcome
+    if outcome ~= "success" then
+      BlindboxBehavior.reply(self, { ok = false, reason = outcome, seq = req.seq, requestId = req.key })
+    end
+    BlindboxBehavior.pump(self)
+  end
+end
+
+-- 写档成功后发起平台购买；开不起来立刻回失败并推进。
+local function open_flow(self, env, req)
+  local opened, failure = env.platform:purchase(env.player, goods(req.count), "blindbox",
+    on_purchase_outcome(self, env, req))
+  if not opened then
+    env.outcomes[req.key] = failure or "unavailable"
+    BlindboxBehavior.reply(self, { ok = false, reason = failure or "unavailable", seq = req.seq, requestId = req.key })
+    BlindboxBehavior.pump(self)
+  end
+end
+
 -- 落库 intent 再发起平台购买；写失败、打开失败与异步结果都回 reply + pump。
 local function open_purchase(self, req)
   local env = req.env
-  local accepted, why = BlindboxBehavior.write(self, "blindbox:intent", function(draft)
-    local draft_bag = bag(draft)
-    draft_bag.order = (draft_bag.order or 0) + 1
-    draft_bag.seqToken, draft_bag.highSeq = req.token, req.seq
-    draft_bag.intents[req.key] = { state = "awaiting", count = req.count, token = req.token, seq = req.seq, order = draft_bag.order }
-    return { ok = true }
-  end, function(written, reason)
-    if not written then BlindboxBehavior.reply(self, { ok = false, reason = reason }) return end
-    local opened, failure = env.platform:purchase(env.player, goods(req.count), "blindbox", function(outcome)
-      if BlindboxBehavior.is_disposed(self) then return end
-      env.outcomes[req.key] = outcome
-      if outcome ~= "success" then
-        BlindboxBehavior.reply(self, { ok = false, reason = outcome, seq = req.seq, requestId = req.key })
-      end
-      BlindboxBehavior.pump(self)
+  local accepted, why = BlindboxBehavior.write(self, "blindbox:intent",
+    function(draft) return seed_intent(draft, req) end,
+    function(written, reason)
+      if not written then BlindboxBehavior.reply(self, { ok = false, reason = reason }) return end
+      open_flow(self, env, req)
     end)
-    if not opened then
-      env.outcomes[req.key] = failure or "unavailable"
-      BlindboxBehavior.reply(self, { ok = false, reason = failure or "unavailable", seq = req.seq, requestId = req.key })
-      BlindboxBehavior.pump(self)
-    end
-  end)
   if not accepted then BlindboxBehavior.reply(self, { ok = false, reason = why or "pending" }) end
 end
 

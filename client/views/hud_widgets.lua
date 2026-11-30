@@ -19,6 +19,64 @@ HudWidgets.BUTTON_COLORS = {
 
 local BUTTON_IMAGE = Tokens.ASSET.SLOT_WOOD_BG
 
+-- 三态贴图：未给按压/禁用贴图时逐级回落主贴图。
+local function button_images(spec)
+  local img = spec.image or BUTTON_IMAGE
+  return img, spec.press_image or img, spec.disable_image or img
+end
+
+-- spec.stretch == false 显式关掉九宫格；表值走自定义九宫格，其余按尺寸自动钳制。
+local function button_stretch(spec, img)
+  if spec.stretch == false then
+    return nil
+  end
+  return Primitives.safe_stretch(img, spec.w, spec.h, spec.stretch)
+end
+
+-- 建点属性（与建点后的显式回填双写：EUI 替身不认 props 里的字段）。
+local function button_props(ctx, spec, img, press_img, disable_img, stretch)
+  local props = {
+    Name = spec.name,
+    Parent = spec.parent or ctx.root_node,
+    Position = Tokens.vec2(spec.x, spec.y),
+    Size = Tokens.vec2(spec.w, spec.h),
+    ButtonText = "",
+    NormalImage = img,
+    PressImage = press_img,
+    DisableImage = disable_img,
+  }
+  if stretch ~= nil then
+    props.StretchArea = stretch
+  end
+  return props
+end
+
+-- 三态贴图与九宫格回填（ButtonText 恒为空，文字由同级标签承担）。
+local function apply_button_images(btn, img, press_img, disable_img, stretch)
+  btn.ButtonText = ""
+  btn.NormalImage = img
+  btn.PressImage = press_img
+  btn.DisableImage = disable_img
+  if stretch ~= nil then
+    btn.StretchArea = stretch
+  end
+end
+
+-- 三态底色：spec 覆盖优先，缺省走 HUD 槽位配色。
+local function apply_button_colors(btn, spec)
+  btn.ButtonNormalColor = ViewUtil.color(spec.normal or HudWidgets.BUTTON_COLORS.NORMAL)
+  btn.ButtonPressColor = ViewUtil.color(spec.press or HudWidgets.BUTTON_COLORS.PRESS)
+  btn.ButtonDisableColor = ViewUtil.color(spec.disabled or HudWidgets.BUTTON_COLORS.DISABLED)
+end
+
+-- 显隐只在显式给了值时写（保留替身默认），层级缺省取 HUD 内容层。
+local function apply_button_layer(btn, spec)
+  if spec.visible ~= nil then
+    btn.Visible = spec.visible
+  end
+  btn.LocalZOrder = spec.z_order or Tokens.Z.HUD_CONTENT
+end
+
 --- 静态展示节点不接收触摸，避免挡住下面的按钮。
 function HudWidgets.passive(node)
   return Primitives.passive(node)
@@ -38,43 +96,15 @@ end
 ---@param spec table { name, x, y, w, h, parent?, image?, press_image?, disable_image?, stretch?, normal?, press?, disabled?, touch?, swallow?, visible?, z_order? }
 ---@return table button
 function HudWidgets.button(ctx, scope, spec)
-  local img = spec.image or BUTTON_IMAGE
-  local press_img = spec.press_image or img
-  local disable_img = spec.disable_image or img
-  local stretch = spec.stretch ~= false and Primitives.safe_stretch(img, spec.w, spec.h, spec.stretch) or nil
-  local props = {
-    Name = spec.name,
-    Parent = spec.parent or ctx.root_node,
-    Position = Tokens.vec2(spec.x, spec.y),
-    Size = Tokens.vec2(spec.w, spec.h),
-    ButtonText = "",
-    NormalImage = img,
-    PressImage = press_img,
-    DisableImage = disable_img,
-  }
-  if stretch ~= nil then
-    props.StretchArea = stretch
-  end
-  local btn = ctx.create_node(scope, "EUIButton", props)
+  local img, press_img, disable_img = button_images(spec)
+  local stretch = button_stretch(spec, img)
+  local btn = ctx.create_node(scope, "EUIButton",
+    button_props(ctx, spec, img, press_img, disable_img, stretch))
   btn.TouchEnabled = spec.touch ~= false
   btn.SwallowTouchEnabled = spec.swallow ~= false
-  btn.ButtonText = ""
-  btn.NormalImage = img
-  btn.PressImage = press_img
-  btn.DisableImage = disable_img
-  if stretch ~= nil then
-    btn.StretchArea = stretch
-  end
-  local normal = spec.normal or HudWidgets.BUTTON_COLORS.NORMAL
-  local press = spec.press or HudWidgets.BUTTON_COLORS.PRESS
-  local disable = spec.disabled or HudWidgets.BUTTON_COLORS.DISABLED
-  btn.ButtonNormalColor = ViewUtil.color(normal)
-  btn.ButtonPressColor = ViewUtil.color(press)
-  btn.ButtonDisableColor = ViewUtil.color(disable)
-  if spec.visible ~= nil then
-    btn.Visible = spec.visible
-  end
-  btn.LocalZOrder = spec.z_order or Tokens.Z.HUD_CONTENT
+  apply_button_images(btn, img, press_img, disable_img, stretch)
+  apply_button_colors(btn, spec)
+  apply_button_layer(btn, spec)
   return btn
 end
 

@@ -120,6 +120,7 @@ describe("TestExchangeZones", function()
       assert.are.equal(1, countItem(chain.BossBait))
       assert.are.equal(0, t.data.data.FishCoin, '兑换不给金币')
       assert.is_nil(t.data.data.selected_slot, '兑换后选中态要归位')
+      assert.is_nil(last_reply().coins, '兑换不给金币，回包也不得带金币')
       assert.same({ from = chain.EliteToken, to = chain.BossBait }, last_reply().exchange)
       assert.same(1, t.host.sync_counts[1], '兑换成功后要推一次库存')
 
@@ -190,6 +191,42 @@ describe("TestExchangeZones", function()
     assert.are.equal(0, countItem('garHead'))
     assert.are.equal(0, t.data.data.FishCoin)
     assert.same({ from = 'garHead', to = 'shrimpTicket' }, last_reply().exchange)
+  end)
+
+  -- 信物扣掉后它自己的格就是第一个空格，产物落在那里（与 AddItem「优先填道具栏」一致）
+  it("test_product_lands_in_first_free_slot", function()
+    local slot = give('eelHead')
+    assert.is_true(t.data:AddItem('tilapia')) -- 道具栏第二格占满
+    assert.is_true(t.data:SelectSlot(slot))
+    assert.is_true(feed())
+    local bar = t.data.data.containers[t.cfg.Items.ContainerId.ItemBar]
+    assert.is_not_nil(bar[slot])
+    assert.are.equal('duck', bar[slot].itemId)
+    assert.are.equal(1, bar[slot].count)
+    assert.are.equal(0, countItem('eelHead'))
+  end)
+
+  -- 选中信物优先于选中鱼饵：不扣鱼饵、不给金币，按信物兑换
+  it("test_selected_token_wins_over_selected_bait", function()
+    t.data.data.Bait.worm = 5
+    local slot = give('eelHead')
+    assert.is_true(t.data:SelectSlot(slot))
+    assert.is_true(t.data:SelectBait('worm'))
+    assert.is_true(feed())
+    assert.are.equal(1, countItem('duck'))
+    assert.are.equal(5, t.data.data.Bait.worm)
+    assert.are.equal(0, t.data.data.FishCoin)
+  end)
+
+  -- 未选中的信物只是普通库存，不阻止普通鱼按价入账
+  it("test_unselected_token_does_not_block_normal_coin_feed", function()
+    give('eelHead')
+    local fishSlot = give('carp')
+    assert.is_true(t.data:SelectSlot(fishSlot))
+    assert.is_true(feed())
+    assert.are.equal(t.cfg.Fish.carp.BasePrice, t.data.data.FishCoin)
+    assert.are.equal(1, countItem('eelHead'))
+    assert.are.equal(0, countItem('duck'))
   end)
 
   -- 只在本区成交：站在第二区 NPC 边用第一区信物，按普通物品回收而不是兑换

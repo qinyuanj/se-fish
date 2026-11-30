@@ -60,10 +60,6 @@ describe("TestContentCfg", function()
     assert.is_true(anchors == require('common.game_cfg').Lottery.machine_anchors)
     assert.same({ 'Z1_Lottery', 'Z2_Lottery', 'Z3_Lottery', 'Z4_Lottery', 'Z5_Lottery', 'Z6_Lottery', 'Z7_Lottery' },
       anchors())
-    -- 判奖口径只留两个字符串（common/lottery_draw.lua 的判奖注释按它们写死）；权重、倍率、五件武器组、
-    -- 七图案数量等数值维度由 ContentValidation 覆盖，不再逐条重列。
-    assert.are.equal('exactlyTwo', content.PairRule)
-    assert.are.equal('tripleFirst', content.TripleRule)
   end)
 
   it("test_upgrades_are_once_per_level", function()

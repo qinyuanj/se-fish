@@ -39,57 +39,79 @@ local function copy_slots(items, capacity)
   return slots
 end
 
-function PlayerProjection.build_item_bar_snapshot(values)
-  local item_bar = values.item_bar
-  local slot_count = values.slot_count
-  local backpack = values.backpack
-  local backpack_count = values.backpack_count
-  local upgrade_level = values.upgrade_level
-  local bait = values.bait
-  local coin = values.coin
-  local selected_slot = values.selected_slot
-  local selected_bait = values.selected_bait
-  local weapons = values.weapons
-  local selected_weapon = values.selected_weapon
-  local held = values.held
+-- 单个格位对某 id 的计数：不是表、id 不符或数量非正都记 0，不参与累加。
+local function entry_count(entry, item_id)
+  if type(entry) ~= "table" then
+    return 0
+  end
+  if entry.itemId ~= item_id then
+    return 0
+  end
+  local count = entry.count or 0
+  if count <= 0 then
+    return 0
+  end
+  return count
+end
+
+-- 容器里某 id 的总数：同一 id 可分散在多格，非表容器当作空。
+local function count_item_in_bar(container, item_id)
+  local total = 0
+  for _, entry in pairs(type(container) == "table" and container or {}) do
+    total = total + entry_count(entry, item_id)
+  end
+  return total
+end
+
+-- 首领饵不占饵料表：数量按道具栏现有堆叠回填，堆不起来就不列出（保持原排序遍历口径）。
+local function boss_bait_counts(item_bar, boss_bait)
+  local totals = {}
+  if type(boss_bait) ~= "table" then
+    return totals
+  end
+  local bosses = {}
+  for item_id in pairs(boss_bait) do
+    bosses[#bosses + 1] = item_id
+  end
+  table.sort(bosses)
+  for _, item_id in ipairs(bosses) do
+    local total = count_item_in_bar(item_bar, item_id)
+    if total >= 1 then
+      totals[item_id] = total
+    end
+  end
+  return totals
+end
+
+-- 饵料表浅拷贝：非表当作空表，避免下游拿到宿主表原地改。
+local function copy_bait(bait)
   local bait_out = {}
   for item_id, count in pairs(type(bait) == "table" and bait or {}) do
     bait_out[item_id] = count
   end
+  return bait_out
+end
 
+function PlayerProjection.build_item_bar_snapshot(values)
+  local bait_out = copy_bait(values.bait)
   local boss_bait = GameCfg.Casting and GameCfg.Casting.BossBait
-  if type(boss_bait) == "table" then
-    local bosses = {}
-    for item_id in pairs(boss_bait) do
-      bosses[#bosses + 1] = item_id
-    end
-    table.sort(bosses)
-    for _, item_id in ipairs(bosses) do
-      local total = 0
-      for _, entry in pairs(type(item_bar) == "table" and item_bar or {}) do
-        if type(entry) == "table" and entry.itemId == item_id and (entry.count or 0) > 0 then
-          total = total + entry.count
-        end
-      end
-      if total >= 1 then
-        bait_out[item_id] = total
-      end
-    end
+  for item_id, total in pairs(boss_bait_counts(values.item_bar, boss_bait)) do
+    bait_out[item_id] = total
   end
 
   return {
-    slots = copy_slots(item_bar, slot_count),
-    slotCount = slot_count,
-    backpack = copy_slots(backpack, backpack_count),
-    backpackCount = backpack_count,
-    upgrade_level = upgrade_level,
+    slots = copy_slots(values.item_bar, values.slot_count),
+    slotCount = values.slot_count,
+    backpack = copy_slots(values.backpack, values.backpack_count),
+    backpackCount = values.backpack_count,
+    upgrade_level = values.upgrade_level,
     bait = bait_out,
-    coin = coin,
-    selectedSlot = selected_slot,
-    selectedBait = selected_bait,
-    weapons = DeepCopy.copy(type(weapons) == "table" and weapons or {}),
-    selectedWeapon = selected_weapon,
-    held = normalize_held(held),
+    coin = values.coin,
+    selectedSlot = values.selected_slot,
+    selectedBait = values.selected_bait,
+    weapons = DeepCopy.copy(type(values.weapons) == "table" and values.weapons or {}),
+    selectedWeapon = values.selected_weapon,
+    held = normalize_held(values.held),
   }
 end
 

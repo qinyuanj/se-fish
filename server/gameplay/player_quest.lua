@@ -25,29 +25,62 @@ function Mgr:record_fact(draft, kind, payload)
     return counted, advanced
 end
 
+-- 放掉排队等着的离场回调；置空先于调用，避免回调里再进一遍。
+local function release_leave(queue)
+    local leave = queue.leave
+    queue.leave = nil
+    leave()
+end
+
+-- 队列已经排空、没在写、还有离场回调在等：可以放行。
+local function leave_ready(queue)
+    return queue and not queue.writing and #queue.events == 0 and queue.leave
+end
+
+-- 队列停摆：标记失败并放掉等着的离场回调。
+local function suspend_queue(queue)
+    queue.failed = true
+    if queue.leave then release_leave(queue) end
+end
+
+-- 已落账状态变了没有：步数与计数都不变时不用刷新。
+local function committed_changed(previous, restored)
+    return restored.step ~= previous.step or restored.count ~= previous.count
+end
+
+-- 重算队列尾：先剔掉已落账的事实，再把剩下的事件重放到尾状态。
+local function rebuild_tail(queue, restored)
+    for i = #queue.events, 1, -1 do
+        if restored.seen[queue.events[i].eventId] then table.remove(queue.events, i) end
+    end
+    local tail = QuestSteps.restore(cfg().Steps, restored)
+    for _, fact in ipairs(queue.events) do QuestSteps.apply(cfg().Steps, tail, fact) end
+    queue.tail = #queue.events > 0 and tail or nil
+end
+
+-- 队列里还有未落账事实时，按刷新后的状态重算尾。
+local function sync_queue_tail(queue, restored)
+    if not queue or queue.writing then return end
+    rebuild_tail(queue, restored)
+end
+
+-- 步数前进时给一条下一步提示，否则不发提示。
+local function advance_notice(previous, restored)
+    if restored.step <= previous.step then return nil end
+    local next_step = cfg().Steps[restored.step]
+    return next_step and string.format(cfg().NextNotice, next_step.Text) or cfg().DoneText
+end
+
 function Mgr:refresh_committed(player, data)
     local previous = self:get_state(player)
     if not previous or not data or not data.inited then return end
     local restored = QuestSteps.restore(cfg().Steps, data.extra.quest)
-    if restored.step == previous.step and restored.count == previous.count then return end
+    if not committed_changed(previous, restored) then return end
     self.States[player.UserId] = restored
     local queue = self.queues[player.UserId]
-    if queue and not queue.writing then
-        for i = #queue.events, 1, -1 do
-            if restored.seen[queue.events[i].eventId] then table.remove(queue.events, i) end
-        end
-        local tail = QuestSteps.restore(cfg().Steps, restored)
-        for _, fact in ipairs(queue.events) do QuestSteps.apply(cfg().Steps, tail, fact) end
-        queue.tail = #queue.events > 0 and tail or nil
-    end
-    local nextStep = cfg().Steps[restored.step]
-    self:publish(player, restored.step > previous.step
-        and (nextStep and string.format(cfg().NextNotice, nextStep.Text) or cfg().DoneText) or nil)
-    if queue and not queue.writing and #queue.events == 0 and queue.leave then
-        local leave = queue.leave
-        queue.leave = nil
-        leave()
-    end
+    sync_queue_tail(queue, restored)
+    self:publish(player, advance_notice(previous, restored))
+    if leave_ready(queue) then release_leave(queue) end
 end
 
 function Mgr:send(player, state)
@@ -75,20 +108,30 @@ function Mgr:publish(player, notice)
     })
 end
 
+-- 事件 id 形状：非空字符串且不超过 160 字节。
+local function valid_event_id(event_id)
+    return type(event_id) == 'string' and #event_id >= 1 and #event_id <= 160
+end
+
+-- 落账用的玩家数据：优先实时数据，取不到时退回排队时缓存的那份。
+local function fact_data(self, player, queue)
+    local data = self.player_data and self.player_data:get_data_inst(player)
+    if not data and queue and self.Save:status(player.UserId).loadState == 'ready'
+        and queue.data.Player == player then data = queue.data end
+    return data
+end
+
 -- 有 Save：事件先入队再 drain，由 drain 在隔离 draft 上落库。
 local function queue_fact(self, kind, player, payload, state)
     local c = cfg()
     local queue = self.queues[player.UserId]
     if queue.leaving then return false end
-    local data = self.player_data and self.player_data:get_data_inst(player)
-    if not data and queue and self.Save:status(player.UserId).loadState == 'ready'
-        and queue.data.Player == player then data = queue.data end
+    local data = fact_data(self, player, queue)
     if not data then return false end
-    local event_id = payload.eventId
-    if type(event_id) ~= 'string' or #event_id < 1 or #event_id > 160 then return false end
+    if not valid_event_id(payload.eventId) then return false end
     local candidate = QuestSteps.restore(c.Steps, queue.tail or state)
     local fact = { kind = kind, itemId = payload.itemId, category = payload.category,
-        eventId = tostring(data.save_meta.epoch) .. ':' .. event_id, count = payload.count }
+        eventId = tostring(data.save_meta.epoch) .. ':' .. payload.eventId, count = payload.count }
     if not QuestSteps.apply(c.Steps, candidate, fact) then return false end
     queue.events[#queue.events + 1] = fact
     queue.tail = candidate
@@ -146,72 +189,100 @@ function Mgr:on_player_removing(player)
     end
 end
 
-function Mgr:drain(player)
+-- drain 的队列前置：属于该玩家、没在写、还有未落账事实。
+local function drain_queue(self, player)
     local queue = player and self.queues[player.UserId]
-    if not queue or queue.player ~= player or queue.writing or #queue.events == 0 then return end
-    local status = self.Save:status(player.UserId)
-    if status.autosavePaused or status.loadState == 'failed' then
-        queue.failed = true
-        local leave = queue.leave
-        queue.leave = nil
-        if leave then leave() end
-        return
-    end
+    if not queue or queue.player ~= player then return nil end
+    if queue.writing or #queue.events == 0 then return nil end
+    return queue
+end
+
+-- 存档停摆（暂停或加载失败）时本轮不落账。
+local function status_blocked(status)
+    return status.autosavePaused or status.loadState == 'failed'
+end
+
+-- 落账前置：玩家数据与执行凭据缺一不可。
+local function fact_target(self, player)
     local data = self.player_data and self.player_data:get_data_inst(player)
-    if not data then return end
+    if not data then return nil end
     local operation = self.Save:next_operation(player, 'quest-fact')
-    if not operation then return end
-    local fact, c = queue.events[1], cfg()
-    queue.writing = true
-    local accepted = self.Save:execute(player, data, operation, function(draft)
+    if not operation then return nil end
+    return data, operation
+end
+
+-- 下一步提示：只查原始表，避免走 Steps 的元表。
+local function next_notice(c, restored)
+    local next_step = rawget(c.Steps, restored.step)
+    return next_step and string.format(c.NextNotice, next_step.Text) or c.DoneText
+end
+
+-- drain 的隔离 draft：把队首事实记进存档里的任务进度。
+local function drain_transform(c, fact)
+    return function(draft)
         local state = QuestSteps.restore(c.Steps, draft.extra.quest)
         local counted, advanced = QuestSteps.apply(c.Steps, state, fact)
         draft.extra.quest = state
         return { counted = counted, advanced = advanced }
-    end, function(written, result)
+    end
+end
+
+-- drain 的落账回调：出队、刷新状态、发布，然后接着排空。
+local function drain_done(self, player, queue, data, fact, c)
+    return function(written, result)
         if self.queues[player.UserId] ~= queue then return end
         queue.writing = false
         if not written then
             print('[PlayerQuest] 任务未落账', player.UserId, tostring(result))
-            queue.failed = true
-            local leave = queue.leave
-            queue.leave = nil
-            if leave then leave() end
-            return
+            return suspend_queue(queue)
         end
         table.remove(queue.events, 1)
         local restored = QuestSteps.restore(c.Steps, data.extra.quest)
         self.States[player.UserId] = restored
         local notice
-        if result.advanced then
-            local nextStep = rawget(c.Steps, restored.step)
-            notice = nextStep and string.format(c.NextNotice, nextStep.Text) or c.DoneText
-        end
+        if result.advanced then notice = next_notice(c, restored) end
         print('[PlayerQuest] 任务落账', player.UserId, 'step=' .. restored.step,
             'count=' .. restored.count, fact.eventId)
         self:publish(player, notice)
         if #queue.events == 0 then queue.tail = nil end
         self:drain(player)
-        if #queue.events == 0 and not queue.writing and queue.leave then
-            local leave = queue.leave
-            queue.leave = nil
-            leave()
-        end
-    end)
+        if leave_ready(queue) then release_leave(queue) end
+    end
+end
+
+function Mgr:drain(player)
+    local queue = drain_queue(self, player)
+    if not queue then return end
+    local status = self.Save:status(player.UserId)
+    if status_blocked(status) then return suspend_queue(queue) end
+    local data, operation = fact_target(self, player)
+    if not data then return end
+    local fact, c = queue.events[1], cfg()
+    queue.writing = true
+    local accepted = self.Save:execute(player, data, operation,
+        drain_transform(c, fact), drain_done(self, player, queue, data, fact, c))
     if not accepted then queue.writing = false end
+end
+
+-- 保存已暂停：放弃未落账事实并打日志。
+local function abandon_leave(player, queue)
+    queue.failed = true
+    queue.leave = nil
+    print('[PlayerQuest] 保存已暂停，离场放弃未落账事实', player.UserId)
+    return false
+end
+
+-- 离场前没得可等：没有 Save、队列不属于该玩家、失败过、没加载完或已经排空。
+local function leave_blocked(self, player, queue)
+    if not self.Save or not queue or queue.player ~= player or queue.failed then return true end
+    if self.Save:status(player.UserId).loadState ~= 'ready' then return true end
+    return #queue.events == 0 and not queue.writing
 end
 
 function Mgr:flush_before_leave(player, done)
     local queue = player and self.queues[player.UserId]
-    if not self.Save or not queue or queue.player ~= player or queue.failed
-        or self.Save:status(player.UserId).loadState ~= 'ready'
-        or #queue.events == 0 and not queue.writing then return false end
-    if self.Save:status(player.UserId).autosavePaused then
-        queue.failed = true
-        queue.leave = nil
-        print('[PlayerQuest] 保存已暂停，离场放弃未落账事实', player.UserId)
-        return false
-    end
+    if leave_blocked(self, player, queue) then return false end
+    if self.Save:status(player.UserId).autosavePaused then return abandon_leave(player, queue) end
     queue.leaving, queue.leave = true, done
     self:drain(player)
     return true

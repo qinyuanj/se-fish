@@ -38,12 +38,41 @@ function GrillRules.grillable(entry)
   return GameCfg.Items.cook_rate(entry) == nil
 end
 
+--- 容器里取槽位条目：槽位为空或容器不是表时返回 nil。
+---@param items any
+---@param slot any
+---@return any
+local function slot_entry(items, slot)
+  if not slot or type(items) ~= "table" then return nil end
+  return items[slot]
+end
+
+--- 槽位条目是否可用：必须是 table 且数量为正。
+---@param entry any
+---@return boolean
+local function usable_entry(entry)
+  if type(entry) ~= "table" then return false end
+  return (entry.count or 0) > 0
+end
+
+--- 读当前选中槽位的条目；不可用时返回 nil, nil。
+---@param data table
+---@return any, any
 function GrillRules.selected_entry(data)
-  local items = data and data.data and data.data.containers and data.data.containers[ITEM_BAR]
-  local slot = data and data.data and data.data.selected_slot
-  local entry = slot and items and items[slot]
-  if type(entry) == "table" and (entry.count or 0) > 0 then return slot, entry end
-  return nil, nil
+  if type(data) ~= "table" then return nil, nil end
+  local state = data.data
+  if type(state) ~= "table" then return nil, nil end
+  local containers = state.containers
+  if type(containers) ~= "table" then return nil, nil end
+  local slot = state.selected_slot
+  local entry = slot_entry(containers[ITEM_BAR], slot)
+  if not usable_entry(entry) then return nil, nil end
+  return slot, entry
+end
+
+-- 熟度与其存档标记同源：有熟度才写 saved，客户端按此还原。
+local function rate_saved(rate)
+  return rate and { k = rate } or nil
 end
 
 function GrillRules.place(data, item_id, mult, rate, select_slot)
@@ -62,7 +91,7 @@ function GrillRules.place(data, item_id, mult, rate, select_slot)
           containerId = pair[1],
           mult = mult,
           cooked = rate,
-          saved = rate and { k = rate } or nil,
+          saved = rate_saved(rate),
         }
         if select_slot and pair[1] == ITEM_BAR then data.data.selected_slot = index end
         return true
@@ -104,15 +133,22 @@ local function find_anchor(name, cache)
   return anchor
 end
 
+-- 候选烧烤点是否够得着：锚点按导出的只读几何表查，锚点缺失或超距都算不在。
+local function anchor_reached(character, pos, point, cache)
+  local anchor = find_anchor(point.AnchorName, cache)
+  local center = anchor and anchor.Position
+  local radius = BodyScale.interaction_radius(character, GrillRules.cfg().Radius) + (GrillRules.cfg().Slack or 0)
+  if center and GrillRules.flat_distance(pos, center) <= radius then return anchor end
+  return nil
+end
+
 function GrillRules.anchor_in_range(player, cache)
   local character = player and player.Character
   local pos = character and character.Position
   if not pos then return nil, nil end
   for _, point in ipairs(GrillRules.cfg().Points or {}) do
-    local anchor = find_anchor(point.AnchorName, cache)
-    local center = anchor and anchor.Position
-    local radius = BodyScale.interaction_radius(character, GrillRules.cfg().Radius) + (GrillRules.cfg().Slack or 0)
-    if center and GrillRules.flat_distance(pos, center) <= radius then
+    local anchor = anchor_reached(character, pos, point, cache)
+    if anchor then
       return point.AnchorName, anchor
     end
   end

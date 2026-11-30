@@ -18,20 +18,47 @@ function GarBiteNotice.clear(fishId, reason)
     return { kind = 'clear', fishId = fishId, reason = reason }
 end
 
+---鱼编号：有限、非 0 的整数
+local function valid_fish_id(id)
+    return finite(id) and id ~= 0 and id == math.floor(id)
+end
+
+---kind 归一：'clear' / 'lock'，其余一律 nil
+local function notice_kind(kind)
+    if kind == 'clear' then return 'clear' end
+    if kind == 'lock' then return 'lock' end
+end
+
+---坐标三元组都是有限数
+local function valid_xyz(p)
+    return type(p) == 'table' and finite(p.x) and finite(p.y) and finite(p.z)
+end
+
+---可选宽度：缺省视为合法，给了就必须是正有限数
+local function valid_width(width)
+    if width == nil then return true end
+    return finite(width) and width > 0
+end
+
+---正有限数
+local function positive(v)
+    return finite(v) and v > 0
+end
+
+---lock 的几何与时长字段（求值顺序沿用拆分前）
+local function valid_lock(payload)
+    return valid_xyz(payload.position) and finite(payload.yaw)
+        and positive(payload.range) and positive(payload.duration)
+end
+
 function GarBiteNotice.valid(payload)
-    if type(payload) ~= 'table' or not finite(payload.fishId)
-        or payload.fishId == 0 or payload.fishId ~= math.floor(payload.fishId) then
-        return false
-    end
-    if payload.kind == 'clear' then return true end
-    if payload.kind ~= 'lock' then return false end
-    local p = payload.position
-    if payload.width ~= nil and (not finite(payload.width) or payload.width <= 0) then
-        return false
-    end
-    return type(p) == 'table' and finite(p.x) and finite(p.y) and finite(p.z) and finite(payload.yaw)
-        and finite(payload.range) and payload.range > 0
-        and finite(payload.duration) and payload.duration > 0
+    if type(payload) ~= 'table' then return false end
+    if not valid_fish_id(payload.fishId) then return false end
+    local kind = notice_kind(payload.kind)
+    if kind == 'clear' then return true end
+    if kind ~= 'lock' then return false end
+    if not valid_width(payload.width) then return false end
+    return valid_lock(payload)
 end
 
 function GarBiteNotice.publish(payload)

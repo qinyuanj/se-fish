@@ -5,10 +5,16 @@ local Mgr = { attack_bonuses = {} }
 local active_trees = {}
 local isValidPlayer = SignalRouter.is_valid_player
 
+-- 物品栏直推：宿主提供 send_item_bar 时优先走它，不再碰玩家树。
+local function push_item_bar(player_data, target)
+    if not player_data then return false end
+    if type(player_data.send_item_bar) ~= 'function' then return false end
+    player_data:send_item_bar(target, true)
+    return true
+end
+
 local function sync_target(self, target, data)
-    if self.player_data and type(self.player_data.send_item_bar) == 'function' then
-        return self.player_data:send_item_bar(target, true)
-    end
+    if push_item_bar(self.player_data, target) then return true end
     local tree = isValidPlayer(target) and active_trees[target.UserId] or nil
     if type(tree) ~= 'table' or tree.player ~= target then return false end
     if type(tree.is_disposed) == 'function' and tree:is_disposed() then return false end
@@ -155,18 +161,48 @@ local function run_save_action(self, player, payload, target, data, method)
     return ok
 end
 
+-- 日志里的业务值：按发放动作取第一个有意义的字段。
+local function action_value(payload)
+    return payload.amount or payload.itemId or payload.value or payload.scene or payload.fishId
+end
+
+-- 只有改玩家数据的动作才需要把数据推回玩家树。
+local function should_sync(method)
+    return method ~= 'next_fish' and method ~= 'add_attack' and method ~= 'get_attack'
+end
+
+-- 发放日志：结果、玩家、目标与业务值。
+local function log_action(player, payload, target, ok)
+    print('[PlayerGM]', ok and '发放' or '拒绝', player and player.UserId, '->', target and target.UserId,
+        tostring(payload.action), tostring(action_value(payload)), tostring(payload.count or ''))
+end
+
+-- 攻击类动作的回包附带近战伤害数值，其余动作不带。
+local function reply_damage(self, method, target, ok)
+    if not ok then return nil end
+    if method ~= 'add_attack' and method ~= 'get_attack' then return nil end
+    return self:get_melee_damage(target, BaseAttack)
+end
+
+-- 拒绝时回原因；成功不带 reason。
+local function reply_reason(ok, reason)
+    if ok then return nil end
+    return reason or '请求未通过'
+end
+
+-- 发放回包：动作、目标、伤害与拒绝原因。
+local function action_reply(self, payload, target, method, ok, reason)
+    return { ok = ok, action = payload.action, target = target and target.UserId,
+        damage = reply_damage(self, method, target, ok), reason = reply_reason(ok, reason) }
+end
+
 -- 发放类动作：调用对应 handler，按动作决定是否同步树，再回包与伤害数值。
 local function run_action(self, player, payload, method, target, data)
     local ok, reason = false, '请求或目标无效'
     if data then ok, reason = self[method](self, data, payload, target) end
-    print('[PlayerGM]', ok and '发放' or '拒绝', player and player.UserId, '->', target and target.UserId,
-        tostring(payload.action), tostring(payload.amount or payload.itemId or payload.value or payload.scene or payload.fishId), tostring(payload.count or ''))
-    if ok and method ~= 'next_fish' and method ~= 'add_attack' and method ~= 'get_attack' then
-        sync_target(self, target, data)
-    end
-    self:reply(player, { ok = ok, action = payload.action, target = target and target.UserId,
-        damage = ok and (method == 'add_attack' or method == 'get_attack') and self:get_melee_damage(target, BaseAttack) or nil,
-        reason = not ok and (reason or '请求未通过') or nil })
+    log_action(player, payload, target, ok)
+    if ok and should_sync(method) then sync_target(self, target, data) end
+    self:reply(player, action_reply(self, payload, target, method, ok, reason))
     return ok
 end
 

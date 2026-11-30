@@ -17,6 +17,13 @@ local function move_warning_reach(warning, range, duration)
     return warningRange, warningSec
 end
 
+--- 线形预警按招式表补宽度：招式表没写宽度就沿用载荷原有宽度。
+---@param payload table 预警载荷
+---@param warning table? 招式表行
+local function move_warning_width(payload, warning)
+    if warning and warning.Width then payload.width = warning.Width end
+end
+
 --- 招式预警的形状：先按招式表，再按调用方给的形状。
 ---@param payload table 预警载荷
 ---@param warning table? 招式表行
@@ -28,7 +35,7 @@ local function move_warning_shape(payload, warning, shape, name)
         payload.shape, payload.halfAngleDeg = 'circle', 180
     elseif shapeName == 'line' then
         payload.shape = 'line'
-        if warning and warning.Width then payload.width = warning.Width end
+        move_warning_width(payload, warning)
     elseif shapeName == 'cone' then
         payload.shape = 'cone'
     end
@@ -46,6 +53,13 @@ local function move_warning_delivery(payload, fish, name)
         payload.width = row.Warning.Width
         payload.landingPoint = fish.Move.destination or fish.Move.Center
     end
+end
+
+--- 公告文案：招式表声明了才覆盖默认文案。
+---@param payload table 预警载荷
+---@param warning table? 招式表行
+local function move_warning_notice(payload, warning)
+    if warning and warning.Notice then payload.notice = warning.Notice end
 end
 
 --- 招式预警载荷：位置、范围、形状与投递信息一次补齐。
@@ -67,7 +81,7 @@ function MoveWarning.payload(fish, name, pos, destination, duration, range, shap
     local payload = GarBiteNotice.lock(fish.Id, warningPos, facing.x, facing.z, warningRange, 90, warningSec)
     payload.move = name
     move_warning_shape(payload, warning, shape, name)
-    if warning and warning.Notice then payload.notice = warning.Notice end
+    move_warning_notice(payload, warning)
     move_warning_delivery(payload, fish, name)
     return payload
 end

@@ -31,7 +31,7 @@ describe("收线会话管理（ServerRuntime）", function()
     assert.are.equal("hooked", env:last_state().phase)
   end)
 
-  it("test_rate_limit_clamps_a_burst_to_ten_clicks", function()
+  it("test_eleven_click_burst_advances_to_landed", function()
     env = Host.new()
     local session = begin()
     env:click(session, 11, 1)

@@ -82,42 +82,63 @@ function FerryBehavior.fail(self, player, action, reason)
   return false
 end
 
-function FerryBehavior.online_players(self)
-  local env = self.ferry_env
-  local opts = env.opts
-  if type(opts.online_players) == "function" then
-    local ok, list = pcall(opts.online_players); if ok and type(list) == "table" then return list, nil end
-    local err = ok and ("invalid-list:" .. type(list)) or tostring(list); log("读取在线玩家失败", "opts.online_players", err); return nil, err
-  end
-  local players_service = env.players_service
-  if not EngineRead.is_object(players_service) or type(players_service.GetPlayers) ~= "function" then log("读取在线玩家失败", "Players", "missing-service"); return nil, "missing-service" end
-  local ok, list, reason = EngineRead.call_method(players_service, "GetPlayers", "FerryRoute.online_players"); if not ok then log("读取在线玩家失败", "Players.GetPlayers", tostring(reason)); return nil, reason or "read_error" end; if type(list) ~= "table" then log("读取在线玩家失败", "Players.GetPlayers", "invalid-list:" .. type(list)); return nil, "invalid-list" end; return list, nil
+--- opts.online_players 回调：成功返回列表，失败归一成错误码。
+local function opts_players(read)
+  local ok, list = pcall(read)
+  if ok and type(list) == "table" then return list, nil end
+  local err = ok and ("invalid-list:" .. type(list)) or tostring(list)
+  log("读取在线玩家失败", "opts.online_players", err)
+  return nil, err
 end
 
-function FerryBehavior.teleport(self, player, dest)
-  local lookup_tree = self.ferry_env.lookup_tree
-  local character = player and player.Character
-  if not character then
-    log("传送失败", player and player.UserId, "角色缺失")
-    return false
+--- Players 服务取在线玩家：缺服务、读失败、列表格式错误都归一成错误码。
+local function service_players(players_service)
+  if not EngineRead.is_object(players_service) or type(players_service.GetPlayers) ~= "function" then
+    log("读取在线玩家失败", "Players", "missing-service")
+    return nil, "missing-service"
   end
-  local tree
-  if type(lookup_tree) == "function" then
-    local tree_ok, found = pcall(lookup_tree, player)
-    if not tree_ok then
-      log("传送中止：查询玩家树失败", player.UserId, tostring(found))
-      return false
-    end
-    tree = found
+  local ok, list, reason = EngineRead.call_method(players_service, "GetPlayers", "FerryRoute.online_players")
+  if not ok then
+    log("读取在线玩家失败", "Players.GetPlayers", tostring(reason))
+    return nil, reason or "read_error"
   end
-  if type(tree) == "table" and type(tree.suspend_special_item) == "function" then
-    local suspend_ok, suspend_result = pcall(tree.suspend_special_item, tree)
-    if not suspend_ok or suspend_result == false then
-      log("传送中止：特殊道具挂起失败", player.UserId,
-        suspend_ok and "returned-false" or tostring(suspend_result))
-      return false
-    end
+  if type(list) ~= "table" then
+    log("读取在线玩家失败", "Players.GetPlayers", "invalid-list:" .. type(list))
+    return nil, "invalid-list"
   end
+  return list, nil
+end
+
+function FerryBehavior.online_players(self)
+  local env = self.ferry_env
+  local read = env.opts.online_players
+  if type(read) == "function" then return opts_players(read) end
+  return service_players(env.players_service)
+end
+
+--- 查询玩家树：未提供查询函数时返回 nil 与 true，查询失败返回 nil 与 false。
+local function player_tree(lookup_tree, player)
+  if type(lookup_tree) ~= "function" then return nil, true end
+  local ok, tree = pcall(lookup_tree, player)
+  if not ok then
+    log("传送中止：查询玩家树失败", player.UserId, tostring(tree))
+    return nil, false
+  end
+  return tree, true
+end
+
+--- 传送前挂起特殊道具：返回 false 表示本次传送应当中止。
+local function suspend_items(tree, player)
+  if type(tree) ~= "table" then return true end
+  if type(tree.suspend_special_item) ~= "function" then return true end
+  local ok, result = pcall(tree.suspend_special_item, tree)
+  if ok and result ~= false then return true end
+  log("传送中止：特殊道具挂起失败", player.UserId, ok and "returned-false" or tostring(result))
+  return false
+end
+
+--- 把角色摆到目标点：优先 SetPosition，退回 Position 赋值，异常只打日志。
+local function place_character(character, dest, player)
   local ok, err = pcall(function()
     local pos = Vector3.New(dest.x, dest.y, dest.z)
     if character.SetPosition then
@@ -128,6 +149,18 @@ function FerryBehavior.teleport(self, player, dest)
   end)
   if not ok then log("传送失败", player.UserId, tostring(err)) end
   return ok
+end
+
+function FerryBehavior.teleport(self, player, dest)
+  local character = player and player.Character
+  if not character then
+    log("传送失败", player and player.UserId, "角色缺失")
+    return false
+  end
+  local tree, lookup_ok = player_tree(self.ferry_env.lookup_tree, player)
+  if not lookup_ok then return false end
+  if not suspend_items(tree, player) then return false end
+  return place_character(character, dest, player)
 end
 
 function FerryBehavior.settle(self, player, data, kind, transform, done, operation)
@@ -151,75 +184,139 @@ function FerryBehavior.pending_flight(self, route_id)
   return self.board_pending[route_id] or self.flights[route_id]
 end
 
+--- 交付/退款分支：送达则写区，未送达按动作退票或退金币。
+local function refund_draft(draft, record, delivered)
+  if delivered then
+    if record.zone then
+      draft:SetZone(record.zone)
+      mark_arrival(draft, record.zone)
+    end
+    return nil
+  end
+  if record.action == "Board" then
+    if not draft:AddItem(record.ticket) then return "full" end
+    return nil
+  end
+  if not draft:AddCoin(record.price, nil, "ferry:return:refund") then return "coin" end
+  return nil
+end
+
+--- 汇总已落盘的最终记录，写入本次结果并交给草稿。
+local function write_finals(draft, record, result)
+  local finals = {}
+  local previous = draft.extra.recovery.ferryFinal
+  for _, prior in ipairs(draft.save_meta.operations) do
+    local kept = previous and previous[prior.id]
+    if kept then finals[prior.id] = kept end
+  end
+  finals[record.operation] = result
+  draft.extra.recovery.ferryFinal = finals
+  return result
+end
+
+--- 结算变换：校验挂起记录后回退或交付，并写回最终记录。
+local function travel_draft(draft, record, delivered, reason)
+  local pending = draft.extra.recovery.ferry
+  if not pending or pending.operation ~= record.operation then return nil, "recovery" end
+  local err = refund_draft(draft, record, delivered)
+  if err then return nil, err end
+  draft.extra.recovery.ferry = nil
+  return write_finals(draft, record, { ok = delivered, action = record.action, route_id = record.route_id,
+    price = record.price, operation = record.identity, reason = not delivered and reason or nil })
+end
+
 function FerryBehavior.finish_travel(self, player, data, record, delivered, reason, done)
   local env = self.ferry_env
   return self:settle(player, data, delivered and "ferry:confirm" or "ferry:refund", function(draft)
-    local pending = draft.extra.recovery.ferry
-    if not pending or pending.operation ~= record.operation then return nil, "recovery" end
-    if delivered then
-      if record.zone then
-        draft:SetZone(record.zone)
-        mark_arrival(draft, record.zone)
-      end
-    elseif record.action == "Board" then
-      if not draft:AddItem(record.ticket) then return nil, "full" end
-    elseif not draft:AddCoin(record.price, nil, "ferry:return:refund") then
-      return nil, "coin"
-    end
-    draft.extra.recovery.ferry = nil
-    local result = { ok = delivered, action = record.action, route_id = record.route_id,
-      price = record.price, operation = record.identity, reason = not delivered and reason or nil }
-    local finals = {}
-    for _, prior in ipairs(draft.save_meta.operations) do
-      local kept = draft.extra.recovery.ferryFinal and draft.extra.recovery.ferryFinal[prior.id]
-      if kept then finals[prior.id] = kept end
-    end
-    finals[record.operation] = result
-    draft.extra.recovery.ferryFinal = finals
-    return result
+    return travel_draft(draft, record, delivered, reason)
   end, function(ok, result)
     if ok then sync_tree(env, player, data) end
     done(ok, result)
   end)
 end
 
+--- 登船存档变换：扣票并写入挂起记录。
+local function board_draft(draft, point, operation, route)
+  if not draft:ConsumeItem(point.Ticket) then return nil, "ticket" end
+  draft.extra.recovery.ferry = { operation = operation.id, identity = operation, action = "Board",
+    route_id = route.Id, ticket = point.Ticket, zone = point.Zone, state = "pending" }
+  return { ok = true, action = "Board", route_id = route.Id, seconds = point.CountdownSec,
+    operation = operation }
+end
+
+--- 登船结算回调：航班被顶替或会话失效后不再收尾，成功则排航班并广播倒计时。
+local function on_board_settled(self, state, ok, result)
+  local env, save, player, data = state.env, state.save, state.player, state.data
+  local route, point, operation = state.route, state.point, state.operation
+  if self.board_pending[route.Id] ~= state.flight then return end
+  if not save:is_current(player.UserId, state.session, data) then return end
+  self.board_pending[route.Id] = nil
+  if not ok then self:fail(player, "Board", result) return end
+  SpokeRuntime.batch(function()
+    sync_tree(env, player, data)
+    self.flights[route.Id] = { player = player, operation = operation.id, route_id = route.Id,
+      depart_at = env.world.clock.now() + point.CountdownSec }
+    env.route_states[route.Id]:set({ phase = "countdown", route_id = route.Id,
+      operation = operation.id, seconds = point.CountdownSec })
+    if env.route_sailing[route.Id] then env.route_sailing[route.Id]:set(true) end
+  end)
+  self:broadcast({ phase = "countdown", route_id = route.Id, operation = operation.id,
+    seconds = point.CountdownSec })
+  self:reply(player, result)
+end
+
 function FerryBehavior.board(self, player, data, route, operation)
   local env = self.ferry_env
-  local save, interact, world = env.save, env.interact, env.world
+  local save, interact = env.save, env.interact
   local point = route.Outbound
   if self:pending_flight(route.Id) then return self:fail(player, "Board", "sailing") end
   if not interact or not interact:in_range(player, point) then return self:fail(player, "Board", "range") end
-  local session = save.sessions[player.UserId]
   local flight = { player = player, operation = operation.id, route_id = route.Id }
   self.board_pending[route.Id] = flight
+  local state = { env = env, save = save, player = player, data = data, route = route, point = point,
+    operation = operation, flight = flight, session = save.sessions[player.UserId] }
   local accepted, reason = self:settle(player, data, "ferry:board", function(draft)
-    if not draft:ConsumeItem(point.Ticket) then return nil, "ticket" end
-    draft.extra.recovery.ferry = { operation = operation.id, identity = operation, action = "Board",
-      route_id = route.Id, ticket = point.Ticket, zone = point.Zone, state = "pending" }
-    return { ok = true, action = "Board", route_id = route.Id, seconds = point.CountdownSec,
-      operation = operation }
+    return board_draft(draft, point, operation, route)
   end, function(ok, result)
-    if self.board_pending[route.Id] ~= flight
-        or not save:is_current(player.UserId, session, data) then return end
-    self.board_pending[route.Id] = nil
-    if not ok then self:fail(player, "Board", result) return end
-    SpokeRuntime.batch(function()
-      sync_tree(env, player, data)
-      self.flights[route.Id] = { player = player, operation = operation.id, route_id = route.Id,
-        depart_at = world.clock.now() + point.CountdownSec }
-      env.route_states[route.Id]:set({ phase = "countdown", route_id = route.Id,
-        operation = operation.id, seconds = point.CountdownSec })
-      if env.route_sailing[route.Id] then env.route_sailing[route.Id]:set(true) end
-    end)
-    self:broadcast({ phase = "countdown", route_id = route.Id, operation = operation.id,
-      seconds = point.CountdownSec })
-    self:reply(player, result)
+    on_board_settled(self, state, ok, result)
   end, operation)
   if not accepted and self.board_pending[route.Id] == flight then
     self.board_pending[route.Id] = nil
     return self:fail(player, "Board", reason or "save")
   end
   return accepted
+end
+
+--- 返航存档变换：扣费并写入挂起记录。
+local function return_draft(draft, point, record, operation, route)
+  if not draft:SpendCoin(point.Price, nil, "ferry:return") then return nil, "coin" end
+  draft.extra.recovery.ferry = record
+  return { ok = true, action = "Return", route_id = route.Id, price = point.Price, operation = operation }
+end
+
+--- 返航落盘回执：玩家仍持有同一挂起记录时清空，并按落盘结果回包或拒绝。
+local function finish_return(self, player, record, written, final)
+  if self.return_pending[player.UserId] ~= record then return end
+  self.return_pending[player.UserId] = nil
+  if written then self:reply(player, final) else self:fail(player, "Return", final) end
+end
+
+--- 返航结算回调：挂起记录被顶替后不再处理，成功则传送并按落盘结果回执。
+local function on_return_settled(self, state, ok, result)
+  local player, data, point = state.player, state.data, state.point
+  if self.return_pending[player.UserId] ~= state.record then return end
+  if not ok then
+    self.return_pending[player.UserId] = nil
+    state.outcome = false
+    self:fail(player, "Return", result)
+    return
+  end
+  sync_tree(state.env, player, data)
+  local delivered = self:teleport(player, point.destination)
+  state.outcome = delivered
+  self:finish_travel(player, data, state.record, delivered, "teleport", function(written, final)
+    finish_return(self, player, state.record, written, final)
+  end)
 end
 
 function FerryBehavior.return_back(self, player, data, route, operation)
@@ -230,106 +327,121 @@ function FerryBehavior.return_back(self, player, data, route, operation)
   local record = { operation = operation.id, identity = operation, action = "Return", route_id = route.Id,
     price = point.Price, state = "pending", zone = point.Zone }
   self.return_pending[player.UserId] = record
-  local outcome
+  local state = { env = env, player = player, data = data, point = point, record = record, outcome = nil }
   local accepted, reason = self:settle(player, data, "ferry:return", function(draft)
-    if not draft:SpendCoin(point.Price, nil, "ferry:return") then return nil, "coin" end
-    draft.extra.recovery.ferry = record
-    return { ok = true, action = "Return", route_id = route.Id, price = point.Price, operation = operation }
+    return return_draft(draft, point, record, operation, route)
   end, function(ok, result)
-    ---@type table?
-    local pending = self.return_pending[player.UserId]
-    if pending ~= record then return end
-    if not ok then
-      self.return_pending[player.UserId] = nil
-      outcome = false
-      self:fail(player, "Return", result)
-      return
-    end
-    sync_tree(env, player, data)
-    local delivered = self:teleport(player, point.destination)
-    outcome = delivered
-    self:finish_travel(player, data, record, delivered, "teleport", function(written, final)
-      ---@type table?
-      local current_pending = self.return_pending[player.UserId]
-      if current_pending ~= record then return end
-      self.return_pending[player.UserId] = nil
-      if written then self:reply(player, final) else self:fail(player, "Return", final) end
-    end)
+    on_return_settled(self, state, ok, result)
   end, operation)
-  if not accepted and outcome == nil then
+  if not accepted and state.outcome == nil then
     self.return_pending[player.UserId] = nil
     return self:fail(player, "Return", reason or "save")
   end
-  return accepted and outcome ~= false
+  return accepted and state.outcome ~= false
+end
+
+--- 存档里的摆渡恢复记录；没有则返回 nil。
+local function ferry_record(data)
+  local extra = data and data.extra
+  return extra and extra.recovery and extra.recovery.ferry
+end
+
+--- 玩家是否仍在本次航班上：航班归属与操作都和恢复记录一致。
+local function still_flying(self, player, record)
+  local flight = record.route_id and self:pending_flight(record.route_id)
+  return flight ~= nil and flight.player == player and flight.operation == record.operation
+end
+
+--- 中断恢复的回执：释放占位后按结算结果回包。
+local function finish_interrupted(self, player, ok, result)
+  if self.recoveries[player.UserId] == player then self.recoveries[player.UserId] = nil end
+  if ok then self:reply(player, result) end
 end
 
 function FerryBehavior.recover(self, player, data)
-  local record = data and data.extra and data.extra.recovery and data.extra.recovery.ferry
+  local record = ferry_record(data)
   if not record then return false end
-  local flight = record.route_id and self:pending_flight(record.route_id)
-  if flight and flight.player == player and flight.operation == record.operation then return true end
+  if still_flying(self, player, record) then return true end
   if self.recoveries[player.UserId] then return true end
   self.recoveries[player.UserId] = player
   local accepted = self:finish_travel(player, data, record, false, "interrupted", function(ok, result)
-    if self.recoveries[player.UserId] == player then self.recoveries[player.UserId] = nil end
-    if ok then self:reply(player, result) end
+    finish_interrupted(self, player, ok, result)
   end)
   if not accepted then self.recoveries[player.UserId] = nil end
   return true
 end
 
 --- 取消航班：读取存档后按失败原因退票，并广播取消。
----@param self table 航线句柄
----@param env table 摆渡环境
----@param route table 航线配置
----@param flight table 当前航班
----@param reason string 取消原因，同时作为退票原因
----@param log_label string 读取存档失败时的日志前缀
-local function cancel_flight(self, env, route, flight, reason, log_label)
+local function refund_flight(self, env, route, flight, reason, log_label)
   local data, data_err = data_of(env, flight.player)
   if data_err then
     log(log_label, route.Id, flight.player and flight.player.UserId, tostring(data_err))
   end
-  local record = data and data.extra and data.extra.recovery and data.extra.recovery.ferry
+  local record = ferry_record(data)
   if record then
     self:finish_travel(flight.player, data, record, false, reason, function(ok, result)
       if ok then self:reply(flight.player, result) end
     end)
   end
+end
+
+local function cancel_flight(self, env, route, flight, reason, log_label)
+  refund_flight(self, env, route, flight, reason, log_label)
   self:broadcast({ phase = "cancelled", route_id = route.Id, operation = flight.operation, reason = reason })
 end
 
 --- 逐个在线玩家结算登船：传送、付款人退票与乘船操作。
----@param self table 航线句柄
----@param env table 摆渡环境
----@param route table 航线配置
----@param point table 出航锚点配置
----@param center table 出航锚点位置
----@param flight table 当前航班
----@param players table 在线玩家列表
----@return number 本次送达人数
+local function settle_ready(env, data, data_err, user_id)
+  if data_err then return false end
+  if not data then return false end
+  if not data.inited then return false end
+  return not is_paused(env, user_id)
+end
+
+--- 玩家是否在船上：有角色位置且到锚点中心的水平距离不超过登船范围。
+local function is_aboard(player, center, boat_range)
+  local pos = player.Character and player.Character.Position
+  return pos and Number.flat_distance(pos, center) <= boat_range
+end
+
+--- 付款人结算：送达则记区，未送达按原因退票。
+local function settle_payer(self, point, player, data, delivered, aboard)
+  local record = data.extra.recovery.ferry
+  if delivered then record.zone = point.Zone end
+  local reason = not delivered and (aboard and "teleport" or "not_aboard") or nil
+  self:finish_travel(player, data, record, delivered, reason, function(ok, result)
+    if ok then self:reply(player, result) end
+  end)
+end
+
+--- 乘船玩家结算：写区后按结果回包。
+local function settle_rider(self, env, route, point, player, data)
+  self:settle(player, data, "ferry:ride", function(draft)
+    draft:SetZone(point.Zone); mark_arrival(draft, point.Zone)
+    return { ok = true, action = "Board", route_id = route.Id }
+  end, function(ok, result) if ok then sync_tree(env, player, data); self:reply(player, result) end end)
+end
+
+--- 结算一名玩家的登船：返回是否送达，不可结算的玩家返回 false。
+local function board_one(self, env, route, point, center, player, payer)
+  local data, data_err = data_of(env, player)
+  if not settle_ready(env, data, data_err, player.UserId) then return false end
+  local aboard = is_aboard(player, center, point.BoatRange)
+  local delivered = aboard and self:teleport(player, point.destination)
+  if player == payer and data.extra.recovery.ferry then
+    settle_payer(self, point, player, data, delivered, aboard)
+  elseif delivered then
+    settle_rider(self, env, route, point, player, data)
+  end
+  return delivered
+end
+
 local function board_players(self, env, route, point, center, flight, players)
   local payer, delivered_count = flight.player, 0
   for _, player in ipairs(players) do
     if env.left_players[player.UserId] ~= player then
-      local data, data_err = data_of(env, player)
-      local pos = player.Character and player.Character.Position
-      local aboard = pos and Number.flat_distance(pos, center) <= point.BoatRange
-      if not data_err and data and data.inited and not is_paused(env, player.UserId) then
-        local delivered = aboard and self:teleport(player, point.destination)
-        if delivered then delivered_count = delivered_count + 1 end
-        if player == payer and data.extra.recovery.ferry then
-          local record = data.extra.recovery.ferry; if delivered then record.zone = point.Zone end
-          local reason = not delivered and (aboard and "teleport" or "not_aboard") or nil
-          self:finish_travel(player, data, record, delivered, reason, function(ok, result)
-            if ok then self:reply(player, result) end
-          end)
-        elseif delivered then
-          self:settle(player, data, "ferry:ride", function(draft)
-            draft:SetZone(point.Zone); mark_arrival(draft, point.Zone)
-            return { ok = true, action = "Board", route_id = route.Id }
-          end, function(ok, result) if ok then sync_tree(env, player, data); self:reply(player, result) end end)
-        end
+      if board_one(self, env, route, point, center, player, payer) then
+        delivered_count = delivered_count + 1
       end
     end
   end
@@ -360,23 +472,71 @@ function FerryBehavior.depart(self, route, flight)
   end
 end
 
+--- 可恢复：数据存在、已初始化且未暂停。
+local function resume_ready(env, data, user_id)
+  if not data then return false end
+  if not data.inited then return false end
+  return not is_paused(env, user_id)
+end
+
+--- 恢复记录已消失时摘掉恢复监听。
+local function drop_stale_watch(self, env, player, data)
+  if not env.recovery_watch_users[player.UserId] then return end
+  if ferry_record(data) or self.recoveries[player.UserId] then return end
+  env.recovery_watch_users[player.UserId] = nil
+  sync_recovery_watch(env)
+end
+
+--- 恢复单个玩家：返回读档错误码，其余情况返回 nil。
+local function recover_one(self, env, player)
+  if not is_valid_player(player) then return nil end
+  if env.left_players[player.UserId] == player then return nil end
+  local data, data_err = data_of(env, player)
+  if data_err then return data_err end
+  if not resume_ready(env, data, player.UserId) then return nil end
+  self:recover(player, data)
+  drop_stale_watch(self, env, player, data)
+  return nil
+end
+
 function FerryBehavior.update_recoveries(self)
   local env = self.ferry_env
   if self.disposed then return false, "disposed" end
   local players, players_err = self:online_players()
   if not players then return false, players_err end
-  local first_err ---@type string?
+  ---@type string?
+  local first_err
   for _, player in ipairs(players) do
-    if is_valid_player(player) and env.left_players[player.UserId] ~= player then
-      local data, data_err = data_of(env, player)
-      if data_err then first_err = first_err or data_err
-      elseif data and data.inited and not is_paused(env, player.UserId) then
-        self:recover(player, data)
-        if env.recovery_watch_users[player.UserId] and not (data.extra and data.extra.recovery and data.extra.recovery.ferry) and not self.recoveries[player.UserId] then env.recovery_watch_users[player.UserId] = nil end
-      end
-    end
+    first_err = first_err or recover_one(self, env, player)
   end
-  sync_recovery_watch(env); if first_err then return false, first_err end; return true
+  sync_recovery_watch(env)
+  if first_err then return false, first_err end
+  return true
+end
+
+--- 无航班时复位航线：返航标志为真则落回 false。
+local function idle_route(sailing)
+  if sailing and sailing:now() then sailing:set(false) end
+end
+
+--- 到点发船：清空航班、复位状态后交给 depart。
+local function launch_route(self, _env, route, flight, state, sailing)
+  self.flights[route.Id] = nil
+  SpokeRuntime.batch(function()
+    if state then state:set({ phase = "idle", route_id = route.Id }) end
+    if sailing then sailing:set(false) end
+  end)
+  self:depart(route, flight)
+end
+
+--- 倒计时状态：秒数取整变化时才写状态。
+local function count_down(state, route, flight, now)
+  ---@type number
+  local seconds = math.max(0, flight.depart_at - now)
+  local current = state:now()
+  if math.ceil(seconds) ~= math.ceil(current.seconds or 0) then
+    state:set({ phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = seconds })
+  end
 end
 
 function FerryBehavior.step_route(self, route)
@@ -385,25 +545,12 @@ function FerryBehavior.step_route(self, route)
   local flight = self.flights[route.Id]
   local state = env.route_states[route.Id]
   local sailing = env.route_sailing[route.Id]
-  if not flight then
-    if sailing and sailing:now() then sailing:set(false) end
-    return
-  end
+  if not flight then return idle_route(sailing) end
   local now = env.world.clock.now()
   if now >= flight.depart_at then
-    self.flights[route.Id] = nil
-    SpokeRuntime.batch(function()
-      if state then state:set({ phase = "idle", route_id = route.Id }) end
-      if sailing then sailing:set(false) end
-    end)
-    self:depart(route, flight)
+    launch_route(self, env, route, flight, state, sailing)
   elseif state then
-    ---@type number
-    local seconds = math.max(0, flight.depart_at - now)
-    local current = state:now()
-    if math.ceil(seconds) ~= math.ceil(current.seconds or 0) then
-      state:set({ phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = seconds })
-    end
+    count_down(state, route, flight, now)
   end
 end
 
@@ -415,29 +562,46 @@ function FerryBehavior.update(self)
   end
 end
 
-function FerryBehavior.on_player_added(self, player)
-  local env = self.ferry_env
-  if not is_valid_player(player) then return false, "invalid-player" end
-  env.left_players[player.UserId] = nil
+--- 向单个玩家补发某条航线的倒计时；通道缺失时静默跳过。
+local function send_countdown(channel, player, route, flight, now)
+  if not channel then return end
+  local ok_send, _, reason_send = EngineRead.call_method(channel, "FireClient", "FerryRoute.on_player_added",
+    player, { phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = flight.depart_at - now })
+  if not ok_send then log("入场同步航班倒计时失败", player.UserId, route.Id, tostring(reason_send)) end
+end
+
+--- 入场补发每条航线的倒计时：通道只取一次，取失败后不再重试。
+local function push_countdowns(self, env, player)
   local now, channel, ch_err = env.world.clock.now(), nil, nil
   for _, route in ipairs(GameCfg.Ferry.Routes) do
     local flight = self.flights[route.Id]
     if flight and flight.depart_at and now < flight.depart_at then
       if channel == nil and ch_err == nil then channel, ch_err = event(env, "FerryState") end
-      if channel then
-        local ok_send, _, reason_send = EngineRead.call_method(channel, "FireClient", "FerryRoute.on_player_added", player, { phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = flight.depart_at - now })
-        if not ok_send then log("入场同步航班倒计时失败", player.UserId, route.Id, tostring(reason_send)) end
-      end
+      send_countdown(channel, player, route, flight, now)
     end
   end
-  local data, data_err = data_of(env, player); if data_err then return false, data_err end
-  if data and data.inited and not is_paused(env, player.UserId) then
+end
+
+function FerryBehavior.on_player_added(self, player)
+  local env = self.ferry_env
+  if not is_valid_player(player) then return false, "invalid-player" end
+  env.left_players[player.UserId] = nil
+  push_countdowns(self, env, player)
+  local data, data_err = data_of(env, player)
+  if data_err then return false, data_err end
+  if resume_ready(env, data, player.UserId) then
     self:recover(player, data)
-    if env.recovery_watch_users[player.UserId] and not (data.extra and data.extra.recovery and data.extra.recovery.ferry) and not self.recoveries[player.UserId] then
-      env.recovery_watch_users[player.UserId] = nil; sync_recovery_watch(env)
-    end
+    drop_stale_watch(self, env, player, data)
   end
   return true
+end
+
+-- 玩家离场取消航班时把该航线复位成 idle：两个 State 都可能没建点，逐个判空。
+local function reset_route_states(env, route_id)
+  SpokeRuntime.batch(function()
+    if env.route_states[route_id] then env.route_states[route_id]:set({ phase = "idle", route_id = route_id }) end
+    if env.route_sailing[route_id] then env.route_sailing[route_id]:set(false) end
+  end)
 end
 
 function FerryBehavior:on_player_removing(player)
@@ -461,10 +625,7 @@ function FerryBehavior:on_player_removing(player)
     if flight.player == player then
       interrupted = true
       self.flights[route_id] = nil
-      SpokeRuntime.batch(function()
-        if env.route_states[route_id] then env.route_states[route_id]:set({ phase = "idle", route_id = route_id }) end
-        if env.route_sailing[route_id] then env.route_sailing[route_id]:set(false) end
-      end)
+      reset_route_states(env, route_id)
       self:broadcast({ phase = "cancelled", route_id = route_id, operation = flight.operation,
         reason = "payer_left" })
     end
@@ -476,81 +637,122 @@ function FerryBehavior:on_player_removing(player)
 end
 
 --- 存档不可用时的拒绝：保留 fail 的返回值给调用方。
----@param self table 航线句柄
----@param player table 玩家
----@param payload table 请求载荷
----@return boolean
 local function replay_save_unavailable(self, player, payload)
   return self:fail(player, payload.action, "save")
 end
 
+--- 已落盘的最终记录；没有则返回 nil。
+local function ferry_final(data, operation_id)
+  local finals = data.extra.recovery.ferryFinal
+  return finals and finals[operation_id]
+end
+
+--- 重放回执：成功回最终记录，失败按原因拒绝。
+local function replay_reply(self, player, data, operation, payload, ok, result)
+  if not ok then self:fail(player, payload.action, result) return end
+  self:reply(player, ferry_final(data, operation.id) or result)
+end
+
+--- 恢复仍未落盘的挂起记录：先恢复再按最终记录回包，否则按挂起拒绝。
+local function replay_pending(self, player, data, operation, payload)
+  self:recover(player, data)
+  local final = ferry_final(data, operation.id)
+  if final then self:reply(player, final) return true end
+  return self:fail(player, payload.action, "pending")
+end
+
 --- 重放请求：按已落盘的操作回包，仍在航班上则退回挂起态。
----@param self table 航线句柄
----@param player table 玩家
----@param data table 玩家数据
----@param kind string 操作类型
----@param operation table 已落盘操作
----@param payload table 请求载荷
----@param route table 航线配置
----@return boolean, any
 local function handle_replay(self, player, data, kind, operation, payload, route)
   if payload.requestId == nil then return false end
   local flight = self:pending_flight(route.Id)
-  local active = flight and flight.player == player and flight.operation == operation.id
+  local active = flight ~= nil and flight.player == player and flight.operation == operation.id
   if data.extra.recovery.ferry and not active then
-    self:recover(player, data)
-    local final = data.extra.recovery.ferryFinal and data.extra.recovery.ferryFinal[operation.id]
-    if final then self:reply(player, final) return true end
-    return self:fail(player, payload.action, "pending")
+    return replay_pending(self, player, data, operation, payload)
   end
   return self:settle(player, data, kind, function() return nil, "replay" end, function(ok, result)
-    if ok then
-      local final = data.extra.recovery.ferryFinal and data.extra.recovery.ferryFinal[operation.id]
-      self:reply(player, final or result)
-    else
-      self:fail(player, payload.action, result)
-    end
+    replay_reply(self, player, data, operation, payload, ok, result)
   end, operation)
 end
 
 --- 仍持有恢复记录时先恢复再拒绝，避免重复提交。
----@param self table 航线句柄
----@param player table 玩家
----@param data table 玩家数据
----@param action string 请求动作名
----@return boolean, any 是否已处理、拒绝结果
 local function recover_pending(self, player, data, action)
   if not data.extra.recovery.ferry then return false end
   self:recover(player, data)
   return true, self:fail(player, action, "pending")
 end
 
-function FerryBehavior.handle(self, player, payload)
-  local env = self.ferry_env
-  local save = env.save
-  if self.disposed or not is_valid_player(player) or type(payload) ~= "table" then return false end
+--- 请求前置：句柄可用、玩家合法、载荷是表。
+local function request_allowed(self, player, payload)
+  if self.disposed then return false end
+  if not is_valid_player(player) then return false end
+  return type(payload) == "table"
+end
+
+--- 动作与序号：返回分发方法名与序号，识别不出时返回 nil。
+local function action_method(payload)
   local method = Actions[payload.action]
+  if not method then return nil end
   local seq = payload.seq
-  if not method or type(seq) ~= "number" or seq ~= math.floor(seq) then return false end
+  if type(seq) ~= "number" or seq ~= math.floor(seq) then return nil end
+  return method, seq
+end
+
+--- 请求类型：登船与返航各自的落盘操作名。
+local function request_kind(payload)
+  return payload.action == "Board" and "ferry:board" or "ferry:return"
+end
+
+--- 存档是否可用：请求解析可用、数据已初始化且未暂停。
+local function save_usable(env, save, data, player)
+  if not save or type(save.resolve_request) ~= "function" then return false end
+  if not data.inited then return false end
+  return not is_paused(env, player.UserId)
+end
+
+--- 校验请求并取出方法、序号、航线与玩家数据；无法继续时已按原语义回包，返回 nil。
+local function request_context(self, player, payload)
+  if not request_allowed(self, player, payload) then return nil end
+  local method, seq = action_method(payload)
+  if not method then return nil end
   local route = GameCfg.Ferry.route(payload.route_id)
-  if not route then return self:fail(player, payload.action, "route") end
-  local data, data_err = data_of(env, player)
-  if data_err then self:fail(player, payload.action, "data_error"); return false, data_err elseif not data then return false end
-  if not save or type(save.resolve_request) ~= "function" or not data.inited or is_paused(env, player.UserId) then
-    return replay_save_unavailable(self, player, payload)
+  if not route then
+    self:fail(player, payload.action, "route")
+    return nil
   end
-  local kind = payload.action == "Board" and "ferry:board" or "ferry:return"
-  local operation, status = save:resolve_request(player, data, kind, payload.requestId or seq)
-  if not operation then return self:fail(player, payload.action, status) end
+  local data, data_err = data_of(self.ferry_env, player)
+  if data_err then
+    self:fail(player, payload.action, "data_error")
+    return nil, data_err
+  end
+  if not data then return nil end
+  return { method = method, seq = seq, route = route, data = data, kind = request_kind(payload) }
+end
+
+--- 重放、重复序号与未决恢复的收口：返回 true 表示已处理，第二个值是回给调用方的结果。
+local function intercept_request(self, player, req, operation, status, payload)
   if status == "replay" then
-    return handle_replay(self, player, data, kind, operation, payload, route)
+    return true, handle_replay(self, player, req.data, req.kind, operation, payload, req.route)
   end
   local last = self.last_seq[player.UserId]
-  if last and seq <= last then return false end
-  self.last_seq[player.UserId] = seq
-  local pending, fail_result = recover_pending(self, player, data, payload.action)
-  if pending then return fail_result end
-  return self[method](self, player, data, route, operation)
+  if last and req.seq <= last then return true, false end
+  self.last_seq[player.UserId] = req.seq
+  local pending, fail_result = recover_pending(self, player, req.data, payload.action)
+  if pending then return true, fail_result end
+  return false
+end
+
+function FerryBehavior.handle(self, player, payload)
+  local env = self.ferry_env
+  local req, data_err = request_context(self, player, payload)
+  if not req then return false, data_err end
+  if not save_usable(env, env.save, req.data, player) then
+    return replay_save_unavailable(self, player, payload)
+  end
+  local operation, status = env.save:resolve_request(player, req.data, req.kind, payload.requestId or req.seq)
+  if not operation then return self:fail(player, payload.action, status) end
+  local handled, result = intercept_request(self, player, req, operation, status, payload)
+  if handled then return result end
+  return self[req.method](self, player, req.data, req.route, operation)
 end
 
 --- 按区挂载每条航线的状态与 Effect；清理时归还航线状态并标记句柄停用。

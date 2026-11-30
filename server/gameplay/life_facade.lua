@@ -206,18 +206,34 @@ function LifeBehavior.eat(_, player, item_id, cook_rate)
   return tree:eat(item_id, cook_rate)
 end
 
-function LifeBehavior.max_health_of(_, player)
-  local env = _.life_env
-  local get_max_health_of = env.get_max_health_of
-  local max_health_of = get_max_health_of and get_max_health_of() or nil
-  if type(max_health_of) == "function" then
-    local ok, value = pcall(max_health_of, player)
-    if ok and Number.is_finite_number(value) and value >= 1 then return math.floor(value) end
-  end
+--- 读外部注入的血量上限回调；未注入、非函数或结果非法都返回 nil（max_health_of 的外部来源段）。
+---@param env table
+---@param player any
+---@return number?
+local function configured_max_health(env, player)
+  local provider = env.get_max_health_of
+  if not provider then return nil end
+  local fn = provider()
+  if type(fn) ~= "function" then return nil end
+  local ok, value = pcall(fn, player)
+  if not (ok and Number.is_finite_number(value) and value >= 1) then return nil end
+  return math.floor(value)
+end
+
+--- 读玩家树上的 max_health 记账；没有树或记账非法返回 nil（max_health_of 的树内来源段）。
+---@param env table
+---@param player any
+---@return number?
+local function tree_max_health(env, player)
   local tree = tree_of(env, player)
   local value = tree and tree.memos.max_health and tree.memos.max_health:now()
   if Number.is_finite_number(value) and value >= 1 then return math.floor(value) end
-  return GameCfg.Vitals.MaxHealth
+  return nil
+end
+
+function LifeBehavior.max_health_of(_, player)
+  local env = _.life_env
+  return configured_max_health(env, player) or tree_max_health(env, player) or GameCfg.Vitals.MaxHealth
 end
 
 function LifeBehavior.snapshot_health(self, player)
@@ -251,9 +267,15 @@ function LifeBehavior.resolve_hit_source(_, hit)
   return type(hit) == "table" and hit.sourcePlayer or nil
 end
 
+--- 受击目标：已是玩家树就直接用，否则尝试从单位反查玩家。
+local function hit_target_player(env, target)
+  if tree_of(env, target) then return target end
+  return player_from_unit(env, target)
+end
+
 function LifeBehavior.apply_hit(_, hit, target, amount)
   local env = _.life_env
-  local player = tree_of(env, target) and target or player_from_unit(env, target)
+  local player = hit_target_player(env, target)
   local tree = tree_of(env, player) or tree_of(env, hit and hit.sourcePlayer)
   if not tree then
     for _, candidate in pairs(env.player_trees) do
@@ -306,6 +328,72 @@ function LifeBehavior.get_state(_, player)
   return { player = player, phase = tree.states.life_phase:now(), tree = tree }
 end
 
+--- 幂等重放：把上次请求的结果直接回放给客户端（rescue_action 的 replay 段）。
+---@param env table
+---@param player any
+---@param request table
+---@return boolean
+local function rescue_replay(env, player, request)
+  local operation, save, data = request.operation, request.save, request.data
+  return save:execute(player, data, operation, function() return nil, "expired" end,
+    function(ok, result) if ok then result.operation = operation rescue_reply(env, player, result) end end) == true
+end
+
+--- 校验救援目标：目标存在、距离够近、目标当前可救，任一不满足即回包并返回 nil（rescue_action 的校验段）。
+---@param self table
+---@param env table
+---@param player any
+---@param payload table
+---@param seq number
+---@return any
+local function rescue_ready_target(self, env, player, payload, seq)
+  local found, target_uid = rescue_target(env, payload)
+  if not found then
+    rescue_reply(env, player, {
+      action = "Rescue", ok = false, reason = "not-downed", seq = seq, targetUserId = payload.targetUserId,
+    })
+    return nil
+  end
+  local target = found.target
+  local in_range, range_reason, reply_uid = rescue_range_ok(player, target, target_uid)
+  if not in_range then
+    rescue_reply(env, player, { action = "Rescue", ok = false, reason = range_reason, seq = seq, targetUserId = reply_uid })
+    return nil
+  end
+  local can, reason = self:can_rescue(target, player)
+  if not can then
+    rescue_reply(env, player, { action = "Rescue", ok = false, reason = reason, seq = seq, targetUserId = target.UserId })
+    return nil
+  end
+  return target
+end
+
+--- 提交救援：先开救援再落账，写入失败时取消已开的救援并回包（rescue_action 的提交段）。
+---@param self table
+---@param env table
+---@param player any
+---@param target any
+---@param seq number
+---@param request table
+---@return boolean
+local function rescue_commit(self, env, player, target, seq, request)
+  local operation, save, data = request.operation, request.save, request.data
+  local started, why = self:begin_rescue(target, player)
+  local function draft()
+    return { ok = started == true, action = "Rescue", targetUserId = target.UserId, reason = why }
+  end
+  local function written_ok(written, result)
+    if not written then
+      if started then self:cancel_rescue(self:get_state(target)) end
+      rescue_reply(env, player, { action = "Rescue", ok = false, reason = tostring(result), seq = seq, targetUserId = target.UserId })
+      return
+    end
+    result.operation = operation
+    rescue_reply(env, player, result)
+  end
+  return save:execute(player, data, operation, draft, written_ok) == true
+end
+
 function LifeBehavior.rescue_action(self, player, payload)
   local env = self.life_env
   local seq = rescue_seq(payload)
@@ -316,39 +404,10 @@ function LifeBehavior.rescue_action(self, player, payload)
   end
   local request = rescue_request(env, player, payload, seq)
   if not request then return false end
-  local operation, save, data = request.operation, request.save, request.data
-  if request.mode == "replay" then
-    return save:execute(player, data, operation, function() return nil, "expired" end,
-      function(ok, result) if ok then result.operation = operation rescue_reply(env, player, result) end end) == true
-  end
-  local found, target_uid = rescue_target(env, payload)
-  if not found then
-    rescue_reply(env, player, {
-      action = "Rescue", ok = false, reason = "not-downed", seq = seq, targetUserId = payload.targetUserId,
-    })
-    return false
-  end
-  local target = found.target
-  local in_range, range_reason, reply_uid = rescue_range_ok(player, target, target_uid)
-  if not in_range then
-    rescue_reply(env, player, { action = "Rescue", ok = false, reason = range_reason, seq = seq, targetUserId = reply_uid })
-    return false
-  end
-  local can, reason = self:can_rescue(target, player)
-  if not can then
-    rescue_reply(env, player, { action = "Rescue", ok = false, reason = reason, seq = seq, targetUserId = target.UserId })
-    return false
-  end
-  local started, why = self:begin_rescue(target, player)
-  return save:execute(player, data, operation, function() return { ok = started == true, action = "Rescue", targetUserId = target.UserId, reason = why } end, function(written, result)
-    if not written then
-      if started then self:cancel_rescue(self:get_state(target)) end
-      rescue_reply(env, player, { action = "Rescue", ok = false, reason = tostring(result), seq = seq, targetUserId = target.UserId })
-      return
-    end
-    result.operation = operation
-    rescue_reply(env, player, result)
-  end) == true
+  if request.mode == "replay" then return rescue_replay(env, player, request) end
+  local target = rescue_ready_target(self, env, player, payload, seq)
+  if not target then return false end
+  return rescue_commit(self, env, player, target, seq, request)
 end
 
 function LifeBehavior.can_rescue(_, target, _rescuer)
@@ -392,23 +451,31 @@ function LifeBehavior.weapon_cast_guard(_, unit, index)
   return true
 end
 
+--- 走引擎 Players 服务把角色反查成玩家；服务缺失或调用报错返回 nil（can_cast 的引擎兜底段）。
+---@param env table
+---@param unit any
+---@return any
+local function players_service_player(env, unit)
+  local players = env.opts.players_service or (game and game.GetService and game:GetService("Players"))
+  if not (players and players.GetPlayerFromCharacter) then return nil end
+  local ok, found = pcall(players.GetPlayerFromCharacter, players, unit)
+  if ok then return found end
+  print("[LifeFacade] 玩家解析失败", tostring(found))
+  return nil
+end
+
+--- 解析 can_cast 的玩家：本体即有效玩家优先，其次查活跃玩家表，最后走引擎 Players。
+---@param env table
+---@param unit any
+---@return any
+local function resolve_cast_player(env, unit)
+  if not unit then return nil end
+  if EngineRead.is_valid_player(unit, "LifeFacade.can_cast") then return unit end
+  return player_from_unit(env, unit) or players_service_player(env, unit)
+end
+
 function LifeBehavior.can_cast(self, unit)
-  local env = self.life_env
-  local player = EngineRead.is_valid_player(unit, "LifeFacade.can_cast") and unit or nil
-  if not player and unit then
-    player = player_from_unit(env, unit)
-    if not player then
-      local players = env.opts.players_service or (game and game.GetService and game:GetService("Players"))
-      if players and players.GetPlayerFromCharacter then
-        local ok, found = pcall(players.GetPlayerFromCharacter, players, unit)
-        if ok then
-          player = found
-        else
-          print("[LifeFacade] 玩家解析失败", tostring(found))
-        end
-      end
-    end
-  end
+  local player = resolve_cast_player(self.life_env, unit)
   if not player then return true end
   return self:can_act(player)
 end

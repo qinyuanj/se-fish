@@ -41,31 +41,55 @@ local function reject(self, player, fishId, detail, reason)
     return false, reason
 end
 
-function Mgr:note_landing(player, fishId, weight)
+--- 校验鱼种与玩家并算出待写入条目；失败时把拒收细节一并带回。
+---@return table|nil entry, string|nil detail, string|nil reason
+local function scaled_entry(player, fishId, weight)
     if type(fishId) ~= 'string' or not GameCfg.Fish[fishId] then
-        return reject(self, player, fishId, 'unknown-fish', 'fish')
+        return nil, 'unknown-fish', 'fish'
     end
     if not validPlayerId(player) then
-        return reject(self, player, fishId, 'bad-player', 'player')
+        return nil, 'bad-player', 'player'
     end
     local scaled, reason = Records.scale(weight)
     if not scaled then
-        return reject(self, player, fishId, 'weight=' .. tostring(weight), reason)
+        return nil, 'weight=' .. tostring(weight), reason
     end
     local entry = Records.entry(scaled, player.UserId, player.Name)
-    if not entry then return reject(self, player, fishId, 'entry', 'invalid') end
+    if not entry then return nil, 'entry', 'invalid' end
+    return entry, nil, nil
+end
+
+--- 已有待提交条目：按「更好者胜」就地合并。
+local function merge_into_pending(self, pending, entry)
+    self.stats.merged = self.stats.merged + 1
+    if Records.wins(entry, pending.entry) then pending.entry = entry end
+    return true, 'merged'
+end
+
+--- 把条目挂进待提交位（无占位则新建），并排好下一次刷新时刻。
+local function queue_pending(self, fishId, entry, pending)
+    local current = read_now(self)
+    if current == nil then return false, 'clock' end
+    local dueAt = current + cfg().FlushIntervalSec
+    if pending then
+        pending.entry, pending.attempts, pending.dueAt = entry, 0, dueAt
+        return true, 'queued'
+    end
+    self.pending[fishId] = { entry = entry, attempts = 0, dueAt = dueAt }
+    return true, 'queued'
+end
+
+function Mgr:note_landing(player, fishId, weight)
+    local entry, detail, reason = scaled_entry(player, fishId, weight)
+    if not entry then
+        return reject(self, player, fishId, detail, reason)
+    end
+    ---@type table<string, any>
     local pending = self.pending[fishId]
     if pending and pending.entry then
-        self.stats.merged = self.stats.merged + 1
-        if Records.wins(entry, pending.entry) then pending.entry = entry end
-        return true, 'merged'
+        return merge_into_pending(self, pending, entry)
     end
-    if pending then
-        local current = read_now(self); if current == nil then return false, 'clock' end
-        pending.entry, pending.attempts = entry, 0; pending.dueAt = current + cfg().FlushIntervalSec; return true, 'queued'
-    end
-    local current = read_now(self); if current == nil then return false, 'clock' end
-    self.pending[fishId] = { entry = entry, attempts = 0, dueAt = current + cfg().FlushIntervalSec }; return true, 'queued'
+    return queue_pending(self, fishId, entry, pending)
 end
 
 function Mgr:update()
@@ -88,16 +112,44 @@ function Mgr:fresh(cached)
     return age < cfg().HolderCacheTtlSec
 end
 
-function Mgr:flush(fishId)
-    local pending = self.pending[fishId]
-    if not pending or not pending.entry or pending.writing then return end
-    local entry = pending.entry
-    pending.entry = nil
+--- 缓存里已有更好成绩时这次提交没必要发。
+local function superseded_by_cache(self, fishId, entry)
     local cached = self.cache[fishId]
-    if cached and not cached.failed and not Records.wins(entry, cached.entry) then
-        if not pending.entry then self.pending[fishId] = nil end
+    if not cached then return false end
+    if cached.failed then return false end
+    return not Records.wins(entry, cached.entry)
+end
+
+--- 提交成功：累计写入数、清空重试次数、刷新缓存与下次刷新时刻。
+local function on_submit_ok(self, fishId, pending, won, saved)
+    self.stats.writes = self.stats.writes + (won and 1 or 0)
+    pending.attempts = 0
+    if saved then self:cache_set(fishId, saved, nil) end
+    if not pending.entry then
+        self.pending[fishId] = nil
         return
     end
+    local current = read_now(self)
+    if current ~= nil then pending.dueAt = current + cfg().FlushIntervalSec end
+end
+
+--- 提交失败：累计重试次数，超过上限就放弃这条纪录。
+local function on_submit_fail(self, fishId, pending, entry, kind)
+    self.stats.failures = self.stats.failures + 1
+    pending.attempts = pending.attempts + 1
+    if not pending.entry or Records.wins(entry, pending.entry) then pending.entry = entry end
+    if pending.attempts > cfg().MaxRetries then
+        self.stats.dropped = self.stats.dropped + 1; self.pending[fishId] = nil
+        print('[WorldRecords] 全服纪录提交放弃（重试耗尽）', fishId, entry.w, entry.u, tostring(kind))
+        return
+    end
+    self.stats.retries = self.stats.retries + 1
+    local current = read_now(self); if current ~= nil then pending.dueAt = current + cfg().RetryDelaySec end
+    print('[WorldRecords] 全服纪录提交失败，稍后重试', fishId, entry.w, entry.u, tostring(kind))
+end
+
+--- 真正发一次提交；回调里按成败分流出去。
+local function run_submit(self, fishId, pending, entry)
     pending.writing = true
     task():Spawn(function()
         local ok, won, saved, kind = self.adapter:Submit(fishId, function(current)
@@ -106,29 +158,23 @@ function Mgr:flush(fishId)
         end)
         pending.writing = false
         if ok then
-            self.stats.writes = self.stats.writes + (won and 1 or 0)
-            pending.attempts = 0
-            if saved then self:cache_set(fishId, saved, nil) end
-            if pending.entry then
-                local current = read_now(self)
-                if current ~= nil then pending.dueAt = current + cfg().FlushIntervalSec end
-            else
-                self.pending[fishId] = nil
-            end
+            on_submit_ok(self, fishId, pending, won, saved)
             return
         end
-        self.stats.failures = self.stats.failures + 1
-        pending.attempts = pending.attempts + 1
-        if not pending.entry or Records.wins(entry, pending.entry) then pending.entry = entry end
-        if pending.attempts > cfg().MaxRetries then
-            self.stats.dropped = self.stats.dropped + 1; self.pending[fishId] = nil
-            print('[WorldRecords] 全服纪录提交放弃（重试耗尽）', fishId, entry.w, entry.u, tostring(kind))
-            return
-        end
-        self.stats.retries = self.stats.retries + 1
-        local current = read_now(self); if current ~= nil then pending.dueAt = current + cfg().RetryDelaySec end
-        print('[WorldRecords] 全服纪录提交失败，稍后重试', fishId, entry.w, entry.u, tostring(kind))
+        on_submit_fail(self, fishId, pending, entry, kind)
     end)
+end
+
+function Mgr:flush(fishId)
+    local pending = self.pending[fishId]
+    if not pending or not pending.entry or pending.writing then return end
+    local entry = pending.entry
+    pending.entry = nil
+    if superseded_by_cache(self, fishId, entry) then
+        if not pending.entry then self.pending[fishId] = nil end
+        return
+    end
+    run_submit(self, fishId, pending, entry)
 end
 
 function Mgr:state(fishId)
@@ -144,21 +190,27 @@ function Mgr:state(fishId)
     return { state = 'missing', fishId = fishId }
 end
 
-function Mgr:read(fishId, done)
-    if type(fishId) ~= 'string' or not GameCfg.Fish[fishId] then
-        if done then done({ state = 'unavailable', fishId = fishId, error = 'unknown-fish' }) end
-        return
-    end
+--- 只有已知鱼种才是有效读请求。
+local function known_fish(fishId)
+    if type(fishId) ~= 'string' then return false end
+    return GameCfg.Fish[fishId] ~= nil
+end
+
+--- 有回调就回包；没有回调时只把请求丢掉。
+local function deliver(done, state)
+    if not done then return end
+    done(state)
+end
+
+--- 缓存命中（还没过期）时可以直接用缓存回包。
+local function is_fresh_cached(self, fishId)
     local cached = self.cache[fishId]
-    if cached and self:fresh(cached) then
-        if done then done(self:state(fishId)) end
-        return
-    end
-    local waiting = self.reading[fishId]
-    if waiting then
-        if done then waiting[#waiting + 1] = done end
-        return
-    end
+    if not cached then return false end
+    return self:fresh(cached)
+end
+
+--- 起一次远端读取；同鱼种的并发请求挂到同一张等待表上。
+local function fetch_remote(self, fishId, done)
     self.reading[fishId] = done and { done } or {}
     task():Spawn(function()
         local ok, entry, kind = self.adapter:read(fishId)
@@ -176,6 +228,21 @@ function Mgr:read(fishId, done)
     end)
 end
 
+function Mgr:read(fishId, done)
+    if not known_fish(fishId) then
+        return deliver(done, { state = 'unavailable', fishId = fishId, error = 'unknown-fish' })
+    end
+    if is_fresh_cached(self, fishId) then
+        return deliver(done, self:state(fishId))
+    end
+    local waiting = self.reading[fishId]
+    if waiting then
+        if done then waiting[#waiting + 1] = done end
+        return
+    end
+    fetch_remote(self, fishId, done)
+end
+
 function Mgr:on_player_removing(player)
     if isValidPlayer(player) then
         self.last_seq[player.UserId] = nil
@@ -183,22 +250,48 @@ function Mgr:on_player_removing(player)
     end
 end
 
+--- 请求 seq 必须是 1..2147483647 的整数。
+local function valid_seq(seq)
+    if type(seq) ~= 'number' then return false end
+    if seq ~= math.floor(seq) then return false end
+    if seq < 1 then return false end
+    return seq <= 2147483647
+end
+
+--- seq 必须比上次大；换了玩家就重新开窗。
+local function accept_seq(self, player, seq)
+    local last = self.last_seq[player.UserId]
+    local owner = self.last_seq_players and self.last_seq_players[player.UserId]
+    if not last then return true end
+    if owner ~= nil and owner ~= player then return true end
+    return seq > last
+end
+
+--- 记住本条请求的 seq 与属主。
+local function remember_seq(self, player, seq)
+    self.last_seq[player.UserId] = seq
+    if self.last_seq_players then self.last_seq_players[player.UserId] = player end
+end
+
+--- 回包：先和本地个人最好对齐，再推给客户端。
+local function reply_state(self, player, seq, state)
+    state.seq = seq
+    self:reconcile(player, state)
+    local re = _G.REUtil and _G.REUtil:get_re('RecordsState')
+    if re then re:FireClient(player, state) end
+end
+
 -- 读到什么回什么（含 'unavailable'），绝不回客户端臆造或本地缓存里已经过期的「确定值」。
 -- seq 单调递增才受理：重放/乱序的旧包不产生第二次回包。
 function Mgr:handle(player, payload)
-    if not validPlayerId(player) or type(payload) ~= 'table' then return end
+    if not validPlayerId(player) then return end
+    if type(payload) ~= 'table' then return end
     local fishId, seq = payload.fishId, payload.seq
-    if type(seq) ~= 'number' or seq ~= math.floor(seq) or seq < 1 or seq > 2147483647 then return end
-    local last = self.last_seq[player.UserId]
-    local owner = self.last_seq_players and self.last_seq_players[player.UserId]
-    if last and (owner == nil or owner == player) and seq <= last then return end
-    self.last_seq[player.UserId] = seq
-    if self.last_seq_players then self.last_seq_players[player.UserId] = player end
+    if not valid_seq(seq) then return end
+    if not accept_seq(self, player, seq) then return end
+    remember_seq(self, player, seq)
     self:read(fishId, function(state)
-        state.seq = seq
-        self:reconcile(player, state)
-        local re = _G.REUtil and _G.REUtil:get_re('RecordsState')
-        if re then re:FireClient(player, state) end
+        reply_state(self, player, seq, state)
     end)
 end
 
@@ -211,24 +304,48 @@ function Mgr:reconcile(player, state)
     self:note_landing(player, state.fishId, Records.unscale(best))
 end
 
-function Mgr.mount(scope, world, opts)
-    opts = type(opts) == 'table' and opts or {}
-    local clock = opts.clock or (type(world) == 'table' and world.clock or nil)
-    if type(clock) ~= 'table' or type(clock.now) ~= 'function' or type(clock.on_second) ~= 'table' then
-        error('[WorldRecords] mount 需要注入有效的 clock（含 now 与 on_second）', 2)
-    end
+--- 归一化入参。
+local function normalize_opts(opts)
+    if type(opts) ~= 'table' then return {} end
+    return opts
+end
+
+--- 时钟既可以从 opts 注入，也可以挂在 world 上。
+local function resolve_clock(world, opts)
+    local clock = opts.clock
+    if clock then return clock end
+    if type(world) ~= 'table' then return nil end
+    return world.clock
+end
+
+--- 新会话：一份独立的缓存、队列与统计。
+local function new_session(opts, clock)
     local adapter = setmetatable({ checked = false, holder = nil }, { __index = Adapter })
-    local session = setmetatable({
+    return setmetatable({
         adapter = adapter, cache = {}, pending = {}, reading = {}, last_seq = {}, last_seq_players = {},
         stats = { writes = 0, merged = 0, failures = 0, retries = 0, dropped = 0, rejected = 0 },
         player_data = opts.player_data,
         clock = clock,
     }, { __index = Mgr })
-    world.records = session
+end
+
+--- 绑定客户端读纪录请求。
+local function bind_requests(scope, session)
     SignalRouter.bind_world(scope, _G.REUtil:get_re('RecordsRequest').OnServerEvent, session, function(player, payload)
         if _G.REUtil:check_recd(player, 'RecordsRequest', cfg().RequestCooldownSec) then return end
         session:handle(player, payload)
     end)
+end
+
+function Mgr.mount(scope, world, opts)
+    opts = normalize_opts(opts)
+    local clock = resolve_clock(world, opts)
+    if type(clock) ~= 'table' or type(clock.now) ~= 'function' or type(clock.on_second) ~= 'table' then
+        error('[WorldRecords] mount 需要注入有效的 clock（含 now 与 on_second）', 2)
+    end
+    local session = new_session(opts, clock)
+    world.records = session
+    bind_requests(scope, session)
     scope:subscribe(clock.on_second, function() session:update() end)
     scope:on_cleanup(function()
         session.last_seq = {}

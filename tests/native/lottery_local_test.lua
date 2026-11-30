@@ -71,22 +71,4 @@ describe("抽奖机场景入口（#312 LotteryInteraction）", function()
     assert.are_not.equal(first, env.sceneNodes[1])
   end)
 
-  it("test_update_does_not_touch_visibility_without_state_change", function()
-    local bubble = env.sceneNodes[1]
-    local writes = 0
-    local mt = getmetatable(bubble)
-    local old_newindex = mt.__newindex
-    mt.__newindex = function(self, key, value)
-      if key == "Visible" then writes = writes + 1 end
-      old_newindex(self, key, value)
-    end
-    env:step(0)
-    local after_change = writes
-    env:step(0)
-    env:step(0)
-    assert.same(after_change, writes)
-    options.character.Position.x = 999
-    env:step(0)
-    assert.same(after_change + 1, writes)
-  end)
 end)

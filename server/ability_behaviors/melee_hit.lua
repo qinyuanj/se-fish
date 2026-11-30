@@ -116,24 +116,33 @@ local function _applyDamage(target, damage, _owner, hit)
 	return false
 end
 
-local function _applyHitPower(target, power, owner)
-	if not power or power == 0.0 then
-		return
-	end
+-- 水平单位方向：两端位置缺失返回 nil；两点重合时退回 owner 朝向（拆分前 _applyHitPower 的方向块）。
+local function _flat_dir(owner, target)
 	local owner_pos = _getPosition(owner)
+	if not owner_pos then
+		return nil
+	end
 	local target_pos = _getPosition(target)
-	if not owner_pos or not target_pos then
-		return
+	if not target_pos then
+		return nil
 	end
 	local dx = target_pos.x - owner_pos.x
 	local dz = target_pos.z - owner_pos.z
 	local len = math.sqrt(dx * dx + dz * dz)
-	local dir
 	if len < 0.0001 then
 		local yaw = _getYaw(owner)
-		dir = Vector3.New(math.sin(yaw), 0.0, math.cos(yaw))
-	else
-		dir = Vector3.New(dx / len, 0.0, dz / len)
+		return Vector3.New(math.sin(yaw), 0.0, math.cos(yaw))
+	end
+	return Vector3.New(dx / len, 0.0, dz / len)
+end
+
+local function _applyHitPower(target, power, owner)
+	if not power or power == 0.0 then
+		return
+	end
+	local dir = _flat_dir(owner, target)
+	if not dir then
+		return
 	end
 	local force = Vector3.New(dir.x * power, power, dir.z * power)
 
@@ -465,11 +474,32 @@ local function start_swing(run)
 	scan_initial_hits(tu, hit)
 end
 
+-- 行为依赖清单：缺一项就断言失败，错误文案与拆分前逐字一致。
+local REQUIRED_SERVICES = { "Vitals", "FishCarrier", "GM", "Modifier" }
+
+local function assert_services(services)
+	for _, name in ipairs(REQUIRED_SERVICES) do
+		assert(services[name], "[melee_hit] 缺少行为依赖: " .. name)
+	end
+end
+
+-- 结束/打断/停止任一信号都回收本次挥砍；锚点上没有的信号跳过（拆分前 Attach 内的第二个循环）。
+local END_SIGNAL_NAMES = { "AnchorEnd", "AnchorBreak", "AnchorStop" }
+
+local function wire_end_signals(scope, anchor_script, run)
+	for _, name in ipairs(END_SIGNAL_NAMES) do
+		local sig = anchor_script:FindFirstChild(name)
+		if sig then
+			HostSignal.connect(scope, sig, function()
+				clear_run(run)
+			end)
+		end
+	end
+end
+
 function M.Attach(anchor_script, services)
 	if services then M.services = services end
-	for _, name in ipairs({ 'Vitals', 'FishCarrier', 'GM', 'Modifier' }) do
-		assert(M.services[name], '[melee_hit] 缺少行为依赖: ' .. name)
-	end
+	assert_services(M.services)
 	local RunService = game:GetService("RunService")
 	if not RunService:IsServer() then
 		return
@@ -493,14 +523,7 @@ function M.Attach(anchor_script, services)
 			start_swing(run)
 		end)
 
-		for _, name in ipairs({ "AnchorEnd", "AnchorBreak", "AnchorStop" }) do
-			local sig = anchor_script:FindFirstChild(name)
-			if sig then
-				HostSignal.connect(scope, sig, function()
-					clear_run(run)
-				end)
-			end
-		end
+		wire_end_signals(scope, anchor_script, run)
 	end, { name = "melee_hit" })
 end
 

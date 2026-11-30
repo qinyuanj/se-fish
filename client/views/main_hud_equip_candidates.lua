@@ -60,62 +60,106 @@ function MainHudEquipCandidates.build_weapon_candidates(state, send_operate)
   return list
 end
 
---- 鱼饵候选：固定三种在前、有库存的动态鱼饵在后，再补「不挂鱼饵」与「吃蚯蚓」。
----@param state any
----@param send_action fun(action: string, value: any)
+--- 固定鱼饵的有序 id 列表：蚯蚓、香肠、鸭子。
 ---@return table
-function MainHudEquipCandidates.build_bait_candidates(state, send_action)
+local function fixed_bait_ids()
   local ids = GameCfg.Items.Id
-  local fixed = { ids.Worm, ids.Sausage, ids.Duck }
-  local dynamic, is_fixed = {}, {}
+  return { ids.Worm, ids.Sausage, ids.Duck }
+end
+
+--- 固定鱼饵 id 集合，用于把库存表里的固定项从动态项剔除。
+---@param fixed table
+---@return table
+local function fixed_bait_set(fixed)
+  local set = {}
   for _, id in ipairs(fixed) do
-    is_fixed[id] = true
+    set[id] = true
   end
-  local bait_map = type(state) == "table" and type(state.bait) == "table" and state.bait or {}
+  return set
+end
+
+--- 有库存的非固定鱼饵 id，按 id 排序。
+---@param state any
+---@param is_fixed table
+---@return table
+local function dynamic_bait_ids(state, is_fixed)
+  local bait = type(state) == "table" and state.bait or nil
+  local bait_map = type(bait) == "table" and bait or {}
+  local dynamic = {}
   for id in pairs(bait_map) do
     if not is_fixed[id] and MainHudEquipCandidates.bait_stock(state, id) > 0 then
       dynamic[#dynamic + 1] = id
     end
   end
   table.sort(dynamic)
-  local list = {}
-  local function add(id)
-    local bait_id = id
-    local count = MainHudEquipCandidates.bait_stock(state, bait_id)
-    list[#list + 1] = {
-      key = bait_id,
-      name = MainHudEquipCandidates.item_name(bait_id),
-      count = count,
-      enabled = count > 0,
-      selected = type(state) == "table" and state.selectedBait == bait_id,
+  return dynamic
+end
+
+--- 单个鱼饵候选条目：名称、库存、可选状态与选择回调。
+---@param state any
+---@param id any
+---@param send_action fun(action: string, value: any)
+---@return table
+local function bait_entry(state, id, send_action)
+  local bait_id = id
+  local count = MainHudEquipCandidates.bait_stock(state, bait_id)
+  return {
+    key = bait_id,
+    name = MainHudEquipCandidates.item_name(bait_id),
+    count = count,
+    enabled = count > 0,
+    selected = type(state) == "table" and state.selectedBait == bait_id,
+    choose = function()
+      send_action("SelectBait", bait_id)
+    end,
+  }
+end
+
+--- 末尾两个特殊候选：「不挂鱼饵」与「吃蚯蚓」。
+---@param state any
+---@param worm_id any
+---@param send_action fun(action: string, value: any)
+---@return table
+local function special_bait_entries(state, worm_id, send_action)
+  return {
+    {
+      key = "NoBait",
+      name = "不挂鱼饵",
+      enabled = true,
+      selected = type(state) ~= "table" or state.selectedBait == nil,
       choose = function()
-        send_action("SelectBait", bait_id)
+        send_action("SelectBait")
       end,
-    }
-  end
+    },
+    {
+      key = "EatWorm",
+      name = "吃蚯蚓",
+      enabled = worm_count(state) > 0,
+      choose = function()
+        send_action("EatBait", worm_id)
+      end,
+    },
+  }
+end
+
+--- 鱼饵候选：固定三种在前、有库存的动态鱼饵在后，再补「不挂鱼饵」与「吃蚯蚓」。
+---@param state any
+---@param send_action fun(action: string, value: any)
+---@return table
+function MainHudEquipCandidates.build_bait_candidates(state, send_action)
+  local ids = GameCfg.Items.Id
+  local fixed = fixed_bait_ids()
+  local dynamic = dynamic_bait_ids(state, fixed_bait_set(fixed))
+  local list = {}
   for _, id in ipairs(fixed) do
-    add(id)
+    list[#list + 1] = bait_entry(state, id, send_action)
   end
   for _, id in ipairs(dynamic) do
-    add(id)
+    list[#list + 1] = bait_entry(state, id, send_action)
   end
-  list[#list + 1] = {
-    key = "NoBait",
-    name = "不挂鱼饵",
-    enabled = true,
-    selected = type(state) ~= "table" or state.selectedBait == nil,
-    choose = function()
-      send_action("SelectBait")
-    end,
-  }
-  list[#list + 1] = {
-    key = "EatWorm",
-    name = "吃蚯蚓",
-    enabled = worm_count(state) > 0,
-    choose = function()
-      send_action("EatBait", ids.Worm)
-    end,
-  }
+  for _, entry in ipairs(special_bait_entries(state, ids.Worm, send_action)) do
+    list[#list + 1] = entry
+  end
   return list
 end
 

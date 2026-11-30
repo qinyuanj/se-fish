@@ -4,6 +4,11 @@ local Records = {}
 
 local function cfg() return GameCfg.Records end
 
+-- 权重刻度必须是整数数字；值域上下限由调用处各自判定。
+local function is_scaled_number(value)
+    return type(value) == 'number' and value == math.floor(value)
+end
+
 function Records.valid_user_id(userId)
     if type(userId) == 'string' then return userId ~= '' end
     return type(userId) == 'number' and userId < math.huge
@@ -25,7 +30,7 @@ function Records.unscale(scaled)
 end
 
 function Records.entry(scaled, userId, name)
-    if type(scaled) ~= 'number' or scaled ~= math.floor(scaled) or scaled < 1
+    if not is_scaled_number(scaled) or scaled < 1
         or scaled > cfg().MaxScaled then return nil, 'invalid' end
     if not Records.valid_user_id(userId) then return nil, 'invalid' end
     local display = type(name) == 'string' and name ~= '' and #name <= cfg().MaxNameLength and name or nil
@@ -35,7 +40,7 @@ end
 function Records.valid(entry)
     if type(entry) ~= 'table' then return nil end
     local scaled = entry.w
-    if type(scaled) ~= 'number' or scaled ~= math.floor(scaled) or scaled < 1
+    if not is_scaled_number(scaled) or scaled < 1
         or scaled > cfg().MaxScaled then return nil end
     local userId = entry.u
     if not Records.valid_user_id(userId) then return nil end

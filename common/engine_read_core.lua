@@ -140,8 +140,33 @@ local function invoke_action_impl(target, error_reason, context, operation, fn)
   return true, res, nil
 end
 
+--- 方法调用的入参校验：目标必须是可索引宿主对象，成员名必须是非空字符串，否则一律按 missing 处理。
+---@param target any
+---@param method_name any
+---@return boolean
+local function method_target_missing(target, method_name)
+  return not is_object(target) or type(method_name) ~= "string" or method_name == ""
+end
+
+--- 调用抛错后的分类：目标已销毁或错误文本像「已销毁」时归 destroyed，其余先记日志再按调用点给定的 reason 返回。
+---@param target any
+---@param error_reason string
+---@param context? string|table
+---@param operation string
+---@param err any
+---@return boolean ok
+---@return any value
+---@return string|nil reason
+local function invoke_failure(target, error_reason, context, operation, err)
+  if check_destroyed_flag(target) or is_destroyed_error(err) then
+    return false, nil, "destroyed"
+  end
+  log_error(operation, error_reason, context, err)
+  return false, nil, error_reason
+end
+
 local function invoke_method_impl(target, method_name, error_reason, context, operation, ...)
-  if not is_object(target) or type(method_name) ~= "string" or method_name == "" then
+  if method_target_missing(target, method_name) then
     return false, nil, "missing"
   end
   if check_destroyed_flag(target) then
@@ -155,14 +180,10 @@ local function invoke_method_impl(target, method_name, error_reason, context, op
     return false, nil, "missing"
   end
   local ok, res = pcall(fn, target, ...)
-  if not ok then
-    if check_destroyed_flag(target) or is_destroyed_error(res) then
-      return false, nil, "destroyed"
-    end
-    log_error(operation, error_reason, context, res)
-    return false, nil, error_reason
+  if ok then
+    return true, res, nil
   end
-  return true, res, nil
+  return invoke_failure(target, error_reason, context, operation, res)
 end
 
 --- 按名称读取成员的公共实现：`GetAttribute` / `GetService` 都是「名称校验 → 调用方法 → nil 视为 missing」。

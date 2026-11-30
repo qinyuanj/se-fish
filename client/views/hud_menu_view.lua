@@ -62,6 +62,141 @@ local function build_menu_entries(ctx, debug_enabled)
   return entries
 end
 
+--- 点击「菜单」入口：主 HUD 隐藏或已有模态弹窗时不展开，否则切换展开态。
+---@param ctx table
+---@param menu_open table Spoke.State
+local function toggle_menu_open(ctx, menu_open)
+  if ctx.store.hud_visible:now() == false or ctx.store.active_modal:now() ~= nil then
+    return
+  end
+  menu_open:set(not menu_open:now())
+end
+
+--- 入口按钮的显示 / 可点状态跟随主 HUD 与模态弹窗。
+---@param entry_btn table
+---@param entry_label table|nil
+---@param hud_visible boolean
+---@param active_modal any
+local function sync_entry_state(entry_btn, entry_label, hud_visible, active_modal)
+  entry_btn.Visible = hud_visible
+  entry_btn.TouchEnabled = hud_visible and active_modal == nil
+  if entry_label ~= nil then
+    entry_label.Visible = hud_visible
+  end
+end
+
+--- 主 HUD 隐藏或任意模态弹窗打开且菜单正展开时，需要自动收起。
+---@param hud_visible boolean
+---@param active_modal any
+---@param open_now boolean
+---@return boolean
+local function should_auto_close(hud_visible, active_modal, open_now)
+  return (not hud_visible or active_modal ~= nil) and open_now == true
+end
+
+--- 展开态的入口按钮压过 HUD 内容层，收起态回到内容层。
+---@param hud_visible boolean
+---@param open_now boolean
+---@return number
+local function popup_z_order(hud_visible, open_now)
+  if hud_visible and open_now then
+    return Tokens.Z.HUD_POPUP_CONTENT
+  end
+  return Tokens.Z.HUD_CONTENT
+end
+
+--- GM 项开关：注入值优先，未注入时跟随 GameCfg.Debug.Enabled。
+---@param options table
+---@return boolean
+local function resolve_debug_enabled(options)
+  if options.debug_enabled ~= nil then
+    return options.debug_enabled == true
+  end
+  return GameCfg.Debug ~= nil and GameCfg.Debug.Enabled == true
+end
+
+--- 活跃判据：主 HUD 可见、无模态弹窗且菜单展开。
+---@param ctx table
+---@param ms table MemoScope
+---@param menu_open table Spoke.State
+---@return boolean
+local function drawer_active_now(ctx, ms, menu_open)
+  if ms:d(ctx.store.hud_visible) == false then
+    return false
+  end
+  if ms:d(ctx.store.active_modal) ~= nil then
+    return false
+  end
+  return ms:d(menu_open) == true
+end
+
+--- 逐个摆入口按钮：没有排布位（菜单项多于可用格）的项跳过。
+---@param ps table PhaseScope
+---@param ctx table
+---@param items table 菜单项列表
+---@param item_rects table 每项屏幕中心矩形
+---@param menu_open table Spoke.State
+local function mount_menu_items(ps, ctx, items, item_rects, menu_open)
+  for index, item in ipairs(items) do
+    local item_rect = item_rects[index]
+    if item_rect ~= nil then
+      local action = item.action
+      Controls.button(ps, ctx, {
+        name = item.name,
+        parent = ctx.root_node,
+        rect = item_rect,
+        text = item.text,
+        variant = "hud",
+        font_size = Tokens.FONT_SIZE.BODY,
+        bold = true,
+        z_order = Tokens.Z.HUD_POPUP_CONTENT,
+        on_click = function()
+          menu_open:set(false)
+          action()
+        end,
+      })
+    end
+  end
+end
+
+--- 展开态浮层：收起层 + 面板 + 入口按钮，全部由 phase 作用域托管。
+---@param ps table PhaseScope
+---@param ctx table
+---@param layout table MainHudLayout.compute 结果
+---@param resolution table { x, y }
+---@param options table
+---@param menu_open table Spoke.State
+local function mount_drawer(ps, ctx, layout, resolution, options, menu_open)
+  local items = build_menu_entries(ctx, resolve_debug_enabled(options))
+  local drawer_rect, item_rects = MainHudLayout.menu_items(layout, #items)
+  if drawer_rect == nil then
+    return
+  end
+
+  Primitives.dismiss_mask(ps, ctx, {
+    name = "HudMenuDismiss",
+    width = resolution.x,
+    height = resolution.y,
+    z_order = Tokens.Z.HUD_POPUP_MASK,
+    on_click = function()
+      menu_open:set(false)
+    end,
+  })
+
+  local drawer = Primitives.hud_panel(ps, ctx, {
+    name = "MenuDrawerPanel",
+    parent = ctx.root_node,
+    rect = drawer_rect,
+    opacity = Tokens.OPACITY.HUD_SURFACE,
+    z_order = Tokens.Z.HUD_POPUP_BG,
+    touch = true,
+    swallow = true,
+  })
+  Primitives.tween_fade_in(drawer, Tokens.OPACITY.HUD_SURFACE, Tokens.ANIM.FAST)
+
+  mount_menu_items(ps, ctx, items, item_rects, menu_open)
+end
+
 --- 挂载右上角单一「菜单」入口按钮与展开态浮层（Spoke.State + Phase）。
 ---@param s table EffectBuilder
 ---@param ctx table RootView 上下文 { root_node, store, services, create_node, connect }
@@ -94,10 +229,7 @@ function HudMenuView.mount(s, ctx, options)
     bold = true,
     z_order = Tokens.Z.HUD_CONTENT,
     on_click = function()
-      if ctx.store.hud_visible:now() == false or ctx.store.active_modal:now() ~= nil then
-        return
-      end
-      menu_open:set(not menu_open:now())
+      toggle_menu_open(ctx, menu_open)
     end,
   })
   entry_btn.Opacity = Tokens.OPACITY.HUD_SURFACE
@@ -108,78 +240,20 @@ function HudMenuView.mount(s, ctx, options)
     local active_modal = es:d(ctx.store.active_modal)
     local open_now = es:d(menu_open) == true
 
-    entry_btn.Visible = hud_visible
-    entry_btn.TouchEnabled = hud_visible and active_modal == nil
-    if entry_label ~= nil then
-      entry_label.Visible = hud_visible
-    end
-    if (not hud_visible or active_modal ~= nil) and open_now then
+    sync_entry_state(entry_btn, entry_label, hud_visible, active_modal)
+    if should_auto_close(hud_visible, active_modal, open_now) then
       menu_open:set(false)
       return
     end
-    entry_btn.LocalZOrder = (hud_visible and open_now) and Tokens.Z.HUD_POPUP_CONTENT or Tokens.Z.HUD_CONTENT
+    entry_btn.LocalZOrder = popup_z_order(hud_visible, open_now)
   end)
 
   local drawer_active = s:memo("HudMenuDrawerActive", function(ms)
-    return ms:d(ctx.store.hud_visible) ~= false
-      and ms:d(ctx.store.active_modal) == nil
-      and ms:d(menu_open) == true
+    return drawer_active_now(ctx, ms, menu_open)
   end)
 
   s:phase("HudMenuDrawerPhase", drawer_active, function(ps)
-    local debug_enabled
-    if options.debug_enabled ~= nil then
-      debug_enabled = options.debug_enabled == true
-    else
-      debug_enabled = GameCfg.Debug ~= nil and GameCfg.Debug.Enabled == true
-    end
-    local items = build_menu_entries(ctx, debug_enabled)
-    local drawer_rect, item_rects = MainHudLayout.menu_items(layout, #items)
-    if drawer_rect == nil then
-      return
-    end
-
-    Primitives.dismiss_mask(ps, ctx, {
-      name = "HudMenuDismiss",
-      width = resolution.x,
-      height = resolution.y,
-      z_order = Tokens.Z.HUD_POPUP_MASK,
-      on_click = function()
-        menu_open:set(false)
-      end,
-    })
-
-    local drawer = Primitives.hud_panel(ps, ctx, {
-      name = "MenuDrawerPanel",
-      parent = ctx.root_node,
-      rect = drawer_rect,
-      opacity = Tokens.OPACITY.HUD_SURFACE,
-      z_order = Tokens.Z.HUD_POPUP_BG,
-      touch = true,
-      swallow = true,
-    })
-    Primitives.tween_fade_in(drawer, Tokens.OPACITY.HUD_SURFACE, Tokens.ANIM.FAST)
-
-    for index, item in ipairs(items) do
-      local item_rect = item_rects[index]
-      if item_rect ~= nil then
-        local action = item.action
-        Controls.button(ps, ctx, {
-          name = item.name,
-          parent = ctx.root_node,
-          rect = item_rect,
-          text = item.text,
-          variant = "hud",
-          font_size = Tokens.FONT_SIZE.BODY,
-          bold = true,
-          z_order = Tokens.Z.HUD_POPUP_CONTENT,
-          on_click = function()
-            menu_open:set(false)
-            action()
-          end,
-        })
-      end
-    end
+    mount_drawer(ps, ctx, layout, resolution, options, menu_open)
   end)
 end
 

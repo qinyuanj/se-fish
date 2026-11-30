@@ -212,23 +212,11 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
   end)
 
   it("上钩高亮闪烁仅在活跃窗口内原地更新按钮颜色，绝不触发 ActionButtonsProjection Effect 重跑", function()
-    local layout_reads = 0
     local custom_layout = State.new("Test.action_layout", MainHudLayout.compute({
       width = 1920,
       height = 1080,
       itemBarSlots = 4,
     }))
-    local tracked_layout = {
-      now = function()
-        return custom_layout:now()
-      end,
-      subscribe = function(_, fn)
-        return custom_layout:subscribe(fn)
-      end,
-      unsubscribe = function(_, fn)
-        custom_layout:unsubscribe(fn)
-      end,
-    }
 
     local store, writer = ClientStore.new({ initial_now = 100 })
     local root_node = Eui.node({ Name = "UIRoot" })
@@ -272,7 +260,7 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
       hud = {
         MainHudActionButtonsView.spec({
           get_resolution = function() return { x = 1920, y = 1080 } end,
-          layout = tracked_layout,
+          layout = custom_layout,
         }),
       },
     })
@@ -299,7 +287,6 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
     assert.equals(writes_before_frames, discard_visible_writes)
     assert.same(Tokens.COLOR.TINT_WHITE, btn_action.ButtonNormalColor)
     assert.same(Tokens.COLOR.GOLD_PRESS, btn_action.ButtonPressColor)
-    assert.equals(0, layout_reads)
 
     view:dispose()
   end)

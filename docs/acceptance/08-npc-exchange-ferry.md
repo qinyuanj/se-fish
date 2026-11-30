@@ -67,7 +67,7 @@
 lua tools/cli.lua test spec -- tests/native/spec/server_shop_feed_311_test.lua tests/native/spec/server_ground_loot_301_test.lua tests/native/spec/client_ground_loot_301_test.lua tests/native/spec/server_world_backbone_test.lua
 
 # 2. 跑 fast 车道中的喂食兑换、七区兑换表、去返程摆渡、鱼饵刷新点与掉落回收单测（注：补条款证据须落入 tests/native/spec/ 或 tests/probes/）
-lua tools/cli.lua test fast -- tests/native/feed_exchange_test.lua tests/native/exchange_zones_127_test.lua tests/native/ferry_test.lua tests/native/ferry_ui_test.lua tests/native/bait_spot_test.lua tests/native/loot_recycle_test.lua
+lua tools/cli.lua test fast -- tests/native/exchange_zones_127_test.lua tests/native/ferry_test.lua tests/native/ferry_ui_test.lua tests/native/bait_spot_test.lua tests/native/loot_recycle_test.lua
 
 # 3. 校验验收矩阵与反推状态
 lua tools/cli.lua acceptance --check

@@ -107,22 +107,58 @@ function PlatformShopBehavior.send_action(self, offer_key)
   end
 end
 
+--- 判断回包是不是上一轮的旧请求：只在等待态且两侧序号都齐时比较。
+---@param self PlatformShopPanelHandle
+---@param result table 商店回包
+---@return boolean
+local function is_stale_result(self, result)
+  if not self.awaiting or not result.seq or not self.request_seq then return false end
+  return result.seq ~= self.request_seq
+end
+
+--- 清空上一轮的可买动作表。
+---@param self PlatformShopPanelHandle
+local function clear_actions(self)
+  for key in pairs(self.buttons) do self.actions[key] = nil end
+end
+
+--- 商店条目的购买动作名。
+---@param action string 回包动作
+---@return string
+local function offer_action(action)
+  return action == "CoinShop" and "BuyCoin" or "Purchase"
+end
+
+--- 商店条目的按钮文案：名称（价格）。
+---@param offer table 可买条目
+---@return string
+local function offer_button_text(offer)
+  return string.format("%s（%s）", offer.name or offer.key, tostring(offer.price or offer.beans or 0))
+end
+
 --- 商店可买：按回包的可买清单重建动作表与结果行。
 ---@param self PlatformShopPanelHandle
 ---@param result table 商店回包
 local function apply_shop_offers(self, result)
   self.awaiting = false
-  for key in pairs(self.buttons) do self.actions[key] = nil end
+  clear_actions(self)
   for _, offer in ipairs(result.offers or {}) do
     ---@type table|userdata|nil
     local button = self.buttons[offer.key]
     if button then
-      self.actions[offer.key] = result.action == "CoinShop" and "BuyCoin" or "Purchase"
-      Controls.set_button_text(button, string.format("%s（%s）", offer.name or offer.key,
-        tostring(offer.price or offer.beans or 0)))
+      self.actions[offer.key] = offer_action(result.action)
+      Controls.set_button_text(button, offer_button_text(offer))
     end
   end
   self.result_label.Text = result.notice or "请选择商品"
+end
+
+--- 金币兑换回包：结果行。
+---@param self PlatformShopPanelHandle
+---@param result table 商店回包
+local function apply_coin_grant(self, result)
+  self.awaiting = false
+  self.result_label.Text = string.format("金币 +%d", result.coin or 0)
 end
 
 --- 购买成功：结果行与溢出提示。
@@ -147,21 +183,32 @@ local function apply_failed_result(self, result)
   self:notify(self.result_label.Text)
 end
 
+--- 成功回包按 action 分派到的结果行处理。
+local OK_HANDLERS = {
+  CoinShop = apply_shop_offers,
+  AdrenalineShop = apply_shop_offers,
+  CoinGrant = apply_coin_grant,
+  Grant = apply_grant_result,
+}
+
+--- 成功回包分派到对应的结果行处理；未知 action 不动结果行。
+---@param self PlatformShopPanelHandle
+---@param result table 商店回包
+local function dispatch_ok_result(self, result)
+  local handler = OK_HANDLERS[result.action]
+  if handler then handler(self, result) end
+end
+
 --- 商店回包投影：序号去重、按 action 更新可买表与结果行。
 ---@param self PlatformShopPanelHandle
 ---@param es table EffectScope
 function PlatformShopBehavior.on_result_projection(self, es)
   local result = es:d(self.ctx.store.platform_result)
   if type(result) ~= "table" then return end
-  if self.awaiting and result.seq and self.request_seq and result.seq ~= self.request_seq then return end
-  if (result.action == "CoinShop" or result.action == "AdrenalineShop") and result.ok then
-    apply_shop_offers(self, result)
-  elseif result.action == "CoinGrant" and result.ok then
-    self.awaiting = false
-    self.result_label.Text = string.format("金币 +%d", result.coin or 0)
-  elseif result.action == "Grant" and result.ok then
-    apply_grant_result(self, result)
-  elseif not result.ok then
+  if is_stale_result(self, result) then return end
+  if result.ok then
+    dispatch_ok_result(self, result)
+  else
     apply_failed_result(self, result)
   end
   self:refresh_buttons()

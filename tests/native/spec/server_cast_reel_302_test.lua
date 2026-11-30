@@ -228,7 +228,6 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
       end,
     })
     runtime = runtime_holder.runtime
-    runtime._create_unit = runtime.create_unit
     runtime:start()
     runtime:mark_started()
     runtime:on_player_added(player)

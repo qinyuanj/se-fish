@@ -549,14 +549,11 @@ describe('TestFishCarrierHealthConfig', function()
     end
   end)
 
-  it('test_configured_max_health_would_win_over_default', function()
-    -- 本图配置落盘后（M17 的 GameCfg.FishCarrier）应当被优先采用；没落盘时这条自动跳过
-    local cfg = GameCfg.FishCarrier
-    if not cfg or cfg.MaxHealth == nil then
-      assert.are.equal(100, MgrFishCarrier.resolve_max_health(nil))
-      return
-    end
-    assert.are.equal(cfg.MaxHealth, MgrFishCarrier.resolve_max_health(nil))
+  it('test_configured_max_health_wins_over_default', function()
+    assert.are.equal(150, MgrFishCarrier.resolve_max_health(nil, { MaxHealth = 150 }))
+    assert.are.equal(150, MgrFishCarrier.resolve_max_health({}, { MaxHealth = 150 }))
+    -- 单条配置优先于全局配置
+    assert.are.equal(80, MgrFishCarrier.resolve_max_health({ MaxHealth = 80 }, { MaxHealth = 150 }))
   end)
 
   it('test_max_health_falls_back_to_engine_default', function()

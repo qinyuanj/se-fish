@@ -148,8 +148,8 @@ describe("客户端生存蒙版宿主入口（#298）", function()
 
     writer:ingest_event("SurvivalState", { phase = "alive" })
     assert.is_nil(child(root, "SurvivalWeak"))
-    local clicks = adrenaline.OnClicked and adrenaline.OnClicked.Count and adrenaline.OnClicked:Count() or 0
-    assert.equals(0, clicks)
+    assert.is_not_nil(adrenaline.OnClicked)
+    assert.equals(0, adrenaline.OnClicked:Count())
   end)
 
   it("虚弱倒计时随 clock.second 超时后自动卸载覆盖相位并销毁节点", function()

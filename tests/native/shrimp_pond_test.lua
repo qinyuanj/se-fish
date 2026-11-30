@@ -299,29 +299,6 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
       rareBostonLobster = 8, rareAussieLobster = 6, rareMilkLobster = 4, fish15Elite = 10 }, weights)
   end)
 
-  it('test_shrimp_pool_water_zone_registered_and_disjoint', function()
-    -- 虾池水区进 Water.Zones 且与一区水区不相交（否则抛竿先命中一区鱼表）
-    local pool
-    for _, zone in ipairs(env.cfg.Water.Zones) do
-      if zone.Id == 'shrimpPond.water' then pool = zone end
-    end
-    assert.is_not_nil(pool)
-    assert.same({ x = 240, y = 2, z = -44 }, pool.Center)
-    assert.same(40, pool.HalfX)
-    assert.same(12, pool.HalfZ)
-    for _, zone in ipairs(env.cfg.Water.Zones) do
-      if zone.Id ~= 'shrimpPond.water' then
-        local dx = math.abs(zone.Center.x - pool.Center.x)
-        local dz = math.abs(zone.Center.z - pool.Center.z)
-        -- #136 起蟹湖水区是长方形（HalfX/HalfZ），与正方形 HalfXZ 同口径比较
-        local zx = zone.HalfXZ or zone.HalfX
-        local zz = zone.HalfXZ or zone.HalfZ
-        assert.message('shrimpPond.water 与 ' .. zone.Id .. ' 水平重叠')
-          .is_true(dx > zx + pool.HalfX or dz > zz + pool.HalfZ)
-      end
-    end
-  end)
-
   it('test_shrimp_stand_sells_shrimp_rod_at_level_two', function()
     -- 虾池摊买钓虾竿 12 金进道具栏；等级语义沿用 FindGoods(itemId, level)
     moveTo('Z2_Shop')

@@ -30,21 +30,22 @@ end
 
 -- 锚点实例属性覆盖：预设里「已声明的属性」改不动默认值（issue #7 坑 2），
 -- 关键值在挂接前直接 SetAttribute 到实例；{x,y,z} 表转成 Vector3（GameCfg 要保持纯数据可单测）。
+local function set_anchor_attribute(anchor, key, value, preset_key)
+	if type(value) == "table" then
+		value = Vector3.New(value.x or 0, value.y or 0, value.z or 0)
+	end
+	local ok, err = pcall(anchor.SetAttribute, anchor, key, value)
+	if ok then return true end
+	print("[FishAbility] 锚点属性覆盖失败: " .. tostring(preset_key) .. " " .. tostring(key) .. " " .. tostring(err))
+	return false
+end
+
 local function apply_anchor_attributes(anchor, attrs, preset_key)
-	if not attrs then
-		return
-	end
+	if not attrs then return end
 	for key, value in pairs(attrs) do
-		if type(value) == "table" then
-			value = Vector3.New(value.x or 0, value.y or 0, value.z or 0)
-		end
-		local ok, err = pcall(anchor.SetAttribute, anchor, key, value)
-		if not ok then
-			print("[FishAbility] 锚点属性覆盖失败: " .. tostring(preset_key) .. " " .. tostring(key) .. " " .. tostring(err))
-            return false
-		end
+		if not set_anchor_attribute(anchor, key, value, preset_key) then return false end
 	end
-    return true
+	return true
 end
 
 local function create_anchor(ability_script, entry)
@@ -91,55 +92,83 @@ function FishAbility:remove_fish(fish)
     fish.ability_record = nil
 end
 
-local function try_equip_fish(self, fish, record, delta_time)
+-- 取消或记录已被换掉：从待装配队列摘掉，不再碰技能对象。
+local function equip_aborted(self, fish, record)
     if record.cancelled or fish.ability_record ~= record then
         self.pending_fish_equip[fish] = nil
-        return
+        return true
     end
-    if fish.carrier.dead then
+    return false
+end
+
+-- 载体死亡：摘掉待装配并走完整回收。
+local function equip_carrier_dead(self, fish)
+    if not fish.carrier.dead then return false end
+    self.pending_fish_equip[fish] = nil
+    self:remove_fish(fish)
+    return true
+end
+
+-- 冷却中：递减后仍在冷却就跳过这一帧。
+local function equip_cooling(record, delta_time)
+    if record.cooldown <= 0 then return false end
+    record.cooldown = record.cooldown - (delta_time or 0)
+    return record.cooldown > 0
+end
+
+-- 造技能锚点：属性表由技能条目与鱼种拼出，伤害缺省用鱼种攻击。
+local function build_anchor(ability, record)
+    local entry = record.entry
+    return create_anchor(ability, {
+        Anchor = entry.Anchor,
+        AnchorBehavior = entry.AnchorBehavior,
+        AnchorAttributes = { Duration = 0, start_time = 0, DischargeRadius = entry.Radius,
+            DischargeDamage = entry.Damage or record.species.Attack },
+    })
+end
+
+-- 单次装配尝试：返回 'ready'（已就绪）、'failed'（锚点没建出来）或 nil（管理器还没好，等下次）。
+local function equip_attempt(self, fish, record)
+    record.attempts = record.attempts + 1
+    local ability = AbilityPackageAPI.AddAbility(record.receiver, record.entry.AssetId, record.entry.Index)
+    if not ability then return nil end
+    ability:SetAttribute('CastTime', record.entry.CastSec)
+    ability:SetAttribute('CdTime', 0)
+    local anchor = build_anchor(ability, record)
+    if not anchor then return 'failed' end
+    record.ready = true
+    self.pending_fish_equip[fish] = nil
+    print('[FishAbility] 电鳗技能就绪', fish.Id)
+    return 'ready'
+end
+
+-- 一次装配流程：就绪即返回；锚点失败先回收鱼；否则退避到下一帧，超次即放弃。
+local function equip_step(self, fish, record)
+    local outcome = equip_attempt(self, fish, record)
+    if outcome == 'ready' then return end
+    if outcome == 'failed' then
         self.pending_fish_equip[fish] = nil
         self:remove_fish(fish)
         return
     end
-    if record.cooldown > 0 then
-        record.cooldown = record.cooldown - (delta_time or 0)
-        if record.cooldown > 0 then return end
-    end
-    local ok, err = pcall(function()
-        record.attempts = record.attempts + 1
-        local ability = AbilityPackageAPI.AddAbility(record.receiver, record.entry.AssetId, record.entry.Index)
-        if ability then
-            ability:SetAttribute('CastTime', record.entry.CastSec)
-            ability:SetAttribute('CdTime', 0)
-            local anchor = create_anchor(ability, {
-                Anchor = record.entry.Anchor,
-                AnchorBehavior = record.entry.AnchorBehavior,
-                AnchorAttributes = { Duration = 0, start_time = 0, DischargeRadius = record.entry.Radius,
-                    DischargeDamage = record.entry.Damage or record.species.Attack },
-            })
-            if not anchor then
-                self.pending_fish_equip[fish] = nil
-                self:remove_fish(fish)
-                return
-            end
-            record.ready = true
-            self.pending_fish_equip[fish] = nil
-            print('[FishAbility] 电鳗技能就绪', fish.Id)
-            return
-        end
-        if record.attempts >= EQUIP_RETRY_COUNT then
-            self.pending_fish_equip[fish] = nil
-            print('[FishAbility] 电鳗技能装配超时', fish.Id)
-            self:remove_fish(fish)
-            return
-        end
-        record.cooldown = EQUIP_RETRY_INTERVAL
-    end)
-    if not ok then
+    if record.attempts >= EQUIP_RETRY_COUNT then
         self.pending_fish_equip[fish] = nil
-        print('[FishAbility] 电鳗技能装配失败', fish.Id, tostring(err))
+        print('[FishAbility] 电鳗技能装配超时', fish.Id)
         self:remove_fish(fish)
+        return
     end
+    record.cooldown = EQUIP_RETRY_INTERVAL
+end
+
+local function try_equip_fish(self, fish, record, delta_time)
+    if equip_aborted(self, fish, record) then return end
+    if equip_carrier_dead(self, fish) then return end
+    if equip_cooling(record, delta_time) then return end
+    local ok, err = pcall(equip_step, self, fish, record)
+    if ok then return end
+    self.pending_fish_equip[fish] = nil
+    print('[FishAbility] 电鳗技能装配失败', fish.Id, tostring(err))
+    self:remove_fish(fish)
 end
 
 function FishAbility:equip_fish(fish)

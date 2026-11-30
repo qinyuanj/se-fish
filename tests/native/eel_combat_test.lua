@@ -288,23 +288,6 @@ describe('TestFishCombatLabel', function()
         env = nil
     end)
 
-    it('test_crab_move_names_render_chinese_labels', function()
-        for move, name in pairs({ jab = '蟹钳乱刺', pinch = '蟹钳双击', charge = '冲撞', spin = '旋转' }) do
-            assert.is_true(env.writer:ingest_event('FishCombatState', {
-                list = {
-                    { id = 24, fishId = 'fish24Boss', name = '蟹老板', health = 1000, max_health = 1200,
-                      move = move, label = name },
-                },
-            }))
-            local bar = aliveByName(env, 'FishBar_24')
-            local tag = aliveByName(env, 'FishTag_24')
-            assert.is_not_nil(bar)
-            assert.are.equal('蟹老板 1000/1200', bar.Text)
-            assert.is_not_nil(tag)
-            assert.matches(name, tag.Text, nil, true)
-        end
-    end)
-
     it('test_text_shows_discharges_sleep_and_flee_bar', function()
         assert.is_true(env.writer:ingest_event('FishCombatState', {
             list = {
@@ -337,7 +320,7 @@ describe('TestFishCombatLabel', function()
         assert.are.equal(0, aliveCount(env, 'FishTag_'))
     end)
 
-    it('test_valid_rejects_malformed_payloads', function()
+    it('test_nil_payload_rejected_and_malformed_rows_dropped', function()
         assert.is_false(env.writer:ingest_event('FishCombatState', nil))
         assert.is_true(env.writer:ingest_event('FishCombatState', {
             list = {

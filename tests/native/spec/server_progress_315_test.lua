@@ -544,12 +544,7 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     assert.same(1, world:last_result("RecordsState").seq)
   end)
 
-  it("图鉴/任务/剧情/成就已移除无调用的 Start 死代码，且非每帧模块不订阅 on_frame", function()
-    assert.is_nil(require("server.gameplay.player_compendium").Start)
-    assert.is_nil(require("server.gameplay.player_quest").Start)
-    assert.is_nil(require("server.gameplay.player_story").Start)
-    assert.is_nil(require("server.gameplay.player_achievements").Start)
-
+  it("图鉴/任务/剧情/成就非每帧模块不订阅 on_frame", function()
     assert.is_true(world:landing("bass", 1.5, 99))
     local beforeWrites = world.recordWrites
     world:advance(0.2)

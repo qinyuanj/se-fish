@@ -96,6 +96,12 @@ end
 
 PlatformShopBehavior.write = box.write
 
+-- 购买份数：未填按一份算，填了也至少按一份算。
+local function purchase_count(count)
+  if count then return math.max(1, count) end
+  return 1
+end
+
 -- 结算：coin 档位按占位页汇率发金币，其余按 Goods 行发道具，放不下的进待交付。
 function PlatformShopBehavior.settle(self, draft, intent, key)
   local env = self.platform_shop_env
@@ -113,7 +119,7 @@ function PlatformShopBehavior.settle(self, draft, intent, key)
   end
   local row = cfg().Goods[intent.goods]
   if not row or not row.itemId then return nil, "unavailable" end
-  local total = row.count * math.max(1, intent.count or 1)
+  local total = row.count * purchase_count(intent.count)
   local granted = 0
   local overflow = 0
   for index = 1, total do
@@ -132,69 +138,98 @@ function PlatformShopBehavior.settle(self, draft, intent, key)
   }
 end
 
--- 推进机：先结清已付费 intent，再按顺序落地待交付；每次至多推进一个写档。
-function PlatformShopBehavior.pump(self)
-  local env = self.platform_shop_env
-  local player, data = env.player, env.data
-  if env.lifecycle.disposed then return end
-  PlatformShopBehavior.sync_frame_active(self)
-  if env.working then return end
-  local value = bag(data)
+-- 把平台流水线的 outcome 落到 intent 状态：成功转 paid（下一步结算），否则转 cancelled。
+local function apply_outcome(self, env, key, outcome)
+  PlatformShopBehavior.write(self, "platform:paid", function(draft)
+    local current = bag(draft).intents[key]
+    if current then current.state = outcome == "success" and "paid" or "cancelled" end
+    return { ok = true }
+  end, function(ok)
+    if ok then env.outcomes[key] = nil; PlatformShopBehavior.pump(self) end
+  end)
+end
+
+-- 结清一个 paid intent：结算发货、写结果、回包，然后继续推进。
+local function settle_paid_intent(self, _env, intent, key)
+  PlatformShopBehavior.write(self, intent.kind == "coin" and "platform:coin" or "platform:grant", function(draft)
+    local result, reason = PlatformShopBehavior.settle(self, draft, intent, key)
+    if not result then return nil, reason end
+    local current = bag(draft).intents[key]
+    current.state, current.result = "settled", result
+    return result
+  end, function(ok, result)
+    if not ok then PlatformShopBehavior.reply(self, { ok = false, reason = result, requestId = key, deliveryPending = true }) return end
+    PlatformShopBehavior.publish(self, result, key)
+    PlatformShopBehavior.pump(self)
+  end)
+end
+
+-- 按稳定键序推进一个 intent：有 outcome 先落状态，其次结清 paid；返回 true 表示本轮已占用写档。
+local function pump_intents(self, env, value)
   for _, key in ipairs(sorted_keys(value.intents)) do
     local intent = value.intents[key]
-    local outcome = env.outcomes[key]
-    if outcome then
-      PlatformShopBehavior.write(self, "platform:paid", function(draft)
-        local current = bag(draft).intents[key]
-        if current then current.state = outcome == "success" and "paid" or "cancelled" end
-        return { ok = true }
-      end, function(ok)
-        if ok then env.outcomes[key] = nil; PlatformShopBehavior.pump(self) end
-      end)
-      return
-    elseif intent.state == "paid" then
-      PlatformShopBehavior.write(self, intent.kind == "coin" and "platform:coin" or "platform:grant", function(draft)
-        local result, reason = PlatformShopBehavior.settle(self, draft, intent, key)
-        if not result then return nil, reason end
-        local current = bag(draft).intents[key]
-        current.state, current.result = "settled", result
-        return result
-      end, function(ok, result)
-        if not ok then PlatformShopBehavior.reply(self, { ok = false, reason = result, requestId = key, deliveryPending = true }) return end
-        PlatformShopBehavior.publish(self, result, key)
-        PlatformShopBehavior.pump(self)
-      end)
-      return
+    if env.outcomes[key] then
+      apply_outcome(self, env, key, env.outcomes[key])
+      return true
+    end
+    if intent.state == "paid" then
+      settle_paid_intent(self, env, intent, key)
+      return true
     end
   end
+  return false
+end
 
-  local origin = player.Character and player.Character.Position
-  local world = env.opts.world
-  if not origin or not world or type(world.place_delivery) ~= "function" then return end
+-- 场景落地前提：角色坐标、世界替身与 place_delivery 三件齐全。
+local function can_place(origin, world)
+  return origin ~= nil and world ~= nil and type(world.place_delivery) == "function"
+end
+
+-- 落地一件待交付：放置成功即写档清账并回放结果；放置失败保留待下次。总是返回 true（本轮到此为止）。
+local function place_one_delivery(self, env, delivery, key, origin, world)
+  local receipt, reason = world:place_delivery(key, "fishPond", { kind = "item", itemId = delivery.itemId,
+    count = 1, mult = 1, x = origin.x, y = origin.y, z = origin.z + 2 })
+  if not receipt then
+    print("[PlayerPlatformShop] 待交付保留", env.player.UserId, key, tostring(reason))
+    return true
+  end
+  PlatformShopBehavior.write(self, "platform:delivery", function(draft)
+    bag(draft).deliveries[key] = nil
+    return { ok = true }
+  end, function(ok)
+    if ok then
+      local intent = bag(env.data).intents[delivery.intent]
+      if intent and intent.result then PlatformShopBehavior.publish(self, intent.result, delivery.intent) end
+      PlatformShopBehavior.pump(self)
+    end
+  end)
+  return true
+end
+
+-- 按稳定键序落地待交付：epoch 缺失只打日志跳过，过期跳过，命中当前 epoch 才落地。
+local function pump_deliveries(self, env, value, origin, world)
   for _, key in ipairs(sorted_keys(value.deliveries)) do
     local delivery = value.deliveries[key]
     if delivery.epoch == nil then
-      print("[PlayerPlatformShop] 跳过缺少 epoch 的遗留待交付", player.UserId, key)
+      print("[PlayerPlatformShop] 跳过缺少 epoch 的遗留待交付", env.player.UserId, key)
     elseif delivery.epoch == env.opts.delivery_epoch then
-      local receipt, reason = world:place_delivery(key, "fishPond", { kind = "item", itemId = delivery.itemId,
-        count = 1, mult = 1, x = origin.x, y = origin.y, z = origin.z + 2 })
-      if not receipt then
-        print("[PlayerPlatformShop] 待交付保留", player.UserId, key, tostring(reason))
-        return
-      end
-      PlatformShopBehavior.write(self, "platform:delivery", function(draft)
-        bag(draft).deliveries[key] = nil
-        return { ok = true }
-      end, function(ok)
-        if ok then
-          local intent = bag(data).intents[delivery.intent]
-          if intent and intent.result then PlatformShopBehavior.publish(self, intent.result, delivery.intent) end
-          PlatformShopBehavior.pump(self)
-        end
-      end)
-      return
+      if place_one_delivery(self, env, delivery, key, origin, world) then return end
     end
   end
+end
+
+-- 推进机：先结清 intent，再按顺序落地待交付；每次至多推进一个写档。
+function PlatformShopBehavior.pump(self)
+  local env = self.platform_shop_env
+  if env.lifecycle.disposed then return end
+  PlatformShopBehavior.sync_frame_active(self)
+  if env.working then return end
+  local value = bag(env.data)
+  if pump_intents(self, env, value) then return end
+  local origin = env.player.Character and env.player.Character.Position
+  local world = env.opts.world
+  if not can_place(origin, world) then return end
+  pump_deliveries(self, env, value, origin, world)
 end
 
 function PlatformShopBehavior.open_adrenaline(self)
@@ -233,16 +268,31 @@ function PlatformShopBehavior.open_coin_shop(self)
   return true
 end
 
+-- 购买类动作白名单：只有这三种动作进入 purchase 校验。
+local function is_purchase_action(action)
+  return action == "Purchase" or action == "BuyCoin" or action == "Query"
+end
+
+-- 请求序号必须是 1..2147483647 的整数（平台协议口径）。
+local function is_valid_seq(seq)
+  if type(seq) ~= "number" or seq ~= math.floor(seq) then return false end
+  return seq >= 1 and seq <= 2147483647
+end
+
+-- Query 用客户端带来的 requestId，新请求用会话令牌拼序号键。
+local function purchase_key(payload, token, seq)
+  if payload.action == "Query" then return payload.requestId end
+  return token .. ":platformShop:" .. seq
+end
+
 -- 校验动作并解出购买上下文：不合法时返回 nil，调用方直接回 false。
 local function read_purchase_request(self, env, payload)
-  if payload.action ~= "Purchase" and payload.action ~= "BuyCoin" and payload.action ~= "Query" then return nil end
+  if not is_purchase_action(payload.action) then return nil end
   local seq = payload.seq
-  if type(seq) ~= "number" or seq ~= math.floor(seq) or seq < 1 or seq > 2147483647 or not env.save or not env.platform then
-    return nil
-  end
+  if not is_valid_seq(seq) or not env.save or not env.platform then return nil end
   local token = PlatformShopBehavior.current_token(self)
   if not token then return nil end
-  local key = payload.action == "Query" and payload.requestId or (token .. ":platformShop:" .. seq)
+  local key = purchase_key(payload, token, seq)
   return { env = env, action = payload.action, seq = seq, goods = payload.goods, token = token, key = key }
 end
 
@@ -263,6 +313,25 @@ local function reply_existing_intent(self, req)
   return true
 end
 
+-- 代币档位关闭或占位未开放：只回错误，返回 "blocked" 或 nil（可继续下单）。
+local function reply_coin_blocked(self, req)
+  if GameCfg.platform_coin_offer(req.goods) and placeholder_allowed() then return nil end
+  local reason = closed_reason()
+  PlatformShopBehavior.reply(self, { ok = false, action = "BuyCoin", goods = req.goods, reason = reason, text = closed_text(reason) })
+  return "blocked"
+end
+
+-- 商品行存在但平台不可购：回 unavailable；未知商品返回 "reject" 让上层按未处理返回 false。
+local function reply_goods_blocked(self, req)
+  local env = req.env
+  local row = cfg().Goods[req.goods]
+  if not row or not row.itemId then return "reject" end
+  local available, reason = env.platform:can_purchase(env.player, req.goods)
+  if available then return nil end
+  PlatformShopBehavior.reply(self, { ok = false, action = "Purchase", goods = req.goods, reason = reason, text = closed_text(reason) })
+  return "blocked"
+end
+
 -- Query 无 intent、平台流水线忙碌、代币关闭、商品不可购：都只回错误。
 -- 返回 "reject" 表示商品表没有这一行，调用方按未处理返回 false。
 local function reply_purchase_blocked(self, req)
@@ -275,60 +344,70 @@ local function reply_purchase_blocked(self, req)
     PlatformShopBehavior.reply(self, { ok = false, reason = "busy", seq = req.seq })
     return "blocked"
   end
-  if req.action == "BuyCoin" then
-    if GameCfg.platform_coin_offer(req.goods) and placeholder_allowed() then return nil end
-    local reason = closed_reason()
-    PlatformShopBehavior.reply(self, { ok = false, action = "BuyCoin", goods = req.goods, reason = reason, text = closed_text(reason) })
-    return "blocked"
+  if req.action == "BuyCoin" then return reply_coin_blocked(self, req) end
+  return reply_goods_blocked(self, req)
+end
+
+-- 在存档草稿上落库 intent，返回写档变换要回的包。
+local function seed_intent(draft, req, kind)
+  local value = bag(draft)
+  value.order = (value.order or 0) + 1
+  value.intents[req.key] = {
+    state = "awaiting", kind = kind, goods = req.goods, count = 1,
+    token = req.token, seq = req.seq, order = value.order,
+  }
+  return { ok = true }
+end
+
+-- 平台流水线的异步结果：记下 outcome，失败回包，再推一次。
+local function on_purchase_outcome(self, env, req)
+  return function(outcome)
+    if PlatformShopBehavior.is_disposed(self) then return end
+    env.outcomes[req.key] = outcome
+    if outcome ~= "success" then
+      PlatformShopBehavior.reply(self, { ok = false, action = req.action, goods = req.goods, reason = outcome, requestId = req.key, seq = req.seq })
+    end
+    PlatformShopBehavior.pump(self)
   end
-  local row = cfg().Goods[req.goods]
-  if not row or not row.itemId then return "reject" end
-  local available, reason = env.platform:can_purchase(env.player, req.goods)
-  if available then return nil end
-  PlatformShopBehavior.reply(self, { ok = false, action = "Purchase", goods = req.goods, reason = reason, text = closed_text(reason) })
-  return "blocked"
+end
+
+-- 写档成功后的开流水线：按档位选 open_coin_flow / purchase；开不起来立刻回失败。
+local function open_flow(self, env, req, kind)
+  local on_outcome = on_purchase_outcome(self, env, req)
+  local opened, open_failure
+  if kind == "coin" then
+    opened, open_failure = env.platform:open_coin_flow(env.player, req.goods, on_outcome)
+  else
+    opened, open_failure = env.platform:purchase(env.player, req.goods, "adrenaline", on_outcome)
+  end
+  if not opened then
+    env.outcomes[req.key] = open_failure or "unavailable"
+    PlatformShopBehavior.reply(self, { ok = false, action = req.action, goods = req.goods, reason = open_failure or "unavailable", requestId = req.key, seq = req.seq })
+    PlatformShopBehavior.pump(self)
+  end
 end
 
 -- 落库 intent 再按 kind 打开平台流水线；写失败、打开失败与异步结果都回 reply + pump。
 local function open_purchase(self, req)
   local env = req.env
   local kind = req.action == "BuyCoin" and "coin" or "goods" ---@type string
-  local accepted, why = PlatformShopBehavior.write(self, "platform:intent", function(draft)
-    local value = bag(draft)
-    value.order = (value.order or 0) + 1
-    value.intents[req.key] = {
-      state = "awaiting", kind = kind, goods = req.goods, count = 1,
-      token = req.token, seq = req.seq, order = value.order,
-    }
-    return { ok = true }
-  end, function(written, failure)
-    if not written then PlatformShopBehavior.reply(self, { ok = false, reason = failure }) return end
-    local function on_outcome(outcome)
-      if PlatformShopBehavior.is_disposed(self) then return end
-      env.outcomes[req.key] = outcome
-      if outcome ~= "success" then
-        PlatformShopBehavior.reply(self, { ok = false, action = req.action, goods = req.goods, reason = outcome, requestId = req.key, seq = req.seq })
-      end
-      PlatformShopBehavior.pump(self)
-    end
-    local opened, open_failure
-    if kind == "coin" then
-      opened, open_failure = env.platform:open_coin_flow(env.player, req.goods, on_outcome)
-    else
-      opened, open_failure = env.platform:purchase(env.player, req.goods, "adrenaline", on_outcome)
-    end
-    if not opened then
-      env.outcomes[req.key] = open_failure or "unavailable"
-      PlatformShopBehavior.reply(self, { ok = false, action = req.action, goods = req.goods, reason = open_failure or "unavailable", requestId = req.key, seq = req.seq })
-      PlatformShopBehavior.pump(self)
-    end
-  end)
+  local accepted, why = PlatformShopBehavior.write(self, "platform:intent",
+    function(draft) return seed_intent(draft, req, kind) end,
+    function(written, failure)
+      if not written then PlatformShopBehavior.reply(self, { ok = false, reason = failure }) return end
+      open_flow(self, env, req, kind)
+    end)
   if not accepted then PlatformShopBehavior.reply(self, { ok = false, reason = why or "pending" }) end
+end
+
+-- 动作只受理本玩家、且会话未销毁的请求。
+local function owns_request(env, actor)
+  return not env.lifecycle.disposed and actor == env.player
 end
 
 function PlatformShopBehavior.on_action(self, actor, payload)
   local env = self.platform_shop_env
-  if env.lifecycle.disposed or actor ~= env.player or type(payload) ~= "table" then return false end
+  if not owns_request(env, actor) or type(payload) ~= "table" then return false end
   if payload.action == "OpenAdrenaline" then return PlatformShopBehavior.open_adrenaline(self) end
   if payload.action == "OpenCoinShop" then return PlatformShopBehavior.open_coin_shop(self) end
   local req = read_purchase_request(self, env, payload)
