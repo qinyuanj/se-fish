@@ -44,38 +44,30 @@ function ServerRuntime.set_current(rt)
   current_runtime = rt
 end
 
--- 统一经 EngineRead 判定玩家有效性，区分缺失、销毁与读取异常。
 local function is_valid_player(player)
   return EngineRead.is_valid_player(player, "ServerRuntime.is_valid_player")
-end
-
--- 统一经 EngineRead 读取玩家当前角色对象。
-local function read_character(player)
-  local ok, ch = EngineRead.read_character(player, "ServerRuntime.read_character")
-  if ok then
-    return ch
-  end
-  return nil
 end
 
 local function has_method(target, name)
   return type(target) == "table" and type(target[name]) == "function"
 end
 
+local function active_player_list(env)
+  local list = {}
+  for _, active in pairs(env.active_players) do list[#list + 1] = active end
+  return list
+end
+
 local function safe_call(logger, label, fn, ...)
-  if type(fn) ~= "function" then
-    return nil
-  end
+  if type(fn) ~= "function" then return nil end
   local ok, r1, r2 = pcall(fn, ...)
-  if not ok then
-    if logger and type(logger.error) == "function" then
-      pcall(logger.error, logger, label .. ": " .. tostring(r1)) -- logger 异常不得中断业务回调调度
-    else
-      print("[ServerRuntime]", label, tostring(r1))
-    end
-    return nil
+  if ok then return r1, r2 end
+  if logger and type(logger.error) == "function" then
+    pcall(logger.error, logger, label .. ": " .. tostring(r1)) -- logger 异常不得中断业务回调调度
+  else
+    print("[ServerRuntime]", label, tostring(r1))
   end
-  return r1, r2
+  return nil
 end
 
 local function is_ready_data(player, data)
@@ -85,33 +77,19 @@ local function is_ready_data(player, data)
       and data.load_state == "ready"
 end
 
---- 按 UserId 直查玩家树：目标不是玩家或树已销毁时返回 nil。
----@param env table
----@param target any
----@return table?
-local function player_tree_by_user_id(env, target)
-  local ok_uid, uid = EngineRead.read_user_id(target, { context = "ServerRuntime.player_tree_of", logger = env.opts.logger })
-  if not ok_uid or uid == nil then return nil end
-  local found = env.player_trees[uid]
-  if type(found) ~= "table" or found:is_disposed() then return nil end
-  return found
-end
-
---- 玩家树与目标是否同源：玩家对象或角色体任一相等即算。
----@param candidate table?
----@param target any
----@return boolean
-local function player_tree_matches(candidate, target)
-  if not candidate or candidate:is_disposed() then return false end
-  return candidate.player == target or read_character(candidate.player) == target
-end
-
 local function modifier_player_tree(env, target)
   if not EngineRead.is_object(target) then return nil end
-  local found = player_tree_by_user_id(env, target)
-  if found then return found end
+  local ok_uid, uid = EngineRead.read_user_id(target, { context = "ServerRuntime.player_tree_of", logger = env.opts.logger })
+  if ok_uid and uid ~= nil then
+    local found = env.player_trees[uid]
+    if type(found) == "table" and not found:is_disposed() then return found end
+  end
   for _, candidate in pairs(env.player_trees) do
-    if player_tree_matches(candidate, target) then return candidate end
+    if candidate and not candidate:is_disposed() then
+      if candidate.player == target then return candidate end
+      local ok_ch, ch = EngineRead.read_character(candidate.player, "ServerRuntime.read_character")
+      if ok_ch and ch == target then return candidate end
+    end
   end
   return nil
 end
@@ -126,63 +104,51 @@ local function modifier_entity_target(env, target)
   return (carrier_host and carrier_host.resolve_carrier and carrier_host:resolve_carrier(target)) or target
 end
 
-local function modifier_apply(env, source, target, kind, seconds)
-  local tree = modifier_player_tree(env, target)
-  if tree then return tree:apply_modifier(kind, { duration = seconds, source = source }) end
-  if env.entity_modifiers then return env.entity_modifiers:apply(source, modifier_entity_target(env, target), kind, seconds) end
-  return false, "no-effect-owner"
-end
-
-local function modifier_get_remaining(env, target, kind)
-  local tree = modifier_player_tree(env, target)
-  if tree then return tree:get_modifier_remaining(kind) end
-  if env.entity_modifiers then return env.entity_modifiers:get_remaining(modifier_entity_target(env, target), kind) end
-  return 0
-end
-
-local function modifier_is_controlled(env, target)
-  local tree = modifier_player_tree(env, target)
-  if tree then return tree.states.is_paralyzed:now() == true end
-  if env.entity_modifiers then return env.entity_modifiers:is_controlled(modifier_entity_target(env, target)) end
-  return false
-end
-
-local function modifier_move_multiplier(env, target)
-  local tree = modifier_player_tree(env, target)
-  if tree then return tree.memos.move_multiplier:now() end
-  if env.entity_modifiers then return env.entity_modifiers:get_move_multiplier(modifier_entity_target(env, target)) end
-  return 1
-end
-
-local function modifier_clear(env, target, kind)
-  local tree = modifier_player_tree(env, target)
-  if tree then return tree:clear_modifier(kind) end
-  if env.entity_modifiers then return env.entity_modifiers:clear(modifier_entity_target(env, target), kind) end
-  return false
-end
-
-local function modifier_clear_target(env, target, keepWeak)
-  local tree = modifier_player_tree(env, target)
-  if tree then tree:clear_all_modifiers(keepWeak) return end
-  if env.entity_modifiers then env.entity_modifiers:clear_target(modifier_entity_target(env, target)) end
-end
-
 --- 状态服务：玩家实体与活鱼/非玩家实体的效果归属解析，方法名与签名沿用拆分前的 modifier_service。
 ---@param env table
 ---@return table
 local function build_modifier_service(env)
   local service = {}
+  local function route(target)
+    local tree = modifier_player_tree(env, target)
+    if tree then return tree, nil end
+    if env.entity_modifiers then return nil, modifier_entity_target(env, target) end
+    return nil, nil
+  end
   service.apply = function(_, source, target, kind, seconds)
-    return modifier_apply(env, source, target, kind, seconds)
+    local tree, et = route(target)
+    if tree then return tree:apply_modifier(kind, { duration = seconds, source = source }) end
+    if env.entity_modifiers then return env.entity_modifiers:apply(source, et, kind, seconds) end
+    return false, "no-effect-owner"
   end
   function service:apply_weapon_effect(source, target, effect)
     return self:apply(source, target, type(effect) == "table" and effect.Kind or nil)
   end
-  service.get_remaining = function(_, target, kind) return modifier_get_remaining(env, target, kind) end
-  service.is_controlled = function(_, target) return modifier_is_controlled(env, target) end
-  service.get_move_multiplier = function(_, target) return modifier_move_multiplier(env, target) end
-  service.clear = function(_, target, kind) return modifier_clear(env, target, kind) end
-  service.clear_target = function(_, target, keepWeak) return modifier_clear_target(env, target, keepWeak) end
+  service.get_remaining = function(_, target, kind)
+    local tree, et = route(target)
+    if tree then return tree:get_modifier_remaining(kind) end
+    return env.entity_modifiers and env.entity_modifiers:get_remaining(et, kind) or 0
+  end
+  service.is_controlled = function(_, target)
+    local tree, et = route(target)
+    if tree then return tree.states.is_paralyzed:now() == true end
+    return env.entity_modifiers and env.entity_modifiers:is_controlled(et) or false
+  end
+  service.get_move_multiplier = function(_, target)
+    local tree, et = route(target)
+    if tree then return tree.memos.move_multiplier:now() end
+    return env.entity_modifiers and env.entity_modifiers:get_move_multiplier(et) or 1
+  end
+  service.clear = function(_, target, kind)
+    local tree, et = route(target)
+    if tree then return tree:clear_modifier(kind) end
+    return env.entity_modifiers and env.entity_modifiers:clear(et, kind) or false
+  end
+  service.clear_target = function(_, target, keepWeak)
+    local tree, et = route(target)
+    if tree then tree:clear_all_modifiers(keepWeak) return end
+    if env.entity_modifiers then env.entity_modifiers:clear_target(et) end
+  end
   service.update = function(_)
     if env.entity_modifiers then env.entity_modifiers:step(env.clock.now()) end
   end
@@ -232,11 +198,7 @@ local function build_fish_host(env)
   fish_host.Ability = opts.fish_ability
   fish_host.Modifier = env.modifier_service
   fish_host.now = function() return env.clock.now() end
-  fish_host.players = function()
-    local list = {}
-    for _, active in pairs(env.active_players) do list[#list + 1] = active end
-    return list
-  end
+  fish_host.players = function() return active_player_list(env) end
   return fish_host
 end
 
@@ -311,194 +273,112 @@ end
 ---@param handler function
 function RuntimeInternal.connect_re(self, channel, handler)
   local env = self.runtime_env
-  local opts = env.opts
-  local remote = opts.remote
+  local remote = env.opts.remote
   if type(remote) ~= "table" or type(remote.get_re) ~= "function" then return end
-  local ok, event = EngineRead.call_method(remote, "get_re", { context = "ServerRuntime.connect_re:" .. tostring(channel), logger = opts.logger }, channel)
+  local ok, event = EngineRead.call_method(remote, "get_re", { context = "ServerRuntime.connect_re:" .. tostring(channel), logger = env.opts.logger }, channel)
   if ok and event and event.OnServerEvent and type(event.OnServerEvent.Connect) == "function" then
     local conn = event.OnServerEvent:Connect(handler)
     if conn then env.re_conns[#env.re_conns + 1] = conn end
   end
 end
 
---- 摆渡动作绑定（每局只绑一次）。
----@param self table
-function RuntimeInternal.bind_ferry(self)
-  local env = self.runtime_env
-  if self._ferry_bound then return end
-  self._ferry_bound = true
-  local opts = env.opts
-  if type(opts.bind_ferry_action) ~= "function" then return end
-  opts.bind_ferry_action(function(actor, payload)
-    local ferry = self.world and self.world.ferry
-    return ferry and ferry:handle(actor, payload) or false
-  end)
+local function guard_actor_tree(self, actor, method_name, ...)
+  if not is_valid_player(actor) or self:is_leaving(actor.UserId) then return false end
+  local tree = self.runtime_env.player_trees[actor.UserId]
+  if not tree or type(tree[method_name]) ~= "function" then return false end
+  return tree[method_name](tree, ...)
 end
 
---- 小队动作与小队状态请求绑定（每局只绑一次）。
----@param self table
---- 取当前世界的小队服务，世界未起时返回 nil。
----@param self table
----@return table?
-local function world_squad(self)
+local function guard_world_action(self, actor, method_name, ...)
+  if not is_valid_player(actor) or self:is_leaving(actor.UserId) then return false end
   local world = self.world
-  return world and world.squad or nil
+  if not world or type(world[method_name]) ~= "function" then return false end
+  return world[method_name](world, actor, ...)
 end
 
---- 小队动作处理：离场玩家一律拒绝，无小队服务时返回 false。
----@param self table
----@return fun(actor: any, payload: any): any
-local function make_party_action_handler(self)
-  return function(actor, payload)
-    if self:is_leaving(actor and actor.UserId) then return false end
-    local squad = world_squad(self)
-    return squad and squad:handle(actor, payload) or false
-  end
-end
-
---- 小队状态请求处理：只回推仍在小队名册里的同一名玩家。
----@param self table
----@return fun(actor: any)
-local function make_party_state_handler(self)
-  return function(actor)
-    local squad = world_squad(self)
-    if not squad then return end
-    if squad.online[actor and actor.UserId] ~= actor then return end
-    squad:push(actor)
-  end
-end
-
-function RuntimeInternal.bind_party(self)
-  if self._party_bound then return end
-  self._party_bound = true
+local function bind_opt_or_re(self, opt_key, re_name, fn, allow_re)
   local opts = self.runtime_env.opts
-  if type(opts.bind_party_action) == "function" then
-    opts.bind_party_action(make_party_action_handler(self))
-  end
-  if type(opts.bind_party_state_request) == "function" then
-    opts.bind_party_state_request(make_party_state_handler(self))
+  if type(opts[opt_key]) == "function" then
+    opts[opt_key](function(...) return fn(true, ...) end)
+  elseif allow_re then
+    RuntimeInternal.connect_re(self, re_name, function(...) fn(false, ...) end)
   end
 end
 
---- 核心请求通道绑定：生存、特殊道具、拾取、道具栏（每局只绑一次）。
+--- 世界级动作绑定：摆渡与小队（每局只绑一次）。
+---@param self table
+function RuntimeInternal.bind_world_actions(self)
+  local opts = self.runtime_env.opts
+  if not self._ferry_bound then
+    self._ferry_bound = true
+    if type(opts.bind_ferry_action) == "function" then
+      opts.bind_ferry_action(function(actor, payload)
+        local ferry = self.world and self.world.ferry
+        return ferry and ferry:handle(actor, payload) or false
+      end)
+    end
+  end
+  if not self._party_bound then
+    self._party_bound = true
+    if type(opts.bind_party_action) == "function" then
+      opts.bind_party_action(function(actor, payload)
+        if self:is_leaving(actor and actor.UserId) then return false end
+        local squad = self.world and self.world.squad
+        return squad and squad:handle(actor, payload) or false
+      end)
+    end
+    if type(opts.bind_party_state_request) == "function" then
+      opts.bind_party_state_request(function(actor)
+        local squad = self.world and self.world.squad
+        if squad and squad.online[actor and actor.UserId] == actor then squad:push(actor) end
+      end)
+    end
+  end
+end
+
+--- 核心请求通道绑定：生存、特殊道具、拾取、道具栏（可随 shutdown 复位重绑）。
 ---@param self table
 function RuntimeInternal.bind_core_actions(self)
   if self._core_re_bound then return end
   self._core_re_bound = true
-  RuntimeInternal.bind_survival_action(self)
-  RuntimeInternal.bind_special_item_action(self)
-  RuntimeInternal.bind_loot_request(self)
-  RuntimeInternal.bind_item_bar_action(self)
-end
-
---- 生存动作：宿主注入绑定优先，否则连 RemoteEvent。
----@param self table
-function RuntimeInternal.bind_survival_action(self)
   local env = self.runtime_env
   local opts = env.opts
-  local function on_survival(actor, payload, skip_cd)
-    if not is_valid_player(actor) or self:is_leaving(actor.UserId) then return false end
-    local tree = env.player_trees[actor.UserId]
-    if tree and type(tree.handle_survival_action) == "function" then
-      return tree:handle_survival_action(payload, skip_cd)
-    end
-    return false
-  end
-  if type(opts.bind_survival_action) == "function" then
-    opts.bind_survival_action(function(actor, payload) return on_survival(actor, payload, true) end)
-  else
-    RuntimeInternal.connect_re(self, "SurvivalAction", function(actor, payload) on_survival(actor, payload, false) end)
-  end
-end
-
---- 特殊道具通道处理：只转发给在场且未离场玩家的树上方法，其余一律拒绝。
----@param self table
----@param method_name string
----@return fun(actor: any, ...): any
-local function make_special_handler(self, method_name)
-  return function(actor, ...)
-    if not is_valid_player(actor) or self:is_leaving(actor.UserId) then return false end
-    local tree = self.runtime_env.player_trees[actor.UserId]
-    if not tree then return false end
-    if type(tree[method_name]) ~= "function" then return false end
-    return tree[method_name](tree, ...)
-  end
-end
-
-function RuntimeInternal.bind_special_item_action(self)
-  local on_special_action = make_special_handler(self, "handle_special_item_action")
-  local on_special_query = make_special_handler(self, "handle_special_item_query")
-  local opts = self.runtime_env.opts
+  bind_opt_or_re(self, "bind_survival_action", "SurvivalAction", function(skip_cd, actor, payload)
+    return guard_actor_tree(self, actor, "handle_survival_action", payload, skip_cd)
+  end, true)
+  local on_special_action = function(actor, ...) return guard_actor_tree(self, actor, "handle_special_item_action", ...) end
+  local on_special_query = function(actor, ...) return guard_actor_tree(self, actor, "handle_special_item_query", ...) end
   if type(opts.bind_special_item_action) == "function" then
     opts.bind_special_item_action(on_special_action, on_special_query)
   else
     RuntimeInternal.connect_re(self, "SpecialItemAction", on_special_action)
     RuntimeInternal.connect_re(self, "SpecialItemStateRequest", on_special_query)
   end
+  bind_opt_or_re(self, "bind_loot_request", "RequestLoot", function(skip_cd, actor)
+    return guard_world_action(self, actor, "handle_loot_request", skip_cd)
+  end, true)
+  bind_opt_or_re(self, "bind_item_bar_action", "ItemBarAction", function(skip_cd, actor, payload)
+    return guard_world_action(self, actor, "handle_item_bar_action", payload, skip_cd)
+  end, opts.bind_item_bar_action ~= false and not has_method(env.player_data, "start"))
 end
 
---- 拾取请求。
----@param self table
-function RuntimeInternal.bind_loot_request(self)
-  local env = self.runtime_env
-  local opts = env.opts
-  local function on_loot_request(actor, skip_cd)
-    if not is_valid_player(actor) or self:is_leaving(actor.UserId) then return false end
-    local world = self.world
-    if world and type(world.handle_loot_request) == "function" then
-      return world:handle_loot_request(actor, skip_cd)
-    end
-    return false
-  end
-  if type(opts.bind_loot_request) == "function" then
-    opts.bind_loot_request(function(actor) return on_loot_request(actor, true) end)
-  else
-    RuntimeInternal.connect_re(self, "RequestLoot", function(actor) on_loot_request(actor, false) end)
-  end
-end
-
---- 道具栏动作：宿主注入绑定优先，玩家数据自带 start 时不再连 RemoteEvent。
----@param self table
-function RuntimeInternal.bind_item_bar_action(self)
-  local env = self.runtime_env
-  local opts = env.opts
-  local function on_item_bar_action(actor, payload, skip_cd)
-    if not is_valid_player(actor) or self:is_leaving(actor.UserId) then return false end
-    local world = self.world
-    if world and type(world.handle_item_bar_action) == "function" then
-      return world:handle_item_bar_action(actor, payload, skip_cd)
-    end
-    return false
-  end
-  if type(opts.bind_item_bar_action) == "function" then
-    opts.bind_item_bar_action(function(actor, payload) return on_item_bar_action(actor, payload, true) end)
-  elseif opts.bind_item_bar_action ~= false and not has_method(env.player_data, "start") then
-    RuntimeInternal.connect_re(self, "ItemBarAction", function(actor, payload) on_item_bar_action(actor, payload, false) end)
-  end
-end
-
---- 鱼载体死亡订阅（每局只订一次，句柄留到 shutdown 退订）。
----@param self table
-function RuntimeInternal.bind_carrier_died(self)
-  local env = self.runtime_env
-  local opts = env.opts
-  if env.carrier_died_handler or not has_method(opts.fish_carrier, "subscribe_died") then return end
-  env.carrier_died_handler = function(carrier)
-    env.fish_host:on_carrier_died(carrier)
-  end
-  opts.fish_carrier:subscribe_died(env.carrier_died_handler)
-end
-
---- 启动各个宿主持久化/平台/鱼能力服务（逐个经 safe_call 隔离）。
+--- 鱼载体死亡订阅与宿主持久化/平台/鱼能力服务启动。
 ---@param self table
 function RuntimeInternal.start_host_services(self)
   local env = self.runtime_env
   local opts = env.opts
-  if has_method(env.player_data, "start") then safe_call(opts.logger, "player_data_start", function() env.player_data:start() end) end
-  if has_method(env.save, "start") then safe_call(opts.logger, "save_start", function() env.save:start() end) end
-  if has_method(env.platform, "start") then safe_call(opts.logger, "platform_start", function() env.platform:start() end) end
-  if has_method(opts.fish_ability, "start") then
-    safe_call(opts.logger, "fish_ability_start", function() opts.fish_ability:start() end)
+  if not env.carrier_died_handler and has_method(opts.fish_carrier, "subscribe_died") then
+    env.carrier_died_handler = function(carrier) env.fish_host:on_carrier_died(carrier) end
+    opts.fish_carrier:subscribe_died(env.carrier_died_handler)
+  end
+  for _, item in ipairs({
+    { env.player_data, "player_data_start" },
+    { env.save, "save_start" },
+    { env.platform, "platform_start" },
+    { opts.fish_ability, "fish_ability_start" },
+  }) do
+    local svc = item[1]
+    if has_method(svc, "start") then safe_call(opts.logger, item[2], function() svc:start() end) end
   end
 end
 
@@ -510,10 +390,8 @@ function RuntimeBehavior.start(self)
     return self.world
   end
   self.world = RuntimeInternal.spawn_world(self)
-  RuntimeInternal.bind_ferry(self)
-  RuntimeInternal.bind_party(self)
+  RuntimeInternal.bind_world_actions(self)
   RuntimeInternal.bind_core_actions(self)
-  RuntimeInternal.bind_carrier_died(self)
   RuntimeInternal.start_host_services(self)
   return self.world
 end
@@ -587,25 +465,21 @@ function RuntimeBehavior.notify_quest(self, kind, player, payload)
   return quest and quest:notify(kind, player, payload) or false
 end
 
+local function fishing_of(self, player)
+  local tree = player and self.runtime_env.player_trees[player.UserId]
+  return tree and tree.fishing or nil
+end
+
 ---@param self table
 ---@param player any
 ---@return boolean
 function RuntimeBehavior.push_cast_state(self, player)
-  local tree = player and self.runtime_env.player_trees[player.UserId]
-  if tree and tree.fishing and type(tree.fishing.push_state) == "function" then
-    tree.fishing:push_state()
+  local fishing = fishing_of(self, player)
+  if fishing and type(fishing.push_state) == "function" then
+    fishing:push_state()
     return true
   end
   return false
-end
-
---- 取玩家树上的钓鱼相位对象，玩家缺席或无树时返回 nil。
----@param self table
----@param player any
----@return table?
-local function fishing_of(self, player)
-  local tree = player and self.runtime_env.player_trees[player.UserId]
-  return tree and tree.fishing or nil
 end
 
 function RuntimeBehavior.abort_cast(self, player)
@@ -619,9 +493,9 @@ end
 ---@param fish_id any
 ---@return boolean
 function RuntimeBehavior.set_next_fish(self, player, fish_id)
-  local tree = player and self.runtime_env.player_trees[player.UserId]
-  if tree and tree.fishing and type(tree.fishing.set_next_fish) == "function" then
-    return tree.fishing:set_next_fish(fish_id) == true
+  local fishing = fishing_of(self, player)
+  if fishing and type(fishing.set_next_fish) == "function" then
+    return fishing:set_next_fish(fish_id) == true
   end
   return false
 end
@@ -791,70 +665,29 @@ function RuntimeBehavior.on_player_removing(self, player)
   RuntimeInternal.continue_removing(self, player, leaving)
 end
 
---- 收集鱼快照行与告警：顺序由 sorted_fish_list 固定。
----@param env table
----@param logger table?
----@return table list
----@return table warnings
-local function collect_fish_rows(env, logger)
-  local list, warnings = {}, {}
-  for _, fish in ipairs(RuntimeInternal.sorted_fish_list(env)) do
-    local row = RuntimeInternal.fish_row(fish, logger)
-    list[#list + 1] = row
-    if type(row.warning) == "table" then warnings[#warnings + 1] = row.warning end
-  end
-  return list, warnings
-end
-
---- 弱位置是否到点可发：位置签名变化后按 WEAK_POSE_INTERVAL_SEC 节流。
----@param env table
----@param pose_changed boolean
----@param now number
----@return boolean
-local function weak_pose_due(env, pose_changed, now)
-  if not pose_changed then return false end
-  if env.last_weak_pose_at == nil then return true end
-  return (now - env.last_weak_pose_at) >= WEAK_POSE_INTERVAL_SEC - 1e-9
-end
-
---- 取鱼战斗状态通道；失败时回传原因供错误上报。
----@param env table
----@return table? event
----@return table ctx
----@return string? reason
-local function fish_channel_of(env)
-  local ctx = { context = "ServerRuntime._publish_fish", logger = env.opts.logger }
-  local ok_ev, event, reason_ev = EngineRead.call_method(env.opts.remote, "get_re", ctx, "FishCombatState")
-  if ok_ev and event then return event, ctx, nil end
-  return nil, ctx, reason_ev
-end
-
---- 本次发送后应记下的弱位置时间戳。
----@param pose_changed boolean
----@param weak_pose_sig string
----@param now number
----@return number?
-local function next_weak_pose_at(pose_changed, weak_pose_sig, now)
-  if pose_changed or weak_pose_sig ~= "" then return now end
-  return nil
-end
-
 --- 把鱼战斗状态推给客户端；签名未变化时跳过发送。
 ---@param self table
 ---@return boolean
 function RuntimeBehavior._publish_fish(self)
   local env = self.runtime_env
   RuntimeInternal.prune_faulted_fish(env)
-  local list, warnings = collect_fish_rows(env, env.opts.logger)
+  local list, warnings = {}, {}
+  for _, fish in ipairs(RuntimeInternal.sorted_fish_list(env)) do
+    local row = RuntimeInternal.fish_row(fish, env.opts.logger)
+    list[#list + 1] = row
+    if type(row.warning) == "table" then warnings[#warnings + 1] = row.warning end
+  end
   local core_sig, weak_pose_sig = RuntimeInternal.fish_signature(list)
   local now = env.clock.now()
   local pose_changed = weak_pose_sig ~= env.last_weak_pose_signature
-  if core_sig == env.last_fish_signature and not weak_pose_due(env, pose_changed, now) then
+  local pose_due = pose_changed and (env.last_weak_pose_at == nil or (now - env.last_weak_pose_at) >= WEAK_POSE_INTERVAL_SEC - 1e-9)
+  if core_sig == env.last_fish_signature and not pose_due then
     env.fish_dirty = false
     return true
   end
-  local event, ctx, reason_ev = fish_channel_of(env)
-  if not event then
+  local ctx = { context = "ServerRuntime._publish_fish", logger = env.opts.logger }
+  local ok_ev, event, reason_ev = EngineRead.call_method(env.opts.remote, "get_re", ctx, "FishCombatState")
+  if not (ok_ev and event) then
     env.fish_dirty = true
     RuntimeInternal.report_error(env, "[ServerRuntime] _publish_fish 获取通道失败", tostring(reason_ev or "missing"))
     return false
@@ -868,7 +701,7 @@ function RuntimeBehavior._publish_fish(self)
   env.fish_dirty = false
   env.last_fish_signature = core_sig
   env.last_weak_pose_signature = weak_pose_sig
-  env.last_weak_pose_at = next_weak_pose_at(pose_changed, weak_pose_sig, now)
+  env.last_weak_pose_at = (pose_changed or weak_pose_sig ~= "") and now or nil
   return true
 end
 
@@ -895,7 +728,7 @@ function RuntimeBehavior.receive_landed(self, player, catch)
   local env = self.runtime_env
   if not is_valid_player(player) or type(catch) ~= "table" then return false, "bad" end
   if self:is_leaving(player.UserId) then return false, "leaving" end
-  local holder = RuntimeInternal.holder_tree_of(env, player)
+  local holder = env.player_trees[player.UserId]
   if holder == nil or holder:is_disposed() then return false, "no-holder" end
   local position = catch.position or catch.Position
     or { x = catch.x, y = catch.y, z = catch.z }
@@ -1023,53 +856,19 @@ function RuntimeInternal.build_effects_opts(opts)
   return effects_opts
 end
 
--- 玩家树的属性叶/能力叶挂载：在宿主基底之上串接本层叶。
---- 属性叶挂载：宿主未开时跳过；非表参数按无参挂载。
----@param opts table
----@param s any
----@param pt any
-local function mount_attr_leaf(opts, s, pt)
-  if not opts.attr_leaf then return end
-  local al_opts = type(opts.attr_leaf) == "table" and opts.attr_leaf or nil
-  AttrLeaf.mount(s, pt, al_opts)
-end
-
---- 能力叶挂载：宿主未开时跳过；非表参数按无参挂载。
----@param opts table
----@param s any
----@param pt any
-local function mount_ability_leaf(opts, s, pt)
-  if not opts.ability_leaf then return end
-  local ab_opts = type(opts.ability_leaf) == "table" and opts.ability_leaf or nil
-  AbilityLeaf.mount(s, pt, ab_opts)
-end
-
---- 串接本层叶与宿主既有 leaves：本层先挂，宿主基底最后兜底。
----@param opts table
----@param base_leaves function?
----@return fun(s: any, pt: any)
-local function make_leaves_mounter(opts, base_leaves)
-  return function(s, pt)
-    mount_attr_leaf(opts, s, pt)
-    mount_ability_leaf(opts, s, pt)
-    if type(base_leaves) == "function" then base_leaves(s, pt) end
-  end
-end
-
---- 逐键复制基底挂载表。
----@param source table
----@param dest table
-local function copy_mounts(source, dest)
-  for k, v in pairs(source) do dest[k] = v end
-end
-
 function RuntimeInternal.build_mounts(opts)
   local mounts = {}
-  local base_mounts = type(opts.player_mounts) == "table" and opts.player_mounts or nil
-  if base_mounts then copy_mounts(base_mounts, mounts) end
-  local has_leaves = opts.attr_leaf or opts.ability_leaf
-  if not has_leaves then return mounts end
-  mounts.leaves = make_leaves_mounter(opts, base_mounts and base_mounts.leaves or nil)
+  local base = type(opts.player_mounts) == "table" and opts.player_mounts or nil
+  if base then
+    for k, v in pairs(base) do mounts[k] = v end
+  end
+  if not (opts.attr_leaf or opts.ability_leaf) then return mounts end
+  local base_leaves = base and base.leaves
+  mounts.leaves = function(s, pt)
+    if opts.attr_leaf then AttrLeaf.mount(s, pt, type(opts.attr_leaf) == "table" and opts.attr_leaf or nil) end
+    if opts.ability_leaf then AbilityLeaf.mount(s, pt, type(opts.ability_leaf) == "table" and opts.ability_leaf or nil) end
+    if type(base_leaves) == "function" then base_leaves(s, pt) end
+  end
   return mounts
 end
 
@@ -1087,42 +886,6 @@ function RuntimeInternal.resolve_tree_data(opts, player, data)
   return tree_data
 end
 
---- 成长写入器：宿主显式提供时优先，否则只在开了属性叶时接本运行时投影。
----@param self table
----@param opts table
----@return function?
-local function resolve_growth_writer(self, opts)
-  if opts.growth_writer then return opts.growth_writer end
-  if not opts.attr_leaf then return nil end
-  return function(target_player) return self:apply_player_growth(target_player) end
-end
-
---- 当前在场玩家列表：顺序不定，调用方只做遍历。
----@param env table
----@return table
-local function active_player_list(env)
-  local list = {}
-  for _, active in pairs(env.active_players) do list[#list + 1] = active end
-  return list
-end
-
---- 登记在场玩家与玩家树：写入两张表、挂世界小队、装时序时钟、投影伤害过滤。
----@param self table
----@param env table
----@param player any
----@param user_id any
----@param player_tree table
-local function register_player_tree(self, env, player, user_id, player_tree)
-  env.active_players[user_id] = player
-  env.player_trees[user_id] = player_tree
-  local world = self.world
-  if world and world.squad then world.squad:on_player_added(player) end
-  SwingRegistry.set_clock(function() return env.clock.now() end)
-  if not player_tree.set_damage_filter then return end
-  if not self._damage_filter then return end
-  player_tree:set_damage_filter(self._damage_filter())
-end
-
 --- 为就绪玩家建 PlayerTree，登记在场表并挂全部玩家态动作绑定。
 ---@param self table
 ---@param player any
@@ -1135,10 +898,13 @@ function RuntimeInternal.spawn_player_tree(self, player, data, world, effects_op
   local env = self.runtime_env
   local opts = env.opts
   local user_id = player.UserId
-  local tree_data = RuntimeInternal.resolve_tree_data(opts, player, data)
+  local growth_writer = opts.growth_writer
+  if not growth_writer and opts.attr_leaf then
+    growth_writer = function(target_player) return self:apply_player_growth(target_player) end
+  end
   local player_tree = PlayerTree.spawn({
     player = player,
-    data = tree_data,
+    data = RuntimeInternal.resolve_tree_data(opts, player, data),
     clock = env.clock,
     world = world,
     logger = opts.logger,
@@ -1170,142 +936,59 @@ function RuntimeInternal.spawn_player_tree(self, player, data, world, effects_op
     damage_filter = self._damage_filter,
     damage_context = function() return self.life end,
     speed_writer = opts.speed_writer,
-    growth_writer = resolve_growth_writer(self, opts),
+    growth_writer = growth_writer,
     max_health_of = function(target_player) return self._max_health_of and self._max_health_of(target_player) end,
     on_downed = opts.on_player_downed,
     fish_units = opts.fish_units,
-    lookup_tree = function(target_user_id)
-      return env.player_trees[target_user_id]
-    end,
+    lookup_tree = function(target_user_id) return env.player_trees[target_user_id] end,
     players = function() return active_player_list(env) end,
   })
-  register_player_tree(self, env, player, user_id, player_tree)
-
+  env.active_players[user_id] = player
+  env.player_trees[user_id] = player_tree
+  if world and world.squad then world.squad:on_player_added(player) end
+  SwingRegistry.set_clock(function() return env.clock.now() end)
+  if player_tree.set_damage_filter and self._damage_filter then
+    player_tree:set_damage_filter(self._damage_filter())
+  end
   safe_call(opts.logger, "on_player_ready", opts.on_player_ready, player, data, player_tree)
-  RuntimeInternal.bind_weapon_actions(self)
-  RuntimeInternal.bind_interact_action(self)
-  RuntimeInternal.bind_shop_action(self)
-  RuntimeInternal.bind_economy_actions(self)
-  RuntimeInternal.bind_grill_action(self)
+  RuntimeInternal.bind_player_actions(self)
   return player_tree
 end
 
---- 武器动作处理：离场玩家一律拒绝，其余转发给生命服务。
+--- 玩家态动作绑定（武器/施法/收线/交互/商店/抽奖/盲盒/烧烤，每局只绑一次）。
 ---@param self table
----@return fun(actor: any, payload: any): any
-local function make_weapon_handler(self)
-  return function(actor, payload)
-    if self:is_leaving(actor and actor.UserId) then return false end
-    return self.life:weapon_action(actor, payload)
-  end
-end
-
---- 施法守卫：直接转发给生命服务。
----@param self table
----@return fun(unit: any, index: any): any
-local function make_cast_guard(self)
-  return function(unit, index) return self.life:weapon_cast_guard(unit, index) end
-end
-
---- 施法动作处理：离场或无钓鱼相位时拒绝。
----@param self table
----@return fun(actor: any, payload: any): any
-local function make_cast_handler(self)
-  return function(actor, payload)
-    if self:is_leaving(actor and actor.UserId) then return false end
-    local fishing = fishing_of(self, actor)
-    if not fishing then return false end
-    return fishing:cast(payload)
-  end
-end
-
---- 收线动作处理：离场或无钓鱼相位时拒绝。
----@param self table
----@return fun(actor: any, kind: any, payload: any): any
-local function make_reel_handler(self)
-  return function(actor, kind, payload)
-    if self:is_leaving(actor and actor.UserId) then return false end
-    local fishing = fishing_of(self, actor)
-    if not fishing then return false end
-    return fishing:reel(kind, payload)
-  end
-end
-
---- 武器/施法/收线动作与施法守卫绑定（每局只绑一次）。
----@param self table
-function RuntimeInternal.bind_weapon_actions(self)
-  if self._weapon_bound then return end
-  self._weapon_bound = true
+function RuntimeInternal.bind_player_actions(self)
+  if self._player_actions_bound then return end
+  self._player_actions_bound = true
   local opts = self.runtime_env.opts
-  if type(opts.bind_weapon_action) == "function" then
-    opts.bind_weapon_action(make_weapon_handler(self))
+  local grill_handler = forward_action("grill")
+  local bindings = {
+    bind_weapon_action = function(actor, payload)
+      if self:is_leaving(actor and actor.UserId) then return false end
+      return self.life:weapon_action(actor, payload)
+    end,
+    register_cast_guard = function(unit, index) return self.life:weapon_cast_guard(unit, index) end,
+    bind_cast_action = function(actor, payload)
+      if self:is_leaving(actor and actor.UserId) then return false end
+      local fishing = fishing_of(self, actor)
+      if not fishing then return false end
+      return fishing:cast(payload)
+    end,
+    bind_reel_action = function(actor, kind, payload)
+      if self:is_leaving(actor and actor.UserId) then return false end
+      local fishing = fishing_of(self, actor)
+      if not fishing then return false end
+      return fishing:reel(kind, payload)
+    end,
+    bind_interact_action = function(actor, payload) return self:dispatch_interact(actor, payload) end,
+    bind_shop_action = function(actor, payload) return self:dispatch_shop(actor, payload) end,
+    bind_lottery_action = function(actor, payload) return self:lottery_action(actor, payload) end,
+    bind_blindbox_action = function(actor, payload) return self:blindbox_action(actor, payload) end,
+    bind_grill_action = function(actor, payload) return grill_handler(self, actor, payload) end,
+  }
+  for key, fn in pairs(bindings) do
+    if type(opts[key]) == "function" then opts[key](fn) end
   end
-  if type(opts.register_cast_guard) == "function" then
-    opts.register_cast_guard(make_cast_guard(self))
-  end
-  if type(opts.bind_cast_action) == "function" then
-    opts.bind_cast_action(make_cast_handler(self))
-  end
-  if type(opts.bind_reel_action) == "function" then
-    opts.bind_reel_action(make_reel_handler(self))
-  end
-end
-
---- 交互动作绑定（每局只绑一次）。
----@param self table
-function RuntimeInternal.bind_interact_action(self)
-  if self._fisherman_bound then return end
-  self._fisherman_bound = true
-  local opts = self.runtime_env.opts
-  if type(opts.bind_interact_action) ~= "function" then return end
-  opts.bind_interact_action(function(actor, payload)
-    return self:dispatch_interact(actor, payload)
-  end)
-end
-
---- 商店动作绑定（每局只绑一次）。
----@param self table
-function RuntimeInternal.bind_shop_action(self)
-  if self._shop_bound then return end
-  self._shop_bound = true
-  local opts = self.runtime_env.opts
-  if type(opts.bind_shop_action) ~= "function" then return end
-  opts.bind_shop_action(function(actor, payload)
-    return self:dispatch_shop(actor, payload)
-  end)
-end
-
---- 抽奖与盲盒动作绑定（每局只绑一次）。
----@param self table
-function RuntimeInternal.bind_economy_actions(self)
-  if self._economy_bound then return end
-  self._economy_bound = true
-  local opts = self.runtime_env.opts
-  if type(opts.bind_lottery_action) == "function" then
-    opts.bind_lottery_action(function(actor, payload)
-      return self:lottery_action(actor, payload)
-    end)
-  end
-  if type(opts.bind_blindbox_action) == "function" then
-    opts.bind_blindbox_action(function(actor, payload)
-      return self:blindbox_action(actor, payload)
-    end)
-  end
-end
-
---- 烧烤动作绑定（每局只绑一次）。
----@param self table
-function RuntimeInternal.bind_grill_action(self)
-  if self._grill_bound then return end
-  self._grill_bound = true
-  local env = self.runtime_env
-  local opts = env.opts
-  if type(opts.bind_grill_action) ~= "function" then return end
-  opts.bind_grill_action(function(actor, payload)
-    if self:is_leaving(actor and actor.UserId) then return false end
-    local tree = env.player_trees[actor and actor.UserId]
-    return tree and tree:dispatch_action("grill", payload) or false
-  end)
 end
 
 --- 离场栅栏条目：cleaned 表示 Step 1/2 已完成，waiting 是排空期间等待同账号重进的玩家。
@@ -1341,33 +1024,6 @@ end
 --- 离场前排空的持久化 owner：顺序固定为图鉴 → 任务 → 剧情。
 local FLUSH_OWNERS = { "compendium", "quest", "story" }
 
---- 向单个 owner 发起排空；返回其是否受理（受理即计入在飞计数）。
----@param owner any
----@param player any
----@param on_done function
----@return boolean
-local function flush_one(owner, player, on_done)
-  if not owner then return false end
-  return owner:flush_before_leave(player, on_done) and true or false
-end
-
---- 排空进度计数器：收集期内只累计，收集结束后才可能触发续跑。
----@param self table
----@param player any
----@param leaving LeavingEntry
----@return table
-local function make_flush_counter(self, player, leaving)
-  local state = { expected = 0, finished = 0, collecting = true }
-  state.one_done = function()
-    state.finished = state.finished + 1
-    if state.collecting then return end
-    if state.expected <= 0 then return end
-    if state.finished < state.expected then return end
-    RuntimeInternal.continue_removing(self, player, leaving)
-  end
-  return state
-end
-
 --- 前置异步脏写：图鉴/任务/剧情各自落盘，未完成时返回 true 表示继续等待。
 ---@param self table
 ---@param player any
@@ -1376,36 +1032,21 @@ end
 function RuntimeInternal.flush_before_leave(self, player, leaving)
   local progress_tree = self.runtime_env.player_trees[player.UserId]
   if not progress_tree then return false end
-  local state = make_flush_counter(self, player, leaving)
+  local expected, finished, collecting = 0, 0, true
+  local function one_done()
+    finished = finished + 1
+    if not collecting and expected > 0 and finished >= expected then
+      RuntimeInternal.continue_removing(self, player, leaving)
+    end
+  end
   for _, key in ipairs(FLUSH_OWNERS) do
-    if flush_one(progress_tree[key], player, state.one_done) then
-      state.expected = state.expected + 1
+    local owner = progress_tree[key]
+    if owner and owner:flush_before_leave(player, one_done) then
+      expected = expected + 1
     end
   end
-  state.collecting = false
-  if state.expected <= 0 then return false end
-  return state.finished ~= state.expected
-end
-
---- 小队离场退队：世界未起或无小队服务时跳过。
----@param self table
----@param player any
-local function leave_world_squad(self, player)
-  local world = self.world
-  if not world or not world.squad then return end
-  safe_call(self.runtime_env.opts.logger, "小队离场退队", function() world.squad:on_player_removing(player) end)
-end
-
---- 清理离场玩家施加给其他玩家或活鱼/非玩家实体的持续效果，防止离线来源继续 DoT。
----@param env table
----@param player any
-local function clear_modifiers_from_source(env, player)
-  for _, other_tree in pairs(env.player_trees) do
-    if other_tree and type(other_tree.clear_modifiers_by_source) == "function" then
-      other_tree:clear_modifiers_by_source(player)
-    end
-  end
-  if env.entity_modifiers then env.entity_modifiers:clear_by_source(player) end
+  collecting = false
+  return expected > 0 and finished ~= expected
 end
 
 --- 离场 Step 1/2：终镜像 + 逆序 dispose，并清理该玩家施加的持续效果；返回其是否在场。
@@ -1415,7 +1056,10 @@ end
 ---@return boolean
 function RuntimeInternal.dispose_leaving_tree(self, player, user_id)
   local env = self.runtime_env
-  leave_world_squad(self, player)
+  local world = self.world
+  if world and world.squad then
+    safe_call(env.opts.logger, "小队离场退队", function() world.squad:on_player_removing(player) end)
+  end
   local was_active = env.active_players[user_id] == player
   if was_active then env.active_players[user_id] = nil end
 
@@ -1427,13 +1071,17 @@ function RuntimeInternal.dispose_leaving_tree(self, player, user_id)
   end
 
   if player_tree then
-    -- 离场三步协议 Step 1：置 session_alive = false 触发离场终镜像写出与会话结算。
+    -- 离场三步协议 Step 1/2：终镜像写出 + 同步逆序 dispose
     player_tree:begin_leave()
-    -- 离场三步协议 Step 2：同步 dispose() 按逆序拆除全部在场资源与局部信号连接。
     player_tree:dispose()
   end
   self:_publish_fish()
-  clear_modifiers_from_source(env, player)
+  for _, other_tree in pairs(env.player_trees) do
+    if other_tree and type(other_tree.clear_modifiers_by_source) == "function" then
+      other_tree:clear_modifiers_by_source(player)
+    end
+  end
+  if env.entity_modifiers then env.entity_modifiers:clear_by_source(player) end
   return was_active
 end
 
@@ -1477,14 +1125,6 @@ function RuntimeInternal.handoff_leaving(self, player, leaving, user_id, was_act
   else
     finish_drain()
   end
-end
-
----@param env table
----@param player any
----@return table?
-function RuntimeInternal.holder_tree_of(env, player)
-  if not is_valid_player(player) then return nil end
-  return env.player_trees[player.UserId]
 end
 
 --- 按 id 排序的活鱼列表，保证下发顺序稳定。
@@ -1562,121 +1202,31 @@ local function quantize_coord(value, scale)
   return Number.is_finite_number(value) and tostring(math.floor(value * scale + 0.5)) or ""
 end
 
---- 状态 → 相位：逃脱/野生优先，举鱼次之，其余按战斗。
-local PHASE_BY_STATE = {
-  [FishTree.State.escaping] = "escape",
-  [FishTree.State.wild] = "wild",
-}
-local PHASE_LIFTED = "lifted"
-local PHASE_COMBAT = "combat"
-
----@param state any
----@param lifted boolean
----@return string
-local function fish_phase_of(state, lifted)
-  local mapped = PHASE_BY_STATE[state]
-  if mapped then return mapped end
-  if lifted then return PHASE_LIFTED end
-  return PHASE_COMBAT
-end
-
---- 血量：鱼身上的实时血量优先，缺失时退回配置基准值。
----@param fish table
----@param species table
----@return number?
-local function fish_health_of(fish, species)
-  local health = fish.carrier and fish.carrier.Health
-  if health ~= nil then return health end
-  return species.Health
-end
-
---- 血量比例：上限非正或缺失时记 0。
----@param health number?
----@param max_health number
----@return number
-local function fish_health_ratio(health, max_health)
-  if not (max_health > 0) then return 0 end
-  return (health or 0) / max_health
-end
-
---- boss 阶段只对 56 号 boss 下发：>0.6 陆战、>0.2 水战、其余狂暴。
----@param fish table
----@param ratio number
----@return string?
-local function fish_boss_phase(fish, ratio)
-  if fish.fish_id ~= "fish56Boss" then return nil end
-  if ratio > 0.6 then return "land" end
-  if ratio > 0.2 then return "water" end
-  return "enraged"
-end
-
---- 会逃跑的鱼等级：只有精英与首领带逃跑倒计时。
+local PHASE_BY_STATE = { [FishTree.State.escaping] = "escape", [FishTree.State.wild] = "wild" }
 local FLEE_GRADES = { elite = true, boss = true }
-
---- 逃跑时间戳：举鱼与逃脱相位不跑，等级或时间戳不合法时不下发。
----@param fish table
----@param species table
----@param lifted boolean
----@param phase string
----@return number?
-local function fish_flee_at(fish, species, lifted, phase)
-  if lifted then return nil end
-  if phase == "escape" then return nil end
-  if not FLEE_GRADES[species.Grade] then return nil end
-  if not Number.is_finite_number(fish.flee_at) then return nil end
-  return fish.flee_at
-end
-
---- 逃跑倒计时秒数：没有逃跑时间戳或配置非法时为 nil。
----@param species table
----@param flee_at number?
----@return number?
-local function fish_flee_sec(species, flee_at)
-  if flee_at == nil then return nil end
-  if not Number.is_finite_number(species.EscapeSec) then return nil end
-  if not (species.EscapeSec > 0) then return nil end
-  return species.EscapeSec
-end
-
---- 睡眠唤醒时间：只有睡眠状态才下发。
----@param fish table
----@param state any
----@return number?
-local function fish_wake_at(fish, state)
-  if state ~= FishTree.State.sleeping then return nil end
-  if not Number.is_finite_number(fish.wake_at) then return nil end
-  return fish.wake_at
-end
-
---- 状态默认文案：睡眠单独一档，其余按相位。
-local LABEL_BY_STATE = { [FishTree.State.sleeping] = "睡眠" }
 local LABEL_BY_PHASE = { combat = "战斗", escape = "逃脱" }
-local LABEL_LIFTED = "举鱼"
-
---- 显示标签：客户端给的招法名优先，其次按状态与相位取默认文案。
----@param fish table
----@param state any
----@param phase string
----@return string
-local function fish_label_of(fish, state, phase)
-  if fish.MoveName then return fish.MoveName end
-  local by_state = LABEL_BY_STATE[state]
-  if by_state then return by_state end
-  return LABEL_BY_PHASE[phase] or LABEL_LIFTED
-end
 
 function RuntimeInternal.fish_row(fish, logger)
   local species = GameCfg.Fish[fish.fish_id] or {}
   local state = fish.State
   local lifted = state == FishTree.State.await_lift or state == FishTree.State.held
-  local phase = fish_phase_of(state, lifted)
-  local health = fish_health_of(fish, species)
+  local phase = PHASE_BY_STATE[state] or (lifted and "lifted" or "combat")
+  local health = fish.carrier and fish.carrier.Health
+  if health == nil then health = species.Health end
   local max_health = species.Health or 0
-  local ratio = fish_health_ratio(health, max_health)
-  local boss_phase = fish_boss_phase(fish, ratio)
-  local flee_at = fish_flee_at(fish, species, lifted, phase)
-  local flee_sec = fish_flee_sec(species, flee_at)
-  local label = fish_label_of(fish, state, phase)
+  local ratio = (max_health > 0) and ((health or 0) / max_health) or 0
+  local boss_phase = nil
+  if fish.fish_id == "fish56Boss" then
+    boss_phase = ratio > 0.6 and "land" or (ratio > 0.2 and "water" or "enraged")
+  end
+  local flee_at = (not lifted and phase ~= "escape" and FLEE_GRADES[species.Grade]
+    and Number.is_finite_number(fish.flee_at)) and fish.flee_at or nil
+  local flee_sec = (flee_at ~= nil and Number.is_finite_number(species.EscapeSec)
+    and species.EscapeSec > 0) and species.EscapeSec or nil
+  local wake_at = (state == FishTree.State.sleeping and Number.is_finite_number(fish.wake_at))
+    and fish.wake_at or nil
+  local label = fish.MoveName or (state == FishTree.State.sleeping and "睡眠")
+    or LABEL_BY_PHASE[phase] or "举鱼"
   return {
     id = fish.Id,
     fishId = fish.fish_id,
@@ -1692,7 +1242,7 @@ function RuntimeInternal.fish_row(fish, logger)
     max_health = max_health,
     flee_at = flee_at,
     flee_sec = flee_sec,
-    wake_at = fish_wake_at(fish, state),
+    wake_at = wake_at,
     position = fish_pos_of(fish, logger),
     yaw = fish_yaw_of(fish),
     weak_zone = fish_weak_zone(species),

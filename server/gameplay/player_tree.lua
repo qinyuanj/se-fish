@@ -68,58 +68,8 @@ local function is_non_negative_int(value)
   return Number.is_finite_number(value) and value >= 0 and value == math.floor(value)
 end
 
-local function assert_clock(clock)
-  if type(clock) ~= "table"
-      or type(clock.now) ~= "function"
-      or type(clock.second) ~= "table"
-      or type(clock.on_second) ~= "table"
-      or type(clock.on_frame) ~= "table" then
-    error("PlayerTree.spawn 需要有效的 SpokeClock 实例", 3)
-  end
-end
-
-local function is_valid_player(player)
-  return EngineRead.is_valid_player(player, "PlayerTree.is_valid_player")
-end
-
-local function assert_ready_player_data(player, data)
-  if not is_valid_player(player) then
-    error("PlayerTree.spawn 需要有效的 player 对象（含 UserId）", 3)
-  end
-  if type(data) ~= "table" then
-    error("PlayerTree.spawn 拒绝未就绪存档：缺少 data", 3)
-  end
-  if data.Player ~= player then
-    error("PlayerTree.spawn 拒绝归属不匹配的存档对象", 3)
-  end
-  if data.inited ~= true or data.load_state ~= "ready" then
-    error("PlayerTree.spawn 仅允许在存档就绪后生成（LoadState=" .. tostring(data.load_state) .. "）", 3)
-  end
-end
-
 -- 手持物归一化与镜像同形，直接用投影层实现，避免两份定义漂移。
 local normalize_held = PlayerProjection.normalize_held
-
-local function compute_item_bar_capacity(upgrade_level)
-  local level = is_non_negative_int(upgrade_level) and upgrade_level or 0
-  return GameCfg.Items.InitialItemBarSlots + level
-end
-
-local function compute_backpack_capacity(upgrade_level)
-  local level = is_non_negative_int(upgrade_level) and upgrade_level or 0
-  if level >= #GameCfg.Items.UpgradePrices then
-    return GameCfg.Items.MaxBackpackSlots
-  end
-  return GameCfg.Items.InitialBackpackSlots + level * GameCfg.Items.BackpackSlotsPerUpgrade
-end
-
-local function initial_life_phase(survival)
-  if type(survival) == "table" then
-    if survival.dead then return "dead" end
-    if survival.dying then return "downed" end
-  end
-  return "alive"
-end
 
 local function make_phase_slots()
   local slots = {}
@@ -134,14 +84,10 @@ local function mount_phase_dock(ps, slot, label)
   slot.active_dock = dock
   for _, key in ipairs(slot.order) do
     local block = slot.blocks[key]
-    if block then
-      dock:effect(key, block)
-    end
+    if block then dock:effect(key, block) end
   end
   ps:on_cleanup(function()
-    if slot.active_dock == dock then
-      slot.active_dock = nil
-    end
+    if slot.active_dock == dock then slot.active_dock = nil end
   end)
 end
 
@@ -206,52 +152,34 @@ end
 ---@field weak_touched boolean
 ---@field survival_dirty boolean
 
--- 非表退回空表（等价 type 判断 + or {}）。
-local function pick_table(value, fallback)
-  if type(value) == "table" then
-    return value
-  end
-  return fallback
+local function tbl_or_empty(value)
+  return type(value) == "table" and value or {}
 end
 
--- 仅在确实变化时拷贝；未变化返回 nil，让下游跳过重算。
-local function copy_if_changed(changed, value)
-  if not changed then
-    return nil
-  end
-  return DeepCopy.copy(value)
-end
-
--- 归一化存档镜像的各级可选表：初始状态与 sync_from_data 共用同一套读取口径。
 local function read_raw_sections(source)
-  local raw_data = pick_table(source.data, {})
-  local raw_extra = pick_table(source.extra, {})
-  local raw_inventory = pick_table(raw_extra.inventory, {})
-  local raw_growth = pick_table(raw_extra.growth, {})
+  local raw_data = tbl_or_empty(source.data)
+  local raw_extra = tbl_or_empty(source.extra)
+  local raw_inventory = tbl_or_empty(raw_extra.inventory)
+  local raw_growth = tbl_or_empty(raw_extra.growth)
   return {
     data = raw_data,
-    containers = pick_table(raw_data.containers, {}),
+    containers = tbl_or_empty(raw_data.containers),
     inventory = raw_inventory,
-    selection = pick_table(raw_inventory.selection, {}),
-    potions = pick_table(raw_growth.potions, {}),
-    upgrades = pick_table(raw_growth.upgrades, {}),
-    survival = pick_table(raw_extra.survival, {}),
-    cooldowns = pick_table(raw_extra.cooldowns, {}),
+    selection = tbl_or_empty(raw_inventory.selection),
+    potions = tbl_or_empty(raw_growth.potions),
+    upgrades = tbl_or_empty(raw_growth.upgrades),
+    survival = tbl_or_empty(raw_extra.survival),
+    cooldowns = tbl_or_empty(raw_extra.cooldowns),
   }
 end
 
--- Stage 1：金币与库存。
-local function init_stage1_inventory_states(states, raw)
+local function init_all_states(states, raw, character)
   local container_ids = GameCfg.Items.ContainerId
   states.coin = State.new("PlayerTree.coin", raw.data.FishCoin or 0)
   states.item_bar = State.new("PlayerTree.item_bar", DeepCopy.copy(raw.containers[container_ids.ItemBar] or {}))
   states.backpack = State.new("PlayerTree.backpack", DeepCopy.copy(raw.containers[container_ids.Backpack] or {}))
   states.weapons = State.new("PlayerTree.weapons", DeepCopy.copy(raw.data.weapons or raw.inventory.weapons or {}))
   states.bait = State.new("PlayerTree.bait", DeepCopy.copy(raw.data.Bait or {}))
-end
-
--- Stage 1：槽位选择与手持。
-local function init_stage1_selection_states(states, raw)
   states.selected_slot = State.new("PlayerTree.selected_slot",
     raw.data.selected_slot ~= nil and raw.data.selected_slot or raw.selection.slot)
   states.selected_bait = State.new("PlayerTree.selected_bait",
@@ -259,10 +187,6 @@ local function init_stage1_selection_states(states, raw)
   states.selected_weapon = State.new("PlayerTree.selected_weapon",
     raw.data.selected_weapon ~= nil and raw.data.selected_weapon or raw.selection.weapon)
   states.held = State.new("PlayerTree.held", normalize_held(raw.selection.held))
-end
-
--- Stage 1：区域、成长档与角色。
-local function init_stage1_growth_states(states, raw, character)
   states.zone_id = State.new("PlayerTree.zone_id", raw.data.Zone or (GameCfg.Zones[1] and GameCfg.Zones[1].Id) or "fishPond")
   states.potion_big_count = State.new("PlayerTree.potion_big_count", raw.potions.item168 or 0)
   states.potion_speed_count = State.new("PlayerTree.potion_speed_count", raw.potions.item167 or 0)
@@ -272,28 +196,14 @@ local function init_stage1_growth_states(states, raw, character)
   states.save_version = State.new("PlayerTree.save_version", 0)
   states.character = State.new("PlayerTree.character", character)
   states.held_rod_retry = State.new("PlayerTree.held_rod_retry", 0)
-end
-
--- Stage 1：三段装配。
-local function init_stage1_states(states, raw, character)
-  init_stage1_inventory_states(states, raw)
-  init_stage1_selection_states(states, raw)
-  init_stage1_growth_states(states, raw, character)
-end
-
--- Stage 2 初始状态：持续效果与属性修饰输入。
-local function init_stage2_states(states, raw)
   states.base_speed = State.new("PlayerTree.base_speed", nil)
   states.is_weak = State.new("PlayerTree.is_weak", (raw.survival.weakRemaining or 0) > 0)
   states.is_frost = State.new("PlayerTree.is_frost", false)
   states.is_paralyzed = State.new("PlayerTree.is_paralyzed", false)
-end
-
--- Stage 3 初始状态：生命与生存状态。
-local function init_stage3_states(states, raw)
   states.health = State.new("PlayerTree.health", raw.survival.health or GameCfg.Vitals.MaxHealth)
   states.hunger = State.new("PlayerTree.hunger", raw.survival.hunger or GameCfg.Vitals.MaxHunger)
-  states.life_phase = State.new("PlayerTree.life_phase", initial_life_phase(raw.survival))
+  local phase = raw.survival.dead and "dead" or (raw.survival.dying and "downed" or "alive")
+  states.life_phase = State.new("PlayerTree.life_phase", phase)
   states.platform_pending = State.new("PlayerTree.platform_pending", false)
 end
 
@@ -357,45 +267,29 @@ local function mirror_stage1_to_data(env)
   end
 end
 
--- 保证 data.extra.survival 存在并返回。
-local function ensure_survival_table(data)
-  if type(data.extra) ~= "table" then data.extra = {} end
-  local extra = data.extra
-  if type(extra.survival) ~= "table" then extra.survival = {} end
-  return extra.survival
-end
-
--- 生命/生存镜像：全量或脏时写。
-local function mirror_survival_to_data(states, survival, force_all, dirty)
-  if not (force_all or dirty) then return end
-  survival.health = states.health:now()
-  survival.hunger = states.hunger:now()
-  local phase = states.life_phase:now()
-  survival.dying = phase == "downed" or phase == "rescuing"
-  survival.dead = phase == "dead"
-end
-
--- 虚弱剩余镜像：有剩余或脏时写。
-local function mirror_weak_to_data(env, survival, force_all)
-  local handle = env.handle
-  if type(handle.get_modifier_remaining) ~= "function" then return end
-  local weak_rem = handle:get_modifier_remaining("weak")
-  if force_all or env.weak_touched or weak_rem > 0 then
-    survival.weakRemaining = weak_rem
-  end
-end
-
 local function mirror_to_data(env, force_all)
   local data, states = env.data, env.states
-  if type(data) ~= "table" then
-    return
-  end
+  if type(data) ~= "table" then return end
   if force_all or env.stage1_dirty then
     mirror_stage1_to_data(env)
   end
-  local survival = ensure_survival_table(data)
-  mirror_survival_to_data(states, survival, force_all, env.survival_dirty)
-  mirror_weak_to_data(env, survival, force_all)
+  if type(data.extra) ~= "table" then data.extra = {} end
+  if type(data.extra.survival) ~= "table" then data.extra.survival = {} end
+  local survival = data.extra.survival
+  if force_all or env.survival_dirty then
+    survival.health = states.health:now()
+    survival.hunger = states.hunger:now()
+    local phase = states.life_phase:now()
+    survival.dying = phase == "downed" or phase == "rescuing"
+    survival.dead = phase == "dead"
+  end
+  local handle = env.handle
+  if type(handle.get_modifier_remaining) == "function" then
+    local weak_rem = handle:get_modifier_remaining("weak")
+    if force_all or env.weak_touched or weak_rem > 0 then
+      survival.weakRemaining = weak_rem
+    end
+  end
 end
 
 local function emit_item_bar_state(env, snapshot)
@@ -451,117 +345,48 @@ local function bind_character_signal(env, s, signal_name, on_fire)
   end
 end
 
--- 归一化外部（过渡期 PlayerData）快照；非表返回 nil。
-local function read_sync_snapshot(source_data, fallback_data)
-  local src = type(source_data) == "table" and source_data or fallback_data
-  if type(src) ~= "table" then
-    return nil
-  end
-  return read_raw_sections(src), src
-end
-
--- 候选值：库存四表。
-local function read_inventory_candidates(raw, container_ids)
-  return {
-    item_bar = raw.containers[container_ids.ItemBar] or {},
-    backpack = raw.containers[container_ids.Backpack] or {},
-    weapons = raw.data.weapons or raw.inventory.weapons or {},
-    bait = raw.data.Bait or {},
-  }
-end
-
--- 只比较不写 State。
-local function compute_sync_candidates(self, source_data)
+local function collect_sync_updates(self, source_data)
   local states = self.states
-  local raw, src = read_sync_snapshot(source_data, self.data)
-  if raw == nil then
-    return nil
-  end
-  local inv = read_inventory_candidates(raw, self.tree_env.container_ids)
-  local next_coin = raw.data.FishCoin or 0
-  local next_zone = raw.data.Zone or states.zone_id:now()
-  local next_upgrade = raw.data.upgrade_level or 0
-  local next_held = normalize_held(raw.selection.held)
-  local item_bar_changed = not deep_equal(states.item_bar:now(), inv.item_bar)
-  local backpack_changed = not deep_equal(states.backpack:now(), inv.backpack)
-  local weapons_changed = not deep_equal(states.weapons:now(), inv.weapons)
-  local bait_changed = not deep_equal(states.bait:now(), inv.bait)
-  local held_changed = not deep_equal(states.held:now(), next_held)
-  local upgrades_changed = not deep_equal(states.shop_upgrades:now(), raw.upgrades)
-  local cds_changed = not deep_equal(states.cooldowns:now(), raw.cooldowns)
-  local read_opts = { context = "PlayerTree.sync_from_data", logger = self.tree_env.opts.logger }
-  local ok_ch, ch = EngineRead.read_character(self.player, read_opts)
-  return {
-    from_own_data = src == self.data,
-    coin = next_coin,
-    zone = next_zone,
-    upgrade = next_upgrade,
-    item_bar_changed = item_bar_changed,
-    item_bar_copy = copy_if_changed(item_bar_changed, inv.item_bar),
-    backpack_changed = backpack_changed,
-    backpack_copy = copy_if_changed(backpack_changed, inv.backpack),
-    weapons_changed = weapons_changed,
-    weapons_copy = copy_if_changed(weapons_changed, inv.weapons),
-    bait_changed = bait_changed,
-    bait_copy = copy_if_changed(bait_changed, inv.bait),
-    slot = raw.data.selected_slot,
-    bait_sel = raw.data.selected_bait,
-    weapon_sel = raw.data.selected_weapon,
-    held_changed = held_changed,
-    held = next_held,
-    potion_big = raw.potions.item168 or 0,
-    potion_speed = raw.potions.item167 or 0,
-    upgrades_changed = upgrades_changed,
-    upgrades_copy = copy_if_changed(upgrades_changed, raw.upgrades),
-    cds_changed = cds_changed,
-    cds_copy = copy_if_changed(cds_changed, raw.cooldowns),
-    character = ok_ch and ch or nil,
+  local src = type(source_data) == "table" and source_data or self.data
+  if type(src) ~= "table" then return nil end
+  local raw = read_raw_sections(src)
+  local cid = self.tree_env.container_ids
+  local ok_ch, ch = EngineRead.read_character(self.player, {
+    context = "PlayerTree.sync_from_data",
+    logger = self.tree_env.opts.logger,
+  })
+  local updates = {}
+  local scalars = {
+    { "coin", raw.data.FishCoin or 0 },
+    { "zone_id", raw.data.Zone or states.zone_id:now() },
+    { "upgrade_level", raw.data.upgrade_level or 0 },
+    { "selected_slot", raw.data.selected_slot },
+    { "selected_bait", raw.data.selected_bait },
+    { "selected_weapon", raw.data.selected_weapon },
+    { "potion_big_count", raw.potions.item168 or 0 },
+    { "potion_speed_count", raw.potions.item167 or 0 },
+    { "character", ok_ch and ch or nil },
   }
-end
-
--- 标量候选：State 名 → 候选字段名。
-local SYNC_SCALAR_FIELDS = {
-  { "coin", "coin" },
-  { "zone_id", "zone" },
-  { "upgrade_level", "upgrade" },
-  { "selected_slot", "slot" },
-  { "selected_bait", "bait_sel" },
-  { "selected_weapon", "weapon_sel" },
-  { "potion_big_count", "potion_big" },
-  { "potion_speed_count", "potion_speed" },
-  { "character", "character" },
-}
-
--- 复制型候选：changed 为真时写回 copy 字段。
-local SYNC_COPY_FIELDS = {
-  { "item_bar_changed", "item_bar", "item_bar_copy" },
-  { "backpack_changed", "backpack", "backpack_copy" },
-  { "weapons_changed", "weapons", "weapons_copy" },
-  { "bait_changed", "bait", "bait_copy" },
-  { "held_changed", "held", "held" },
-  { "upgrades_changed", "shop_upgrades", "upgrades_copy" },
-  { "cds_changed", "cooldowns", "cds_copy" },
-}
-
--- 提交候选值：仅变更项写 State。
-local function apply_sync_candidates(self, next)
-  local states = self.states
-  for index = 1, #SYNC_SCALAR_FIELDS do
-    local field = SYNC_SCALAR_FIELDS[index]
-    local sig = states[field[1]]
-    if sig:now() ~= next[field[2]] then
-      sig:set(next[field[2]])
+  for _, item in ipairs(scalars) do
+    local sig = states[item[1]]
+    if sig:now() ~= item[2] then updates[#updates + 1] = { sig, item[2] } end
+  end
+  local tables = {
+    { "item_bar", raw.containers[cid.ItemBar] or {}, true },
+    { "backpack", raw.containers[cid.Backpack] or {}, true },
+    { "weapons", raw.data.weapons or raw.inventory.weapons or {}, true },
+    { "bait", raw.data.Bait or {}, true },
+    { "held", normalize_held(raw.selection.held), false },
+    { "shop_upgrades", raw.upgrades, true },
+    { "cooldowns", raw.cooldowns, true },
+  }
+  for _, item in ipairs(tables) do
+    local sig = states[item[1]]
+    if not deep_equal(sig:now(), item[2]) then
+      updates[#updates + 1] = { sig, item[3] and DeepCopy.copy(item[2]) or item[2] }
     end
   end
-  for index = 1, #SYNC_COPY_FIELDS do
-    local field = SYNC_COPY_FIELDS[index]
-    if next[field[1]] then
-      states[field[2]]:set(next[field[3]])
-    end
-  end
-  if self._held_rod_failed then
-    states.held_rod_retry:set(states.held_rod_retry:now() + 1)
-  end
+  return updates, src == self.data
 end
 
 function TreeBuild.alive_phase(env, ps)
@@ -637,11 +462,15 @@ function TreeBuild.stage1(env, s1)
   local states, memos, docks = env.states, env.memos, env.docks
   local player, clock = env.player, env.clock
   memos.item_bar_capacity = s1:memo("ItemBarCapacity", function(ms)
-    return compute_item_bar_capacity(ms:d(states.upgrade_level))
+    local raw_lvl = ms:d(states.upgrade_level)
+    return GameCfg.Items.InitialItemBarSlots + (is_non_negative_int(raw_lvl) and raw_lvl or 0)
   end)
 
   memos.backpack_capacity = s1:memo("BackpackCapacity", function(ms)
-    return compute_backpack_capacity(ms:d(states.upgrade_level))
+    local raw_lvl = ms:d(states.upgrade_level)
+    local level = is_non_negative_int(raw_lvl) and raw_lvl or 0
+    if level >= #GameCfg.Items.UpgradePrices then return GameCfg.Items.MaxBackpackSlots end
+    return GameCfg.Items.InitialBackpackSlots + level * GameCfg.Items.BackpackSlotsPerUpgrade
   end)
 
   memos.held_visual_item_id = s1:memo("HeldVisualItemId", function(ms)
@@ -1147,25 +976,22 @@ end
 ---@param sync_opts? { force_push?: boolean }
 function TreeBehavior.sync_from_data(self, source_data, sync_opts)
   local env = self.tree_env
-  if self:is_disposed() then
-    return false
-  end
-  local next = compute_sync_candidates(self, source_data)
-  if next == nil then
-    return false
-  end
+  if self:is_disposed() then return false end
+  local updates, from_own_data = collect_sync_updates(self, source_data)
+  if updates == nil then return false end
   local prev_pushed_snapshot = env.last_pushed_snapshot
   local prev_syncing = env.syncing_from_data
-  if next.from_own_data then
-    env.syncing_from_data = true
-  end
+  if from_own_data then env.syncing_from_data = true end
   local ok, err = pcall(SpokeRuntime.batch, function() -- 仅保证异常时恢复 syncing_from_data，不吞错
-    apply_sync_candidates(self, next)
+    for i = 1, #updates do
+      updates[i][1]:set(updates[i][2])
+    end
+    if self._held_rod_failed then
+      self.states.held_rod_retry:set(self.states.held_rod_retry:now() + 1)
+    end
   end)
   env.syncing_from_data = prev_syncing
-  if not ok then
-    error(err, 0)
-  end
+  if not ok then error(err, 0) end
   local force_push = type(sync_opts) == "table" and sync_opts.force_push == true
   if force_push and env.last_pushed_snapshot == prev_pushed_snapshot then
     self:push_item_bar_state()
@@ -1173,40 +999,30 @@ function TreeBehavior.sync_from_data(self, source_data, sync_opts)
   return true
 end
 
--- 挂载点表：非表退回空表。
-local function pick_mounts(opts)
-  return pick_table(opts.mounts, {})
-end
-
--- 初始角色：读取失败为 nil。
-local function read_initial_character(player, opts)
-  local ok_char, character = EngineRead.read_character(player, { context = "PlayerTree.spawn", logger = opts.logger })
-  if ok_char then
-    return character
-  end
-  return nil
-end
-
 ---@param opts table { player: table, data: table, clock: table, world?: table, logger?: table, effects?: table, create_unit?: function, on_item_bar_state?: function, on_leave_finalize?: function, mounts?: table }
 function PlayerTree.spawn(opts)
-  if type(opts) ~= "table" then
-    error("PlayerTree.spawn 需要参数表", 2)
+  if type(opts) ~= "table" then error("PlayerTree.spawn 需要参数表", 2) end
+  local clock, player, data = opts.clock, opts.player, opts.data
+  if type(clock) ~= "table" or type(clock.now) ~= "function" or type(clock.second) ~= "table"
+      or type(clock.on_second) ~= "table" or type(clock.on_frame) ~= "table" then
+    error("PlayerTree.spawn 需要有效的 SpokeClock 实例", 2)
   end
-  assert_clock(opts.clock)
-  assert_ready_player_data(opts.player, opts.data)
+  if not EngineRead.is_valid_player(player, "PlayerTree.is_valid_player") then
+    error("PlayerTree.spawn 需要有效的 player 对象（含 UserId）", 2)
+  end
+  if type(data) ~= "table" then error("PlayerTree.spawn 拒绝未就绪存档：缺少 data", 2) end
+  if data.Player ~= player then error("PlayerTree.spawn 拒绝归属不匹配的存档对象", 2) end
+  if data.inited ~= true or data.load_state ~= "ready" then
+    error("PlayerTree.spawn 仅允许在存档就绪后生成（LoadState=" .. tostring(data.load_state) .. "）", 2)
+  end
 
-  local player = opts.player
-  local data = opts.data
-  local clock = opts.clock
-  local mounts = pick_mounts(opts)
+  local mounts = tbl_or_empty(opts.mounts)
   local raw = read_raw_sections(data)
-  local initial_character = read_initial_character(player, opts)
+  local ok_char, initial_character = EngineRead.read_character(player, { context = "PlayerTree.spawn", logger = opts.logger })
 
   local session_alive = State.new("PlayerTree.session_alive", true)
   local states = {}
-  init_stage1_states(states, raw, initial_character)
-  init_stage2_states(states, raw)
-  init_stage3_states(states, raw)
+  init_all_states(states, raw, ok_char and initial_character or nil)
 
   local memos = {}
   local docks = {}

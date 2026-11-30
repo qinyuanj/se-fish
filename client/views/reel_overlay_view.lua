@@ -16,41 +16,18 @@ local PANEL_MAX_W = 720
 local PANEL_H = 96
 local PANEL_BOTTOM = 176
 local CLOSE_W = 160
-local CLOSE_H = 56
 local PAD_X = 20
-local GAP_X = 16
 
--- 收线浮层句柄：session / aggregator / display 与节点、ctx、scope 都留在句柄上；
--- 方法名沿用拆分前的局部函数名，调用方照旧用 :method(...)。
 ---@class ReelOverlayHandle: table<string, any>
 ---@type ReelOverlayHandle
 local ReelBehavior = {}
-
-local function send_reel(ctx, payload)
-  if payload == nil then return end
-  local services = type(ctx) == "table" and ctx.services or nil
-  if type(services) == "table" and type(services.send_reel) == "function" then
-    services.send_reel(payload)
-  end
-end
-
-local function send_close(ctx, payload)
-  local services = type(ctx) == "table" and ctx.services or nil
-  if type(services) == "table" and type(services.send_close) == "function" then
-    services.send_close(payload)
-  end
-end
 
 local function valid_session(id)
   return type(id) == "string" and id ~= ""
 end
 
-local function resolve_clock(ctx)
-  return ViewUtil.resolve_clock(ctx, "ReelOverlayView")
-end
-
-local function read_now(clock_now)
-  return ViewUtil.read_now(clock_now, "ReelOverlayView")
+local function new_aggregator(id)
+  return RateLimit.new_aggregator({ session_id = id, AggregateSec = GameCfg.HighFreqInput.AggregateSec })
 end
 
 --- 浮层可见性判据：存活、处于上钩态，且不是已关闭的收线会话。
@@ -71,61 +48,29 @@ end
 ---@param self ReelOverlayHandle
 ---@return number|nil
 function ReelBehavior.now_of(self)
-  return read_now(self.clock_now)
+  return ViewUtil.read_now(self.clock_now, "ReelOverlayView")
 end
 
---- 进度条与百分比文案只在数值真的变化时写一次，避免每帧重复赋值。
----@param self ReelOverlayHandle
----@param value number
----@param pct_int number 四舍五入后的整数百分比
-local function apply_bar_percent(self, value, pct_int)
-  if self.bar == nil or value == self.last_percent then
-    return
-  end
-  self.last_percent = value
-  self.bar.Percent = value
-  if self.bar_label ~= nil then
-    self.bar_label.Text = tostring(pct_int) .. "%"
-  end
-end
-
---- 提示行文案：已上岸优先，其次上钩起手的配置文案，最后是收线百分比。
----@param self ReelOverlayHandle
----@param current table
----@param pct_int number
----@return string
-local function progress_hint_text(self, current, pct_int)
-  if current.phase == "landed" then
-    return "鱼已上岸"
-  end
-  local payload = self.last_payload
-  local started_text = payload ~= nil and payload.action == "started" and GameCfg.HookAlert.Text
-  if started_text then
-    return started_text
-  end
-  return "收线 " .. tostring(pct_int) .. "%"
-end
-
---- 提示行只在文案真的变化时写一次。
----@param self ReelOverlayHandle
----@param text string
-local function apply_hint_text(self, text)
-  if self.hint == nil or text == self.last_hint_text then
-    return
-  end
-  self.last_hint_text = text
-  self.hint.Text = text
-end
-
---- 把百分比写进进度条与提示行；文案判定沿用拆分前的规则。
+--- 把百分比写进进度条与提示行（仅在数值/文案变化时写节点）。
 ---@param self ReelOverlayHandle
 ---@param value number
 ---@param current_cast table|nil
 function ReelBehavior.render_progress(self, value, current_cast)
   local current = current_cast or self.ctx.store.cast:now() or {}
   local pct_int = math.floor(value + 0.5)
-  apply_bar_percent(self, value, pct_int)
-  apply_hint_text(self, progress_hint_text(self, current, pct_int))
+  if self.bar ~= nil and value ~= self.last_percent then
+    self.last_percent = value
+    self.bar.Percent = value
+    if self.bar_label ~= nil then self.bar_label.Text = tostring(pct_int) .. "%" end
+  end
+  local payload = self.last_payload
+  local hint_text = current.phase == "landed" and "鱼已上岸"
+    or (payload ~= nil and payload.action == "started" and GameCfg.HookAlert.Text)
+    or ("收线 " .. tostring(pct_int) .. "%")
+  if self.hint ~= nil and hint_text ~= self.last_hint_text then
+    self.last_hint_text = hint_text
+    self.hint.Text = hint_text
+  end
 end
 
 --- 夹紧并记录当前收线百分比，非有限数值直接忽略。
@@ -155,7 +100,7 @@ function ReelBehavior.set_session(self, id)
   if not valid_session(id) or self.closed:now() == id then return false end
   if self.session == id then return true end
   self.session = id
-  self.aggregator = RateLimit.new_aggregator({ session_id = id, AggregateSec = GameCfg.HighFreqInput.AggregateSec })
+  self.aggregator = new_aggregator(id)
   local now = self:now_of()
   self.display = now ~= nil and ReelDisplay.new(now, GameCfg.ReelIn) or nil
   self:set_progress(GameCfg.ReelIn.Initial)
@@ -172,7 +117,8 @@ function ReelBehavior.flush(self, final)
   local payload = final and aggregator:flush() or (now ~= nil and aggregator:collect(now) or nil)
   if payload then
     if self.display and now ~= nil then self.display:sent(payload.q, payload.n, now) end
-    send_reel(self.ctx, payload)
+    local services = type(self.ctx) == "table" and self.ctx.services or nil
+    if type(services) == "table" and type(services.send_reel) == "function" then services.send_reel(payload) end
   end
 end
 
@@ -183,11 +129,15 @@ end
 ---@return boolean
 function ReelBehavior.clear(self, id, notify_server)
   if not self.session or (id ~= nil and id ~= self.session) then return false end
-  if notify_server then self:flush(true); send_close(self.ctx, { session = self.session }) end
+  if notify_server then
+    self:flush(true)
+    local services = type(self.ctx) == "table" and self.ctx.services or nil
+    if type(services) == "table" and type(services.send_close) == "function" then
+      services.send_close({ session = self.session })
+    end
+  end
   self.closed:set(self.session)
-  self.session = nil
-  self.aggregator = nil
-  self.display = nil
+  self.session, self.aggregator, self.display = nil, nil, nil
   return true
 end
 
@@ -233,14 +183,14 @@ end
 ---@param self ReelOverlayHandle
 function ReelBehavior.bind_controller(self)
   local controller = self.controller
-  self.controller_fns = {
+  local fns = {
     click = function(id) return self:click(id) end,
     close = function(id) return self:request_close(id) end,
     active = function(id) return self:is_active(id) end,
     progress = function() return self:progress() end,
   }
-  controller.click, controller.close = self.controller_fns.click, self.controller_fns.close
-  controller.active, controller.progress = self.controller_fns.active, self.controller_fns.progress
+  self.controller_fns = fns
+  for key, fn in pairs(fns) do controller[key] = fn end
 end
 
 --- 只清掉仍然是自己挂上去的回调，避免覆盖外部替换过的实现。
@@ -248,10 +198,9 @@ end
 function ReelBehavior.release_controller(self)
   local controller, fns = self.controller, self.controller_fns
   if controller == nil or fns == nil then return end
-  if controller.click == fns.click then controller.click = nil end
-  if controller.close == fns.close then controller.close = nil end
-  if controller.active == fns.active then controller.active = nil end
-  if controller.progress == fns.progress then controller.progress = nil end
+  for key, fn in pairs(fns) do
+    if controller[key] == fn then controller[key] = nil end
+  end
 end
 
 --- 按设备分辨率建纯 EUILayout 全屏点击层、深海蓝进度胶囊与「结束收线」按钮；分辨率不可用时整层不建。
@@ -259,74 +208,48 @@ end
 function ReelBehavior.create_nodes(self)
   local scope, ctx = self.scope, self.ctx
   local resolution = ViewUtil.get_resolution(ctx, self.options)
-  if resolution == nil then
-    return
-  end
+  if resolution == nil then return end
 
   -- 全屏收线点击捕获层：唯一合法实现为纯 EUILayout（杜绝左下角黑块）。
   Primitives.dismiss_mask(scope, ctx, {
-    name = "ReelMask",
-    width = resolution.x,
-    height = resolution.y,
-    z_order = Tokens.Z.OVERLAY_MASK,
-    swallow = false,
-    on_click = function()
-      self:click(nil)
-    end,
+    name = "ReelMask", width = resolution.x, height = resolution.y,
+    z_order = Tokens.Z.OVERLAY_MASK, swallow = false,
+    on_click = function() self:click(nil) end,
   })
 
   local panel_w = math.min(PANEL_MAX_W, Layout.snap4(resolution.x - 64, 480))
-  local panel_rect = Layout.bottom_center(resolution.x, PANEL_BOTTOM, panel_w, PANEL_H)
   local panel = Primitives.capsule(scope, ctx, {
     name = "ReelPanel",
-    rect = panel_rect,
-    z_order = Tokens.Z.OVERLAY_PANEL,
-    visible = true,
+    rect = Layout.bottom_center(resolution.x, PANEL_BOTTOM, panel_w, PANEL_H),
+    z_order = Tokens.Z.OVERLAY_PANEL, visible = true,
   })
   panel.TouchEnabled = true
   panel.SwallowTouchEnabled = true
 
-  local left_w = panel_w - PAD_X * 2 - CLOSE_W - GAP_X
+  local left_w = panel_w - PAD_X * 2 - CLOSE_W - 16
   self.hint = Primitives.label(scope, ctx, {
-    name = "HookHint",
-    parent = panel,
+    name = "HookHint", parent = panel,
     rect = Layout.from_top_left(PANEL_H, PAD_X, 8, left_w, 32),
-    text = GameCfg.HookAlert.Text,
-    font_size = Tokens.FONT_SIZE.BODY,
-    bold = true,
-    color = Tokens.COLOR.TEXT_GOLD,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_DARK,
-    align_x = 0,
-    align_y = 1,
-    z_order = 1,
+    text = GameCfg.HookAlert.Text, font_size = Tokens.FONT_SIZE.BODY, bold = true,
+    color = Tokens.COLOR.TEXT_GOLD, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK,
+    align_x = 0, align_y = 1, z_order = 1,
   })
 
   local init_pct = GameCfg.ReelIn.Initial
   local progress = Controls.progress_bar(scope, ctx, {
-    name = "ReelBar",
-    parent = panel,
+    name = "ReelBar", parent = panel,
     rect = Layout.from_top_left(PANEL_H, PAD_X, 48, left_w, 36),
-    fill_color = Tokens.COLOR.REEL_FILL,
-    percent = init_pct,
+    fill_color = Tokens.COLOR.REEL_FILL, percent = init_pct,
     text = tostring(math.floor(init_pct + 0.5)) .. "%",
-    font_size = Tokens.FONT_SIZE.CAPTION,
-    z_order = 1,
+    font_size = Tokens.FONT_SIZE.CAPTION, z_order = 1,
   })
-  self.bar = progress.fill
-  self.bar_label = progress.label
+  self.bar, self.bar_label = progress.fill, progress.label
 
   self.close = Controls.button(scope, ctx, {
-    name = "BtnReelClose",
-    parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 20, CLOSE_W, CLOSE_H),
-    text = "结束收线",
-    variant = "blue",
-    font_size = Tokens.FONT_SIZE.BODY,
-    z_order = 2,
-    on_click = function()
-      self:request_close(nil)
-    end,
+    name = "BtnReelClose", parent = panel,
+    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 20, CLOSE_W, 56),
+    text = "结束收线", variant = "blue", font_size = Tokens.FONT_SIZE.BODY, z_order = 2,
+    on_click = function() self:request_close(nil) end,
   })
 end
 
@@ -334,9 +257,10 @@ end
 ---@param self ReelOverlayHandle
 ---@param next_cast any
 function ReelBehavior.apply_cast_state(self, next_cast)
-  if type(next_cast) == "table" and next_cast.phase == "hooked" and valid_session(next_cast.reelSession) then
+  if type(next_cast) ~= "table" then return end
+  if next_cast.phase == "hooked" and valid_session(next_cast.reelSession) then
     if next_cast.reelSession ~= self.closed:now() then self:set_session(next_cast.reelSession) end
-  elseif type(next_cast) == "table" and next_cast.phase ~= "hooked" then
+  elseif next_cast.phase ~= "hooked" then
     self:clear(self.session, false)
   end
 end
@@ -344,49 +268,21 @@ end
 --- ReelInRE 上行：权威进度覆盖插值，结算 / 脱钩即清会话。
 ---@param self ReelOverlayHandle
 ---@param payload any
---- 会话判定：started 要能进新会话，其余动作必须命中当前会话。
----@param self ReelOverlayHandle
----@param payload table
----@return boolean
-local function accept_payload_session(self, payload)
-  if payload.action == "started" then
-    return self:set_session(payload.session) == true
-  end
-  return self.session == payload.session
-end
-
---- progress / started 才把权威进度喂给插值显示；时钟或显示缺失就跳过。
----@param self ReelOverlayHandle
----@param payload table
-local function push_display_authority(self, payload)
-  if payload.action ~= "progress" and payload.action ~= "started" then
-    return
-  end
-  local now = self:now_of()
-  if now == nil then
-    return
-  end
-  local active_display = self:ensure_display(now)
-  if not active_display then
-    return
-  end
-  active_display:authority(now, payload.progress, payload.q)
-end
-
---- 结算 / 脱钩是终态动作，需要收掉会话。
----@param action any
----@return boolean
-local function is_final_action(action)
-  return action == "landed" or action == "unhooked"
-end
-
 function ReelBehavior.apply_reel_payload(self, payload)
   if type(payload) ~= "table" or not valid_session(payload.session) then return end
-  if not accept_payload_session(self, payload) then return end
+  local accepted = payload.action == "started" and (self:set_session(payload.session) == true)
+    or (self.session == payload.session)
+  if not accepted then return end
   self.last_payload = payload
-  push_display_authority(self, payload)
+  if payload.action == "progress" or payload.action == "started" then
+    local now = self:now_of()
+    local active_display = now ~= nil and self:ensure_display(now) or nil
+    if active_display and now ~= nil then active_display:authority(now, payload.progress, payload.q) end
+  end
   self:set_progress(payload.progress)
-  if is_final_action(payload.action) then self:clear(payload.session, false) end
+  if payload.action == "landed" or payload.action == "unhooked" then
+    self:clear(payload.session, false)
+  end
 end
 
 --- 服务端上行分发：CastState 与 ReelInRE 各自处理，其余通道忽略。
@@ -396,10 +292,9 @@ function ReelBehavior.on_server_event(self, event)
   if type(event) ~= "table" then return end
   if event.channel == "CastState" then
     self:apply_cast_state(event.payload)
-    return
+  elseif event.channel == "ReelInRE" then
+    self:apply_reel_payload(event.payload)
   end
-  if event.channel ~= "ReelInRE" then return end
-  self:apply_reel_payload(event.payload)
 end
 
 --- 每帧：冲刷聚合点击，并按插值推进进度条。
@@ -425,73 +320,7 @@ end
 function ReelBehavior.release(self)
   self:flush(true)
   self:release_controller()
-  self.aggregator = nil
-  self.display = nil
-  self.session = nil
-end
-
---- 初始会话：CastState 已上钩且会话合法时返回会话 id，否则 nil。
----@param cast table|nil
----@return string|nil
-local function initial_session(cast)
-  if type(cast) ~= "table" or not valid_session(cast.reelSession) then
-    return nil
-  end
-  return cast.reelSession
-end
-
---- 会话对应的点击聚合器；没有会话时不建。
----@param session string|nil
----@return table|nil
-local function new_session_aggregator(session)
-  if session == nil then
-    return nil
-  end
-  return RateLimit.new_aggregator({
-    session_id = session,
-    AggregateSec = GameCfg.HighFreqInput.AggregateSec,
-  })
-end
-
---- 会话对应的收线插值；会话或注入时钟缺失时不建。
----@param self ReelOverlayHandle
----@param session string|nil
----@return table|nil
-local function new_session_display(self, session)
-  if session == nil then
-    return nil
-  end
-  local now = self:now_of()
-  if now == nil then
-    return nil
-  end
-  return ReelDisplay.new(now, GameCfg.ReelIn)
-end
-
---- ctx.services（可选）里的服务表；ctx 非法时视为没有。
----@param ctx table
----@return table|nil
-local function services_of(ctx)
-  if type(ctx) ~= "table" then
-    return nil
-  end
-  return ctx.services
-end
-
---- 外部 controller：options.controller 优先，其次 services.reel，都没有时用空表。
----@param self ReelOverlayHandle
----@param ctx table
----@return table
-local function resolve_controller(self, ctx)
-  local controller = self.options.controller
-  if controller then
-    return controller
-  end
-  local services = services_of(ctx)
-  if type(services) == "table" and services.reel then
-    return services.reel
-  end
-  return {}
+  self.aggregator, self.display, self.session = nil, nil, nil
 end
 
 --- 装配浮层：建节点、挂回调、订阅上行与帧更新，全部由 scope 托管。
@@ -500,12 +329,17 @@ end
 ---@param ctx table
 function ReelBehavior.mount_view(self, scope, ctx)
   self.scope, self.ctx = scope, ctx
-  self.clock_now = resolve_clock(ctx)
-  local session = initial_session(ctx.store.cast:now())
+  self.clock_now = ViewUtil.resolve_clock(ctx, "ReelOverlayView")
+  local cast = ctx.store.cast:now()
+  local session = (type(cast) == "table" and valid_session(cast.reelSession)) and cast.reelSession or nil
   self.session = session
-  self.aggregator = new_session_aggregator(session)
-  self.display = new_session_display(self, session)
-  self.controller = resolve_controller(self, ctx)
+  self.aggregator = session ~= nil and new_aggregator(session) or nil
+  local now = session ~= nil and self:now_of() or nil
+  self.display = now ~= nil and ReelDisplay.new(now, GameCfg.ReelIn) or nil
+  local services = type(ctx) == "table" and ctx.services or nil
+  self.controller = self.options.controller
+    or (type(services) == "table" and services.reel)
+    or {}
 
   self:create_nodes()
   self:bind_controller()
@@ -516,40 +350,16 @@ function ReelBehavior.mount_view(self, scope, ctx)
   scope:on_cleanup(function() self:release() end)
 end
 
---- 造浮层句柄：状态字段留在句柄上，方法由 ReelBehavior 提供。
----@param options table|nil
----@return ReelOverlayHandle
-local function new_view(options)
-  ---@type ReelOverlayHandle
-  local view = {
-    options = type(options) == "table" and options or {},
-    closed = State.new("ReelOverlay.closedSession", nil),
-    clock_now = nil,
-    session = nil,
-    aggregator = nil,
-    display = nil,
-    controller = nil,
-    controller_fns = nil,
-    bar = nil,
-    bar_label = nil,
-    hint = nil,
-    close = nil,
-    current_progress = GameCfg.ReelIn.Initial,
-    last_payload = nil,
-    last_percent = nil,
-    last_hint_text = nil,
-  }
-  for name, method in pairs(ReelBehavior) do
-    view[name] = method
-  end
-  return view
-end
-
 --- 返回可供 RootView.mount({ overlays = { reel = ... } }) 直接注册的浮层 spec。
 ---@param options table|nil
 ---@return table
 function ReelOverlayView.spec(options)
-  local view = new_view(options)
+  ---@type ReelOverlayHandle
+  local view = ViewUtil.merge_methods({
+    options = type(options) == "table" and options or {},
+    closed = State.new("ReelOverlay.closedSession", nil),
+    current_progress = GameCfg.ReelIn.Initial,
+  }, ReelBehavior)
   return {
     name = "ReelOverlay",
     when = function(ms, store) return view:visible(ms, store) end,

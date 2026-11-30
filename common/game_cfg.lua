@@ -326,15 +326,7 @@ GameCfg.Interact = {
 }
 
 GameCfg.Shop = {
-    Stands = {
-        { AnchorName = 'Z1_Shop', Level = 1 },
-        { AnchorName = 'Z2_Shop', Level = 2 },
-        { AnchorName = 'Z3_Shop', Level = 3 },
-        { AnchorName = 'Z4_Shop', Level = 4 },
-        { AnchorName = 'Z5_Shop', Level = 5 },
-        { AnchorName = 'Z6_Shop', Level = 6 },
-        { AnchorName = 'Z7_Shop', Level = 7 },
-    },
+    Stands = {},
     BubblePreset = 'map://preset/uf5ad80a4c6a40d59b7f6e0eb99a58c0',
     BubbleHeight = 7,
     HintText = '看看有什么可买的',
@@ -342,7 +334,11 @@ GameCfg.Shop = {
     Slack = 0.5,
     Pages = ContentShop.Pages,
     Goods = {},
+    UpgradeKinds = {},
 }
+for i = 1, 7 do
+    GameCfg.Shop.Stands[i] = { AnchorName = 'Z' .. i .. '_Shop', Level = i }
+end
 
 for _, row in ipairs(ContentShop.Goods) do
     GameCfg.Shop.Goods[#GameCfg.Shop.Goods + 1] = {
@@ -357,16 +353,11 @@ for _, row in ipairs(ContentShop.Goods) do
         Upgrade = row.upgrade,
         source = row.source,
     }
-end
-
-GameCfg.Shop.UpgradeKinds = {}
-for _, row in ipairs(ContentShop.Goods) do
     local upgrade = row.upgrade
     if upgrade then
         local kind = GameCfg.Shop.UpgradeKinds[upgrade.kind]
         if not kind then
-            kind = { Increment = upgrade.increment, MaxLevel = 0,
-                RoundUp = upgrade.roundUp == true, Prices = {} }
+            kind = { Increment = upgrade.increment, MaxLevel = 0, RoundUp = upgrade.roundUp == true, Prices = {} }
             GameCfg.Shop.UpgradeKinds[upgrade.kind] = kind
         end
         kind.MaxLevel = math.max(kind.MaxLevel, upgrade.level)
@@ -374,31 +365,20 @@ for _, row in ipairs(ContentShop.Goods) do
     end
 end
 
--- 同页排序的名次：当前等级刚好上架的商品（新品）排 0，其余 1。
-local function shop_row_rank(row, level)
-    if row.MinShopLevel == level then return 0 end
-    return 1
-end
--- 同页排序的比较器：新品优先，其余按编号稳定升序。
-local function shop_row_before(a, b, level)
-    local a_rank = shop_row_rank(a, level)
-    local b_rank = shop_row_rank(b, level)
-    if a_rank ~= b_rank then return a_rank < b_rank end
-    return a.Number < b.Number
-end
--- 上架判定：锁定商品只有 includeLocked 才出现，未到等级的不上架。
-local function shop_row_listed(row, level, page, include_locked)
-    if row.Page ~= page then return false end
-    if include_locked then return true end
-    return row.MinShopLevel <= level
-end
 function GameCfg.Shop.list_for_page(level, page, includeLocked)
     local rows = {}
     if type(level) ~= 'number' or type(page) ~= 'string' then return rows end
     for _, row in ipairs(GameCfg.Shop.Goods) do
-        if shop_row_listed(row, level, page, includeLocked) then rows[#rows + 1] = row end
+        if row.Page == page and (includeLocked or row.MinShopLevel <= level) then
+            rows[#rows + 1] = row
+        end
     end
-    table.sort(rows, function(a, b) return shop_row_before(a, b, level) end)
+    table.sort(rows, function(a, b)
+        local a_new = a.MinShopLevel == level and 0 or 1
+        local b_new = b.MinShopLevel == level and 0 or 1
+        if a_new ~= b_new then return a_new < b_new end
+        return a.Number < b.Number
+    end)
     return rows
 end
 
@@ -434,14 +414,10 @@ function GameCfg.Items.is_potion(item_or_def)
         or (type(item_or_def) == 'string' and GameCfg.Items.Definitions[item_or_def] or nil)
     return type(def) == 'table' and def.Type == GameCfg.Items.PotionType
 end
--- 没有现成倍率、但存档里有倍率表时，才去存档里翻（老存档口径）。
-local function needs_saved_rate(entry, rate)
-    return type(rate) ~= 'number' and type(entry.saved) == 'table'
-end
 function GameCfg.Items.cook_rate(entry)
     if type(entry) ~= 'table' then return nil end
     local rate = entry.cooked
-    if needs_saved_rate(entry, rate) then
+    if type(rate) ~= 'number' and type(entry.saved) == 'table' then
         rate = entry.saved.k
         if type(rate) ~= 'number' and entry.saved[GameCfg.Items.CookedFlag] == true then
             rate = GameCfg.Items.CookedPriceScale
@@ -450,41 +426,19 @@ function GameCfg.Items.cook_rate(entry)
     if type(rate) ~= 'number' or rate <= 0 or rate ~= rate or rate >= math.huge then return nil end
     return rate
 end
--- 回收倍率：true 走烤熟档，数字原样用，其余没有倍率。
-local function sale_price_rate(cooked)
-    if cooked == true then return GameCfg.Items.CookedPriceScale end
-    if type(cooked) == 'number' then return cooked end
-    return nil
-end
--- 鱼获回收价：走 FishCatch，烤熟带倍率；不是鱼返回 nil 交给物品表。
-local function sale_price_fish(itemId, mult, rate)
-    local species = type(itemId) == 'string' and GameCfg.Fish[itemId]
-    if not species then return nil end
-    local cooked = rate and FishCatch.cooked_price(species, mult, rate)
-    if cooked then return cooked end
-    return FishCatch.Price(species, mult)
-end
--- 非鱼物品的基础价：查不到、没有定价表或定价不是数字都视为不可回收。
-local function sale_price_base(itemId)
-    if type(itemId) ~= 'string' then return nil end
-    local definition = GameCfg.Items.Definitions[itemId]
-    if type(definition) ~= 'table' then return nil end
-    local base = definition.BasePrice
-    if type(base) ~= 'number' then return nil end
-    return base
-end
--- 出售倍率：只认数字，其余按 1 倍。
-local function sale_price_factor(mult)
-    if type(mult) == 'number' then return mult end
-    return 1
-end
+
 function GameCfg.Items.sale_price(itemId, mult, cooked)
-    local rate = sale_price_rate(cooked)
-    local fish = sale_price_fish(itemId, mult, rate)
-    if fish ~= nil then return fish end
-    local base = sale_price_base(itemId)
-    if base == nil then return nil end
-    return math.floor(base * sale_price_factor(mult) * (rate or 1) + 1e-9)
+    local rate = cooked == true and GameCfg.Items.CookedPriceScale
+        or (type(cooked) == 'number' and cooked or nil)
+    local species = type(itemId) == 'string' and GameCfg.Fish[itemId]
+    if species then
+        local fish_cooked = rate and FishCatch.cooked_price(species, mult, rate)
+        return fish_cooked or FishCatch.Price(species, mult)
+    end
+    local def = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId]
+    local base = type(def) == 'table' and def.BasePrice
+    if type(base) ~= 'number' then return nil end
+    return math.floor(base * (type(mult) == 'number' and mult or 1) * (rate or 1) + 1e-9)
 end
 
 GameCfg.Achievements = {
@@ -606,6 +560,32 @@ end
 GameCfg.Ferry = {
 }
 
+local CAST_WEIGHTS = { 8, 8, 8, 32, 24, 16, 2, 2, 2, 8, 6, 4, 10 }
+local CAST_ZERO_BAIT = { [1] = true, [7] = true }
+local CAST_HIGH_ROD = { [4] = true, [5] = true, [6] = true, [10] = true, [11] = true, [12] = true, [13] = true }
+
+local function build_cast_zone(bait, rod_level, ids)
+    local rows = {}
+    for index, id in ipairs(ids) do
+        rows[index] = {
+            Id = id,
+            Bait = CAST_ZERO_BAIT[index] and 0 or bait,
+            RodLevel = CAST_HIGH_ROD[index] and rod_level or 1,
+            DrawWeight = CAST_WEIGHTS[index],
+        }
+    end
+    return rows
+end
+
+local function seq_cast_ids(start_num, elite_id)
+    local ids = {}
+    for offset = 0, 11 do
+        ids[offset + 1] = 'item' .. (start_num + offset)
+    end
+    ids[13] = elite_id
+    return ids
+end
+
 GameCfg.Casting = {
     Distance = 5,
     HookDelaySec = 3,
@@ -619,96 +599,22 @@ GameCfg.Casting = {
     AirSourceHeight = 12,
     LineEffect = 'official://effect/5379',
     Zones = {
-        WaterCircle2 = {
-            { Id = 'tilapia', Bait = 0, RodLevel = 1, DrawWeight = 8 },
-            { Id = 'carp', Bait = 'worm', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'knifeFish', Bait = 'worm', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'bass', Bait = 'worm', RodLevel = 1, DrawWeight = 32 },
-            { Id = 'catfish', Bait = 'worm', RodLevel = 1, DrawWeight = 24 },
-            { Id = 'goldfish', Bait = 'worm', RodLevel = 1, DrawWeight = 16 },
-            { Id = 'eel', Bait = 'worm', RodLevel = 1, DrawWeight = 10 },
-            { Id = 'item7', Bait = 0, RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item8', Bait = 'worm', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item9', Bait = 'worm', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item10', Bait = 'worm', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item11', Bait = 'worm', RodLevel = 1, DrawWeight = 6 },
-            { Id = 'item12', Bait = 'worm', RodLevel = 1, DrawWeight = 4 },
-        },
-        ['reefIsland.water'] = {
-            { Id = 'item81', Bait = 0, RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item82', Bait = 'item118', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item83', Bait = 'item118', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item84', Bait = 'item118', RodLevel = 6, DrawWeight = 32 },
-            { Id = 'item85', Bait = 'item118', RodLevel = 6, DrawWeight = 24 },
-            { Id = 'item86', Bait = 'item118', RodLevel = 6, DrawWeight = 16 },
-            { Id = 'item87', Bait = 0, RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item88', Bait = 'item118', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item89', Bait = 'item118', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item90', Bait = 'item118', RodLevel = 6, DrawWeight = 8 },
-            { Id = 'item91', Bait = 'item118', RodLevel = 6, DrawWeight = 6 },
-            { Id = 'item92', Bait = 'item118', RodLevel = 6, DrawWeight = 4 },
-            { Id = 'fish47Elite', Bait = 'item118', RodLevel = 6, DrawWeight = 10 },
-        },
-        ['shrimpPond.water'] = {
-            { Id = 'shrimp', Bait = 0, RodLevel = 1, DrawWeight = 8 },
-            { Id = 'riverShrimp', Bait = 'sausage', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'crayfish', Bait = 'sausage', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'bostonLobster', Bait = 'sausage', RodLevel = 2, DrawWeight = 32 },
-            { Id = 'aussieLobster', Bait = 'sausage', RodLevel = 2, DrawWeight = 24 },
-            { Id = 'milkLobster', Bait = 'sausage', RodLevel = 2, DrawWeight = 16 },
-            { Id = 'rareShrimp', Bait = 0, RodLevel = 1, DrawWeight = 2 },
-            { Id = 'rareRiverShrimp', Bait = 'sausage', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'rareCrayfish', Bait = 'sausage', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'rareBostonLobster', Bait = 'sausage', RodLevel = 2, DrawWeight = 8 },
-            { Id = 'rareAussieLobster', Bait = 'sausage', RodLevel = 2, DrawWeight = 6 },
-            { Id = 'rareMilkLobster', Bait = 'sausage', RodLevel = 2, DrawWeight = 4 },
-            { Id = 'fish15Elite', Bait = 'sausage', RodLevel = 2, DrawWeight = 10 },
-        },
-        ['crabLake.water'] = {
-            { Id = 'item33', Bait = 0, RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item34', Bait = 'item115', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item35', Bait = 'item115', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item36', Bait = 'item115', RodLevel = 3, DrawWeight = 32 },
-            { Id = 'item37', Bait = 'item115', RodLevel = 3, DrawWeight = 24 },
-            { Id = 'item38', Bait = 'item115', RodLevel = 3, DrawWeight = 16 },
-            { Id = 'item39', Bait = 0, RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item40', Bait = 'item115', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item41', Bait = 'item115', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item42', Bait = 'item115', RodLevel = 3, DrawWeight = 8 },
-            { Id = 'item43', Bait = 'item115', RodLevel = 3, DrawWeight = 6 },
-            { Id = 'item44', Bait = 'item115', RodLevel = 3, DrawWeight = 4 },
-            { Id = 'fish23Elite', Bait = 'item115', RodLevel = 3, DrawWeight = 10 },
-        },
-        ['forestIsland.water'] = {
-            { Id = 'item49', Bait = 0, RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item50', Bait = 'item116', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item51', Bait = 'item116', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item52', Bait = 'item116', RodLevel = 4, DrawWeight = 32 },
-            { Id = 'item53', Bait = 'item116', RodLevel = 4, DrawWeight = 24 },
-            { Id = 'item54', Bait = 'item116', RodLevel = 4, DrawWeight = 16 },
-            { Id = 'item55', Bait = 0, RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item56', Bait = 'item116', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item57', Bait = 'item116', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item58', Bait = 'item116', RodLevel = 4, DrawWeight = 8 },
-            { Id = 'item59', Bait = 'item116', RodLevel = 4, DrawWeight = 6 },
-            { Id = 'item60', Bait = 'item116', RodLevel = 4, DrawWeight = 4 },
-            { Id = 'fish31Elite', Bait = 'item116', RodLevel = 4, DrawWeight = 10 },
-        },
-        ['beachIsland.water'] = {
-            { Id = 'item65', Bait = 0, RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item66', Bait = 'item117', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item67', Bait = 'item117', RodLevel = 1, DrawWeight = 8 },
-            { Id = 'item68', Bait = 'item117', RodLevel = 5, DrawWeight = 32 },
-            { Id = 'item69', Bait = 'item117', RodLevel = 5, DrawWeight = 24 },
-            { Id = 'item70', Bait = 'item117', RodLevel = 5, DrawWeight = 16 },
-            { Id = 'item71', Bait = 0, RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item72', Bait = 'item117', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item73', Bait = 'item117', RodLevel = 1, DrawWeight = 2 },
-            { Id = 'item74', Bait = 'item117', RodLevel = 5, DrawWeight = 8 },
-            { Id = 'item75', Bait = 'item117', RodLevel = 5, DrawWeight = 6 },
-            { Id = 'item76', Bait = 'item117', RodLevel = 5, DrawWeight = 4 },
-            { Id = 'fish39Elite', Bait = 'item117', RodLevel = 5, DrawWeight = 10 },
-        },
+        WaterCircle2 = (function()
+            local rows = build_cast_zone('worm', 1, {
+                'tilapia', 'carp', 'knifeFish', 'bass', 'catfish', 'goldfish',
+                'item7', 'item8', 'item9', 'item10', 'item11', 'item12', 'eel',
+            })
+            table.insert(rows, 7, table.remove(rows))
+            return rows
+        end)(),
+        ['reefIsland.water'] = build_cast_zone('item118', 6, seq_cast_ids(81, 'fish47Elite')),
+        ['shrimpPond.water'] = build_cast_zone('sausage', 2, {
+            'shrimp', 'riverShrimp', 'crayfish', 'bostonLobster', 'aussieLobster', 'milkLobster',
+            'rareShrimp', 'rareRiverShrimp', 'rareCrayfish', 'rareBostonLobster', 'rareAussieLobster', 'rareMilkLobster', 'fish15Elite',
+        }),
+        ['crabLake.water'] = build_cast_zone('item115', 3, seq_cast_ids(33, 'fish23Elite')),
+        ['forestIsland.water'] = build_cast_zone('item116', 4, seq_cast_ids(49, 'fish31Elite')),
+        ['beachIsland.water'] = build_cast_zone('item117', 5, seq_cast_ids(65, 'fish39Elite')),
     },
     BossBait = { duck = 'alligatorGar', item121 = 'fish16Boss', item122 = 'fish24Boss', item123 = 'fish32Boss',
         item124 = 'fish40Boss', item125 = 'fish48Boss', item126 = 'fish56Boss' },
@@ -954,18 +860,24 @@ GameCfg.Ability = {
         ContactIntervalSec = 1, ContactDamage = 150,
         FallDamage = 0,
     },
-    Aquatic = {
-        LeapIntervalSec = BossMoves.get('mosasaur', 'leap').Schedule.Sec,
-        LeapWindupSec = 1, LeapSec = 1.5, LeapHeight = 8,
-        LeapRadius = BossMoves.get('mosasaur', 'leap').Range,
-        LeapDamage = BossMoves.get('mosasaur', 'leap').Damage.Value,
-        HeadRadius = BossMoves.get('mosasaur', 'head').Range,
-        HeadWindupSec = BossMoves.get('mosasaur', 'head').Warning.WindupSec,
-        HeadDamage = BossMoves.get('mosasaur', 'head').Damage.Value,
-        GrabDamage = BossMoves.get('mosasaur', 'bite').Damage.Value,
-        ContactDamage = BossMoves.get('mosasaur', 'contact').Damage.Value,
-        ContactRange = BossMoves.get('mosasaur', 'contact').Range,
-    },
+    Aquatic = (function()
+        local leap = BossMoves.get('mosasaur', 'leap')
+        local head = BossMoves.get('mosasaur', 'head')
+        local bite = BossMoves.get('mosasaur', 'bite')
+        local contact = BossMoves.get('mosasaur', 'contact')
+        return {
+            LeapIntervalSec = leap.Schedule.Sec,
+            LeapWindupSec = 1, LeapSec = 1.5, LeapHeight = 8,
+            LeapRadius = leap.Range,
+            LeapDamage = leap.Damage.Value,
+            HeadRadius = head.Range,
+            HeadWindupSec = head.Warning.WindupSec,
+            HeadDamage = head.Damage.Value,
+            GrabDamage = bite.Damage.Value,
+            ContactDamage = contact.Damage.Value,
+            ContactRange = contact.Range,
+        }
+    end)(),
     BossPhase = {
         Thresholds = BossMoves.Phases.godzilla.Thresholds,
         AttackSets = BossMoves.Phases.godzilla.AttackSets,

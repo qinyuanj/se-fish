@@ -1,8 +1,5 @@
--- #84 迁移：树林岛精英 / 首领战斗（原 tests/gameplay/forest_combat_test.lua，14 例）。
--- 覆盖范围：FishTree 战斗状态机——剑鱼挥头 20 / 三头鲨扫头 25、翻滚接触独立段按秒槽去重、
--- 高跃周期与落点范围伤害、位移失败作废招式、追击失败可诊断。
--- 沿用 tests/support/fish_combat 共享夹具；breakPosition 是引擎拒绝写 Position 的边界代理，逐例回滚。
--- describe/it 名称保留旧类名与方法名，并按方法名字典序注册以保持旧套件执行顺序。
+-- 树林岛精英 / 首领战斗边界回归（常规招式与逃跑时限已由 spec/12_boss_moves_ranged_dive_test 与 server_fish_tree_309_test 接手）。
+-- 保留独有边界：追击位移失败日志、高跃中段/末帧位移失败取消、翻滚接触实际位置与秒槽去重。
 local FishCombat = require('tests.support.fish_combat')
 
 local function vec(x, y, z) return { x = x, y = y, z = z } end
@@ -76,16 +73,6 @@ describe('TestForestCombat', function()
         end
     end)
 
-    it('test_combat_payload_carries_move_names', function()
-        local fish = drop(env, 'fish32Boss', 2)
-        local payloads = {}
-        env.mgr.combat_publisher = function(payload) payloads[#payloads + 1] = payload end
-        env.now = 0
-        env.mgr:update()
-        assert.are.equal('sweep', payloads[#payloads].move)
-        assert.are.equal('fish32Boss', payloads[#payloads].fishId)
-    end)
-
     it('test_jump_displacement_failure_cancels_without_landing_damage', function()
         -- 高跃位移失败：末帧与中段两条分支都要取消招式 / 收起预警，且不按预定落点结算；
         -- 中段取消后到点也不得补结算（末帧边界保留）。
@@ -115,26 +102,6 @@ describe('TestForestCombat', function()
         end
     end)
 
-    it('test_jump_warning_is_full_circle_landing_range', function()
-        local fish = drop(env, 'fish31Elite', 20)
-        local savedRandom = math.random
-        math.random = function() return 0 end
-        env.now = 0
-        env.mgr:update()
-        env.notices = {}
-        env.now = 50
-        env.mgr:update()
-        math.random = savedRandom
-        local lock
-        for _, notice in ipairs(env.notices) do
-            if notice.kind == 'lock' and notice.move == 'jump' then lock = notice end
-        end
-        assert.is_not.is_nil(lock, '到点没有起跳预警')
-        assert.are.equal('circle', lock.shape, '高跃落地是整圆范围，不是 90° 扇形')
-        assert.are.equal(180, lock.halfAngleDeg)
-        assert.near(5, lock.range, 1e-9, '预警半径取 JumpRadius')
-    end)
-
     it('test_roll_contact_uses_actual_position_when_chase_fails', function()
         local fish = drop(env, 'fish32Boss', 20)
         env.other.Character.Controller.Health = 9000
@@ -149,58 +116,6 @@ describe('TestForestCombat', function()
         env.now = 1
         env.mgr:update()
         assert.same({}, rolled, '位移失败不得按未到达的滚动路径结算接触')
-    end)
-
-    it('test_shark_drop_chases_and_flees_at_300', function()
-        local fish = drop(env, 'fish32Boss', 20)
-        assert.are.equal(300, fish.flee_at)
-        local body = fish.carrier.body
-        local z0 = body.Position.z
-        env.now = 0
-        env.mgr:update()
-        env.now = 0.5
-        env.mgr:update()
-        assert.near(12 * 0.5, body.Position.z - z0, 1e-6)
-        env.now = 300
-        env.mgr:update()
-        assert.are.equal('escaping', fish.State)
-    end)
-
-    it('test_shark_head_sweep_25_on_three_second_cadence', function()
-        local fish, damages = drop(env, 'fish32Boss', 2)
-        env.now = 0
-        env.mgr:update()
-        assert.are.equal('sweep', fish.Move.Name)
-        assert.same({}, damages, '起手帧只是预警')
-        env.mgr:update()
-        assert.same({}, damages)
-        env.now = 3
-        env.mgr:update()
-        assert.same({ 25 }, damages)
-    end)
-
-    it('test_shark_jumps_every_20s_fifteen_meters_ten_radius_two_hundred', function()
-        local fish, damages = drop(env, 'fish32Boss', 20)
-        local body = fish.carrier.body
-        local savedRandom = math.random
-        math.random = function() return 0 end
-        env.now = 0
-        env.mgr:update()
-        env.now = 19.9
-        env.mgr:update()
-        assert.is_nil(fish.Move, '20 秒前不得起跳')
-        env.now = 20
-        damages = {} -- 只记录本次高跃，此前真实翻滚接触另有用例覆盖
-        env.player.Character.Controller.TakeDamage = function(_, d) damages[#damages + 1] = d end
-        env.mgr:update()
-        assert.are.equal('jump', fish.Move.Name)
-        local dest = fish.Move.destination
-        assert.near(15, dest.x - body.Position.x, 1e-6)
-        math.random = savedRandom
-        env.player.Character.Position = vec(dest.x, 2, dest.z)
-        env.now = 20 + 1.5
-        env.mgr:update()
-        assert.same({ 200 }, damages)
     end)
 
     it('test_shark_roll_contact_25_dedup_per_second_slot', function()
@@ -235,81 +150,5 @@ describe('TestForestCombat', function()
         env.mgr:update() -- 翻滚 17.5 米贴到咬距边缘：滚到唯一玩家
         assert.same({ 25 }, damages, '单人追击也要结算翻滚接触伤害')
         assert.is_nil(fish.Move, '接触伤害是独立段，不与扫头同帧并发')
-    end)
-
-    it('test_swordfish_drop_chases_and_flees_at_180', function()
-        local fish = drop(env, 'fish31Elite', 20)
-        assert.are.equal(180, fish.flee_at)
-        assert.are.equal(50, fish.JumpAt)
-        local body = fish.carrier.body
-        local z0 = body.Position.z
-        env.now = 0
-        env.mgr:update() -- 首帧 dt=0，不位移
-        assert.near(z0, body.Position.z, 1e-9)
-        env.now = 0.5
-        env.mgr:update()
-        assert.near(12 * 0.5, body.Position.z - z0, 1e-6, '追击步长 = Speed × dt')
-        assert.is_nil(fish.Move, '追击帧不起手')
-        env.now = 180
-        env.mgr:update()
-        assert.are.equal('escaping', fish.State)
-        assert.is_true(fish.straight_escape)
-    end)
-
-    it('test_swordfish_head_swing_20_damage_on_cadence', function()
-        local fish, damages = drop(env, 'fish31Elite', 2)
-        env.now = 0
-        env.mgr:update()
-        assert.are.equal('swing', fish.Move.Name)
-        assert.same({}, damages, '起手帧只是预警')
-        env.mgr:update() -- 同击重复帧不重复结算
-        assert.same({}, damages)
-        env.now = 2 -- SwingCooldownSec
-        env.mgr:update()
-        assert.same({ 20 }, damages)
-        assert.are.equal(1, #env.vitalsCalls)
-        assert.same(fish, env.vitalsCalls[1][1].source)
-        assert.are.equal('fishAttack', env.vitalsCalls[1][1].category)
-        -- 预警中绕到身后（仍在咬距内）：锁定朝向不跟着转头，结算落空
-        local p = fish.carrier.body.Position
-        env.now = 2.1
-        env.mgr:update() -- 冷却过后重新起手，朝向锁定 +z
-        assert.are.equal('swing', fish.Move.Name)
-        assert.near(1, fish.facing.z, 1e-9)
-        env.player.Character.Position = vec(p.x, 2, p.z - 2)
-        env.now = 2.5
-        env.mgr:update() -- 预警中不转头
-        assert.near(1, fish.facing.z, 1e-9)
-        env.now = 2.1 + 2
-        env.mgr:update() -- 结算帧：身后算后身，不结算
-        assert.same({ 20 }, damages)
-    end)
-
-    it('test_swordfish_jumps_every_50s_ten_meters_five_radius_hundred', function()
-        local fish, damages = drop(env, 'fish31Elite', 20)
-        local body = fish.carrier.body
-        local savedRandom = math.random
-        math.random = function() return 0 end -- 落点方向固定为 +x
-        env.now = 0
-        env.mgr:update()
-        env.now = 49.9
-        env.mgr:update()
-        assert.is_nil(fish.Move, '50 秒前不得起跳')
-        env.now = 50
-        env.mgr:update()
-        assert.are.equal('jump', fish.Move.Name)
-        local dest = fish.Move.destination
-        assert.near(10, dest.x - body.Position.x, 1e-6, '随机 10 米外落点')
-        assert.near(0, dest.z - body.Position.z, 1e-6)
-        math.random = savedRandom
-        -- 落在落点 5 米内的玩家吃 100
-        env.player.Character.Position = vec(dest.x, 2, dest.z)
-        env.now = 50 + 1.5 * 0.5
-        env.mgr:update()
-        assert.same({}, damages, '飞行中不结算')
-        env.now = 50 + 1.5
-        env.mgr:update()
-        assert.same({ 100 }, damages)
-        assert.near(dest.x, body.Position.x, 1e-6, '落地停在落点')
     end)
 end)

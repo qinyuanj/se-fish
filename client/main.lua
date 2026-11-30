@@ -23,7 +23,6 @@ local Task = game:GetService("Task") ---@cast Task Task
 local World = game:GetService("World") ---@cast World World
 local Players = game:GetService("Players") ---@cast Players Players
 
--- 客户端 Spoke 响应式主干（ADR-0032 / #296）；启动瞬间宿主时钟可能未就绪：
 local ok_now, initial_now = pcall(function() return World:GetServerTime() end) ---@cast initial_now any
 if not ok_now or not Number.is_finite_number(initial_now) then print("[client.main] 启动读取宿主时钟失败", tostring(initial_now)); initial_now = nil end; local client_clock = SpokeClock.new(initial_now)
 local client_store, client_store_writer = ClientStore.new({ clock = client_clock })
@@ -32,12 +31,8 @@ _G.local_msg_notice = function(text, _duration, _text_color) client_store_writer
 local fisherman_shared = {}
 local grill_shared = GrillView.new_shared()
 local host_services = ClientHostAdapter.new({
-    store_writer = client_store_writer,
-    game_ui = GameUI,
-    players = Players,
-    world = World,
-    zone_markers = ZoneMarkers,
-    grill_shared = grill_shared,
+    store_writer = client_store_writer, game_ui = GameUI, players = Players,
+    world = World, zone_markers = ZoneMarkers, grill_shared = grill_shared,
 })
 _G.GM = {
     coin = function(amount, target) host_services.send_gm({ action = "Coin", amount = amount, target = target }) end,
@@ -49,9 +44,11 @@ _G.GM = {
 _G.ClientSpoke = { Store = client_store, clock = client_store.clock }
 _G.PlatformShop = _G.PlatformShop ---@type { open: fun(): boolean }?
 
+local function get_players() return Players:GetPlayers() end
+local function get_local_player() return Players.LocalPlayer end
+
 local rescue_view_state = FishermanView.rescue_state({
-    get_players = function() return Players:GetPlayers() end,
-    get_local_player = function() return Players.LocalPlayer end,
+    get_players = get_players, get_local_player = get_local_player,
     is_squad_member = function(user_id)
         local party = client_store.party:now()
         if party.state ~= "party" then return false end
@@ -61,184 +58,146 @@ local rescue_view_state = FishermanView.rescue_state({
         return false
     end,
 })
-local squad_rescue_view_state = SquadView.rescue_state({
-    get_players = function() return Players:GetPlayers() end,
-    get_local_player = function() return Players.LocalPlayer end,
-})
-local squad_invite_view_state = SquadView.invite_state({
-    get_players = function() return Players:GetPlayers() end,
-    get_local_player = function() return Players.LocalPlayer end,
-})
+local squad_rescue_view_state = SquadView.rescue_state({ get_players = get_players, get_local_player = get_local_player })
+local squad_invite_view_state = SquadView.invite_state({ get_players = get_players, get_local_player = get_local_player })
+
+local function collect_anchors(rows, name, extra)
+    local position = ZoneMarkers.anchor_position(name)
+    if position then
+        extra.name, extra.position = name, position
+        rows[#rows + 1] = extra
+    end
+end
+
+local function build_fisherman_models()
+    local rows = {}
+    for index, npc in ipairs(GameCfg.Interact.Fishermen) do
+        local unit = Util:wait_for_child(World, npc.ModelName)
+        if unit and unit.Scale then rows[index] = { unit = unit, baseScale = unit.Scale } end
+    end
+    return rows
+end
+
+local function build_anchors()
+    local shop, fisherman, grill = {}, {}, {}
+    for _, stand in ipairs(GameCfg.Shop.Stands) do
+        collect_anchors(shop, stand.AnchorName, { stand = stand })
+    end
+    for index, npc in ipairs(GameCfg.Interact.Fishermen) do
+        for _, name in ipairs(npc.AnchorNames) do
+            collect_anchors(fisherman, name, { npc = npc, index = index })
+        end
+    end
+    for index, point in ipairs(GameCfg.Grill.Points or {}) do
+        collect_anchors(grill, point.AnchorName, { point = point, index = index })
+    end
+    return shop, fisherman, grill
+end
 
 Task:Spawn(function()
-    local waited = 0 ---@type number
-    local ui_root = GameUI:get_ui_root()
+    local waited, ui_root = 0, GameUI:get_ui_root() ---@type number, any
     while not ui_root and waited < 30 do
         Task:Wait(0.05)
         waited = waited + 0.05
         ui_root = GameUI:get_ui_root()
     end
-    if ui_root then
-        _G.PlatformShop = { open = host_services.open_platform_shop }
-        RootView.mount(ui_root, client_store, {
-            services = host_services,
-            create_node = function(kind, props)
-                return World:CreateUnit(kind, props)
-            end,
-            hud = function(scope, ctx)
-                local hud_backpack_open = Spoke.State.new("ClientMain.hud_backpack_open", false)
-                local hud_open_popup = Spoke.State.new("ClientMain.hud_open_popup", nil)
-                local hud_reel = {}
-                local hud_drop_resolvers = {}
-                local function resolve_item_bar_drop(pos) return hud_drop_resolvers.backpack and hud_drop_resolvers.backpack(pos) or nil end
-                local function resolve_backpack_drop(pos) return hud_drop_resolvers.item_bar and hud_drop_resolvers.item_bar(pos) or nil end
-                ctx.services.reel = hud_reel
-                scope:on_cleanup(function()
-                    ctx.services.reel = nil
-                end)
-                return {
-                    CameraZoomView.spec(),
-                    ShopView.presentation_spec(),
-                    FishermanView.presentation_spec({
-                        shared = fisherman_shared,
-                        models = (function()
-                            local rows = {}
-                            for index, npc in ipairs(GameCfg.Interact.Fishermen) do
-                                local unit = Util:wait_for_child(World, npc.ModelName)
-                                if unit and unit.Scale then rows[index] = { unit = unit, baseScale = unit.Scale } end
-                            end
-                            return rows
-                        end)(),
-                    }),
-                    FishermanView.rescue_driver_spec(rescue_view_state),
-                    SquadView.hud_spec(),
-                    SquadView.rescue_driver_spec(squad_rescue_view_state),
-                    SquadView.invite_driver_spec(squad_invite_view_state),
-                    GroundLootView.aim_toggle_spec(),
-                    MainHudVitalsView.spec(),
-                    MainHudEquipPopups.spec({
-                        open_popup = hud_open_popup,
-                        backpack_open = hud_backpack_open,
-                        send_operate = host_services.send_hud_operate,
-                    }),
-                    MainHudItemBarView.spec({
-                        backpack_open = hud_backpack_open,
-                        resolve_drop_target = resolve_item_bar_drop,
-                        on_drop_resolver = function(fn)
-                            hud_drop_resolvers.item_bar = fn
-                        end,
-                    }),
-                    AttackView.spec({
-                        backpack_open = hud_backpack_open,
-                    }),
-                    GuideView.spec(),
-                    MessageView.spec(),
-                    HudMenuView.spec(),
-                    GrillView.spec(),
-                    FerryView.spec(),
-                    CastSourceView.spec(),
-                    MainHudActionButtonsView.spec({
-                        backpack_open = hud_backpack_open,
-                        send_operate = host_services.send_hud_operate,
-                        on_reel_click = function(session_id)
-                            if type(hud_reel.click) == "function" then
-                                hud_reel.click(session_id)
-                            end
-                        end,
-                    }),
-                    MainHudBackpackView.spec({
-                        backpack_open = hud_backpack_open,
-                        open_popup = hud_open_popup,
-                        resolve_drop_target = resolve_backpack_drop,
-                        on_drop_resolver = function(fn)
-                            hud_drop_resolvers.backpack = fn
-                        end,
-                    }),
-                }
-            end,
-            modals = {
-                shop = ShopView.modal_spec(),
-                fisherman = FishermanView.modal_spec(),
-                confirm = FishermanView.confirm_modal_spec(),
-                lottery = LotteryView.modal_spec(),
-                blindbox = BlindboxView.modal_spec(),
-                platform = PlatformShopView.modal_spec(),
-                compendium = CompendiumView.modal_spec(),
-                story = StoryView.modal_spec(),
-                gm = GMView.modal_spec(),
-            },
-            overlays = {
-                lottery_interaction = LotteryInteraction.spec(),
-                survival = SurvivalOverlayView.spec(),
-                aim_pickup = GroundLootView.aim_spec({
-                    on_pick = function()
-                        local id = GroundLootView.pick_nearest(client_store)
-                        if id ~= nil then
-                            host_services.send_item_bar({ action = "Pickup", value = id })
-                        end
-                        client_store_writer:set_overlay("aim_pickup", false)
+    if not ui_root then
+        print("[client.main] 等待 EUI 根节点超时，跳过 Spoke 根视图树挂载")
+        return
+    end
+    _G.PlatformShop = { open = host_services.open_platform_shop }
+    local shop_anchors, fisherman_anchors, grill_anchors = build_anchors()
+    RootView.mount(ui_root, client_store, {
+        services = host_services,
+        create_node = function(kind, props) return World:CreateUnit(kind, props) end,
+        hud = function(scope, ctx)
+            local hud_backpack_open = Spoke.State.new("ClientMain.hud_backpack_open", false)
+            local hud_open_popup = Spoke.State.new("ClientMain.hud_open_popup", nil)
+            local hud_reel, hud_drop_resolvers = {}, {}
+            ctx.services.reel = hud_reel
+            scope:on_cleanup(function() ctx.services.reel = nil end)
+            return {
+                CameraZoomView.spec(),
+                ShopView.presentation_spec(),
+                FishermanView.presentation_spec({ shared = fisherman_shared, models = build_fisherman_models() }),
+                FishermanView.rescue_driver_spec(rescue_view_state),
+                SquadView.hud_spec(),
+                SquadView.rescue_driver_spec(squad_rescue_view_state),
+                SquadView.invite_driver_spec(squad_invite_view_state),
+                GroundLootView.aim_toggle_spec(),
+                MainHudVitalsView.spec(),
+                MainHudEquipPopups.spec({
+                    open_popup = hud_open_popup, backpack_open = hud_backpack_open,
+                    send_operate = host_services.send_hud_operate,
+                }),
+                MainHudItemBarView.spec({
+                    backpack_open = hud_backpack_open,
+                    resolve_drop_target = function(pos) return hud_drop_resolvers.backpack and hud_drop_resolvers.backpack(pos) or nil end,
+                    on_drop_resolver = function(fn) hud_drop_resolvers.item_bar = fn end,
+                }),
+                AttackView.spec({ backpack_open = hud_backpack_open }),
+                GuideView.spec(),
+                MessageView.spec(),
+                HudMenuView.spec(),
+                GrillView.spec(),
+                FerryView.spec(),
+                CastSourceView.spec(),
+                MainHudActionButtonsView.spec({
+                    backpack_open = hud_backpack_open, send_operate = host_services.send_hud_operate,
+                    on_reel_click = function(session_id)
+                        if type(hud_reel.click) == "function" then hud_reel.click(session_id) end
                     end,
                 }),
-                reel = ReelOverlayView.spec(),
-            },
-            docks = {
-                shop = ShopView.bubble_spec({ anchors = (function()
-                    local rows = {}
-                    for _, stand in ipairs(GameCfg.Shop.Stands) do
-                        local position = ZoneMarkers.anchor_position(stand.AnchorName)
-                        if position then rows[#rows + 1] = {
-                            stand = stand, name = stand.AnchorName, position = position,
-                        } end
-                    end
-                    return rows
-                end)() }),
-                fisherman = FishermanView.bubble_spec({ shared = fisherman_shared, anchors = (function()
-                    local rows = {}
-                    for index, npc in ipairs(GameCfg.Interact.Fishermen) do
-                        for _, name in ipairs(npc.AnchorNames) do
-                            local position = ZoneMarkers.anchor_position(name)
-                            if position then rows[#rows + 1] = {
-                                npc = npc, name = name, index = index, position = position,
-                            } end
-                        end
-                    end
-                    return rows
-                end)() }),
-                grill = GrillView.bubble_spec({ shared = grill_shared, anchors = (function()
-                    local rows = {}
-                    for index, point in ipairs(GameCfg.Grill.Points or {}) do
-                        local position = ZoneMarkers.anchor_position(point.AnchorName)
-                        if position then rows[#rows + 1] = {
-                            point = point, index = index, name = point.AnchorName, position = position,
-                        } end
-                    end
-                    return rows
-                end)() }),
-                rescue = FishermanView.rescue_bubble_spec(rescue_view_state),
-                squad_members = SquadView.member_spec(),
-                squad_rescue = SquadView.rescue_bubble_spec(squad_rescue_view_state),
-                squad_invite = SquadView.invite_bubble_spec(squad_invite_view_state),
-                ground_loot = GroundLootView.bubble_spec({
-                    send = host_services.send_item_bar,
+                MainHudBackpackView.spec({
+                    backpack_open = hud_backpack_open, open_popup = hud_open_popup,
+                    resolve_drop_target = function(pos) return hud_drop_resolvers.item_bar and hud_drop_resolvers.item_bar(pos) or nil end,
+                    on_drop_resolver = function(fn) hud_drop_resolvers.backpack = fn end,
                 }),
-                ferry = FerryView.legs_spec(),
-                fish_combat = FishCombatView.bar_spec(),
-                fish_warning = FishCombatView.warning_spec(),
-            },
-        })
-    else
-        print("[client.main] 等待 EUI 根节点超时，跳过 Spoke 根视图树挂载")
-    end
+            }
+        end,
+        modals = {
+            shop = ShopView.modal_spec(), fisherman = FishermanView.modal_spec(),
+            confirm = FishermanView.confirm_modal_spec(), lottery = LotteryView.modal_spec(),
+            blindbox = BlindboxView.modal_spec(), platform = PlatformShopView.modal_spec(),
+            compendium = CompendiumView.modal_spec(), story = StoryView.modal_spec(), gm = GMView.modal_spec(),
+        },
+        overlays = {
+            lottery_interaction = LotteryInteraction.spec(),
+            survival = SurvivalOverlayView.spec(),
+            aim_pickup = GroundLootView.aim_spec({
+                on_pick = function()
+                    local id = GroundLootView.pick_nearest(client_store)
+                    if id ~= nil then host_services.send_item_bar({ action = "Pickup", value = id }) end
+                    client_store_writer:set_overlay("aim_pickup", false)
+                end,
+            }),
+            reel = ReelOverlayView.spec(),
+        },
+        docks = {
+            shop = ShopView.bubble_spec({ anchors = shop_anchors }),
+            fisherman = FishermanView.bubble_spec({ shared = fisherman_shared, anchors = fisherman_anchors }),
+            grill = GrillView.bubble_spec({ shared = grill_shared, anchors = grill_anchors }),
+            rescue = FishermanView.rescue_bubble_spec(rescue_view_state),
+            squad_members = SquadView.member_spec(),
+            squad_rescue = SquadView.rescue_bubble_spec(squad_rescue_view_state),
+            squad_invite = SquadView.invite_bubble_spec(squad_invite_view_state),
+            ground_loot = GroundLootView.bubble_spec({ send = host_services.send_item_bar }),
+            ferry = FerryView.legs_spec(),
+            fish_combat = FishCombatView.bar_spec(),
+            fish_warning = FishCombatView.warning_spec(),
+        },
+    })
 end)
 
 local StarterGui = game:GetService("StarterGui") ---@cast StarterGui StarterGui
-local function disable_core_gui(name) local ok, err = pcall(function() StarterGui:SetCoreGuiEnabled(Enums.CoreGuiType[name], false) end); if not ok then print("[client.main] StarterGui:SetCoreGuiEnabled 失败", "CoreGuiType." .. name, tostring(err)) end end -- 兼容部分宿主环境未开放 CoreGui 隐藏接口
+local function disable_core_gui(name)
+    local ok, err = pcall(function() StarterGui:SetCoreGuiEnabled(Enums.CoreGuiType[name], false) end)
+    if not ok then print("[client.main] StarterGui:SetCoreGuiEnabled 失败", "CoreGuiType." .. name, tostring(err)) end
+end
 disable_core_gui("LiftButton"); disable_core_gui("Health")
 
 ---@diagnostic disable-next-line: unresolved-require
 local AbilityAPI = require("client.packages.ability_system.api")
-if AbilityAPI then
-    AbilityAPI.StartClientLifecycle()
-end
+if AbilityAPI then AbilityAPI.StartClientLifecycle() end
 
 host_services.request_initial_sync()
