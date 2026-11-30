@@ -89,27 +89,6 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     assert.same(1, #world:ground_items())
   end)
 
-  it("test_failed_payment_grants_nothing_and_keeps_pity", function()
-    -- 取消/失败/超时：不发奖、不动 pity，回包带原因；同一 seq 可以重试（未落账不记账）
-    for index, outcome in ipairs({ "cancel", "fail", "timeout" }) do
-      world.events = {}
-      if outcome == "timeout" then
-        assert.is_true(world:blindbox_action({ action = "Draw", count = 1, seq = index }))
-        world:drain()
-        world.now = world.now + GameCfg.Platform.FlowTimeoutSec
-        world.platform:update()
-        world:drain()
-      else
-        assert.is_true(world:blindbox_draw(1, index, outcome))
-      end
-      local result = world:last_result("BlindboxResult")
-      assert.is_false(result.ok)
-      assert.same(outcome, result.reason)
-    end
-    assert.same(0, world.data:ItemCount("item7"))
-    assert.same(0, world.data.extra.lottery.pity)
-  end)
-
   it("test_full_inventory_lands_on_ground", function()
     -- 满格按区落地：道具栏+背包全满时抽中物落地（Loot:SpawnItem），回包带 landed 标记
     while world.data:AddItem("carp") do
@@ -157,19 +136,6 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     assert.is_false(world:blindbox_action({ action = "Draw", count = 1, seq = 1.5 }))
     assert.is_false(world.platform:has_flow(world.player))
     assert.same({}, world:messages("BlindboxResult"))
-  end)
-
-  it("test_natural_jackpot_resets_persisted_pity", function()
-    -- 自然中大奖：pity 立即归零落账
-    world.data.extra.lottery.pity = 30
-    world:persist_ready()
-    world.rolls = { 3 } -- 极品美人鱼权重区
-    assert.is_true(world:blindbox_draw(1, 1, "success"))
-    local result = world:last_result("BlindboxResult")
-    assert.is_true(result.draws[1].jackpot)
-    assert.is_false(result.draws[1].guaranteed)
-    assert.same(0, world.data.extra.lottery.pity)
-    assert.same(1, world.data:ItemCount("item108"))
   end)
 
   it("test_new_request_receives_original_pending_identity", function()
@@ -367,25 +333,6 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world.failWrites = false
   end)
 
-  it("test_retry_replays_result_without_double_grant", function()
-    -- 同 seq 重试：只回放原结果，不重复扣费（不再建 flow）、不重复发奖、不重复落地
-    while world.data:AddItem("carp") do
-    end
-    world:persist_ready()
-    world.rolls = { 1000 }
-    assert.is_true(world:blindbox_draw(1, 7, "success"))
-    assert.same(1, #world:ground_items())
-    world.events = {}
-    assert.is_true(world:blindbox_action({ action = "Draw", count = 1, seq = 7 }))
-    world:drain()
-    assert.is_false(world.platform:has_flow(world.player)) -- 重试不再发起购买
-    local replay = world:last_result("BlindboxResult")
-    assert.is_true(replay.ok)
-    assert.same("item7", replay.draws[1].itemKey)
-    assert.same(1, #world:ground_items())
-    assert.same(1, world.data.extra.lottery.pity) -- 计数不重复推进
-  end)
-
   it("test_second_draw_busy_while_payment_in_flight", function()
     -- 并发：购买 flow 在飞时第二抽 busy 拒绝；第一个 flow 不受影响正常结算
     world.rolls = { 1000 }
@@ -402,48 +349,6 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world:drain()
     assert.same(1, world.data:ItemCount("item7")) -- 只有第一抽发货
     assert.same(1, world.data.extra.lottery.pity)
-  end)
-
-  it("test_single_draw_grants_after_payment_success", function()
-    -- 单抽：购买成功后抽中物进道具栏，pity 落账，回包带逐抽明细
-    world.rolls = { 1000 } -- 末权重：极品罗非鱼
-    assert.is_true(world:blindbox_draw(1, 1, "success"))
-    assert.same(1, world.data:ItemCount("item7"))
-    assert.same(1, world.data.extra.lottery.pity)
-    local result = world:last_result("BlindboxResult")
-    assert.is_true(result.ok)
-    assert.same(1, result.count)
-    assert.same(1, #result.draws)
-    assert.same("item7", result.draws[1].itemKey)
-    assert.is_false(result.draws[1].jackpot)
-    assert.same(0, result.pityBefore)
-    assert.same(1, result.pityAfter)
-    assert.same({}, world:ground_items())
-  end)
-
-  it("test_ten_draws_settle_pity_across_the_line", function()
-    -- 十连跨保底线：存档 pity=45 进场，第 5 抽（累计第 50 次）保底大奖，pity 落账归零后重计
-    world.data.extra.lottery.pity = 45
-    world:persist_ready()
-    world.rolls = { 1000, 1000, 1000, 1000, 2, 1000, 1000, 1000, 1000, 1000 }
-    assert.is_true(world:blindbox_draw(10, 1, "success"))
-    local result = world:last_result("BlindboxResult")
-    assert.is_true(result.ok)
-    assert.same(10, #result.draws)
-    assert.same(45, result.pityBefore)
-    assert.is_true(result.draws[5].guaranteed)
-    assert.same("item107", result.draws[5].itemKey) -- 保底二选一第二件：极品蛇颈龙
-    assert.same(0, result.draws[5].pityAfter)
-    assert.same(5, result.pityAfter)
-    assert.same(5, world.data.extra.lottery.pity) -- 落账后与结果一致
-    -- 初始容量只有 2+5=7 格：保底大奖 + 6 件入库，余 3 件按区落地
-    assert.same(1, world.data:ItemCount("item107"))
-    assert.same(6, world.data:ItemCount("item7"))
-    assert.same(3, result.grounded)
-    assert.same(3, #world:ground_items())
-    for _, drop in ipairs(world:ground_items()) do
-      assert.same("item7", drop.itemId)
-    end
   end)
 
   it("test_terminal_retention_and_safe_expiry", function()

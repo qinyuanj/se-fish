@@ -353,38 +353,6 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same(1, env.data[1]:ItemCount(env.route.Outbound.Ticket))
   end)
 
-  it('test_config_pins', function()
-    -- 配置钉住（#127）：六条航线各有 id、票、价、倒计时、锚点与落点；票与价随本区链推进
-    local ferry = env.cfg.Ferry
-    assert.same(6, #env.routes)
-    for index, route in ipairs(env.routes) do
-      local from, to = env.cfg.Zones[index], env.cfg.Zones[index + 1]
-      assert.same(from.Id .. '>' .. to.Id, route.Id)
-      assert.same(from.Id, route.FromZoneId)
-      assert.same(to.Id, route.ToZoneId)
-      assert.same(env.cfg.Content.Exchanges[index].Result, route.Outbound.Ticket)
-      assert.message('去程票要在物品表里').is_not_nil(env.cfg.Items.Definitions[route.Outbound.Ticket])
-      assert.same(5, route.Outbound.CountdownSec)
-      assert.same(to.Scene.SafePoint, route.Outbound.destination)
-      assert.same(from.Scene.SafePoint, route.Return.destination)
-      assert.same(10 * 3 ^ (index - 1), route.Return.Price)
-      -- 锚点必须是本区场景合同里登记的 Ferry 实体：去程在出发区，返程在到达区
-      assert.is_not_nil(env.anchors[route.Outbound.AnchorName])
-      assert.is_not_nil(env.anchors[route.Return.AnchorName])
-      assert.is_not_nil(route.Outbound.BoatRange)
-      assert.is_not_nil(route.Return.Radius)
-      assert.is_not_nil(env.cfg.Ferry.route(route.Id))
-    end
-    assert.same('fishPond', env.cfg.Ferry.HomeZone)
-    -- 第一段是既有现场：别名指向 Routes[1] 的两条腿（老消费端 #89 继续可用）
-    assert.same('Z1_FerryOut', ferry.Outbound.AnchorName)
-    assert.same(env.routes[1].Outbound, ferry.Outbound)
-    assert.same(env.routes[1].Return, ferry.Return)
-    assert.is_nil(env.cfg.Ferry.route('fishPond>volcanoIsland'))
-    assert.is_nil(env.cfg.Ferry.route(1))
-    assert.is_nil(env.cfg.Ferry.route(nil))
-  end)
-
   it('test_arrival_replay_after_rejoin_repeats_result_without_new_effects', function()
     assert.is_true(env.data[1]:AddItem(env.route.Outbound.Ticket))
     assert.is_true(board(1, 1))

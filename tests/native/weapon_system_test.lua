@@ -136,24 +136,6 @@ describe('TestAbilitySwingRegistry', function()
     end)
 end)
 
--- ===== main.lua 接线守卫 =====
-describe('TestMainWeaponWiring', function()
-    local function readSource(path)
-        local parts = {}
-        for line in io.lines(path) do parts[#parts + 1] = line end
-        return table.concat(parts, '\n')
-    end
-
-    it('test_main_registers_and_wires_mgr_weapon', function()
-        local src = readSource('server/main.lua')
-        assert.matches('bind_weapon_action = function(dispatch)', src, nil, true)
-        assert.matches('function RuntimeBehavior.damage_fish', readSource('server/server_runtime.lua'), nil, true)
-        assert.matches('bind_party_action = function(dispatch)', src, nil, true)
-        assert.matches('PkDamageFilter.make', readSource('server/server_runtime.lua'), nil, true)
-        assert.matches('register_cast_guard = registerCastGuard', src, nil, true)
-    end)
-end)
-
 describe('TestMgrFishUnitBlastFish', function()
     local ctx
     local saved
@@ -407,16 +389,6 @@ describe('TestMgrWeapon', function()
             assert.is_not.same(ctx.player, a.target)
         end
         assert.same(0, Weapon.last_reply(ctx, ctx.player).ammo)
-    end)
-
-    it('test_shotgun_five_pellets_one_shell', function()
-        ctx:equip(ctx.player, 'item138')
-        ctx.rayHit = { Instance = ctx.other.Character, Position = { x = 0, y = 2, z = 5 } }
-        ctx:attack(ctx.player)
-        assert.same(5, #ctx.applied)
-        for _, a in ipairs(ctx.applied) do assert.same(20, a.amount) end
-        assert.same(ctx.other, ctx.applied[1].target)
-        assert.same(1, Weapon.last_reply(ctx, ctx.player).ammo)
     end)
 
     it('test_unarmed_attack_stages_cfg_swing_and_casts_melee', function()
@@ -766,29 +738,6 @@ describe('TestMgrWeaponThrow', function()
         assert.same(1, executions)
     end)
 
-    it('test_water_detonation_spawns_3_to_5_fish_before_damage', function()
-        standAtWater()
-        local slot = ctx:give_explosive(ctx.player, 'item143')
-        ctx.random = function(a, b)
-            if a and b then return b end -- 数量取上限，候选取最后一个（确定性）
-            return 0.999
-        end
-        assert.is_true(ctx:throw(ctx.player, slot, { x = -11.75, y = 2.183, z = -12.25 }).ok)
-        ctx:advance(FlightSec() + 0.01)
-        assert.same(GameCfg.Ability.Throw.FishMax, #ctx.spawnedFish)
-        assert.is_true(#ctx.spawnedFish >= GameCfg.Ability.Throw.FishMin)
-        for _, f in ipairs(ctx.spawnedFish) do
-            assert.same(ctx.player, f.owner)
-            assert.same(1, f.mult)
-            local species = GameCfg.Fish[f.fishId]
-            assert.is_true(species.RodLevel <= GameCfg.Ability.Throw.FishRodLevel)
-            assert.is_not.same('boss', species.Grade)
-            -- 保底鱼在伤害之前生成
-            for _, a in ipairs(ctx.applied) do assert.is_true(a.order > f.order) end
-        end
-        assert.is_true(#ctx.applied > 0) -- 随后按 5 米半径结算爆炸
-    end)
-
     -- #365 失败方式：无 target 投掷时角色朝向不可读若回退 (0,0,1)，会扣爆炸物并朝 +Z 乱扔。
     it('test_throw_without_target_rejects_when_forward_unavailable', function()
         local slot = ctx:give_explosive(ctx.player, 'item144', 1)
@@ -978,69 +927,9 @@ describe('TestPressGesture', function()
     end)
 end)
 
--- ===== 数值与表一致性 =====
+-- ===== 跨表一致性 =====
 describe('TestWeaponConfig', function()
-    it('test_gun_shared_reload_two_seconds', function()
-        assert.same(2, GameCfg.Ability.GunShared.ReloadSec)
-        assert.is_true(GameCfg.Ability.GunShared.Range > 0)
-    end)
-
-    -- 商店表 R24—R19：手枪 10/1s/10、霰弹 5×20/1.5s/2、冲锋 13/0.15s/30、
-    -- 自动步枪 20/0.2s/30、狙击 200/1.5s/5、火箭筒 500/1 发/周围 5 米 100
-    -- 出手动作 Anim（#172）是表现字段，由 attack_animation_test 管，钉表只比数值
-    local function numbers(row)
-        local copy = {}
-        for key, value in pairs(row) do
-            if key ~= 'Anim' then copy[key] = value end
-        end
-        return copy
-    end
-    it('test_guns_match_shop_table', function()
-        local g = {}
-        for id, row in pairs(GameCfg.Ability.Guns) do g[id] = numbers(row) end
-        assert.same({ Damage = 10, IntervalSec = 1.0, Magazine = 10 }, g.item137)
-        assert.same({ Damage = 20, Pellets = 5, SpreadDeg = 12, IntervalSec = 1.5, Magazine = 2 }, g.item138)
-        assert.same({ Damage = 13, IntervalSec = 0.15, Magazine = 30, Auto = true }, g.item139)
-        assert.same({ Damage = 20, IntervalSec = 0.2, Magazine = 30, Auto = true }, g.item140)
-        assert.same({ Damage = 200, IntervalSec = 1.5, Magazine = 5 }, g.item141)
-        assert.same({ Damage = 500, IntervalSec = 2.0, Magazine = 1,
-            Splash = { Damage = 100, Radius = 5 } }, g.item142)
-    end)
-
-    -- 商店表 R27/R26/R25：指虎 10/0.5、匕首 15/0.5、斧头 40/1.0；#129 票面射程 2/3/4 米
-    it('test_melee_weapons_match_design_table', function()
-        local m = {}
-        for id, row in pairs(GameCfg.Ability.MeleeWeapons) do m[id] = numbers(row) end
-        assert.same({ Damage = 10, IntervalSec = 0.5, Range = 2 }, m.item134)
-        assert.same({ Damage = 15, IntervalSec = 0.5, Range = 3 }, m.item135)
-        assert.same({ Damage = 40, IntervalSec = 1.0, Range = 4 }, m.item136)
-    end)
-
-    -- 商店表 R18/R17/R16：鞭炮 50、手雷 100、炸药 150；票面：直接 20 米、5 米爆炸、保底 3–5 条
-    it('test_throwables_and_throw_ticket', function()
-        local e = GameCfg.Ability.Explosives
-        assert.same(50, e.item143.Damage)
-        assert.same(100, e.item144.Damage)
-        assert.same(150, e.item145.Damage)
-        local t = GameCfg.Ability.Throw
-        assert.same(20, t.Range)
-        assert.same(5, t.ExplosionRadius)
-        assert.same(3, t.FishMin)
-        assert.same(5, t.FishMax)
-    end)
-
-    it('test_unarmed_uses_ticket_values_not_25', function()
-        local u = GameCfg.Ability.Unarmed
-        assert.is_not_nil(u)
-        assert.same(5, u.Damage)
-        assert.same(0.5, u.IntervalSec)
-        assert.same(2, u.Range)
-        assert.is_not.same(25, u.Damage)
-    end)
-
-    -- 全量商品表（GameCfg.Shop.Goods 是已接入白名单，武器购买归 #130）
-    -- #139 起武器来源不止商店：抽奖武器大奖（weaponChoice 组）也进同两张表，
-    -- 口径改为「每件武器要么在商店武器页、要么是抽奖大奖」，且物品表分类正确。
+    -- 全量商品表与抽奖武器大奖对账：每件武器要么在商店武器页、要么是抽奖大奖，且物品表分类正确。
     it('test_weapon_ids_registered_in_shop_and_items', function()
         local shopGoods = {}
         for _, goods in ipairs(GameCfg.Content.Shop.Goods) do

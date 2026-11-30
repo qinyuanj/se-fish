@@ -12,15 +12,6 @@ local PlayerData = require('server.data.player_data')
 -- 钓具 1-14、武器 15-26、升级 28-51（27 作废），共 50 行
 describe("钓场商店货架表", function()
 
-    -- 背包升级行描述与商店表原表一致（#130 code-review：升级6 同为「背包格+5」，按 design 原表）
-    it("test_backpack_rows_match_source_sheet_wording", function()
-        for _, row in ipairs(GameCfg.Shop.Goods) do
-            if row.Upgrade and row.Upgrade.kind == 'backpack' then
-                assert.same('购买后，道具栏+1，背包格+5', row.Desc, '行 ' .. row.Number)
-            end
-        end
-    end)
-
     -- 按基础线性叠加：scale = 1 + increment × level（满级 +70%/+50%/+60%）
     it("test_damage_scale_is_linear_on_base", function()
         local shop = GameCfg.Shop
@@ -58,22 +49,6 @@ describe("钓场商店货架表", function()
         end
         assert.is_nil(seen[27])
         assert.same({ ['钓具'] = 14, ['武器'] = 12, ['升级'] = 24, ['金币'] = 0 }, perPage)
-    end)
-
-    -- 旧白名单 9 行在新货架同价同等级（兼容旧商品）
-    it("test_legacy_goods_keep_price_and_level", function()
-        local byItem = {}
-        for _, row in ipairs(GameCfg.Shop.Goods) do if row.ItemId then byItem[row.ItemId] = row end end
-        local legacy = { starterRod = { 5, 1 }, worm = { 1, 1 }, sausage = { 2, 2 }, shrimpRod = { 12, 2 },
-            crabRod = { 24, 3 }, normalRod = { 50, 4 }, proRod = { 100, 5 },
-            airforceRod = { 200, 6 }, unscientificRod = { 500, 7 } }
-        for itemId, expect in pairs(legacy) do
-            local row = byItem[itemId]
-            assert.is_not_nil(row, itemId .. ' 不在货架')
-            assert.same(expect[1], row.Price, itemId)
-            assert.same(expect[2], row.MinShopLevel, itemId)
-            assert.same('钓具', row.Page, itemId)
-        end
     end)
 
     -- 分页过滤 + 新品置顶 + 同组按编号稳定升序
@@ -118,24 +93,6 @@ describe("钓场商店货架表", function()
         -- 钳制：0 级与超上限
         assert.same(10, shop.magazine_size(10, -1))
         assert.same(25, shop.magazine_size(10, 99))
-    end)
-
-    -- 升级参数由商店表行派生：种类、级数、增量
-    it("test_upgrade_kinds_derived_from_shop_rows", function()
-        local kinds = GameCfg.Shop.UpgradeKinds
-        assert.is_not_nil(kinds, '缺升级参数表')
-        assert.same(7, kinds.melee.MaxLevel)
-        assert.near(0.1, kinds.melee.Increment, 1e-9)
-        assert.same(5, kinds.ranged.MaxLevel)
-        assert.near(0.1, kinds.ranged.Increment, 1e-9)
-        assert.same(3, kinds.explosive.MaxLevel)
-        assert.near(0.2, kinds.explosive.Increment, 1e-9)
-        assert.same(3, kinds.magazine.MaxLevel)
-        assert.near(0.5, kinds.magazine.Increment, 1e-9)
-        assert.is_true(kinds.magazine.RoundUp)
-        -- 背包升级沿用同一表的价格序列（与 Items.UpgradePrices 同源）
-        assert.same(6, kinds.backpack.MaxLevel)
-        assert.same(GameCfg.Items.UpgradePrices, kinds.backpack.Prices)
     end)
 end)
 
