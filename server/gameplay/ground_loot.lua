@@ -1,10 +1,59 @@
 local EngineRead = require("common.engine_read")
+local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local GroundLootInventory = require("server.gameplay.ground_loot_inventory")
 
 local GroundLoot = {}
+
+local function make_color(rgba)
+  if type(rgba) ~= "table" then return nil end
+  local color_ctor = rawget(_G, "Color")
+  if type(color_ctor) == "table" and type(color_ctor.New) == "function" then
+    return color_ctor.New(rgba[1], rgba[2], rgba[3], rgba[4])
+  end
+  return nil
+end
+
+local function build_loot_unit_props(env, row)
+  local mesh, scale_vec, color
+  if row.kind == "bait" then
+    local s = env.spots_cfg.Scale or GameCfg.BaitSpots.Scale
+    mesh = env.spots_cfg.Mesh
+    scale_vec = Vector3.New(s, s, s)
+  else
+    local species = GameCfg.Fish[row.itemId]
+    ---@cast species table<string, any>?
+    local custom = species and FishCustomAssets.get_species_asset(row.itemId) or nil
+    if custom then
+      mesh = custom.Mesh
+      local sx, sy, sz = FishCustomAssets.resolve_display_scale(
+        custom, species, row.mult, "GroundScale",
+        FishCustomAssets.Scale.GroundScale, FishCustomAssets.Scale.GroundMaxScale
+      )
+      scale_vec = Vector3.New(sx, sy, sz)
+    elseif species then
+      local s = GameCfg.Loot.ItemScale
+      mesh = FishCustomAssets.resolve_mesh(species) or GameCfg.Loot.ItemMesh
+      scale_vec = Vector3.New(s, s, s)
+      color = make_color(species.VisualColor)
+    else
+      local s = GameCfg.Loot.ItemScale
+      mesh = GameCfg.Loot.ItemMesh
+      scale_vec = Vector3.New(s, s, s)
+    end
+  end
+  local props = {
+    Name = (row.kind == "bait" and "BaitSpot_" or "GroundLoot_") .. row.id,
+    Position = Vector3.New(row.x, row.y + GameCfg.Loot.Height, row.z),
+    RenderMeshId = mesh,
+    Scale = scale_vec,
+    PhysicsActive = false, GravityEnabled = false, CanCollide = false, Liftable = false,
+  }
+  if color ~= nil then props.ModelColor1 = color end
+  return props
+end
 
 local function read_pos(pos)
   local ok, vec = EngineRead.read_vec3(pos, "GroundLoot.read_pos")
@@ -90,23 +139,39 @@ local function place_row(env, zone_id, spec)
   env.order[#env.order + 1] = id
 
   zone.ground_loot:effect(row.key, function(es)
-    local unit
+    local unit, prime_vfx
     if type(env.create_unit) == "function" then
-      local mesh, scale = GameCfg.Loot.ItemMesh, GameCfg.Loot.ItemScale
-      if row.kind == "bait" then
-        mesh, scale = env.spots_cfg.Mesh, env.spots_cfg.Scale or GameCfg.BaitSpots.Scale
+      local props = build_loot_unit_props(env, row)
+      unit = env.create_unit("WorldUnit", props)
+      if row.kind ~= "bait" and FishCustomAssets.should_attach_prime_vfx(row.itemId, GameCfg.Fish) then
+        local vfx_props = FishCustomAssets.build_prime_vfx_props(
+          "GroundPrimeVfx_" .. tostring(row.id),
+          props.Position,
+          FishCustomAssets.PrimeVfx.GroundScale
+        )
+        local vs = vfx_props.Scale
+        vfx_props.Scale = Vector3.New(vs.x, vs.y, vs.z)
+        local vfx_ok, vfx_or_err = pcall(env.create_unit, "EffectUnit", vfx_props)
+        if vfx_ok and vfx_or_err then
+          prime_vfx = vfx_or_err
+        elseif not vfx_ok then
+          local logger = env.opts.logger
+          if logger and type(logger.error) == "function" then
+            logger.error("[GroundLoot] 极品金色特效创建失败", row.id, vfx_or_err)
+          end
+        end
       end
-      unit = env.create_unit("WorldUnit", {
-        Name = (row.kind == "bait" and "BaitSpot_" or "GroundLoot_") .. row.id,
-        Position = Vector3.New(row.x, row.y + GameCfg.Loot.Height, row.z),
-        RenderMeshId = mesh, Scale = Vector3.New(scale, scale, scale),
-        PhysicsActive = false, GravityEnabled = false, CanCollide = false, Liftable = false,
-      })
     end
     row.unit = unit
+    row.prime_vfx = prime_vfx
     es:on_cleanup(function()
+      local vfx = row.prime_vfx
+      row.prime_vfx = nil
+      if vfx ~= nil then
+        pcall(EngineRead.destroy_unit, vfx, { context = "GroundLoot.cleanup_vfx:" .. tostring(row.id), logger = env.opts.logger })
+      end
       if unit ~= nil then
-        EngineRead.destroy_unit(unit, { context = "GroundLoot.cleanup:" .. tostring(row.id), logger = env.opts.logger })
+        pcall(EngineRead.destroy_unit, unit, { context = "GroundLoot.cleanup:" .. tostring(row.id), logger = env.opts.logger })
       end
       if env.records[id] == row then
         env.records[id] = nil

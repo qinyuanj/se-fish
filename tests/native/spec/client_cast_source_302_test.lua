@@ -232,4 +232,65 @@ describe("礁石来源可视化宿主入口（#302）", function()
       error(err, 0)
     end
   end)
+
+  it("礁石企鹅上钩展示自定义网格且去染色无特效，未导入空中生物维持官方网格与染色（#440）", function()
+    local GameCfg = require("common.game_cfg")
+    local FishCustomAssets = require("common.cfg.fish_custom_assets")
+    local created_props = {}
+    local env = mount_cast({
+      create_unit = function(kind, props)
+        local unit = Eui.node({ Name = props.Name, Kind = kind, Position = props.Position })
+        unit.Destroyed = false
+        created_props[#created_props + 1] = { kind = kind, props = props, unit = unit }
+        return unit
+      end,
+    })
+
+    -- 1. 普通企鹅 item82：自定义网格、跳过 ModelColor1、仅建 WorldUnit + LinkEffectUnit（无极品特效）
+    env.writer:ingest_event("CastState", {
+      phase = "hooked", castId = 51, fishId = "item82", reelSession = "s51",
+      hookPosition = { x = 880, y = 15, z = 144 },
+    })
+    assert.are.equal(2, #created_props)
+    assert.are.equal("WorldUnit", created_props[1].kind)
+    assert.are.equal("LinkEffectUnit", created_props[2].kind)
+    assert.are.equal("custom://0h576RFkJMUUJSMWl", created_props[1].props.RenderMeshId)
+    assert.is_nil(created_props[1].props.ModelColor1)
+
+    -- 2. 极品企鹅 item88：同样自定义网格、跳过 ModelColor1、不叠挂极品特效
+    env.writer:ingest_event("CastState", {
+      phase = "hooked", castId = 52, fishId = "item88", reelSession = "s52",
+      hookPosition = { x = 881, y = 15, z = 144 },
+    })
+    assert.are.equal(4, #created_props)
+    assert.is_true(created_props[1].unit.Destroyed)
+    assert.are.equal("custom://0h576RFkJMUUJSMWl", created_props[3].props.RenderMeshId)
+    assert.is_nil(created_props[3].props.ModelColor1)
+    assert.are.equal("LinkEffectUnit", created_props[4].kind)
+
+    -- 3. 未导入礁石空中生物（极品巨脉蜻蜓 item87、白头鹰 fish47Elite）：维持官方占位网格与 ModelColor1 染色
+    env.writer:ingest_event("CastState", {
+      phase = "hooked", castId = 53, fishId = "item87", reelSession = "s53",
+      hookPosition = { x = 882, y = 15, z = 144 },
+    })
+    local air_species = GameCfg.Fish["item87"]
+    assert.are.equal(6, #created_props)
+    assert.are.equal(FishCustomAssets.resolve_mesh(air_species), created_props[5].props.RenderMeshId)
+    assert.is_not_nil(created_props[5].props.ModelColor1)
+    assert.are.equal(air_species.VisualColor[1], created_props[5].props.ModelColor1.r)
+    assert.are.equal(air_species.VisualColor[2], created_props[5].props.ModelColor1.g)
+    assert.are.equal(air_species.VisualColor[3], created_props[5].props.ModelColor1.b)
+
+    env.writer:ingest_event("CastState", {
+      phase = "hooked", castId = 54, fishId = "fish47Elite", reelSession = "s54",
+      hookPosition = { x = 883, y = 15, z = 144 },
+    })
+    local eagle_species = GameCfg.Fish["fish47Elite"]
+    assert.are.equal(8, #created_props)
+    assert.are.equal(FishCustomAssets.resolve_mesh(eagle_species), created_props[7].props.RenderMeshId)
+    assert.is_not_nil(created_props[7].props.ModelColor1)
+    assert.are.equal(eagle_species.VisualColor[1], created_props[7].props.ModelColor1.r)
+
+    env.view:dispose()
+  end)
 end)

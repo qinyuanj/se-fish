@@ -131,6 +131,7 @@ function CombatBehavior.lock_bite(self, fish, target, pos, tpos, now, params)
         if warning.Notice then notice.notice = warning.Notice end
     end
     publishBite(self, notice)
+    if self.trigger_attack_anim then self:trigger_attack_anim(fish, now) end
     print('[FishTree] 首领起咬', fish.fish_id, 'target=' .. tostring(target.UserId),
         string.format('facing=%.2f,%.2f', facing.x, facing.z), 'fish=' .. tostring(fish.Id))
 end
@@ -158,6 +159,7 @@ function CombatBehavior.start_move(self, fish, name, pos, target, tpos, now, dur
         destination = tpos and { x = tpos.x, y = pos.y, z = tpos.z } }
     publishBite(self, move_warning_payload(fish, name, pos, fish.Move.destination, duration, range, shape))
     fish.MoveName = name
+    if self.trigger_attack_anim then self:trigger_attack_anim(fish, now) end
     self:publish_combat(fish)
     print('[FishTree] 招式预警', fish.fish_id, name, 'fish=' .. tostring(fish.Id))
     return true
@@ -168,6 +170,7 @@ function CombatBehavior.stun_fish(self, fish, now, params)
     self:end_move(fish, 'stun')
     fish.State, fish.wake_at, fish.MoveName = 'stunned', now + params.StunSec, nil
     fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0)
+    if self.set_anim_state then self:set_anim_state(fish, 'stun', now) end
     self:publish_combat(fish)
     print('[FishTree] 眩晕', fish.fish_id, 'wakeAt=' .. tostring(fish.wake_at))
 end

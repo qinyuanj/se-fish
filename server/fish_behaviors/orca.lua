@@ -123,6 +123,7 @@ local function step_idle(mgr, fish, now, pos, params, dt)
     local target, tp = mgr:choose_target(fish, pos, params)
     if not target then
         if mgr.ai then mgr.ai:custom(fish) end
+        if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle', now) end
         return
     end
     if step_ranged_move(mgr, fish, now, pos, params, target, tp) then return end

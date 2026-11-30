@@ -99,6 +99,7 @@ function BossAquatic.update_aquatic(self, fish, now)
                 local n = GarBiteNotice.lock(fish.Id, tpos, 0, 1, aquatic_cfg.LeapRadius, 180, aquatic_cfg.LeapWindupSec + aquatic_cfg.LeapSec)
                 n.shape, n.move = 'circle', 'mosasaurLeap'
                 publishBite(self, n)
+                if self.trigger_attack_anim then self:trigger_attack_anim(fish, now) end
             end
         else
             state.Angle = state.Angle + speed * dt / 20

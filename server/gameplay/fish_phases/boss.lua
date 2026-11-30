@@ -122,6 +122,7 @@ function BossBehavior.update_boss_phase(self, fish, now, pos)
         ---@cast attackCfg FishBossAttackConfig
         local row = BossMoves.get(BossMoves.key_of(game_cfg.Fish[fish.fish_id], fish.fish_id), state.pending.Name)
         fish.boss_warn = { Origin = { x = pos.x, y = pos.y, z = pos.z }, facing = { x = fx, z = fz }, Target = target }
+        if self.trigger_attack_anim then self:trigger_attack_anim(fish, now) end
         if not (row and row.Warning.Kind == 'none') then
             local notice = GarBiteNotice.lock(fish.Id, pos, fx, fz, attackCfg.Range, 0, attackCfg.WindupSec)
             notice.move = row and (row.Warning.Notice or 'bossStomp') or 'bossStomp'

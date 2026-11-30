@@ -237,6 +237,7 @@ function LifecycleBehavior.ai_controlled(self, fish, now)
         self.ai:pause(fish, true)
         fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0)
         fish.combat_step_at, fish.flight_at, fish.phase_at = now, now, now
+        if self.set_anim_state then self:set_anim_state(fish, 'stun', now) end
         return true
     end
     if fish.control_at then
@@ -255,6 +256,7 @@ function LifecycleBehavior.ai_controlled(self, fish, now)
         fish.control_at = nil
         self.ai:pause(fish, false)
         if fish.heading then self:set_heading(fish, fish.heading.x, fish.heading.z) end
+        if self.sync_anim_for_state then self:sync_anim_for_state(fish, now) end
     end
     return false
 end

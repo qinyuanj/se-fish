@@ -1,14 +1,18 @@
 
 local GameCfg = require("common.game_cfg")
+local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local Number = require("common.number")
 local DamageNotice = require("common.damage_notice")
 local CarryMount = require("common.carry_mount")
+local FishAnimation = require("server.host.fish_animation")
 
 ---@class FishCarrierHost
 ---@field RECEIVER_NAME string
 ---@field BODY_NAME_PREFIX string
+---@field PRIME_VFX_NAME string
 ---@field body_seq integer
 ---@field DEFAULT_MAX_HEALTH number
+---@field ANIM_STATE table
 ---@field carriers table<any, any>
 ---@field subscribers table<any, any>
 ---@field damage_publisher any
@@ -17,9 +21,11 @@ local Mgr = {}
 
 Mgr.RECEIVER_NAME = "FishHitReceiver"
 Mgr.BODY_NAME_PREFIX = "FishCarrier"
+Mgr.PRIME_VFX_NAME = "FishPrimeVfx"
 Mgr.body_seq = 0
 
 Mgr.DEFAULT_MAX_HEALTH = 100
+Mgr.ANIM_STATE = FishAnimation.STATE
 
 Mgr.carriers = {}
 Mgr.subscribers = {}
@@ -43,15 +49,29 @@ end
 local function resolveMesh(opts, cfg)
 	opts = opts or {}
 	cfg = cfg or GameCfg.FishCarrier or {}
-	if is_non_empty_str(opts.RenderMeshId) then return opts.RenderMeshId end
-	if is_non_empty_str(cfg.RenderMeshId) then return cfg.RenderMeshId end
+	if is_non_empty_str(opts.RenderMeshId) then return FishCustomAssets.resolve_mesh(opts.RenderMeshId) end
+	if is_non_empty_str(cfg.RenderMeshId) then return FishCustomAssets.resolve_mesh(cfg.RenderMeshId) end
 	local id = opts.model_id or cfg.model_id
-	if id ~= nil and id ~= "" then return "official://mesh/" .. tostring(id) end
+	if id ~= nil and id ~= "" then return FishCustomAssets.resolve_mesh(id) end
+	local species = opts.fish_id and GameCfg.Fish[opts.fish_id] or nil
+	if species then return FishCustomAssets.resolve_mesh(species) end
 	return nil
+end
+
+--- 有骨骼动画的 A/B 组（31 种）使用单层 AnimatedUnit，C 组与官方占位使用 WorldUnit（ADR-0030）。
+---@param fish_id string?
+---@return 'AnimatedUnit'|'WorldUnit'
+local function resolve_body_unit_type(fish_id)
+	local entry = FishCustomAssets.get_species_asset(fish_id)
+	if entry and (entry.AnimGroup == 'A' or entry.AnimGroup == 'B') then
+		return 'AnimatedUnit'
+	end
+	return 'WorldUnit'
 end
 
 Mgr.resolve_max_health = resolveMaxHealth
 Mgr.resolve_mesh = resolveMesh
+Mgr.resolve_body_unit_type = resolve_body_unit_type
 
 
 local function readPosition(unit)
@@ -68,6 +88,81 @@ local function readPosition(unit)
 		return pos
 	end
 	return nil
+end
+
+local function sync_prime_vfx(carrier, pos)
+	local vfx = carrier and carrier.prime_vfx
+	if not vfx or not pos then
+		return
+	end
+	-- SE 引擎中 EffectUnit 不设 Parent，每帧主动同步世界坐标（#435 实机探针结论）
+	local ok, err = pcall(function()
+		if vfx.SetPosition then
+			vfx:SetPosition(pos)
+		else
+			vfx.Position = pos
+		end
+	end)
+	if not ok then
+		print('[FishCarrier] 极品特效位置同步失败', carrier.body and carrier.body.UnitId, tostring(err))
+	end
+end
+
+local function destroy_prime_vfx(carrier)
+	local vfx = carrier and carrier.prime_vfx
+	if not vfx then
+		return
+	end
+	carrier.prime_vfx = nil
+	local ok, err = pcall(function()
+		if vfx.Destroy then
+			vfx:Destroy()
+		end
+	end)
+	if not ok then
+		print('[FishCarrier] 极品特效销毁失败', carrier.body and carrier.body.UnitId, tostring(err))
+	end
+end
+
+local function apply_calibration_scale(base_scale, cal_scale)
+	local sx, sy, sz
+	if type(cal_scale) == 'table' then
+		sx = isPositiveNumber(cal_scale.x) and cal_scale.x or 1
+		sy = isPositiveNumber(cal_scale.y) and cal_scale.y or 1
+		sz = isPositiveNumber(cal_scale.z) and cal_scale.z or 1
+	elseif isPositiveNumber(cal_scale) then
+		sx, sy, sz = cal_scale, cal_scale, cal_scale
+	else
+		return base_scale
+	end
+	local bx, by, bz = 1, 1, 1
+	if base_scale ~= nil then
+		local ok, read_scale = pcall(function()
+			return { x = base_scale.x, y = base_scale.y, z = base_scale.z }
+		end)
+		if ok and type(read_scale) == 'table' then
+			if isPositiveNumber(read_scale.x) then bx = read_scale.x end
+			if isPositiveNumber(read_scale.y) then by = read_scale.y end
+			if isPositiveNumber(read_scale.z) then bz = read_scale.z end
+		end
+	end
+	return Vector3.New(bx * sx, by * sy, bz * sz)
+end
+
+local function apply_calibration_yaw(base_rot, yaw_offset_deg)
+	if not Number.is_finite_number(yaw_offset_deg) or yaw_offset_deg == 0 then
+		return base_rot
+	end
+	local delta = Quaternion.FromEulerAngles(0, math.rad(yaw_offset_deg), 0)
+	if base_rot == nil then
+		return delta
+	end
+	local ok, composed = pcall(function() return base_rot * delta end)
+	if ok and composed ~= nil then
+		return composed
+	end
+	print('[FishCarrier] 活体鱼 Calibration.YawOffset 旋转合成失败', tostring(yaw_offset_deg), tostring(composed))
+	return base_rot
 end
 
 local function syncReceiver(carrier, targetPosition)
@@ -90,6 +185,7 @@ local function syncReceiver(carrier, targetPosition)
 			receiver.Position = pos + carrier.receiver_offset
 		end
 	end)
+	sync_prime_vfx(carrier, pos)
 end
 
 -- 建单位函数：可注入 opts.CreateUnit，缺省走 World 服务（无宿主 game 时为 nil）。
@@ -139,8 +235,10 @@ function Mgr.sync_ai_position(_self, carrier)
 			assert(Number.is_finite_number(value), '受击体坐标异常：' .. key)
 		end
 		local offset = carrier.receiver_offset or Vector3.New(0, 0, 0)
-		carrier.body.Position = Vector3.New(p.x - offset.x, p.y - offset.y, p.z - offset.z)
+		local body_pos = Vector3.New(p.x - offset.x, p.y - offset.y, p.z - offset.z)
+		carrier.body.Position = body_pos
 		carrier.body.LinearVelocity = Vector3.New(0, 0, 0)
+		sync_prime_vfx(carrier, body_pos)
 	end)
 	if not ok then
 		carrier.ai_owns_movement = false
@@ -259,12 +357,28 @@ function Mgr:attach(body, opts)
 	if body.AddNoCollisionPairWithUnit then
 		pcall(body.AddNoCollisionPairWithUnit, body, receiver)
 	end
+	if FishCustomAssets.should_attach_prime_vfx(opts.fish_id, GameCfg.Fish) then
+		local vfx_props = FishCustomAssets.build_prime_vfx_props(
+			Mgr.PRIME_VFX_NAME .. "_" .. tostring(body.UnitId),
+			pos,
+			FishCustomAssets.PrimeVfx.LiveScale
+		)
+		local vs = vfx_props.Scale
+		vfx_props.Scale = Vector3.New(vs.x, vs.y, vs.z)
+		local vfx_ok, vfx = pcall(createUnit, "EffectUnit", vfx_props)
+		if vfx_ok and vfx then
+			carrier.prime_vfx = vfx
+		elseif not vfx_ok then
+			print("[FishCarrier] 极品金色特效创建失败，已降级: " .. tostring(body.UnitId), tostring(vfx))
+		end
+	end
+	FishAnimation.register(carrier, opts.fish_id, opts.now)
 	self.carriers[body.UnitId] = carrier
 	return carrier
 end
 
----建一条鱼载体：鱼本体（WorldUnit + 官方鱼模型）+ 伤害接口
----@param opts Table { Position, Rotation, fish_id, MaxHealth, RenderMeshId, PhysicsMeshId, model_id, Mass, BodyType, GravityEnabled, LinearDamping, AngularDamping, receiver_offset, Player }
+---建一条鱼载体：鱼本体（A/B 组为 AnimatedUnit，其余为 WorldUnit）+ 伤害接口
+---@param opts Table { Position, Rotation, fish_id, MaxHealth, RenderMeshId, PhysicsMeshId, model_id, Mass, BodyType, GravityEnabled, LinearDamping, AngularDamping, receiver_offset, Player, now }
 ---@return Table? carrier, string? 失败原因
 function Mgr:spawn(opts)
 	opts = opts or {}
@@ -278,10 +392,17 @@ function Mgr:spawn(opts)
 	end
 	Mgr.body_seq = Mgr.body_seq + 1
 	local cfg = GameCfg.FishCarrier or {}
+	local entry = FishCustomAssets.get_species_asset(opts.fish_id)
+	local cal = entry and entry.Calibration
+	local initial_rot = apply_calibration_yaw(
+		opts.Rotation or Quaternion.FromEulerAngles(0, 0, 0),
+		cal and cal.YawOffset or nil
+	)
 	local values = {
 		Name = Mgr.BODY_NAME_PREFIX .. "_" .. tostring(Mgr.body_seq) .. "_" .. tostring(opts.fish_id or "unknown"),
 		Position = pos or Vector3.New(0, 0, 0),
-		Rotation = opts.Rotation or Quaternion.FromEulerAngles(0, 0, 0),
+		Rotation = initial_rot,
+		Scale = apply_calibration_scale(opts.Scale, cal and cal.Scale or nil),
 		RenderMeshId = mesh,
 		BodyType = opts.BodyType or 4,
 		PhysicsActive = true,
@@ -293,11 +414,13 @@ function Mgr:spawn(opts)
 		AngularDamping = opts.AngularDamping,
 	}
 	if opts.GravityEnabled == nil then values.GravityEnabled = true end
-	local species = GameCfg.Fish[opts.fish_id]
-	---@cast species { VisualColor?: { [1]: number, [2]: number, [3]: number, [4]: number } }?
-	local tint = species and species.VisualColor
-	if tint then values.ModelColor1 = Color.New(tint[1], tint[2], tint[3], tint[4]) end
-	local body = createUnit("WorldUnit", values)
+	if not FishCustomAssets.is_custom_mesh(mesh) then
+		local species = GameCfg.Fish[opts.fish_id]
+		---@cast species { VisualColor?: { [1]: number, [2]: number, [3]: number, [4]: number } }?
+		local tint = species and species.VisualColor
+		if tint then values.ModelColor1 = Color.New(tint[1], tint[2], tint[3], tint[4]) end
+	end
+	local body = createUnit(resolve_body_unit_type(opts.fish_id), values)
 	if not body then return nil, "body-create-failed" end
 	local carrier = self:attach(body, opts)
 	if not carrier then
@@ -334,10 +457,24 @@ function Mgr:damage(carrier, damage, hit)
 	return true, actual
 end
 
+function Mgr.set_anim_state(_self, carrier, state, now)
+	return FishAnimation.set_state(carrier, state, now)
+end
+
+function Mgr.trigger_attack_anim(_self, carrier, now)
+	return FishAnimation.trigger_attack(carrier, now)
+end
+
+function Mgr.update_animation(_self, carrier, now, dt)
+	return FishAnimation.update(carrier, now, dt)
+end
+
 function Mgr:despawn(carrier)
 	if not carrier then
 		return
 	end
+	FishAnimation.cleanup(carrier)
+	destroy_prime_vfx(carrier)
 	if carrier.health_conn then
 		carrier.health_conn:Disconnect()
 	end

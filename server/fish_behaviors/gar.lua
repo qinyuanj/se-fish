@@ -71,6 +71,7 @@ end
 local function idle(mgr, fish, body)
     if mgr.ai then mgr.ai:custom(fish) end
     write_linear_velocity(fish, body, '无目标停速', 0, 0, 0)
+    if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle') end
 end
 
 -- 脱距：有宿主 AI 就交给 AI 追向目标，否则按朝向自写速度直线追击。
@@ -78,6 +79,7 @@ local function run_toward(mgr, fish, target, pos, tpos, params, body)
     local ux, uz = FishBehaviorKit.flat_direction(tpos.x - pos.x, tpos.z - pos.z)
     local speed = mgr:speed(fish)
     mgr:face(fish, ux, uz, params)
+    if mgr.set_anim_state then mgr:set_anim_state(fish, 'move') end
     if mgr.ai then
         mgr.ai:chase(fish, target.Character, speed, params.BiteRange, params.AggroRange)
         return

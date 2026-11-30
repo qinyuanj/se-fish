@@ -26,6 +26,7 @@ local function wake_from_stun(mgr, fish, body, now)
     local original_params = GameCfg.FishCombat and GameCfg.FishCombat.kingCrab
     ---@cast original_params table?
     if original_params then reset_rhythm(fish, now, original_params) end
+    if mgr.set_anim_state then mgr:set_anim_state(fish, 'move', now) end
     mgr:publish_combat(fish)
     return false
 end
@@ -50,6 +51,7 @@ local function step_jab_move(mgr, fish, now, pos, params, move)
     local slot = jab_slots(now - move.at, FishBehaviorKit.boss_windup(fish, 'jab'), params)
     if slot > (move.last_slot or -1) then
         move.last_slot = slot
+        if mgr.trigger_attack_anim then mgr:trigger_attack_anim(fish, now) end
         jab_hit(mgr, fish, move, pos, params)
     end
     if now < move.strike_at - 1e-9 then return end
@@ -61,6 +63,7 @@ local function begin_jab(mgr, fish, now, pos, params, dt)
     local target, tp = mgr:choose_target(fish, pos, params)
     if not target then
         if mgr.ai then mgr.ai:custom(fish) end
+        if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle', now) end
         return
     end
     if now < (fish.JabAt or 0) then return end
@@ -181,6 +184,7 @@ local function step_crab_boss(mgr, fish, now, pos, params)
     local target, tp = mgr:choose_target(fish, pos, params)
     if not target then
         if mgr.ai then mgr.ai:custom(fish) end
+        if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle', now) end
         return
     end
     if start_boss_move(mgr, fish, now, pos, params, target, tp) then return end

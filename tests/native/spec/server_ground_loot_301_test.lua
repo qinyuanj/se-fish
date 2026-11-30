@@ -445,4 +445,105 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
     assert.equals(1, env:alive_units())
     env:shutdown()
   end)
+
+  it("地面整鱼复用自定义模型并去染色与缩略截断，未导入整鱼保官方网格与染色，部件与信物保占位模型（#440）", function()
+    local FishCustomAssets = require("common.cfg.fish_custom_assets")
+    local saved_color = rawget(_G, "Color")
+    _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
+    local ok_run, err_run = pcall(function()
+      local env = host({
+        bait_spots = { RespawnSec = 15, Mesh = "mesh", Scale = 0.3, Spots = {} },
+      })
+      local world = env.runtime:get_world()
+      local max_scale = FishCustomAssets.Scale.GroundMaxScale
+
+      -- 1. 已导入普通整鱼（罗非鱼 tilapia）：自定义网格、跳过 ModelColor1、按 GroundScale 缩略
+      assert.is_true(world:place_ground_item(ZONE_ID, {
+        kind = "item", itemId = "tilapia", count = 1, mult = 1, x = 1, y = 0, z = 1,
+      }))
+      local tilapia_unit = env.created[#env.created]
+      assert.equals("WorldUnit", tilapia_unit.UnitType)
+      assert.equals(FishCustomAssets.get_species_asset("tilapia").Mesh, tilapia_unit.RenderMeshId)
+      assert.is_nil(tilapia_unit.ModelColor1)
+      assert.is_true(tilapia_unit.Scale.x > 0 and tilapia_unit.Scale.x <= max_scale)
+      assert.near(FishCustomAssets.Scale.GroundScale, tilapia_unit.Scale.x, 1e-4)
+
+      -- 2. 已导入极品整鱼（极品罗非鱼 item7）：自定义网格、无 ModelColor1，并同步挂载极品金色特效（#443）
+      local before_rare = #env.created
+      assert.is_true(world:place_ground_item(ZONE_ID, {
+        kind = "item", itemId = "item7", count = 1, mult = 1.5, x = 2, y = 0, z = 1,
+      }))
+      assert.equals(before_rare + 2, #env.created)
+      local rare_unit = env.created[before_rare + 1]
+      local rare_vfx = env.created[before_rare + 2]
+      assert.equals("WorldUnit", rare_unit.UnitType)
+      assert.equals(FishCustomAssets.get_species_asset("item7").Mesh, rare_unit.RenderMeshId)
+      assert.is_nil(rare_unit.ModelColor1)
+      assert.is_true(rare_unit.Scale.x > tilapia_unit.Scale.x and rare_unit.Scale.x <= max_scale)
+      assert.equals("EffectUnit", rare_vfx.UnitType)
+      assert.equals(FishCustomAssets.PrimeVfx.EffectId, rare_vfx.EffectId)
+
+      -- 3. 巨型已导入整鱼（鱼龙 item100、哥斯拉 fish56Boss）：按 GroundMaxScale 截断，防止遮挡屏幕
+      assert.is_true(world:place_ground_item(ZONE_ID, {
+        kind = "item", itemId = "item100", count = 1, mult = 2.0, x = 3, y = 0, z = 1,
+      }))
+      local giant_unit = env.created[#env.created]
+      assert.equals(FishCustomAssets.get_species_asset("item100").Mesh, giant_unit.RenderMeshId)
+      assert.is_nil(giant_unit.ModelColor1)
+      assert.is_true(giant_unit.Scale.x > 0 and giant_unit.Scale.x <= max_scale)
+      assert.near(max_scale, giant_unit.Scale.x, 1e-4)
+
+      assert.is_true(world:place_ground_item(ZONE_ID, {
+        kind = "item", itemId = "fish56Boss", count = 1, mult = 1.0, x = 4, y = 0, z = 1,
+      }))
+      local boss_unit = env.created[#env.created]
+      assert.equals(FishCustomAssets.get_species_asset("fish56Boss").Mesh, boss_unit.RenderMeshId)
+      assert.is_nil(boss_unit.ModelColor1)
+      assert.is_true(boss_unit.Scale.x > 0 and boss_unit.Scale.x <= max_scale)
+      assert.near(max_scale, boss_unit.Scale.x, 1e-4)
+
+      -- 4. 未导入官方整鱼（巨脉蜻蜓 item81 / 极品巨脉蜻蜓 item87）：保留官方网格与原 VisualColor 染色
+      assert.is_true(world:place_ground_item(ZONE_ID, {
+        kind = "item", itemId = "item87", count = 1, mult = 1.2, x = 5, y = 0, z = 1,
+      }))
+      local official_unit = env.created[#env.created]
+      local official_species = GameCfg.Fish["item87"]
+      assert.equals(FishCustomAssets.resolve_mesh(official_species), official_unit.RenderMeshId)
+      assert.is_not_nil(official_unit.ModelColor1)
+      assert.equals(official_species.VisualColor[1], official_unit.ModelColor1.r)
+      assert.equals(official_species.VisualColor[2], official_unit.ModelColor1.g)
+      assert.equals(official_species.VisualColor[3], official_unit.ModelColor1.b)
+      assert.equals(GameCfg.Loot.ItemScale, official_unit.Scale.x)
+
+      -- 5. 非整鱼掉落部件（电鳗肉 eelMeat）与信物（电鳗头 eelHead）：保持既有占位模型与缩放，不设 ModelColor1
+      assert.is_true(world:place_ground_item(ZONE_ID, {
+        kind = "item", itemId = "eelMeat", count = 1, x = 6, y = 0, z = 1,
+      }))
+      local part_unit = env.created[#env.created]
+      assert.equals(GameCfg.Loot.ItemMesh, part_unit.RenderMeshId)
+      assert.equals(GameCfg.Loot.ItemScale, part_unit.Scale.x)
+      assert.is_nil(part_unit.ModelColor1)
+
+      assert.is_true(world:place_ground_item(ZONE_ID, {
+        kind = "item", itemId = "eelHead", count = 1, x = 7, y = 0, z = 1,
+      }))
+      local token_unit = env.created[#env.created]
+      assert.equals(GameCfg.Loot.ItemMesh, token_unit.RenderMeshId)
+      assert.equals(GameCfg.Loot.ItemScale, token_unit.Scale.x)
+      assert.is_nil(token_unit.ModelColor1)
+
+      -- 6. 拾取自定义整鱼后显式销毁对应 WorldUnit
+      local player = make_player(440, 1, 1)
+      env:add(player)
+      local first_id = env:loot_state().list[1].id
+      fire_pickup(env, player, first_id)
+      assert.is_true(tilapia_unit.Destroyed)
+
+      -- 7. 销毁世界后剩余单位全部显式销毁
+      env:shutdown()
+      assert.equals(0, env:alive_units())
+    end)
+    _G.Color = saved_color
+    if not ok_run then error(err_run, 0) end
+  end)
 end)

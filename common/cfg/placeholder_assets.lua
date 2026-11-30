@@ -1,3 +1,5 @@
+local FishCustomAssets = require('common.cfg.fish_custom_assets')
+
 local Assets = {
     Grades = {
         normal = { 255, 255, 255, 255 },
@@ -33,8 +35,14 @@ local Assets = {
     Special = {
         wings = { Mesh = 'official://mesh/50227', Socket = 'origin', Offset = { x = 0, y = 1, z = -0.3 },
             Scale = { x = 0.07, y = 0.07, z = 0.07 } },
-        godzilla = { Mesh = 'official://mesh/7000550', Socket = 'origin', Offset = { x = 0, y = 1, z = -0.3 },
-            Scale = { x = 0.4, y = 0.4, z = 0.4 } },
+        godzilla = {
+            Mesh = FishCustomAssets.GodzillaMini,
+            UnitType = 'AnimatedUnit',
+            AttackAnim = FishCustomAssets.GodzillaMiniAttackAnim,
+            Socket = 'origin',
+            Offset = { x = 0, y = 1, z = -0.3 },
+            Scale = { x = 0.25, y = 0.25, z = 0.25 },
+        },
     },
 }
 

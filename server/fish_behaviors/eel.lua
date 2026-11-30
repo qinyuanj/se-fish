@@ -95,6 +95,7 @@ local function begin_discharge(mgr, fish, body, now, params)
     notice.move, notice.shape, notice.notice = 'discharge', warning.Shape, warning.Notice
     publish_bite(mgr, notice)
     fish.discharge_at, fish.warn_at = now + windup, now + params.DischargeIntervalSec
+    if mgr.trigger_attack_anim then mgr:trigger_attack_anim(fish, now) end
     mgr:publish_combat(fish)
 end
 

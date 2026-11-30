@@ -72,6 +72,9 @@ local FishBehaviorKit = require('server.fish_behaviors.kit')
 ---@field on_player_removing function
 ---@field ai_controlled function
 ---@field damage_fish function
+---@field set_anim_state function
+---@field sync_anim_for_state function
+---@field trigger_attack_anim function
 ---@field lifecycle_env? table
 local Mgr = { Fish = {}, next_id = 0, held = {}, links = {} }
 
@@ -170,9 +173,49 @@ function Mgr.players(_)
     return players and players:GetPlayers() or {}
 end
 
+local DEFAULT_ANIM_STATE = { IDLE = 'idle', LIFTED = 'lifted', MOVE = 'move', STUN = 'stun' }
+
+local function safe_now(self)
+    local ok, value = pcall(self.now, self)
+    return ok and type(value) == 'number' and value or nil
+end
+
+local function semantic_anim_state(state)
+    local anim = MgrFishCarrier.ANIM_STATE or DEFAULT_ANIM_STATE
+    if state == Mgr.State.await_lift or state == Mgr.State.wild then
+        return anim.IDLE
+    end
+    if state == Mgr.State.held then
+        return anim.LIFTED or anim.IDLE
+    end
+    if state == Mgr.State.escaping or state == Mgr.State.flying or state == Mgr.State.Combat then
+        return anim.MOVE
+    end
+    if state == Mgr.State.sleeping or state == 'stunned' then
+        return anim.STUN
+    end
+    return anim.IDLE
+end
+
+function Mgr:set_anim_state(fish, anim_state, now)
+    if not (fish and fish.carrier) or type(MgrFishCarrier.set_anim_state) ~= 'function' then return false end
+    return MgrFishCarrier:set_anim_state(fish.carrier, anim_state, now or safe_now(self))
+end
+
+function Mgr:sync_anim_for_state(fish, now)
+    if not fish then return false end
+    return self:set_anim_state(fish, semantic_anim_state(fish.State), now)
+end
+
+function Mgr:trigger_attack_anim(fish, now)
+    if not (fish and fish.carrier) or type(MgrFishCarrier.trigger_attack_anim) ~= 'function' then return false end
+    return MgrFishCarrier:trigger_attack_anim(fish.carrier, now or safe_now(self))
+end
+
 function Mgr:set_state(fish, value)
     fish.State = value
     if fish.state_signal and fish.state_signal:now() ~= value then fish.state_signal:set(value) end
+    self:set_anim_state(fish, semantic_anim_state(value))
     if type(self.on_state_changed) == 'function' then self.on_state_changed(fish) end
 end
 
@@ -192,6 +235,11 @@ function Mgr:begin_phase_frame(fish, now)
     now = now or self:now()
     if self.ai and not MgrFishCarrier:sync_ai_position(fish.carrier) then self:remove(fish); return nil end
     local controlled = self:ai_controlled(fish, now)
+    local dt = fish.anim_at and math.max(0, now - fish.anim_at) or 0
+    fish.anim_at = now
+    if type(MgrFishCarrier.update_animation) == 'function' then
+        MgrFishCarrier:update_animation(fish.carrier, now, dt)
+    end
     if controlled and not (fish.flee_at ~= nil and now >= fish.flee_at) then return nil end
     return now
 end
@@ -266,22 +314,26 @@ end
 
 local function spawn_fish_entry(self, fish_id, species, mult, position, player, state_name, extra, create_unit)
     local c = cfg()
+    local spawn_now = safe_now(self)
     local carrier, err = MgrFishCarrier:spawn({
         CreateUnit = create_unit, Position = position, fish_id = fish_id,
         MaxHealth = species.Health, model_id = species.Model, Player = player,
         GravityEnabled = false, LinearDamping = c.LinearDamping, AngularDamping = c.AngularDamping,
+        now = spawn_now,
     })
     if not carrier then return nil, err end
     self.next_id = self.next_id + 1
     local fish = {
         Id = self.next_id, Owner = player, fish_id = fish_id, mult = mult,
         carrier = carrier, State = state_name, Anchor = position, threat = {},
+        anim_at = spawn_now,
     }
     if extra then for k, v in pairs(extra) do fish[k] = v end end
     self.Fish[fish.Id] = fish
     if carrier.receiver and carrier.receiver.Controller then
         pcall(function() carrier.receiver.Controller.LiftedEnabled = false end)
     end
+    self:set_anim_state(fish, semantic_anim_state(state_name), spawn_now)
     self:isolate(fish)
     self:spawn_tree(fish)
     return fish

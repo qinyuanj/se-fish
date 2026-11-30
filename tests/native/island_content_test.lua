@@ -121,13 +121,20 @@ local function drawSet(rows, rodLevel, baitId)
 end
 
 describe("TestIslandContent", function()
-  -- 模型号真源是官方模型库：鱼种写哪个号，号本身必须在册（防虚构号）
+  -- 模型真源：已接入自定义模型走 FishCustomAssets，未导入占位模型须在官方注册表内（防虚构号）
   it("test_island_species_models_are_official", function()
+    local FishCustomAssets = require('common.cfg.fish_custom_assets')
     local models = cfg.FishCarrier.Models
     for _, island in ipairs(ISLANDS) do
       for _, species in ipairs(islandSpecies(island)) do
-        assert.is_not_nil(models[species.Model],
-          island.Name .. ' 鱼种 ' .. species.Id .. ' 的模型号 ' .. tostring(species.Model) .. ' 不在官方注册表')
+        if FishCustomAssets.is_custom_mesh(species.Model) then
+          local entry = FishCustomAssets.get_species_asset(species.Id)
+          assert.is_not_nil(entry, island.Name .. ' 鱼种 ' .. species.Id .. ' 缺少自定义模型条目')
+          assert.are.equal(entry.Mesh, species.Model)
+        else
+          assert.is_not_nil(models[species.Model],
+            island.Name .. ' 鱼种 ' .. species.Id .. ' 的模型号 ' .. tostring(species.Model) .. ' 不在官方注册表')
+        end
       end
     end
   end)
