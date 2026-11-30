@@ -203,9 +203,8 @@ local function request_start(env, payload)
       set_cooking(env, true)
     end)
     if not s.visual and type(s.create_unit) == "function" then
-      local ok, unit = pcall(s.create_unit, "WorldUnit", {
-        Name = "GrillFish" .. tostring(player.UserId), Position = anchor and anchor.Position,
-      })
+      local visual_props = GrillRules.visual_props(player.UserId, item_id, mult, anchor and anchor.Position)
+      local ok, unit = pcall(s.create_unit, "WorldUnit", visual_props)
       if ok and unit then s.visual = unit else print("[PlayerGrill] 烤制单位创建失败", tostring(unit)) end
     end
     reply(remote, player, value)

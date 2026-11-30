@@ -3,8 +3,10 @@
 -- 函数体不调用 GrillBehavior、不改行为表，行为表用局部别名按原签名继续调用。
 local BodyScale = require("common.body_scale")
 local EngineRead = require("common.engine_read")
+local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.game_cfg")
 local GrillCurve = require("common.grill_curve")
+local Number = require("common.number")
 local ZoneMarkers = require("common.zone_markers")
 
 local GrillRules = {}
@@ -169,6 +171,107 @@ function GrillRules.pending_rate(pending, now)
   local elapsed = now - pending.at
   if GrillCurve.is_burnt(elapsed, GrillRules.cfg()) then return 0 end
   return GrillCurve.rate(elapsed, GrillRules.cfg())
+end
+
+local function make_vec3(x, y, z)
+  local v3 = rawget(_G, "Vector3")
+  if type(v3) == "table" and type(v3.New) == "function" then
+    return v3.New(x, y, z)
+  end
+  return { x = x, y = y, z = z }
+end
+
+local function make_color(rgba)
+  if type(rgba) ~= "table" then return nil end
+  local color_ctor = rawget(_G, "Color")
+  if type(color_ctor) == "table" and type(color_ctor.New) == "function" then
+    return color_ctor.New(rgba[1], rgba[2], rgba[3], rgba[4])
+  end
+  return nil
+end
+
+local function clamp_scale(value, max_scale)
+  if not Number.is_finite_number(value) or value <= 0 then return max_scale end
+  if value > max_scale then return max_scale end
+  return value
+end
+
+local function species_body_factor(species)
+  local weight = species and species.BaseWeight
+  if not Number.is_finite_number(weight) or weight <= 10 then return 1 end
+  return 1 + math.log(weight / 10, 10) * 0.5
+end
+
+local function resolve_grill_scale(entry, species, mult)
+  local scale_cfg = FishCustomAssets.Scale
+  local default_scale, max_scale = scale_cfg.GrillScale, scale_cfg.GrillMaxScale
+  local base = (entry and Number.is_finite_number(entry.GrillScale) and entry.GrillScale > 0)
+    and entry.GrillScale or default_scale
+  local m = (Number.is_finite_number(mult) and mult > 0) and mult or 1
+  local factor = base * m * species_body_factor(species)
+  local cal = entry and entry.Calibration and entry.Calibration.Scale
+  if type(cal) == "table" then
+    return make_vec3(
+      clamp_scale(factor * (Number.is_finite_number(cal.x) and cal.x > 0 and cal.x or 1), max_scale),
+      clamp_scale(factor * (Number.is_finite_number(cal.y) and cal.y > 0 and cal.y or 1), max_scale),
+      clamp_scale(factor * (Number.is_finite_number(cal.z) and cal.z > 0 and cal.z or 1), max_scale)
+    )
+  end
+  local cal_n = (Number.is_finite_number(cal) and cal > 0) and cal or 1
+  local s = clamp_scale(factor * cal_n, max_scale)
+  return make_vec3(s, s, s)
+end
+
+local function grill_position(anchor_pos)
+  if anchor_pos == nil then return nil end
+  local ok, vec = EngineRead.read_vec3(anchor_pos, "GrillRules.visual_props")
+  if not ok or vec == nil then return anchor_pos end
+  local height = GrillRules.cfg().VisualHeight or 0.5
+  return make_vec3(vec.x, vec.y + height, vec.z)
+end
+
+--- 构造烤架上静态展示单位的属性表：已导入整鱼用自定义网格且跳过纯色染色，
+--- 未导入官方整鱼用官方网格与原 VisualColor，非整鱼可烤物沿用占位视觉。
+---@param user_id any
+---@param item_id string
+---@param mult number|nil
+---@param anchor_pos any
+---@return table
+function GrillRules.visual_props(user_id, item_id, mult, anchor_pos)
+  local species = GameCfg.Fish[item_id]
+  ---@cast species table<string, any>?
+  local custom = species and FishCustomAssets.get_species_asset(item_id) or nil
+  local mesh, scale_vec, color
+  if custom then
+    mesh = custom.Mesh
+    scale_vec = resolve_grill_scale(custom, species, mult)
+  elseif species then
+    mesh = FishCustomAssets.resolve_mesh(species) or GameCfg.Loot.ItemMesh
+    scale_vec = resolve_grill_scale(nil, species, mult)
+    color = make_color(species.VisualColor)
+  else
+    local item_def = GameCfg.Items.Definitions[item_id]
+    ---@cast item_def table<string, any>?
+    local visual = item_def and item_def.Visual
+    mesh = (visual and visual.Mesh) or GameCfg.Loot.ItemMesh
+    local vs = visual and visual.Scale
+    if type(vs) == "table" and Number.is_finite_number(vs.x) and Number.is_finite_number(vs.y) and Number.is_finite_number(vs.z) then
+      scale_vec = make_vec3(vs.x, vs.y, vs.z)
+    else
+      local s = FishCustomAssets.Scale.GrillScale
+      scale_vec = make_vec3(s, s, s)
+    end
+    color = item_def and make_color(item_def.IconColor) or nil
+  end
+  local props = {
+    Name = "GrillFish" .. tostring(user_id),
+    Position = grill_position(anchor_pos),
+    RenderMeshId = mesh,
+    Scale = scale_vec,
+    PhysicsActive = false, GravityEnabled = false, CanCollide = false, Liftable = false,
+  }
+  if color ~= nil then props.ModelColor1 = color end
+  return props
 end
 
 return GrillRules
