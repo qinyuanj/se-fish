@@ -38,17 +38,19 @@ end
 ---@param visual table<string, any>
 ---@return boolean ok
 ---@return any|nil model
+---@return boolean is_animated
 local function create_placeholder_model(env, mount, desired, visual)
   if visual.UnitType == "AnimatedUnit" then
     local anim_ok, anim_model = pcall(env.create_unit, "AnimatedUnit", build_placeholder_props(desired, mount, visual))
     if anim_ok and anim_model then
-      return true, anim_model
+      return true, anim_model, true
     end
     print("[SpecialItemPhase] AnimatedUnit 创建失败，降级为 WorldUnit", tostring(desired), tostring(anim_model))
   end
-  return engine_call(env, "placeholderModel", mount, function()
+  local ok, model = engine_call(env, "placeholderModel", mount, function()
     return env.create_unit("WorldUnit", build_placeholder_props(desired, mount, visual))
   end)
+  return ok, model, false
 end
 
 ---@param env SpecialItemEnv
@@ -67,10 +69,12 @@ local function apply_placeholder(env, character, desired)
     })
   end)
   if not (m_ok and mount) then return false end
-  local u_ok, model = create_placeholder_model(env, mount, desired, visual)
+  local u_ok, model, is_animated = create_placeholder_model(env, mount, desired, visual)
   if u_ok and model then
     env.placeholder_mount = mount
     env.placeholder_model = model
+    env.placeholder_ready_at = is_animated and (env.clock.now() + SpecialItemShared.ANIM_READY_DELAY_SEC) or nil
+    env.pending_breath_anim = false
     return true
   end
   env.placeholder_mount = not destroy_unit(env, "placeholderUnmount", mount) and mount or nil
@@ -82,6 +86,8 @@ end
 local function restore(env)
   reset_flight_state(env)
   env.breath = nil
+  env.placeholder_ready_at = nil
+  env.pending_breath_anim = false
   SpecialItemGodzilla.clear_breath_notice(env, "cancel")
   local character = character_of(env)
   local appearance = env.appearance or (character and character.EggyAppearance)
@@ -211,7 +217,8 @@ local function make_env(player_tree, opts)
     fish_units = opts.fish_units, fish_carrier = opts.fish_carrier, online_players = opts.players,
     effect = nil, holding = false, airborne = false, flight_y = nil, flight_ground_y = nil,
     gravity_off = false, gravity_character = nil, wing_bind_id = nil, skin_applied = false,
-    appearance = nil, placeholder_mount = nil, placeholder_model = nil, breath = nil,
+    appearance = nil, placeholder_mount = nil, placeholder_model = nil,
+    placeholder_ready_at = nil, pending_breath_anim = false, breath = nil,
     breath_notice_id = nil, suspended = false, suspended_item = nil, seen_zone = nil,
     published_breath = nil, failures = {}, restoring = false,
     selected_phase = State.new("SpecialItemPhase.selected", nil),

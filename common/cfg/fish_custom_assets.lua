@@ -17,12 +17,30 @@
 ---@field Mesh string
 ---@field AnimGroup 'A'|'B'|'C'
 ---@field Anims? FishAnimClips
+---@field PoseProfile? 'elite_crab'
 ---@field SpeciesIds string[]
 ---@field GroundScale? number
 ---@field GrillScale? number
 ---@field Calibration? FishCalibration
 
 local M = {}
+
+local function is_positive_finite(value)
+    return type(value) == 'number' and value == value
+        and value ~= math.huge and value ~= -math.huge and value > 0
+end
+
+local function clamp_scale(value, max_scale)
+    if not is_positive_finite(value) then return max_scale end
+    if value > max_scale then return max_scale end
+    return value
+end
+
+local function species_body_factor(species)
+    local weight = species and species.BaseWeight
+    if not is_positive_finite(weight) or weight <= 10 then return 1 end
+    return 1 + math.log(weight / 10, 10) * 0.5
+end
 
 M.GroupAAnims = {
     idle = 'Swim_1',
@@ -42,8 +60,6 @@ M.Ferry = {
     cart = 'custom://0h573rCD5r3yi1Qqp',
     boat = 'custom://0h573nzXec7leJ4jq',
 }
-
-M.GodzillaMini = 'custom://0h576wxaCb0l7b0m2'
 
 -- 极品自定义鱼统一金色特效配置（#435 实机探针锁定唯一选型：OfficialAsset.effect["金光点点"]）
 M.PrimeVfx = {
@@ -142,11 +158,17 @@ M.Entries = {
     fish_020 = { AssetName = 'fish_020', Mesh = 'custom://0h5754A4pQ9HuFGpA', AnimGroup = 'C', SpeciesIds = { 'item36', 'item42' } },
     fish_021 = { AssetName = 'fish_021', Mesh = 'custom://0h57587tARmGOwZJ9', AnimGroup = 'C', SpeciesIds = { 'item37', 'item43' } },
     fish_022 = { AssetName = 'fish_022', Mesh = 'custom://0h575BT6mcjJWbHAB', AnimGroup = 'C', SpeciesIds = { 'item38', 'item44' } },
-    fish_023 = { AssetName = 'fish_023', Mesh = 'custom://0h575GHOqy8fgl516', AnimGroup = 'C', SpeciesIds = { 'fish23Elite' } },
+    fish_023 = { AssetName = 'fish_023', Mesh = 'custom://0h575GHOqy8fgl516', AnimGroup = 'C', PoseProfile = 'elite_crab', SpeciesIds = { 'fish23Elite' } },
     fish_025 = { AssetName = 'fish_025', Mesh = 'custom://0h575OitLdr632Bbr', AnimGroup = 'C', SpeciesIds = { 'item49', 'item55' } },
     fish_049 = { AssetName = 'fish_049', Mesh = 'custom://0h576V4S1K1m3lT0x', AnimGroup = 'C', SpeciesIds = { 'item97', 'item103' } },
     fish_050 = { AssetName = 'fish_050', Mesh = 'custom://0h576YjATSmoddZLy', AnimGroup = 'C', SpeciesIds = { 'item98', 'item104' } },
 }
+
+-- 迷你哥斯拉挂件与哥斯拉 Boss（fish_056）共用同一模型与吐息动作真源
+M.GodzillaMini = M.Entries.fish_056.Mesh
+local godzilla_anims = M.Entries.fish_056.Anims
+M.GodzillaMiniAttackAnim = assert(godzilla_anims and type(godzilla_anims.attack) == 'string' and godzilla_anims.attack,
+    'fish_056 缺少 attack 动作配置')
 
 ---@type table<string, FishCustomAssetEntry>
 M.BySpeciesId = {}
@@ -226,20 +248,47 @@ function M.should_attach_prime_vfx(species_or_id, fish_table)
     return M.get_species_asset(species) ~= nil
 end
 
---- 构造极品金色 EffectUnit 的标准创建参数（不设 Parent，避免 SE 父跟随模式屏蔽 Position 同步）。
+--- 计算地面掉落物 / 烧烤架等展示静态体的三轴缩放（纯数学，返回三个纯数字 sx, sy, sz）。
+---@param entry FishCustomAssetEntry?
+---@param species table?
+---@param mult number?
+---@param scale_field 'GroundScale'|'GrillScale'
+---@param default_scale number
+---@param max_scale number
+---@return number, number, number
+function M.resolve_display_scale(entry, species, mult, scale_field, default_scale, max_scale)
+    local raw_base = entry and entry[scale_field] or nil
+    local base = is_positive_finite(raw_base) and raw_base or default_scale
+    local m = is_positive_finite(mult) and mult or 1
+    local factor = base * m * species_body_factor(species)
+    local cal = entry and entry.Calibration and entry.Calibration.Scale
+    if type(cal) == 'table' then
+        local cx = is_positive_finite(cal.x) and cal.x or 1
+        local cy = is_positive_finite(cal.y) and cal.y or 1
+        local cz = is_positive_finite(cal.z) and cal.z or 1
+        return clamp_scale(factor * cx, max_scale),
+            clamp_scale(factor * cy, max_scale),
+            clamp_scale(factor * cz, max_scale)
+    end
+    local cal_n = is_positive_finite(cal) and cal or 1
+    local s = clamp_scale(factor * cal_n, max_scale)
+    return s, s, s
+end
+
+--- 构造极品金色 EffectUnit 的纯数据参数表（不设 Parent，且零引擎全局依赖；调用方负责把 Scale 包装为 Vector3）。
 ---@param name string
 ---@param position any
 ---@param scale? number
----@return table
+---@return { Name: string, Position: any, EffectId: string, Duration: number, ForceLoop: boolean, Scale: { x: number, y: number, z: number } }
 function M.build_prime_vfx_props(name, position, scale)
-    local s = (type(scale) == 'number' and scale > 0) and scale or M.PrimeVfx.LiveScale
+    local s = is_positive_finite(scale) and scale or M.PrimeVfx.LiveScale
     return {
         Name = name,
         Position = position,
         EffectId = M.PrimeVfx.EffectId,
         Duration = M.PrimeVfx.Duration,
         ForceLoop = M.PrimeVfx.ForceLoop,
-        Scale = Vector3.New(s, s, s),
+        Scale = { x = s, y = s, z = s },
     }
 end
 

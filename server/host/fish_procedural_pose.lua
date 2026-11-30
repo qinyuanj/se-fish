@@ -1,7 +1,8 @@
 -- C 组无骨骼动画活体鱼与精英帝王蟹的程序姿态表现宿主（归属 L4 server.host）。
--- 由 FishAnimation 作为默认 group_c_handler 调用，仅读写视觉 Rotation 偏转，
+-- 由 FishAnimation 在 C 组路径直接调用，仅读写视觉 Rotation 偏转，
 -- 绝不修改 Position / LinearVelocity / AngularVelocity / BodyType 等物理或判定属性。
 
+local FishCustomAssets = require('common.cfg.fish_custom_assets')
 local Number = require('common.number')
 
 ---@class FishProceduralPoseState
@@ -15,10 +16,6 @@ local Number = require('common.number')
 ---@field resting_at_base boolean
 
 local FishProceduralPose = {}
-
-local ELITE_CRAB_IDS = {
-	fish23Elite = true,
-}
 
 FishProceduralPose.CONFIG = {
 	-- 普通/极品 C 组鱼移动与举鱼挣扎时的轻微节律左右摇摆
@@ -73,49 +70,18 @@ local function safe_write_rotation(body, rot)
 	return ok == true
 end
 
---- ZXY 顺序欧拉角（弧度）转四元数分量 (x, y, z, w)，供仅提供 Quaternion.New 时兜底。
----@param rx number
----@param ry number
----@param rz number
----@return number, number, number, number
-local function euler_zxy_to_quat(rx, ry, rz)
-	local hx, hy, hz = rx * 0.5, ry * 0.5, rz * 0.5
-	local cx, sx = math.cos(hx), math.sin(hx)
-	local cy, sy = math.cos(hy), math.sin(hy)
-	local cz, sz = math.cos(hz), math.sin(hz)
-	local qx = cy * sx * cz + sy * cx * sz
-	local qy = sy * cx * cz - cy * sx * sz
-	local qz = cy * cx * sz - sy * sx * cz
-	local qw = cy * cx * cz + sy * sx * sz
-	return qx, qy, qz, qw
-end
-
 ---@param pitch number
 ---@param yaw number
 ---@param roll number
 ---@return any
 local function make_euler_quaternion(pitch, yaw, roll)
 	local quat = rawget(_G, 'Quaternion')
-	if type(quat) ~= 'table' and type(quat) ~= 'userdata' then
+	if (type(quat) ~= 'table' and type(quat) ~= 'userdata') or type(quat.FromEulerAngles) ~= 'function' then
 		return nil
 	end
-	local ok_from_angles, from_angles = pcall(function() return quat.FromEulerAngles end)
-	if ok_from_angles and type(from_angles) == 'function' then
-		local ok, q = pcall(from_angles, pitch, yaw, roll)
-		if ok and q ~= nil then return q end
-	end
-	local ok_from_euler, from_euler = pcall(function() return quat.FromEuler end)
-	if ok_from_euler and type(from_euler) == 'function' then
-		local ok, q = pcall(from_euler, pitch, yaw, roll)
-		if ok and q ~= nil then return q end
-	end
-	local ok_new, new_fn = pcall(function() return quat.New end)
-	if ok_new and type(new_fn) == 'function' then
-		local qx, qy, qz, qw = euler_zxy_to_quat(pitch, yaw, roll)
-		local ok, q = pcall(new_fn, qx, qy, qz, qw)
-		if ok and q ~= nil then return q end
-	end
-	return nil
+	local ok, q = pcall(quat.FromEulerAngles, pitch, yaw, roll)
+	if not ok then return nil end
+	return q
 end
 
 ---@param rot any
@@ -137,35 +103,14 @@ end
 ---@return number?, number?, number?
 local function extract_euler_radians(rot)
 	if rot == nil then return nil end
-	local ok_m, p, y, r = pcall(function()
+	local ok, p, y, r = pcall(function()
 		if type(rot.GetPitch) == 'function' and type(rot.GetYaw) == 'function' and type(rot.GetRoll) == 'function' then
 			return rot:GetPitch(), rot:GetYaw(), rot:GetRoll()
 		end
 		return nil
 	end)
-	if ok_m then
+	if ok then
 		local np, ny, nr = finite_number(p), finite_number(y), finite_number(r)
-		if np and ny and nr then return np, ny, nr end
-	end
-	local ok_f, fp, fy, fr = pcall(function()
-		return rot.Pitch, rot.Yaw, rot.Roll
-	end)
-	if ok_f then
-		local np, ny, nr = finite_number(fp), finite_number(fy), finite_number(fr)
-		if np and ny and nr then return np, ny, nr end
-	end
-	local ok_r, rx, ry, rz = pcall(function()
-		return rot.rx, rot.ry, rot.rz
-	end)
-	if ok_r then
-		local np, ny, nr = finite_number(rx), finite_number(ry), finite_number(rz)
-		if np and ny and nr then return np, ny, nr end
-	end
-	local ok_v, vx, vy, vz, vw = pcall(function()
-		return rot.x, rot.y, rot.z, rot.w
-	end)
-	if ok_v and vw == nil then
-		local np, ny, nr = finite_number(vx), finite_number(vy), finite_number(vz)
 		if np and ny and nr then return np, ny, nr end
 	end
 	return nil
@@ -210,17 +155,11 @@ local function compose_rotation(base_rot, pitch, yaw, roll)
 	local delta = make_euler_quaternion(pitch, yaw, roll)
 	if delta == nil then return nil end
 	if base_rot == nil then return delta end
-	-- 真引擎 Quaternion 与支持乘法的替身优先走四元数合成
 	local ok_mul, product = pcall(function() return base_rot * delta end)
 	if ok_mul and product ~= nil then
 		return product
 	end
-	-- 兼容仅含欧拉角字段且无 __mul 的轻量替身
-	local bp, by, br = extract_euler_radians(base_rot)
-	if bp ~= nil and by ~= nil and br ~= nil then
-		return make_euler_quaternion(bp + pitch, by + yaw, br + roll)
-	end
-	return delta
+	return nil
 end
 
 ---@param record table
@@ -237,6 +176,7 @@ local function ensure_state(record, body, now)
 	local state = hook.pose
 	if type(state) ~= 'table' then
 		local base = safe_read_rotation(body) or make_euler_quaternion(0, 0, 0)
+		local entry = record.entry or FishCustomAssets.get_species_asset(record.fish_id)
 		state = {
 			base_rot = base,
 			last_applied_rot = base,
@@ -244,7 +184,7 @@ local function ensure_state(record, body, now)
 			state_started_at = finite_number(now) or finite_number(record.last_now) or 0,
 			attack_started_at = nil,
 			attack_until = nil,
-			is_elite_crab = ELITE_CRAB_IDS[record.fish_id] == true,
+			is_elite_crab = entry ~= nil and entry.PoseProfile == 'elite_crab',
 			resting_at_base = true,
 		}
 		hook.pose = state

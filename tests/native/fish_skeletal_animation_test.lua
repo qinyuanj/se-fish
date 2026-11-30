@@ -97,6 +97,45 @@ local function new_fake_world(opts)
     return world
 end
 
+local QuatMeta
+local function make_quat(x, y, z, w, rx, ry, rz)
+    local q = { x = x, y = y, z = z, w = w, Pitch = rx, Yaw = ry, Roll = rz }
+    function q:GetForward() return new_vec3(0, 0, 1) end
+    function q:GetPitch() return self.Pitch end
+    function q:GetYaw() return self.Yaw end
+    function q:GetRoll() return self.Roll end
+    return setmetatable(q, QuatMeta)
+end
+
+local function quat_from_euler(rx, ry, rz)
+    rx, ry, rz = rx or 0, ry or 0, rz or 0
+    local hx, hy, hz = rx * 0.5, ry * 0.5, rz * 0.5
+    local cx, sx = math.cos(hx), math.sin(hx)
+    local cy, sy = math.cos(hy), math.sin(hy)
+    local cz, sz = math.cos(hz), math.sin(hz)
+    return make_quat(
+        cy * sx * cz + sy * cx * sz,
+        sy * cx * cz - cy * sx * sz,
+        cy * cx * sz - sy * sx * cz,
+        cy * cx * cz + sy * sx * sz,
+        rx, ry, rz
+    )
+end
+
+QuatMeta = {
+    __mul = function(a, b)
+        local nx = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
+        local ny = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
+        local nz = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
+        local nw = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+        local sin_x = math.max(-1, math.min(1, 2 * (nw * nx - ny * nz)))
+        local rx = math.asin(sin_x)
+        local ry = math.atan(2 * (nw * ny + nx * nz), 1 - 2 * (nx * nx + ny * ny))
+        local rz = math.atan(2 * (nw * nz + nx * ny), 1 - 2 * (nx * nx + nz * nz))
+        return make_quat(nx, ny, nz, nw, rx, ry, rz)
+    end,
+}
+
 local function with_fake_engine(world, fn)
     local saved = {
         game = rawget(_G, 'game'),
@@ -111,14 +150,7 @@ local function with_fake_engine(world, fn)
         end,
     })
     rawset(_G, 'Vector3', { New = function(x, y, z) return new_vec3(x, y, z) end })
-    rawset(_G, 'Quaternion', {
-        FromEulerAngles = function(rx, ry, rz)
-            return {
-                rx = rx or 0, ry = ry or 0, rz = rz or 0,
-                GetForward = function() return new_vec3(0, 0, 1) end,
-            }
-        end,
-    })
+    rawset(_G, 'Quaternion', { FromEulerAngles = quat_from_euler })
     rawset(_G, 'Color', { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end })
     local results = { pcall(fn) }
     for key, value in pairs(saved) do rawset(_G, key, value) end
@@ -130,14 +162,12 @@ local function fresh_carrier_host()
     MgrFishCarrier.carriers = {}
     MgrFishCarrier.subscribers = {}
     FishAnimation.records = {}
-    FishAnimation.register_group_c_handler(nil)
     return MgrFishCarrier
 end
 
 describe('FishSkeletalAnimation (#439)', function()
     after_each(function()
         FishAnimation.records = {}
-        FishAnimation.register_group_c_handler(nil)
         MgrFishCarrier.carriers = {}
         MgrFishCarrier.subscribers = {}
     end)
@@ -383,25 +413,19 @@ describe('FishSkeletalAnimation (#439)', function()
             end)
         end)
 
-        it('C 组鱼不调用 PlayAnimation，但支持预留挂钩接收语义态与帧更新', function()
+        it('C 组鱼不调用 PlayAnimation，由程序姿态驱动 Rotation 变化且 despawn 后清理', function()
             local mgr = fresh_carrier_host()
             local world = new_fake_world()
-            local events = {}
-            FishAnimation.register_group_c_handler({
-                on_register = function(_, record) events[#events + 1] = 'reg:' .. record.anim_group end,
-                on_state = function(_, record, state) events[#events + 1] = 'state:' .. state .. ':' .. record.fish_id end,
-                on_update = function(_, _, now) events[#events + 1] = 'upd:' .. tostring(now) end,
-                on_cleanup = function() events[#events + 1] = 'clean' end,
-            })
-            local carrier = with_fake_engine(world, function()
-                return mgr:spawn({ fish_id = 'shrimp', Position = new_vec3(0, 1, 0), now = 0 })
+            with_fake_engine(world, function()
+                local carrier = mgr:spawn({ fish_id = 'shrimp', Position = new_vec3(0, 1, 0), now = 0 })
+                local body = carrier.body
+                mgr:set_anim_state(carrier, 'move', 0)
+                mgr:update_animation(carrier, 0.1, 0.1)
+                assert.are.equal(0, #body.AnimCalls)
+                assert.is_true(math.abs(body.Rotation:GetRoll()) > 0.1)
+                mgr:despawn(carrier)
+                assert.is_nil(FishAnimation.records[carrier])
             end)
-            local body = carrier.body
-            mgr:set_anim_state(carrier, 'move', 0.2)
-            mgr:update_animation(carrier, 0.6, 0.6)
-            mgr:despawn(carrier)
-            assert.are.equal(0, #body.AnimCalls)
-            assert.same({ 'reg:C', 'state:move:shrimp', 'upd:0.6', 'clean' }, events)
         end)
 
         it('despawn 后彻底清理动画状态并停止后续更新', function()

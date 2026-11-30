@@ -176,7 +176,6 @@ local function reset_hosts()
 	MgrFishCarrier.carriers = {}
 	MgrFishCarrier.subscribers = {}
 	FishAnimation.records = {}
-	FishAnimation.register_group_c_handler(FishAnimation.DEFAULT_GROUP_C_HANDLER)
 end
 
 local function approx(a, b, eps)
@@ -193,8 +192,7 @@ describe('FishProceduralPose (#442)', function()
 	end)
 
 	describe('C 组 16 种无动画鱼默认绑定与覆盖', function()
-		it('FishAnimation 默认绑定 FishProceduralPose，且 C 组全部 16 种鱼均受程序姿态驱动且不调 PlayAnimation', function()
-			assert.are.equal(FishProceduralPose, FishAnimation.group_c_handler)
+		it('C 组全部 16 种鱼均受程序姿态驱动且不调 PlayAnimation', function()
 			local world = new_fake_world()
 			local c_entries = {}
 			for _, entry in pairs(FishCustomAssets.Entries) do
@@ -456,39 +454,61 @@ describe('FishProceduralPose (#442)', function()
 		end)
 	end)
 
-	describe('四元数构造兼容、容错与清理', function()
-		it('兼容仅提供 Quaternion.FromEuler 或仅提供 Quaternion.New 的环境', function()
+	describe('活体鱼 Calibration.Scale / YawOffset 消费、容错与清理', function()
+		it('配置 Calibration.Scale 与 Calibration.YawOffset 时活体鱼 spawn 生效，未配置时与原值一致', function()
 			local world = new_fake_world()
-			-- 仅 FromEuler
-			with_fake_engine(world, function()
-				local carrier = MgrFishCarrier:spawn({
-					fish_id = 'shrimp',
-					Position = new_vec3(0, 1, 0),
-					Rotation = { rx = 0, ry = 0.2, rz = 0 },
-					now = 0,
-				})
-				MgrFishCarrier:set_anim_state(carrier, 'move', 0)
-				MgrFishCarrier:update_animation(carrier, 0.1, 0.1)
-				assert.is_true(math.abs(carrier.body.Rotation.rz) > 0.1)
-				MgrFishCarrier:despawn(carrier)
-			end, {
-				FromEuler = function(rx, ry, rz) return { rx = rx, ry = ry, rz = rz } end,
-			})
+			local entry = assert(FishCustomAssets.get_species_asset('tilapia'))
+			local saved_cal = entry.Calibration
+			local ok, err = pcall(function()
+				with_fake_engine(world, function()
+					-- 1. 未配置 Calibration 时，不改 Scale 且 Rotation 与传入一致
+					entry.Calibration = nil
+					local base_rot = quat_from_euler_zxy(0, 0.3, 0)
+					local c_plain = MgrFishCarrier:spawn({
+						fish_id = 'tilapia',
+						Position = new_vec3(0, 1, 0),
+						Rotation = base_rot,
+						now = 0,
+					})
+					assert.is_not_nil(c_plain)
+					assert.is_nil(c_plain.body.Scale)
+					assert.is_true(approx(0.3, c_plain.body.Rotation:GetYaw()))
+					MgrFishCarrier:despawn(c_plain)
 
-			-- 仅 Quaternion.New(x, y, z, w)
-			with_fake_engine(world, function()
-				local carrier = MgrFishCarrier:spawn({
-					fish_id = 'fish23Elite',
-					Position = new_vec3(0, 1, 0),
-					Rotation = { x = 0, y = 0, z = 0, w = 1 },
-					now = 0,
-				})
-				MgrFishCarrier:set_anim_state(carrier, 'stun', 0.5)
-				assert.is_true(math.abs(carrier.body.Rotation.z) > 0.3)
-				MgrFishCarrier:despawn(carrier)
-			end, {
-				New = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end,
-			})
+					-- 2. 配置标量 Calibration.Scale 与 YawOffset（90 度）且未传 opts.Scale 时基于 (1,1,1) 缩放并叠加偏航
+					entry.Calibration = { Scale = 1.5, YawOffset = 90 }
+					local c_scalar = MgrFishCarrier:spawn({
+						fish_id = 'tilapia',
+						Position = new_vec3(0, 1, 0),
+						Rotation = quat_from_euler_zxy(0, 0.2, 0),
+						now = 0,
+					})
+					assert.is_not_nil(c_scalar)
+					assert.is_true(approx(1.5, c_scalar.body.Scale.x))
+					assert.is_true(approx(1.5, c_scalar.body.Scale.y))
+					assert.is_true(approx(1.5, c_scalar.body.Scale.z))
+					assert.is_true(approx(0.2 + math.rad(90), c_scalar.body.Rotation:GetYaw(), 1e-2))
+					MgrFishCarrier:despawn(c_scalar)
+
+					-- 3. 配置三轴表 Calibration.Scale 且传入 opts.Scale 时逐分量相乘
+					entry.Calibration = { Scale = { x = 2, y = 0.5, z = 1.5 }, YawOffset = -45 }
+					local c_vec = MgrFishCarrier:spawn({
+						fish_id = 'tilapia',
+						Position = new_vec3(0, 1, 0),
+						Scale = new_vec3(2, 4, 2),
+						Rotation = quat_from_euler_zxy(0, 0, 0),
+						now = 0,
+					})
+					assert.is_not_nil(c_vec)
+					assert.is_true(approx(4, c_vec.body.Scale.x))
+					assert.is_true(approx(2, c_vec.body.Scale.y))
+					assert.is_true(approx(3, c_vec.body.Scale.z))
+					assert.is_true(approx(math.rad(-45), c_vec.body.Rotation:GetYaw(), 1e-2))
+					MgrFishCarrier:despawn(c_vec)
+				end)
+			end)
+			entry.Calibration = saved_cal
+			if not ok then error(err) end
 		end)
 
 		it('缺失 Quaternion、body 缺失/已销毁或 Rotation 读写抛错时静默降级绝不抛异常', function()

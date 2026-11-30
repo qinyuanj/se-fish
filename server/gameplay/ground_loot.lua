@@ -16,36 +16,6 @@ local function make_color(rgba)
   return nil
 end
 
-local function clamp_scale(value, max_scale)
-  if not Number.is_finite_number(value) or value <= 0 then return max_scale end
-  if value > max_scale then return max_scale end
-  return value
-end
-
-local function species_body_factor(species)
-  local weight = species and species.BaseWeight
-  if not Number.is_finite_number(weight) or weight <= 10 then return 1 end
-  return 1 + math.log(weight / 10, 10) * 0.5
-end
-
-local function resolve_custom_scale(entry, species, mult, default_scale, max_scale)
-  local base = (entry and Number.is_finite_number(entry.GroundScale) and entry.GroundScale > 0)
-    and entry.GroundScale or default_scale
-  local m = (Number.is_finite_number(mult) and mult > 0) and mult or 1
-  local factor = base * m * species_body_factor(species)
-  local cal = entry and entry.Calibration and entry.Calibration.Scale
-  if type(cal) == "table" then
-    return Vector3.New(
-      clamp_scale(factor * (Number.is_finite_number(cal.x) and cal.x > 0 and cal.x or 1), max_scale),
-      clamp_scale(factor * (Number.is_finite_number(cal.y) and cal.y > 0 and cal.y or 1), max_scale),
-      clamp_scale(factor * (Number.is_finite_number(cal.z) and cal.z > 0 and cal.z or 1), max_scale)
-    )
-  end
-  local cal_n = (Number.is_finite_number(cal) and cal > 0) and cal or 1
-  local s = clamp_scale(factor * cal_n, max_scale)
-  return Vector3.New(s, s, s)
-end
-
 local function build_loot_unit_props(env, row)
   local mesh, scale_vec, color
   if row.kind == "bait" then
@@ -58,10 +28,11 @@ local function build_loot_unit_props(env, row)
     local custom = species and FishCustomAssets.get_species_asset(row.itemId) or nil
     if custom then
       mesh = custom.Mesh
-      scale_vec = resolve_custom_scale(
-        custom, species, row.mult,
+      local sx, sy, sz = FishCustomAssets.resolve_display_scale(
+        custom, species, row.mult, "GroundScale",
         FishCustomAssets.Scale.GroundScale, FishCustomAssets.Scale.GroundMaxScale
       )
+      scale_vec = Vector3.New(sx, sy, sz)
     elseif species then
       local s = GameCfg.Loot.ItemScale
       mesh = FishCustomAssets.resolve_mesh(species) or GameCfg.Loot.ItemMesh
@@ -178,6 +149,8 @@ local function place_row(env, zone_id, spec)
           props.Position,
           FishCustomAssets.PrimeVfx.GroundScale
         )
+        local vs = vfx_props.Scale
+        vfx_props.Scale = Vector3.New(vs.x, vs.y, vs.z)
         local vfx_ok, vfx_or_err = pcall(env.create_unit, "EffectUnit", vfx_props)
         if vfx_ok and vfx_or_err then
           prime_vfx = vfx_or_err

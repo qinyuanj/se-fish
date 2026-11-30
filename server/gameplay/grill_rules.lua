@@ -190,36 +190,12 @@ local function make_color(rgba)
   return nil
 end
 
-local function clamp_scale(value, max_scale)
-  if not Number.is_finite_number(value) or value <= 0 then return max_scale end
-  if value > max_scale then return max_scale end
-  return value
-end
-
-local function species_body_factor(species)
-  local weight = species and species.BaseWeight
-  if not Number.is_finite_number(weight) or weight <= 10 then return 1 end
-  return 1 + math.log(weight / 10, 10) * 0.5
-end
-
 local function resolve_grill_scale(entry, species, mult)
   local scale_cfg = FishCustomAssets.Scale
-  local default_scale, max_scale = scale_cfg.GrillScale, scale_cfg.GrillMaxScale
-  local base = (entry and Number.is_finite_number(entry.GrillScale) and entry.GrillScale > 0)
-    and entry.GrillScale or default_scale
-  local m = (Number.is_finite_number(mult) and mult > 0) and mult or 1
-  local factor = base * m * species_body_factor(species)
-  local cal = entry and entry.Calibration and entry.Calibration.Scale
-  if type(cal) == "table" then
-    return make_vec3(
-      clamp_scale(factor * (Number.is_finite_number(cal.x) and cal.x > 0 and cal.x or 1), max_scale),
-      clamp_scale(factor * (Number.is_finite_number(cal.y) and cal.y > 0 and cal.y or 1), max_scale),
-      clamp_scale(factor * (Number.is_finite_number(cal.z) and cal.z > 0 and cal.z or 1), max_scale)
-    )
-  end
-  local cal_n = (Number.is_finite_number(cal) and cal > 0) and cal or 1
-  local s = clamp_scale(factor * cal_n, max_scale)
-  return make_vec3(s, s, s)
+  local sx, sy, sz = FishCustomAssets.resolve_display_scale(
+    entry, species, mult, "GrillScale", scale_cfg.GrillScale, scale_cfg.GrillMaxScale
+  )
+  return make_vec3(sx, sy, sz)
 end
 
 local function grill_position(anchor_pos)

@@ -28,13 +28,6 @@ local FishProceduralPose = require('server.host.fish_procedural_pose')
 ---@field last_now number?
 ---@field c_hook_state table?
 
----@class FishGroupCHandler
----@field on_register? fun(carrier: table, record: FishAnimRecord, now?: number)
----@field on_state? fun(carrier: table, record: FishAnimRecord, state: string, now?: number)
----@field on_attack? fun(carrier: table, record: FishAnimRecord, now?: number)
----@field on_update? fun(carrier: table, record: FishAnimRecord, now: number, dt: number)
----@field on_cleanup? fun(carrier: table, record: FishAnimRecord)
-
 local FishAnimation = {}
 
 FishAnimation.STATE = {
@@ -61,33 +54,12 @@ FishAnimation.SPEED = {
 ---@type table<table, FishAnimRecord>
 FishAnimation.records = {}
 
----@type FishGroupCHandler
-FishAnimation.DEFAULT_GROUP_C_HANDLER = FishProceduralPose
-
----@type FishGroupCHandler?
-FishAnimation.group_c_handler = FishProceduralPose
-
 local VALID_SUSTAINED = {
     idle = true,
     lifted = true,
     move = true,
     stun = true,
 }
-
---- 注册 C 组无骨骼动画扩展挂钩（默认绑定 FishProceduralPose）。
----@param handler FishGroupCHandler?
-function FishAnimation.register_group_c_handler(handler)
-    FishAnimation.group_c_handler = type(handler) == 'table' and handler or nil
-end
-
----@param handler FishGroupCHandler?
----@param method string
-local function invoke_group_c(handler, method, ...)
-    if type(handler) ~= 'table' then return end
-    local fn = handler[method]
-    if type(fn) ~= 'function' then return end
-    pcall(fn, ...) -- 扩展挂钩异常不得中断主玩法
-end
 
 ---@param value any
 ---@return number?
@@ -284,7 +256,7 @@ function FishAnimation.register(carrier, fish_id, now)
     }
     FishAnimation.records[carrier] = record
     if record.anim_group == 'C' then
-        invoke_group_c(FishAnimation.group_c_handler, 'on_register', carrier, record, t)
+        FishProceduralPose.on_register(carrier, record, t)
     end
     return record
 end
@@ -305,7 +277,7 @@ function FishAnimation.set_state(carrier, state, now)
     local current_now = sync_clock(record, now, nil)
     record.desired_state = state
     if record.anim_group == 'C' then
-        invoke_group_c(FishAnimation.group_c_handler, 'on_state', carrier, record, state, current_now)
+        FishProceduralPose.on_state(carrier, record, state, current_now)
         return true
     end
     if not is_skeletal_group(record) then return false end
@@ -335,7 +307,7 @@ function FishAnimation.trigger_attack(carrier, now)
     if not record then return false end
     local current_now = sync_clock(record, now, nil)
     if record.anim_group == 'C' then
-        invoke_group_c(FishAnimation.group_c_handler, 'on_attack', carrier, record, current_now)
+        FishProceduralPose.on_attack(carrier, record, current_now)
         return true
     end
     if not is_skeletal_group(record) then return false end
@@ -358,7 +330,7 @@ function FishAnimation.update(carrier, now, dt)
     local current_now = sync_clock(record, now, dt)
     if current_now == nil then return false end
     if record.anim_group == 'C' then
-        invoke_group_c(FishAnimation.group_c_handler, 'on_update', carrier, record, current_now, finite_time(dt) or 0)
+        FishProceduralPose.on_update(carrier, record, current_now, finite_time(dt) or 0)
         return true
     end
     if not is_skeletal_group(record) then return false end
@@ -389,7 +361,7 @@ function FishAnimation.cleanup(carrier)
     local record = FishAnimation.records[carrier]
     if not record then return end
     if record.anim_group == 'C' then
-        invoke_group_c(FishAnimation.group_c_handler, 'on_cleanup', carrier, record)
+        FishProceduralPose.on_cleanup(carrier, record)
     end
     FishAnimation.records[carrier] = nil
 end

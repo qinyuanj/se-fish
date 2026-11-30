@@ -271,6 +271,7 @@ describe("特殊道具「哥斯拉」迷你自定义模型与吐息动作（#441
 
   it("触发原子吐息时播放 fish_056_a_attack 并照常结算伤害、预警与冷却", function()
     boot("item170")
+    runtime.clock:step(0.5)
     local model = created[2]
     local carrier = { dead = false, body = { Position = vec(6, 5.01, 55) }, Damage = 0, hits = 0 }
     runtime:get_player_tree(player.UserId).fish_units = { { Id = "f1", carrier = carrier } }
@@ -292,6 +293,42 @@ describe("特殊道具「哥斯拉」迷你自定义模型与吐息动作（#441
     act(player, { action = "breath" })
     assert.is_false(player.last_result.ok)
     assert.equals("cooldown", player.last_result.reason)
+  end)
+
+  it("装备后 <0.5s 施放吐息，到达 0.5s 时自动补播一次；卸下/销毁后不误播", function()
+    boot("item170")
+    local model = created[2]
+    -- 挂载仅 0.05s，立即施放吐息不空发 PlayAnimation
+    act(player, { action = "breath" })
+    assert.is_true(player.last_result and player.last_result.ok)
+    assert.equals(0, #model.AnimCalls)
+
+    -- 推进至 0.4s（总计 0.45s < 0.5s）仍不播
+    runtime.clock:step(0.4)
+    assert.equals(0, #model.AnimCalls)
+
+    -- 到达 0.5s 自动补播一次，且后续帧不重复播
+    runtime.clock:step(0.06)
+    assert.equals(1, #model.AnimCalls)
+    assert.equals("fish_056_a_attack", model.AnimCalls[1].name)
+    assert.same({ looped = false, speed = 1 }, model.AnimCalls[1].opts)
+    runtime.clock:step(0.5)
+    assert.equals(1, #model.AnimCalls)
+
+    -- 冷却结束后重新装备，在 <0.5s 施放吐息后立即切槽卸下，超过 0.5s 后绝不误播
+    runtime.clock:step(GameCfg.Ability.SpecialItem.Godzilla.Breath.CooldownSec + 1)
+    select_item(player, "carp")
+    select_item(player, "item170")
+    local model2 = created[#created]
+    assert.equals("AnimatedUnit", model2.UnitType)
+    act(player, { action = "breath" })
+    assert.is_true(player.last_result and player.last_result.ok)
+    assert.equals(0, #model2.AnimCalls)
+
+    select_item(player, "carp")
+    assert.is_true(model2.Destroyed)
+    runtime.clock:step(1.0)
+    assert.equals(0, #model2.AnimCalls)
   end)
 
   it("AnimatedUnit 建点失败时自动降级静态 WorldUnit，吐息静默降级且伤害冷却正常", function()
@@ -321,6 +358,7 @@ describe("特殊道具「哥斯拉」迷你自定义模型与吐息动作（#441
   it("PlayAnimation 抛错时静默降级，不中断吐息伤害、预警与冷却结算", function()
     play_anim_err = "anim-play-boom"
     boot("item170")
+    runtime.clock:step(0.5)
     local model = created[2]
     local carrier = { dead = false, body = { Position = vec(6, 5.01, 55) }, Damage = 0, hits = 0 }
     runtime:get_player_tree(player.UserId).fish_units = { { Id = "f1", carrier = carrier } }

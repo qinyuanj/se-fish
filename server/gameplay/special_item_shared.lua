@@ -7,6 +7,7 @@ local SpecialItemShared = {}
 
 SpecialItemShared.CLEANUP_RETRY_SEC = 1
 SpecialItemShared.CLEANUP_RETRIES = 5
+SpecialItemShared.ANIM_READY_DELAY_SEC = 0.5
 
 ---@class SpecialItemFailure
 ---@field next_at number
@@ -40,6 +41,8 @@ SpecialItemShared.CLEANUP_RETRIES = 5
 ---@field appearance any
 ---@field placeholder_mount any
 ---@field placeholder_model any
+---@field placeholder_ready_at number|nil
+---@field pending_breath_anim boolean
 ---@field breath SpecialItemBreathState|nil
 ---@field breath_notice_id integer|nil
 ---@field suspended boolean

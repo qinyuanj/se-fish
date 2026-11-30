@@ -160,11 +160,36 @@ local function in_corridor(origin, forward, pos, breath)
     and math.abs(pos.y - origin.y) <= breath.Width
 end
 
---- 按时间推进激活中的哥斯拉吐息协程并结算走廊伤害。
+---@param env SpecialItemEnv
+---@return boolean
+local function play_breath_animation(env)
+  local model = env.placeholder_model
+  if not model then return false end
+  local visual = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Special and GameCfg.PlaceholderAssets.Special.godzilla
+  local anim_name = visual and visual.AttackAnim
+  if type(anim_name) ~= "string" or anim_name == "" then return false end
+  local ok_fn, play_fn = pcall(function() return model.PlayAnimation end)
+  if not ok_fn or type(play_fn) ~= "function" then
+    return false -- 静态 WorldUnit 降级或无动画接口时静默降级
+  end
+  local ok_play, err = pcall(play_fn, model, anim_name, { looped = false, speed = 1 })
+  if not ok_play then
+    print("[SpecialItemPhase] 哥斯拉吐息动画播放失败，静默降级", tostring(env.player and env.player.UserId), tostring(err))
+    return false
+  end
+  return true
+end
+
+--- 按时间推进激活中的哥斯拉吐息协程、同步就绪补播与走廊伤害结算。
 ---@param tree table<string, any>
 ---@param env SpecialItemEnv
 ---@param current number
 function SpecialItemGodzilla.update_breath(tree, env, current)
+  if env.pending_breath_anim and env.placeholder_model ~= nil
+      and (env.placeholder_ready_at == nil or current + 1e-9 >= env.placeholder_ready_at) then
+    env.pending_breath_anim = false
+    play_breath_animation(env)
+  end
   if not env.breath then return end
   local bc = GameCfg.Ability.SpecialItem.Godzilla.Breath
   local plan = env.breath.ledger.plan
@@ -216,25 +241,6 @@ local function resolve_forward(user_id, character)
   return { x = vec.x / len, z = vec.z / len }
 end
 
----@param env SpecialItemEnv
----@return boolean
-local function play_breath_animation(env)
-  local model = env.placeholder_model
-  if not model then return false end
-  local visual = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Special and GameCfg.PlaceholderAssets.Special.godzilla
-  local anim_name = (visual and visual.AttackAnim) or "fish_056_a_attack"
-  local ok_fn, play_fn = pcall(function() return model.PlayAnimation end)
-  if not ok_fn or type(play_fn) ~= "function" then
-    return false -- 静态 WorldUnit 降级或无动画接口时静默降级
-  end
-  local ok_play, err = pcall(play_fn, model, anim_name, { looped = false, speed = 1 })
-  if not ok_play then
-    print("[SpecialItemPhase] 哥斯拉吐息动画播放失败，静默降级", tostring(env.player and env.player.UserId), tostring(err))
-    return false
-  end
-  return true
-end
-
 --- 响应玩家指令施放哥斯拉吐息技能。
 ---@param env SpecialItemEnv
 ---@return boolean
@@ -253,7 +259,14 @@ function SpecialItemGodzilla.cast_breath(env)
   set_breath_cooldown(env, bc.CooldownSec)
   local origin = { x = pos.x, y = pos.y, z = pos.z }
   env.breath = { cast_at = current, tick = 1, ledger = SpecialItem.new_breath_ledger(bc), origin = origin, forward = forward }
-  play_breath_animation(env)
+  if env.placeholder_model ~= nil then
+    if env.placeholder_ready_at == nil or current + 1e-9 >= env.placeholder_ready_at then
+      env.pending_breath_anim = false
+      play_breath_animation(env)
+    else
+      env.pending_breath_anim = true
+    end
+  end
   local uid = player and player.UserId
   local nid = (finite(uid) and uid ~= 0) and -math.floor(math.abs(uid)) or -1
   env.breath_notice_id = nid
