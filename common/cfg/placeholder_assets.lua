@@ -33,8 +33,14 @@ local Assets = {
     Special = {
         wings = { Mesh = 'official://mesh/50227', Socket = 'origin', Offset = { x = 0, y = 1, z = -0.3 },
             Scale = { x = 0.07, y = 0.07, z = 0.07 } },
-        godzilla = { Mesh = 'official://mesh/7000550', Socket = 'origin', Offset = { x = 0, y = 1, z = -0.3 },
-            Scale = { x = 0.4, y = 0.4, z = 0.4 } },
+        godzilla = {
+            Mesh = 'custom://0h576wxaCb0l7b0m2', -- 与 FishCustomAssets.GodzillaMini 保持一致
+            UnitType = 'AnimatedUnit',
+            AttackAnim = 'fish_056_a_attack',
+            Socket = 'origin',
+            Offset = { x = 0, y = 1, z = -0.3 },
+            Scale = { x = 0.25, y = 0.25, z = 0.25 },
+        },
     },
 }
 

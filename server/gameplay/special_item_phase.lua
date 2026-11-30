@@ -18,6 +18,39 @@ local publish = SpecialItemShared.publish
 local rate_limited = SpecialItemShared.rate_limited
 local reset_flight_state = SpecialItemShared.reset_flight_state
 
+---@param desired string
+---@param mount any
+---@param visual table<string, any>
+---@return table<string, any>
+local function build_placeholder_props(desired, mount, visual)
+  return {
+    Name = "SpecialPlaceholder_" .. desired,
+    Parent = mount,
+    RenderMeshId = visual.Mesh,
+    Scale = Vector3.New(visual.Scale.x, visual.Scale.y, visual.Scale.z),
+    PhysicsActive = false, CanCollide = false, CanTouch = false, CanTrigger = false, CanQuery = false,
+  }
+end
+
+---@param env SpecialItemEnv
+---@param mount any
+---@param desired string
+---@param visual table<string, any>
+---@return boolean ok
+---@return any|nil model
+local function create_placeholder_model(env, mount, desired, visual)
+  if visual.UnitType == "AnimatedUnit" then
+    local anim_ok, anim_model = pcall(env.create_unit, "AnimatedUnit", build_placeholder_props(desired, mount, visual))
+    if anim_ok and anim_model then
+      return true, anim_model
+    end
+    print("[SpecialItemPhase] AnimatedUnit 创建失败，降级为 WorldUnit", tostring(desired), tostring(anim_model))
+  end
+  return engine_call(env, "placeholderModel", mount, function()
+    return env.create_unit("WorldUnit", build_placeholder_props(desired, mount, visual))
+  end)
+end
+
 ---@param env SpecialItemEnv
 ---@param character any
 ---@param desired string
@@ -34,15 +67,7 @@ local function apply_placeholder(env, character, desired)
     })
   end)
   if not (m_ok and mount) then return false end
-  local u_ok, model = engine_call(env, "placeholderModel", mount, function()
-    return env.create_unit("WorldUnit", {
-      Name = "SpecialPlaceholder_" .. desired,
-      Parent = mount,
-      RenderMeshId = visual.Mesh,
-      Scale = Vector3.New(visual.Scale.x, visual.Scale.y, visual.Scale.z),
-      PhysicsActive = false, CanCollide = false, CanTouch = false, CanTrigger = false, CanQuery = false,
-    })
-  end)
+  local u_ok, model = create_placeholder_model(env, mount, desired, visual)
   if u_ok and model then
     env.placeholder_mount = mount
     env.placeholder_model = model
