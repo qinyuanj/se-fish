@@ -266,6 +266,7 @@ describe('条款 1-14 占位资源只替换显示', function()
     assert_asset(FishCustomAssets.Ferry.cart, '摆渡车模型')
     assert_asset(FishCustomAssets.Ferry.boat, '摆渡船模型')
     assert_asset(FishCustomAssets.GodzillaMini, '迷你哥斯拉挂件模型')
+    assert_asset(FishCustomAssets.PrimeVfx.EffectId, '极品鱼金色特效')
 
     for id, item in pairs(GameCfg.Items.Definitions) do
       itemCount = itemCount + 1

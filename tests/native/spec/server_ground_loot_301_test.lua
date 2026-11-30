@@ -468,16 +468,20 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
       assert.is_true(tilapia_unit.Scale.x > 0 and tilapia_unit.Scale.x <= max_scale)
       assert.near(FishCustomAssets.Scale.GroundScale, tilapia_unit.Scale.x, 1e-4)
 
-      -- 2. 已导入极品整鱼（极品罗非鱼 item7）：自定义网格、无 ModelColor1、不叠挂极品特效（仅建 1 个 WorldUnit）
+      -- 2. 已导入极品整鱼（极品罗非鱼 item7）：自定义网格、无 ModelColor1，并同步挂载极品金色特效（#443）
       local before_rare = #env.created
       assert.is_true(world:place_ground_item(ZONE_ID, {
         kind = "item", itemId = "item7", count = 1, mult = 1.5, x = 2, y = 0, z = 1,
       }))
-      assert.equals(before_rare + 1, #env.created)
-      local rare_unit = env.created[#env.created]
+      assert.equals(before_rare + 2, #env.created)
+      local rare_unit = env.created[before_rare + 1]
+      local rare_vfx = env.created[before_rare + 2]
+      assert.equals("WorldUnit", rare_unit.UnitType)
       assert.equals(FishCustomAssets.get_species_asset("item7").Mesh, rare_unit.RenderMeshId)
       assert.is_nil(rare_unit.ModelColor1)
       assert.is_true(rare_unit.Scale.x > tilapia_unit.Scale.x and rare_unit.Scale.x <= max_scale)
+      assert.equals("EffectUnit", rare_vfx.UnitType)
+      assert.equals(FishCustomAssets.PrimeVfx.EffectId, rare_vfx.EffectId)
 
       -- 3. 巨型已导入整鱼（鱼龙 item100、哥斯拉 fish56Boss）：按 GroundMaxScale 截断，防止遮挡屏幕
       assert.is_true(world:place_ground_item(ZONE_ID, {

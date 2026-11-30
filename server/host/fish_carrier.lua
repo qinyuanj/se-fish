@@ -9,6 +9,7 @@ local FishAnimation = require("server.host.fish_animation")
 ---@class FishCarrierHost
 ---@field RECEIVER_NAME string
 ---@field BODY_NAME_PREFIX string
+---@field PRIME_VFX_NAME string
 ---@field body_seq integer
 ---@field DEFAULT_MAX_HEALTH number
 ---@field ANIM_STATE table
@@ -20,6 +21,7 @@ local Mgr = {}
 
 Mgr.RECEIVER_NAME = "FishHitReceiver"
 Mgr.BODY_NAME_PREFIX = "FishCarrier"
+Mgr.PRIME_VFX_NAME = "FishPrimeVfx"
 Mgr.body_seq = 0
 
 Mgr.DEFAULT_MAX_HEALTH = 100
@@ -88,6 +90,34 @@ local function readPosition(unit)
 	return nil
 end
 
+local function syncPrimeVfx(carrier, pos)
+	local vfx = carrier and carrier.prime_vfx
+	if not vfx or not pos then
+		return
+	end
+	-- SE 引擎中 EffectUnit 不设 Parent，每帧主动同步世界坐标（#435 实机探针结论）
+	pcall(function()
+		if vfx.SetPosition then
+			vfx:SetPosition(pos)
+		else
+			vfx.Position = pos
+		end
+	end)
+end
+
+local function destroyPrimeVfx(carrier)
+	local vfx = carrier and carrier.prime_vfx
+	if not vfx then
+		return
+	end
+	carrier.prime_vfx = nil
+	pcall(function()
+		if vfx.Destroy then
+			vfx:Destroy()
+		end
+	end)
+end
+
 local function syncReceiver(carrier, targetPosition)
 	if carrier.ai_owns_movement then return end
 	local body = carrier.body
@@ -108,6 +138,7 @@ local function syncReceiver(carrier, targetPosition)
 			receiver.Position = pos + carrier.receiver_offset
 		end
 	end)
+	syncPrimeVfx(carrier, pos)
 end
 
 -- 建单位函数：可注入 opts.CreateUnit，缺省走 World 服务（无宿主 game 时为 nil）。
@@ -157,8 +188,10 @@ function Mgr.sync_ai_position(_self, carrier)
 			assert(Number.is_finite_number(value), '受击体坐标异常：' .. key)
 		end
 		local offset = carrier.receiver_offset or Vector3.New(0, 0, 0)
-		carrier.body.Position = Vector3.New(p.x - offset.x, p.y - offset.y, p.z - offset.z)
+		local body_pos = Vector3.New(p.x - offset.x, p.y - offset.y, p.z - offset.z)
+		carrier.body.Position = body_pos
 		carrier.body.LinearVelocity = Vector3.New(0, 0, 0)
+		syncPrimeVfx(carrier, body_pos)
 	end)
 	if not ok then
 		carrier.ai_owns_movement = false
@@ -277,6 +310,19 @@ function Mgr:attach(body, opts)
 	if body.AddNoCollisionPairWithUnit then
 		pcall(body.AddNoCollisionPairWithUnit, body, receiver)
 	end
+	if FishCustomAssets.should_attach_prime_vfx(opts.fish_id, GameCfg.Fish) then
+		local vfx_props = FishCustomAssets.build_prime_vfx_props(
+			Mgr.PRIME_VFX_NAME .. "_" .. tostring(body.UnitId),
+			pos,
+			FishCustomAssets.PrimeVfx.LiveScale
+		)
+		local vfx_ok, vfx = pcall(createUnit, "EffectUnit", vfx_props)
+		if vfx_ok and vfx then
+			carrier.prime_vfx = vfx
+		elseif not vfx_ok then
+			print("[FishCarrier] 极品金色特效创建失败，已降级: " .. tostring(body.UnitId), tostring(vfx))
+		end
+	end
 	FishAnimation.register(carrier, opts.fish_id, opts.now)
 	self.carriers[body.UnitId] = carrier
 	return carrier
@@ -372,6 +418,7 @@ function Mgr:despawn(carrier)
 		return
 	end
 	FishAnimation.cleanup(carrier)
+	destroyPrimeVfx(carrier)
 	if carrier.health_conn then
 		carrier.health_conn:Disconnect()
 	end

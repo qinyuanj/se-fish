@@ -168,14 +168,37 @@ local function place_row(env, zone_id, spec)
   env.order[#env.order + 1] = id
 
   zone.ground_loot:effect(row.key, function(es)
-    local unit
+    local unit, prime_vfx
     if type(env.create_unit) == "function" then
-      unit = env.create_unit("WorldUnit", build_loot_unit_props(env, row))
+      local props = build_loot_unit_props(env, row)
+      unit = env.create_unit("WorldUnit", props)
+      if row.kind ~= "bait" and FishCustomAssets.should_attach_prime_vfx(row.itemId, GameCfg.Fish) then
+        local vfx_props = FishCustomAssets.build_prime_vfx_props(
+          "GroundPrimeVfx_" .. tostring(row.id),
+          props.Position,
+          FishCustomAssets.PrimeVfx.GroundScale
+        )
+        local vfx_ok, vfx_or_err = pcall(env.create_unit, "EffectUnit", vfx_props)
+        if vfx_ok and vfx_or_err then
+          prime_vfx = vfx_or_err
+        elseif not vfx_ok then
+          local logger = env.opts.logger
+          if logger and type(logger.error) == "function" then
+            logger.error("[GroundLoot] 极品金色特效创建失败", row.id, vfx_or_err)
+          end
+        end
+      end
     end
     row.unit = unit
+    row.prime_vfx = prime_vfx
     es:on_cleanup(function()
+      local vfx = row.prime_vfx
+      row.prime_vfx = nil
+      if vfx ~= nil then
+        pcall(EngineRead.destroy_unit, vfx, { context = "GroundLoot.cleanup_vfx:" .. tostring(row.id), logger = env.opts.logger })
+      end
       if unit ~= nil then
-        EngineRead.destroy_unit(unit, { context = "GroundLoot.cleanup:" .. tostring(row.id), logger = env.opts.logger })
+        pcall(EngineRead.destroy_unit, unit, { context = "GroundLoot.cleanup:" .. tostring(row.id), logger = env.opts.logger })
       end
       if env.records[id] == row then
         env.records[id] = nil
