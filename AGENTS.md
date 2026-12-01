@@ -8,14 +8,13 @@
 
 - **探索代码**：先读 `docs/agents/domain.md`，按其中指引读取领域资料；ADR 索引在 `docs/adr/README.md`。
 - **玩法与术语**：玩法与系统设计以 `docs/GameSpec.md` 与 `common/cfg/` 为准（策划原稿与数值表 `docs/design/` 已移出版本库，仅保留本地开发期查阅）；起名或写玩家可见文案前查 `GLOSSARY.md`。
-- **技术方案**：涉及平台能力、工具链或生命周期前，先查 `docs/adr/README.md` 读相关条目；长期边界与引擎探针实测读值已收口沉淀在 [ADR-0045](docs/adr/0045-engine-undocumented-limits-and-self-managed-guards.md) 与[生产开关台账](docs/acceptance/production-switches.md)（[#323](https://github.com/qinyuanj/se-fish/issues/323) 已收口）；[#397](https://github.com/qinyuanj/se-fish/issues/397) 已定案沉淀进 `docs/GameSpec.md` 与共享配置。
+- **技术方案**：涉及平台能力、工具链或生命周期前，先查 `docs/adr/README.md` 读相关条目；长期边界与引擎探针实测读值见 [ADR-0045](docs/adr/0045-engine-undocumented-limits-and-self-managed-guards.md) 与[生产开关台账](docs/acceptance/production-switches.md)。
 - **编码与审查**：编写或审查 SE 业务 Lua 前，读 `CODING_STANDARDS.md`。
 - **命名与改名**：批量改名（codemod）与旧名字符串键检查走 `lua tools/cli.lua naming [--recon|--apply|--check]`（#337），改名前先跑 `--recon` 看清单。
 - **开发工作流**：修改代码、运行测试、同步宿主或操作编辑器前，以及整理过程产物时，读 `docs/agents/workflow.md`；选测试先看[「按改动选测试」](docs/agents/workflow.md#按改动选测试)。
 - **截图**：取证统一走 `lua tools/cli.lua screenshot`，细节见 `docs/agents/editor-cli.md`「截图」条。
 - **出货集与开发区**：仓库采用同仓三区划分，出货集真源在 `tools/deploy_plan.lua`（`M.REALMS` 与 `M.MANIFEST`，三端 60 个一级条目，由 `ship_manifest_guard_test` 锁定）；共享开发区与本地保留开发期区的读点账本、三级体积预算与导航见 `docs/agents/dev-zone.md`。
-- **架构导航**：架构分层与模块依赖的权威真源是三端源码与 `tools/arch_policy.lua`；`docs/uml/` 已移出版本库仅保留本地生成，不再纳入 `arch_policy_test` 门禁。
-- **架构分层**：新增模块、调整模块职责或依赖方向前，读 `docs/architecture.md`；层归属与门禁唯一声明在 `tools/arch_policy.lua`。
+- **架构分层**：新增模块、调整模块职责或依赖方向前，读 `docs/architecture.md`；分层与依赖门禁唯一真源在三端源码与 `tools/arch_policy.lua`（`docs/uml/` 仅本地生成，不入门禁）。
 - **spoke 运行时**：写或评审调用 `common.packages.spoke.*` 或 `common.packages.spoke_eggy.*` 的代码前，读 `.dsh/skills/spoke/`（库与技能都是上游 spoke 仓库的整包拷贝，两边都不就地修改）；宿主包独立成包、依赖单向，见 [ADR-0022](docs/adr/0022-introduce-spoke-runtime.md)。技能 `references/eggy-integration.md` 允许消费方自选 submodule 或纯拷贝：本仓取纯拷贝，SHA 记账在 [packages 参考](docs/packages-reference.md)。
 - **Spoke 调研**：改 Spoke 运行时、评估上游做法或写架构方案前，读 `docs/research/SPOKE_ARCHITECTURE_REPORT.md`（本仓现状快照）与 `docs/research/SPOKE_BASE_DEFENCE_RESEARCH.md`（上游 05_BaseDefence 固定提交调研）。
 - **场景几何与动态单位**：改动场景预摆单位、静态优化或区域几何前，读 [ADR-0013](docs/adr/0013-scene-markers-as-zone-geometry-source.md)；运行期只读几何表在 `common/cfg/scene_geometry.lua`、`common/cfg/scene_water_geometry.lua`，改完跑 `lua tools/export_scene_geometry.lua --check`，静态化与锚点基线由 `tests/native/guards/scene_static_baseline_test.lua` 锁定。
@@ -26,8 +25,8 @@
 
 ## 修改边界
 
-- **服务端宿主**：宿主服务放在 `server/` 对应职责模块，标记 `SpokeHost = true` 并由 `server/main.lua` 显式注入 `ServerRuntime`；运行时统一管理启动、玩家加入/离场、帧更新与清理，不恢复 `MgrMap`。
-- **界面**：视图放在 `client/views/`，由 `RootView` 的 Spoke 视图树统一建点和清理，经 `ClientStore` 读取状态；不恢复 `MgrGameUI` 或旧 `ScreenHandlers` 双轨入口。
+- **服务端宿主**：宿主服务放在 `server/` 对应职责模块，标记 `SpokeHost = true` 并由 `server/main.lua` 显式注入 `ServerRuntime`，由运行时统一管理启动、玩家加入/离场、帧更新与清理。
+- **界面**：视图放在 `client/views/`，统一由 `RootView` 的 Spoke 视图树单轨建点与清理，经 `ClientStore` 读取状态。
 - **共享配置**：数值配置集中在 `common/game_cfg.lua`；技能配置在 `GameCfg.Ability`。
 - **生成内容**：`data/` 只读，修改须回编辑器重新导出，经 VS Code Eggitor 插件落到宿主目录（插件在本仓仅此用途，不做插件开发），再用 `lua tools/cli.lua sync` 回灌；`unit_scripts/` 由引擎生成，不在本仓库管理。
 
