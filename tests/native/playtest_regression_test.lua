@@ -5,6 +5,9 @@ local GarBiteNotice = require('common.gar_bite_notice')
 local FishBehaviorKit = require('server.fish_behaviors.kit')
 local PlayerData = require('server.data.player_data')
 local FishCombatView = require('client.views.fish_combat_view')
+local WeaponAim = require('client.weapon_aim')
+local ViewUtil = require('client.views.view_util')
+local MgrFishCarrier = require('server.host.fish_carrier')
 local GameCfg = require('common.game_cfg')
 
 describe('真机试玩回归门禁：FVector3 向量归一、招式标签中文化与 isWeapon 空值防御', function()
@@ -107,5 +110,102 @@ describe('真机试玩回归门禁：FVector3 向量归一、招式标签中文�
     assert.is_false(res1)
     assert.is_true(ok2)
     assert.is_false(res2)
+  end)
+
+  it('WeaponAim 与 ViewUtil.read_xy 兼容 SE 原生自定义类型 FVector3/FVector2', function()
+    local orig_type, orig_game = _G.type, _G.game
+    local fvec3 = { X = 0, Y = -0.259, Z = 0.966 }
+    local fvec2 = { X = 672, Y = 504 }
+    _G.type = function(v)
+      if v == fvec3 then return 'FVector3' end
+      if v == fvec2 then return 'FVector2' end
+      return orig_type(v)
+    end
+    _G.game = {
+      GetService = function(_, name)
+        if name == 'CameraService' then
+          return {
+            LiveCamera = {
+              Rotation = { GetForward = function() return fvec3 end },
+            },
+          }
+        end
+        return nil
+      end,
+    }
+    local ok, err = pcall(function()
+      local payload = WeaponAim:attack_payload()
+      assert.is_table(payload.aim)
+      assert.are.near(0, payload.aim.x, 1e-6)
+      assert.are.near(-0.259, payload.aim.y, 1e-6)
+      assert.are.near(0.966, payload.aim.z, 1e-6)
+
+      local xy = ViewUtil.read_xy(fvec2)
+      assert.is_table(xy)
+      assert.are.equal(672, xy.x)
+      assert.are.equal(504, xy.y)
+    end)
+    _G.type, _G.game = orig_type, orig_game
+    assert.is_true(ok, tostring(err))
+  end)
+
+  it('FishCarrier:resolve_carrier 对 SE 内部对象不访问未知 key 且支持子部件沿 Parent 链解析', function()
+    local orig_carriers = MgrFishCarrier.carriers
+    local function strict_engine_unit(fields)
+      return setmetatable({}, {
+        __index = function(_, k)
+          if fields[k] ~= nil then return fields[k] end
+          if k == 'Parent' or k == 'UnitId' then return nil end
+          error("cannot access an internal table/userdata! (key='" .. tostring(k) .. "')")
+        end,
+      })
+    end
+    local body = strict_engine_unit({ UnitId = 7001 })
+    local child_mesh = strict_engine_unit({ UnitId = 7002, Parent = body })
+    local ground = strict_engine_unit({ UnitId = 9999 })
+    local carrier = { body = body, receiver = strict_engine_unit({ UnitId = 7003 }) }
+    MgrFishCarrier.carriers = { [7001] = carrier }
+    local ok, err = pcall(function()
+      assert.is_nil(MgrFishCarrier:resolve_carrier(ground))
+      assert.are.equal(carrier, MgrFishCarrier:resolve_carrier(body))
+      assert.are.equal(carrier, MgrFishCarrier:resolve_carrier(child_mesh))
+    end)
+    MgrFishCarrier.carriers = orig_carriers
+    assert.is_true(ok, tostring(err))
+  end)
+
+  it('WeaponAim 在第三人称高空俯视相机下按相机射线落点向枪口做 TPS 视差收敛', function()
+    local orig_game = _G.game
+    _G.game = {
+      GetService = function(_, name)
+        if name == 'CameraService' then
+          return {
+            LiveCamera = {
+              Position = { X = -603.6, Y = 9.5, Z = 68.0 },
+              Rotation = { GetForward = function() return { X = -0.866, Y = -0.5, Z = 0 } end },
+            },
+          }
+        elseif name == 'Players' then
+          return {
+            LocalPlayer = { Character = { Position = { X = -614.7, Y = 1.0, Z = 68.0 } } },
+          }
+        elseif name == 'PhysicsService' then
+          return {
+            Raycast = function() return { Position = { X = -618.3, Y = 1.0, Z = 68.0 } } end,
+          }
+        end
+        return nil
+      end,
+    }
+    local ok, err = pcall(function()
+      local payload = WeaponAim:attack_payload()
+      assert.is_table(payload.aim)
+      -- 从枪口 (-614.7, 2.0, 68.0) 指向 (-618.3, 1.0, 68.0)：dx=-3.6, dy=-1.0 → 归一化 (-0.9635, -0.2676, 0)
+      assert.are.near(-0.9635, payload.aim.x, 0.01)
+      assert.are.near(-0.2676, payload.aim.y, 0.01)
+      assert.are.near(0, payload.aim.z, 0.01)
+    end)
+    _G.game = orig_game
+    assert.is_true(ok, tostring(err))
   end)
 end)

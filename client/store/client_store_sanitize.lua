@@ -80,8 +80,7 @@ end
 ---@return boolean
 function ClientStoreSanitize.position_equals(a, b)
   if a == b then return true end
-  local ta, tb = type(a), type(b)
-  if (ta ~= "table" and ta ~= "userdata") or (tb ~= "table" and tb ~= "userdata") then return false end
+  if not EngineRead.is_object(a) or not EngineRead.is_object(b) then return false end
   return a.x == b.x and a.y == b.y and a.z == b.z
 end
 

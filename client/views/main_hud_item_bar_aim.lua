@@ -1,6 +1,7 @@
 -- 主 HUD 道具栏的爆炸物瞄准与投掷行为（归属 L2 client.views）：
 -- 点按直投、长按实时在 3D 世界地面挂载落点指示器 ThrowLandingIndicator 与顶部提示胶囊。
 
+local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local Tokens = require("client.ui.tokens")
@@ -25,7 +26,7 @@ local function make_vec3(x, y, z)
 end
 
 local function read_upper(v, has_z)
-  if type(v) ~= "table" and type(v) ~= "userdata" then return nil end
+  if not EngineRead.is_object(v) then return nil end
   local ok, r = pcall(function() return { v.X, v.Y, has_z and v.Z or 0 } end)
   if not ok or type(r) ~= "table" then return nil end
   local x, y, z = r[1], r[2], r[3]

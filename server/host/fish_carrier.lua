@@ -31,6 +31,12 @@ Mgr.carriers = {}
 Mgr.subscribers = {}
 
 
+local function read_prop(obj, key)
+	if obj == nil then return nil end
+	local ok, val = pcall(function() return obj[key] end)
+	return ok and val or nil
+end
+
 local function isPositiveNumber(v)
 	return Number.is_finite_number(v) and v > 0
 end
@@ -75,19 +81,9 @@ Mgr.resolve_body_unit_type = resolve_body_unit_type
 
 
 local function readPosition(unit)
-	if not unit then
-		return nil
-	end
-	if unit.GetPosition then
-		return unit:GetPosition()
-	end
-	local ok, pos = pcall(function()
-		return unit.Position
-	end)
-	if ok then
-		return pos
-	end
-	return nil
+	if not unit then return nil end
+	if unit.GetPosition then return unit:GetPosition() end
+	return read_prop(unit, "Position")
 end
 
 local function sync_prime_vfx(carrier, pos)
@@ -249,11 +245,8 @@ end
 
 -- 读真血量：抛错、非数字、NaN 都按读不到处理。
 local function read_controller_health(controller)
-	local ok, health = pcall(function() return controller.Health end)
-	if not ok or type(health) ~= 'number' or health ~= health then
-		return nil
-	end
-	return health
+	local health = read_prop(controller, 'Health')
+	return (type(health) == 'number' and health == health) and health or nil
 end
 
 function Mgr:record_health(carrier)
@@ -284,32 +277,44 @@ function Mgr:record_health(carrier)
 end
 
 function Mgr:notify_died(carrier)
-	if not carrier or carrier.dead then
-		return
-	end
+	if not carrier or carrier.dead then return end
 	self:record_health(carrier)
 	carrier.dead = true
-	if carrier.Controller then
-		local ok, health = pcall(function()
-			return carrier.Controller.Health
-		end)
-		if ok and type(health) == "number" then
-			carrier.Health = health
-		end
-	end
+	local health = read_controller_health(carrier.Controller)
+	if health ~= nil then carrier.Health = health end
 	for _, fn in ipairs(self.subscribers) do
 		pcall(fn, carrier)
 	end
 end
 
+local function unit_in_chain(unit, nodes, uids)
+	if unit == nil then return false end
+	if nodes[unit] then return true end
+	local uid = read_prop(unit, "UnitId")
+	return uid ~= nil and uids[uid] == true
+end
+
 function Mgr:resolve_carrier(target)
-    if not target then return nil end
-    for _, carrier in pairs(self.carriers) do
-        if target == carrier or target == carrier.body or target == carrier.receiver
-            or target.carrier == carrier then
-            return carrier
-        end
-    end
+	if not target then return nil end
+	local linked = type(target) == "table" and rawget(target, "carrier") or nil
+	local nodes, uids, cur = {}, {}, target
+	for _ = 1, 6 do
+		if cur == nil then break end
+		nodes[cur] = true
+		local uid = read_prop(cur, "UnitId")
+		if uid ~= nil then uids[uid] = true end
+		local parent = read_prop(cur, "Parent")
+		if parent == nil or parent == cur then break end
+		cur = parent
+	end
+	for _, carrier in pairs(self.carriers) do
+		if target == carrier or linked == carrier
+			or unit_in_chain(carrier.body, nodes, uids)
+			or unit_in_chain(carrier.receiver, nodes, uids) then
+			return carrier
+		end
+	end
+	return nil
 end
 
 function Mgr:attach(body, opts)

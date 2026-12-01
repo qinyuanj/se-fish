@@ -173,8 +173,11 @@ end
 ---@param value any
 ---@return table|nil
 function ViewUtil.read_xy(value)
-  if type(value) ~= "table" and type(value) ~= "userdata" then return nil end
-  local ok, x, y = pcall(function() return value.x, value.y end) -- 兼容 Vector2 userdata 坐标读取
+  if not EngineRead.is_object(value) then return nil end
+  local ok, x, y = pcall(function() return value.x, value.y end) -- 兼容 Vector2/FVector2 坐标读取
+  if not (ok and Number.is_finite_number(x) and Number.is_finite_number(y)) then
+    ok, x, y = pcall(function() return value.X, value.Y end)
+  end
   if ok and Number.is_finite_number(x) and Number.is_finite_number(y) then return { x = x, y = y } end
   return nil
 end
@@ -183,8 +186,8 @@ end
 ---@param field string
 ---@return table|nil
 function ViewUtil.read_touch_xy(touch, field)
-  if type(touch) ~= "table" and type(touch) ~= "userdata" then return nil end
-  local ok, pos = pcall(function() return touch[field] end) -- 兼容引擎 Touch userdata 字段读取
+  if not EngineRead.is_object(touch) then return nil end
+  local ok, pos = pcall(function() return touch[field] end) -- 兼容引擎 Touch 对象字段读取
   return ok and ViewUtil.read_xy(pos) or nil
 end
 
