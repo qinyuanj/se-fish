@@ -30,6 +30,7 @@ local function make_controller()
     health = ENGINE_DEFAULT_MAX_HEALTH,
     max_health = ENGINE_DEFAULT_MAX_HEALTH,
     walk_speed = 16,
+    jump_power = 23,
     dead = false,
     reborns = 0,
   }
@@ -68,6 +69,7 @@ local function make_controller()
       if key == "Health" then return state.health end
       if key == "MaxHealth" then return state.max_health end
       if key == "WalkSpeed" then return state.walk_speed end
+      if key == "JumpPower" then return state.jump_power end
       if key == "reborns" then return state.reborns end
       return api[key]
     end,
@@ -79,6 +81,8 @@ local function make_controller()
         if state.health > value then state.health = value end
       elseif key == "WalkSpeed" then
         state.walk_speed = value
+      elseif key == "JumpPower" then
+        state.jump_power = value
       elseif type(value) == "function" then
         api[key] = value
       end
@@ -810,15 +814,18 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     assert.equals("dead", tree.states.life_phase:now())
     controller.Health = controller.MaxHealth
     controller.WalkSpeed = 16
+    controller.JumpPower = 23
     controller.OnReborn:Fire()
     assert.equals("dead", tree.states.life_phase:now(), "引擎自动重生不得解除业务死亡")
     assert.equals(1, controller.Health, "死亡期控制器血量压回 1")
     assert.equals(0, controller.WalkSpeed)
+    assert.equals(0, controller.JumpPower, "死亡期跳跃力同样压回 0")
     runtime.clock:advance(GameCfg.Survival.DeadSec - 1)
     assert.equals("dead", tree.states.life_phase:now())
     runtime.clock:advance(1)
     assert.equals("alive", tree.states.life_phase:now())
     assert.equals(math.floor(GameCfg.Vitals.MaxHealth * GameCfg.Survival.ReviveHealthPercent / 100), tree.states.health:now())
+    assert.equals(23, controller.JumpPower, "复活后跳跃力按基础值还原")
   end)
 
   it("角色经 CharacterAdded 重建后新控制器的 Died 与 OnReborn 依然生效", function()
@@ -850,6 +857,7 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     assert.is_true(cap > GameCfg.Vitals.MaxHealth, "变大药水必须抬高血量上限")
     assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 9999))
     assert.equals("downed", tree.states.life_phase:now())
+    assert.equals(0, player.Character.Controller.JumpPower, "濒死期跳跃力压回 0")
     assert.is_true(LifeVitals.full_revive(tree))
     assert.equals(cap, tree.states.health:now())
     assert.equals(cap, player.Character.Controller.Health)

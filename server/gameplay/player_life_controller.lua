@@ -141,6 +141,22 @@ local function read_walk_speed(player, controller, context, label)
   return nil, false, reason
 end
 
+--- 捕获引擎角色的基础跳跃力（每角色一次性），锁跳跃后按它恢复。
+---@param self table
+---@return number|nil
+function PlayerLifeController.capture_base_jump(self)
+  local env = self.life_env
+  if pos_num(env.base_jump) then return env.base_jump end
+  local ok_ctrl, controller = EngineRead.read_controller(env.player, "PlayerLife.capture_base_jump")
+  if not ok_ctrl or not controller then return nil end
+  local ok, current = EngineRead.read_field(controller, "JumpPower", "PlayerLife.capture_base_jump")
+  if ok and pos_num(current) then
+    env.base_jump = current
+    return current
+  end
+  return nil
+end
+
 function PlayerLifeController.apply_walk(self, base_override)
   local env = self.life_env
   local tree, states, player = env.tree, env.states, env.player
@@ -152,6 +168,9 @@ function PlayerLifeController.apply_walk(self, base_override)
     end
     return false, reason_ctrl or "missing"
   end
+
+  -- 跳跃是引擎侧独立输入，锁移速管不住它；先抓一次基础跳跃力，锁定时才压得回 0。
+  PlayerLifeController.capture_base_jump(self)
 
   -- 濒死、急救与死亡期间不可移动：直接写 0，且不回退读取控制器旧移速。
   local locked = states.life_phase:now() ~= "alive" or states.is_paralyzed:now() == true
@@ -181,6 +200,18 @@ function PlayerLifeController.apply_walk(self, base_override)
     if not ok_sw or res_sw == false then
       failed_err = ok_sw and "returned-false" or tostring(res_sw)
       print("[PlayerLife] apply_walk speed_writer 失败", player and player.UserId, "speed=" .. tostring(speed), failed_err)
+    end
+  end
+  -- 同一把锁管跳跃：濒死与死亡期压成 0，复活按捕获的基础值还原。
+  local target_jump = locked and 0 or env.base_jump
+  if is_finite(target_jump) then
+    local ok_rj, cur_jump = EngineRead.read_field(controller, "JumpPower", "PlayerLife.apply_walk")
+    if not ok_rj or cur_jump ~= target_jump then
+      local ok_wj, _, reason_wj = EngineRead.write_field(controller, "JumpPower", target_jump, "PlayerLife.apply_walk")
+      if not ok_wj then
+        failed_err = failed_err or reason_wj or "jump_write_error"
+        print("[PlayerLife] apply_walk 写入跳跃力失败", player and player.UserId, "jump=" .. tostring(target_jump), tostring(reason_wj))
+      end
     end
   end
   if failed_err then return false, failed_err end

@@ -47,6 +47,7 @@ function LifeBehavior.new_env(player_tree, opts)
     suppress_health_note = false,
     reborning = false,
     reconciled_character = nil,
+    base_jump = nil,
     damage_filter = nil,
   }
   local seeded = env.data
