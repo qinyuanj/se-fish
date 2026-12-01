@@ -1,5 +1,4 @@
--- 坐标约定与 EUI 一致：原点在左下、Y 向上；每个矩形是 { x, y, w, h }，x / y 指中心点。
--- 所有控件尺寸、间距对齐 4px 栅格（DESIGN.md）。
+-- EUI 坐标：左下原点、Y 向上；矩形中心为 {x,y}，尺寸为 {w,h}。
 local GameCfg = require('common.game_cfg')
 
 local MainHudLayout = {}
@@ -93,7 +92,8 @@ function MainHudLayout.compute(input)
     status.coin_icon = rect(coinX, barCenterY, COIN_ICON, COIN_ICON)
     status.coin_label = rect(coinX + COIN_ICON / 2 + 8 + COIN_LABEL_W / 2, barCenterY, COIN_LABEL_W, COIN_LABEL_H)
 
-    local entryY, entryRight = floor4(H - 104), floor4(left(zone.WarningKey) - GAP)
+    local entryY = floor4(bottom(zone.WarningKey) - GAP - MENU_H / 2)
+    local entryRight = floor4(left(zone.WarningKey) - GAP)
     local entries = { MenuEntry = rect(entryRight - MENU_W / 2, entryY, MENU_W, MENU_H) }
 
     local hintTop = floor4(H - SAFE - 4)
@@ -134,6 +134,10 @@ function MainHudLayout.compute(input)
     action.ammo_label = rect(action.reload_button.x, top(action.reload_button) + GAP + AMMO_H / 2, RELOAD_W, AMMO_H)
     if opts.reeling then
         action.reel_close = rect(action.item_action.x, top(action.item_action) + GAP + ACTION_H / 2, ACTION_W, ACTION_H)
+    end
+    if bottom(entries.MenuEntry) < top(action.discard) + GAP then
+        entryRight = ceil4(right(quest.quest_toggle) + 4 * GAP + MENU_DRAWER_W)
+        entries.MenuEntry = rect(entryRight - MENU_W / 2, quest.quest_toggle.y, MENU_W, MENU_H)
     end
 
     local panelBottom = ceil4(top(equipBounds) + GAP)
