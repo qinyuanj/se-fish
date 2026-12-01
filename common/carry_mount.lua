@@ -12,7 +12,9 @@ local function isBadNumber(v)
 end
 
 local function isBadPoint(p)
-    return type(p) ~= 'table' or isBadNumber(p.x) or isBadNumber(p.y) or isBadNumber(p.z)
+    local t = type(p)
+    if t ~= 'table' and t ~= 'userdata' and t ~= 'FVector3' then return true end
+    return isBadNumber(p.x) or isBadNumber(p.y) or isBadNumber(p.z)
 end
 
 -- 非法数值按 0 处理（与 boss_phase 同口径，统一走 common.number）。

@@ -327,6 +327,21 @@ if ($Info) {
         "--list 列出全部、--all 全部抓取、--hwnd <句柄> 精确抓取")
     }
 
+    $pciIds = @()
+    $nonPciIds = @()
+    foreach ($s in $screens) {
+      $a = $adapters[$s.device]
+      if ($a -and -not [string]::IsNullOrWhiteSpace($a.adapterId)) {
+        if ($a.adapterId.StartsWith("PCI\")) { $pciIds += $a.adapterId }
+        else { $nonPciIds += $a.adapterId }
+      }
+    }
+    $gpuKind = if ($pciIds.Count -gt 0 -and $nonPciIds.Count -eq 0) { "PCI" }
+      elseif ($pciIds.Count -eq 0 -and $nonPciIds.Count -gt 0) { "非PCI" }
+      elseif ($pciIds.Count -gt 0 -and $nonPciIds.Count -gt 0) { "混合PCI" }
+      else { "未知" }
+    Write-Output ("INFO 显卡 " + $gpuKind + " pci=" + $pciIds.Count + " non_pci=" + $nonPciIds.Count)
+
     $isVirtual = Test-VirtualAdapterMap $adapters $targetScreen
     $verdict = "不确定"
     if ($isVirtual -eq $true) { $verdict = "虚拟屏" }
@@ -335,7 +350,7 @@ if ($Info) {
     if ($target) {
       Write-Output "INFO 通道 缺省后台抓屏（PrintWindow），窗口被遮挡也能取到当前帧；判帧新旧仍要连拍比 md5（先锁尺寸）"
     } else {
-      Write-Output "INFO 通道 找不到目标窗口：先用 --window 指定标题子串，或 --drag 把目标窗口显示出来"
+      Write-Output "INFO 通道 找不到目标窗口：先用 --window 指定标题子串，或用 --backend auto（物理 PCI 显卡下自动回退 editor-cli）"
     }
     Write-Result ("OK INFO " + $verdict)
     exit 0

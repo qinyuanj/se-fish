@@ -8,7 +8,9 @@ local function isBadNumber(v)
 end
 
 local function isBadPoint(p)
-    return type(p) ~= 'table' or isBadNumber(p.x) or isBadNumber(p.y) or isBadNumber(p.z)
+    local t = type(p)
+    if t ~= 'table' and t ~= 'userdata' and t ~= 'FVector3' then return true end
+    return isBadNumber(p.x) or isBadNumber(p.y) or isBadNumber(p.z)
 end
 
 local function vec3_of(p)
@@ -64,7 +66,7 @@ function M.new(bounds, flightCfg, profile, start, now)
 end
 
 function M.set_target(state, target)
-    state.Target = (type(target) == 'table' and not isBadPoint(target)) and vec3_of(target) or nil
+    state.Target = (not isBadPoint(target)) and vec3_of(target) or nil
 end
 
 function M.speed(state)

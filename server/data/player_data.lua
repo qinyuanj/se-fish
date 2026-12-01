@@ -528,8 +528,8 @@ function PlayerData:sanitize_held()
 end
 
 local function isWeapon(itemId)
-    local definition = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId]
-    return definition ~= nil and (definition.Type == '近战武器' or definition.Type == '远程武器')
+    local definition = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId] or nil
+    return type(definition) == 'table' and (definition.Type == '近战武器' or definition.Type == '远程武器')
 end
 
 function PlayerData:shop_upgrade_level(kind)

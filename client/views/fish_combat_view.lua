@@ -17,6 +17,7 @@ local MOVE_TITLES = {
   playerBreath = "原子吐息走廊", charge = "直线冲撞", bite = "头部追咬", claw = "蟹钳攻击",
   tail = "甩尾", rain = "雨云", dive = "高空俯冲", jab = "前方乱刺", pinch = "正面双击",
   roar = "虎啸", airDive = "高空俯冲", airThrow = "空中投掷", mosasaurLeap = "跃起砸击", mosasaurHead = "落地甩头",
+  swing = "挥击", sweep = "横扫",
 }
 local MOVE_SHAPES = {
   discharge = "circle", bossDischarge = "circle", spin = "circle", jump = "circle", stomp = "circle", bossStomp = "circle",
@@ -148,7 +149,7 @@ function FishCombatView.bar_spec()
           local status_prefix = (row.state == "stunned" or row.label == "眩晕") and "眩晕" or "睡眠"
           tag_label.Text = (is_finite(row.wake_at) and is_finite(now))
             and (status_prefix .. " " .. tostring(math.max(0, math.ceil(row.wake_at - now - 1e-9))) .. "秒")
-            or tostring(row.label)
+            or (MOVE_TITLES[row.label] or tostring(row.label))
         end)
       end)
     end,

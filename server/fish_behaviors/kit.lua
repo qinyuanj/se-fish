@@ -19,7 +19,7 @@ function FishBehaviorKit.read_position(unit)
     local ok, pos = pcall(function() return unit.Position end)
     if ok and pos and Number.is_finite_number(pos.x) and Number.is_finite_number(pos.y)
         and Number.is_finite_number(pos.z) then
-        return pos
+        return { x = pos.x, y = pos.y, z = pos.z }
     end
 end
 
