@@ -25,6 +25,8 @@ local OFFICIAL_CONTEXT = {
   "reply", "fail", "notify", "record_fact", "callback", "logFailure", "dock",
   "memo", "fire_re", "default_fire_re", "bindRE", "RemoteEvent",
   "read_attr", "write_attr",
+  -- call_method 的入参只放引擎成员名（官方 API），按官方契约原样。
+  "call_method",
 }
 -- 直接就是官方属性/服务/节点名的旧名；它们可能出现在数组字面量里，没有调用上下文。
 local OFFICIAL_NAMES = {

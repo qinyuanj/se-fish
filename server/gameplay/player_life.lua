@@ -45,6 +45,7 @@ function LifeBehavior.new_env(player_tree, opts)
     recover_flying = false,
     noticed_health = nil,
     suppress_health_note = false,
+    reborning = false,
     damage_filter = nil,
   }
   local seeded = env.data
@@ -82,16 +83,32 @@ end
 
 function LifeBehavior.on_died(self)
   local env = self.life_env
-  if not env.tree:is_disposed() and env.states.life_phase:now() == "alive" then
+  if env.tree:is_disposed() then return end
+  if env.states.life_phase:now() == "alive" then
     LifeVitals.enter_dead(self, true)
+  else
+    -- 濒死、急救或死亡期间引擎原生致死：记为待对账的引擎死亡，由 OnReborn 收口。
+    env.engine_death:set(true)
   end
 end
 
+--- 引擎 OnReborn 对账：非存活相位保持不可行动，存活相位按权威状态回写血量与移速。
 function LifeBehavior.on_reborn(self)
   local env = self.life_env
-  if not env.tree:is_disposed() and env.states.life_phase:now() ~= "alive" then
+  if env.tree:is_disposed() or env.reborning then return end
+  local states = env.states
+  LifeVitals.sync_controller_max_health(self)
+  if states.life_phase:now() ~= "alive" then
+    env.engine_death:set(false)
+    env.suppress_health_note = true
+    LifeVitals.set_controller_health(self, 1)
+    env.suppress_health_note = false
     LifeVitals.apply_walk(self)
+    return
   end
+  LifeVitals.write_controller_health_from_authority(self)
+  LifeVitals.reapply_growth(self)
+  LifeVitals.write_vitals(self)
 end
 
 function LifeBehavior.finish_spawn(self)
@@ -101,6 +118,7 @@ function LifeBehavior.finish_spawn(self)
     local ok_ch, ch = EngineRead.read_character(player, "PlayerLife.finish_spawn")
     tree:capture_base_speed(ok_ch and ch or nil)
   end
+  LifeVitals.sync_controller_max_health(self)
   LifeVitals.apply_walk(self)
   if (raw.dying or raw.dead) and states.life_phase:now() ~= "alive" then
     env.recovering:set(true)
@@ -115,6 +133,7 @@ function LifeBehavior.finish_spawn(self)
     end
     LifeVitals.publish(self)
   else
+    LifeVitals.write_controller_health_from_authority(self)
     LifeVitals.write_vitals(self)
     EngineRead.write_attribute(player, "SurvivalPhase", states.life_phase:now(), "PlayerLife.write_attr")
   end
@@ -172,24 +191,33 @@ function LifeBehavior.wire_spoke(s3, tree)
   end)
 end
 
+--- 控制器事件绑定：跟随 states.character，角色重建时对称解绑并重新订阅。
 function LifeBehavior.wire_controller(s3, tree)
   local env = tree.life_env
   env.noticed_health = read_health(env.player)
-  local ok_ctrl, controller = EngineRead.read_controller(env.player, "PlayerLife.controller_of")
-  if not ok_ctrl or not controller then return end
-  local signals = {
-    { "HealthChanged", function(next_health) LifeBehavior.on_health_changed(tree, next_health) end },
-    { "Died", function() LifeBehavior.on_died(tree) end },
-    { "OnReborn", function() LifeBehavior.on_reborn(tree) end },
-  }
-  for _, item in ipairs(signals) do
-    local name, fn = item[1], item[2]
-    local sig = controller[name]
-    if sig and type(sig.Connect) == "function" then
-      local conn = sig:Connect(fn)
-      s3:on_cleanup(function() EngineRead.disconnect(conn, "PlayerLife." .. name .. ".cleanup") end)
+  s3:effect("ControllerLifeBind", function(es)
+    local character = es:d(env.states.character)
+    if character == nil then
+      local ok_ch, current = EngineRead.read_character(env.player, "PlayerLife.wire_controller")
+      if not ok_ch then return end
+      character = current
     end
-  end
+    local ok_ctrl, controller = EngineRead.read_field(character, "Controller", "PlayerLife.wire_controller")
+    if not ok_ctrl or not controller then return end
+    local signals = {
+      { "HealthChanged", function(next_health) LifeBehavior.on_health_changed(tree, next_health) end },
+      { "Died", function() LifeBehavior.on_died(tree) end },
+      { "OnReborn", function() LifeBehavior.on_reborn(tree) end },
+    }
+    for _, item in ipairs(signals) do
+      local name, fn = item[1], item[2]
+      local sig = controller[name]
+      if sig and type(sig.Connect) == "function" then
+        local conn = sig:Connect(fn)
+        es:on_cleanup(function() EngineRead.disconnect(conn, "PlayerLife." .. name .. ".cleanup") end)
+      end
+    end
+  end)
 end
 
 function PlayerLife.mount(s3, player_tree, opts)
