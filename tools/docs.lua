@@ -11,7 +11,9 @@ local SITE_PATTERN = SITE:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1")
 local LUA_INDEX = SITE .. "lua/README.html"
 local API_INDEX = SITE .. "game_api/README.html"
 local CACHE_REL = ".toolcache/se-manual"
+local STUB_FILE = "EggyAPI.lua"
 local MAX_RESULTS = 20
+local MAX_SUGGESTIONS = 8
 
 local function trim(text)
   return (text:gsub("^%s+", ""):gsub("%s+$", ""))
@@ -339,8 +341,422 @@ local function search(root, query)
   io.stdout:write(string.format("查询 %q：%d 条命中%s\n", query, #matches, #matches > MAX_RESULTS and string.format("（仅显示前 %d 条）", MAX_RESULTS) or ""))
   for index = 1, math.min(#matches, MAX_RESULTS) do
     local match = matches[index]
-    io.stdout:write(string.format("%s/%s:%d\n来源: %s\n%s\n", CACHE_REL, match.path, match.line, match.source, match.text))
+    local key = match.path:gsub("%.txt$", "")
+    io.stdout:write(string.format(
+      "%s/%s:%d\n查看: lua tools/cli.lua docs get %s\n来源: %s\n%s\n",
+      CACHE_REL, match.path, match.line, key, match.source, match.text
+    ))
   end
+  return exit_code.OK
+end
+
+local function normalize_doc_key(raw)
+  if type(raw) ~= "string" then return nil end
+  local key = trim(raw):gsub("\\", "/")
+  key = key:gsub("^%./", "")
+  key = key:gsub("^" .. CACHE_REL:gsub("([%^%$%(%)%%%.%[%]%*%+%-%?])", "%%%1") .. "/", "")
+  key = key:gsub("%.txt$", "")
+  if key == "" or key:sub(1, 1) == "/" or key:match("^%a:/") then return nil end
+  for segment in key:gmatch("[^/]+") do
+    if segment == "." or segment == ".." then return nil end
+  end
+  return key
+end
+
+local function levenshtein(a, b)
+  local la, lb = #a, #b
+  if la == 0 then return lb end
+  if lb == 0 then return la end
+  local prev, curr = {}, {}
+  for j = 0, lb do prev[j] = j end
+  for i = 1, la do
+    curr[0] = i
+    local ca = a:byte(i)
+    for j = 1, lb do
+      local cost = (ca == b:byte(j)) and 0 or 1
+      local del = prev[j] + 1
+      local ins = curr[j - 1] + 1
+      local sub = prev[j - 1] + cost
+      curr[j] = math.min(del, ins, sub)
+    end
+    prev, curr = curr, prev
+  end
+  return prev[lb]
+end
+
+local function suggest_names(query, candidates, limit)
+  local q = query:lower()
+  local scored = {}
+  local seen = {}
+  local max_dist = math.max(2, math.floor(#q / 2))
+  for _, name in ipairs(candidates) do
+    if not seen[name] then
+      seen[name] = true
+      local lower = name:lower()
+      local rank, dist
+      if lower:sub(1, #q) == q then
+        rank, dist = 1, #lower - #q
+      elseif lower:find(q, 1, true) then
+        rank, dist = 2, #lower - #q
+      else
+        local d = levenshtein(q, lower)
+        if d <= max_dist then
+          rank, dist = 3, d
+        end
+      end
+      if rank then
+        scored[#scored + 1] = { name = name, rank = rank, dist = dist }
+      end
+    end
+  end
+  table.sort(scored, function(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    if a.dist ~= b.dist then return a.dist < b.dist end
+    return a.name < b.name
+  end)
+  local result = {}
+  for i = 1, math.min(#scored, limit or MAX_SUGGESTIONS) do
+    result[i] = scored[i].name
+  end
+  return result
+end
+
+local function get_doc(root, raw_key)
+  local key = normalize_doc_key(raw_key)
+  if not key then
+    io.stderr:write("docs get: 非法文档键 " .. tostring(raw_key) .. "\n")
+    return exit_code.USAGE
+  end
+  local cache = root .. "/" .. CACHE_REL
+  local body = read_file(cache .. "/" .. key .. ".txt")
+  if body then
+    io.stdout:write(body)
+    if body:sub(-1) ~= "\n" then io.stdout:write("\n") end
+    return exit_code.OK
+  end
+  local files = seam.list_files(cache) or {}
+  local keys = {}
+  for _, relative in ipairs(files) do
+    if relative:match("%.txt$") then
+      keys[#keys + 1] = relative:gsub("%.txt$", "")
+    end
+  end
+  if #keys == 0 then
+    io.stderr:write("docs get: 本地缓存为空；请先运行 lua tools/cli.lua docs sync\n")
+    return exit_code.FAILURE
+  end
+  local hints = suggest_names(key, keys, 5)
+  local msg = "docs get: 找不到已缓存文档 " .. key
+  if #hints > 0 then
+    msg = msg .. "\n相似文档键:\n  " .. table.concat(hints, "\n  ")
+  end
+  io.stderr:write(msg .. "\n")
+  return exit_code.FAILURE
+end
+
+local function split_lines(text)
+  local lines = {}
+  for line in (text:gsub("\r\n", "\n"):gsub("\r", "\n") .. "\n"):gmatch("([^\n]*)\n") do
+    lines[#lines + 1] = line
+  end
+  if #lines > 0 and lines[#lines] == "" then
+    lines[#lines] = nil
+  end
+  return lines
+end
+
+local function leading_doc_block(lines, index)
+  local start_line = index
+  while start_line > 1 and lines[start_line - 1]:sub(1, 3) == "---" do
+    start_line = start_line - 1
+  end
+  local doc = {}
+  for i = start_line, index - 1 do
+    doc[#doc + 1] = lines[i]
+  end
+  return start_line, doc
+end
+
+local function first_doc_summary(doc_lines)
+  for _, line in ipairs(doc_lines) do
+    if line:sub(1, 4) ~= "---@" then
+      local body = trim(line:sub(4))
+      if body ~= "" and not body:match("^%*%*") and not body:match("^```") then
+        return body
+      end
+    end
+  end
+  return nil
+end
+
+local function truncate_utf8(text, max_chars)
+  if not text then return nil end
+  local count = 0
+  for pos in utf8.codes(text) do
+    count = count + 1
+    if count > max_chars then
+      return text:sub(1, pos - 1) .. "..."
+    end
+  end
+  return text
+end
+
+-- 解析 EggyAPI.lua 类型存根：提取全部 ---@class（含紧邻注释与 ---@field）、---@enum 与类方法定义。
+function M.parse_stub(text)
+  local lines = split_lines(text or "")
+  local index = {
+    classes = {},
+    classes_lower = {},
+    class_names = {},
+    enums = {},
+    enums_lower = {},
+    enum_short_lower = {},
+    enum_names = {},
+  }
+
+  local function ensure_class(name)
+    local cls = index.classes[name]
+    if not cls then
+      cls = {
+        name = name,
+        decl = "---@class " .. name,
+        start_line = nil,
+        end_line = nil,
+        doc_lines = {},
+        fields = {},
+        fields_by_name = {},
+        fields_lower = {},
+        methods = {},
+        methods_by_name = {},
+        methods_lower = {},
+      }
+      index.classes[name] = cls
+      index.classes_lower[name:lower()] = cls
+      index.class_names[#index.class_names + 1] = name
+    end
+    return cls
+  end
+
+  local i = 1
+  while i <= #lines do
+    local line = lines[i]
+    local class_name = line:match("^%-%-%-@class%s+([%w_]+)")
+    if class_name then
+      local cls = ensure_class(class_name)
+      local doc_start, doc_lines = leading_doc_block(lines, i)
+      cls.decl = line
+      cls.doc_lines = doc_lines
+      cls.start_line = doc_start
+      cls.end_line = i
+      local j = i + 1
+      while j <= #lines do
+        local next_line = lines[j]
+        local field_name = next_line:match("^%-%-%-@field%s+([%w_]+)")
+        if field_name then
+          local field = { name = field_name, line = j, text = next_line }
+          cls.fields[#cls.fields + 1] = field
+          cls.fields_by_name[field_name] = field
+          cls.fields_lower[field_name:lower()] = field
+          cls.end_line = j
+          j = j + 1
+        elseif next_line:match("^local%s+" .. class_name .. "%s*=") or next_line:match("^" .. class_name .. "%s*=") then
+          cls.end_line = j
+          j = j + 1
+          break
+        else
+          break
+        end
+      end
+      i = j
+    else
+      local enum_name = line:match("^%-%-%-@enum%s+([%w_%.]+)")
+      if enum_name then
+        local doc_start, doc_lines = leading_doc_block(lines, i)
+        local body_lines = { line }
+        local j = i + 1
+        while j <= #lines do
+          body_lines[#body_lines + 1] = lines[j]
+          if lines[j]:match("^%}") then
+            j = j + 1
+            break
+          end
+          j = j + 1
+        end
+        local item = {
+          name = enum_name,
+          start_line = doc_start,
+          end_line = j - 1,
+          doc_lines = doc_lines,
+          body_lines = body_lines,
+        }
+        index.enums[enum_name] = item
+        index.enums_lower[enum_name:lower()] = item
+        local short_name = enum_name:match("([^%.]+)$")
+        if short_name and not index.enum_short_lower[short_name:lower()] then
+          index.enum_short_lower[short_name:lower()] = item
+        end
+        index.enum_names[#index.enum_names + 1] = enum_name
+        i = j
+      else
+        local owner, sep, method_name = line:match("^function%s+([%w_]+)([:%.])([%w_]+)%s*%(")
+        if owner and method_name then
+          local cls = ensure_class(owner)
+          local doc_start, doc_lines = leading_doc_block(lines, i)
+          local method = {
+            name = method_name,
+            sep = sep,
+            line = i,
+            start_line = doc_start,
+            end_line = i,
+            signature = line,
+            doc_lines = doc_lines,
+            summary = first_doc_summary(doc_lines),
+          }
+          cls.methods[#cls.methods + 1] = method
+          cls.methods_by_name[method_name] = method
+          cls.methods_lower[method_name:lower()] = method
+          if not cls.start_line then cls.start_line = doc_start end
+          cls.end_line = math.max(cls.end_line or i, i)
+        end
+        i = i + 1
+      end
+    end
+  end
+
+  table.sort(index.class_names)
+  table.sort(index.enum_names)
+  return index
+end
+
+local function format_class_stub(cls)
+  local out = {
+    string.format("-- %s:%d-%d", STUB_FILE, cls.start_line or 1, cls.end_line or 1),
+  }
+  for _, line in ipairs(cls.doc_lines) do out[#out + 1] = line end
+  out[#out + 1] = cls.decl
+  for _, field in ipairs(cls.fields) do out[#out + 1] = field.text end
+  out[#out + 1] = string.format(
+    "-- 字段: %d | 方法: %d（查看成员详情: lua tools/cli.lua docs stub %s.<成员>）",
+    #cls.fields, #cls.methods, cls.name
+  )
+  for _, method in ipairs(cls.methods) do
+    local note = truncate_utf8(method.summary, 64)
+    if note then
+      out[#out + 1] = string.format("%s  -- L%d %s", method.signature, method.line, note)
+    else
+      out[#out + 1] = string.format("%s  -- L%d", method.signature, method.line)
+    end
+  end
+  return table.concat(out, "\n") .. "\n"
+end
+
+local function format_enum_stub(item)
+  local out = {
+    string.format("-- %s:%d-%d", STUB_FILE, item.start_line, item.end_line),
+  }
+  for _, line in ipairs(item.doc_lines) do out[#out + 1] = line end
+  for _, line in ipairs(item.body_lines) do out[#out + 1] = line end
+  return table.concat(out, "\n") .. "\n"
+end
+
+local function format_member_stub(cls, member, kind)
+  local out = {}
+  if kind == "method" then
+    out[#out + 1] = string.format("-- %s:%d-%d（%s）", STUB_FILE, member.start_line, member.end_line, cls.decl)
+    for _, line in ipairs(member.doc_lines) do out[#out + 1] = line end
+    out[#out + 1] = member.signature
+  else
+    out[#out + 1] = string.format("-- %s:%d（%s）", STUB_FILE, member.line, cls.decl)
+    out[#out + 1] = member.text
+  end
+  return table.concat(out, "\n") .. "\n"
+end
+
+local function all_type_names(index)
+  local names = {}
+  for _, n in ipairs(index.class_names) do names[#names + 1] = n end
+  for _, n in ipairs(index.enum_names) do names[#names + 1] = n end
+  return names
+end
+
+local function all_member_names(cls)
+  local names = {}
+  for _, f in ipairs(cls.fields) do names[#names + 1] = f.name end
+  for _, m in ipairs(cls.methods) do names[#names + 1] = m.name end
+  return names
+end
+
+-- 查询已解析的存根索引；命中返回 (true, text)，未命中返回 (false, err_msg)。
+function M.query_stub(index, raw_query)
+  local query = trim(tostring(raw_query or ""))
+  if query == "" then
+    return false, "docs stub: 缺少类型或成员查询"
+  end
+
+  local exact_enum = index.enums[query] or index.enums_lower[query:lower()]
+  if exact_enum then
+    return true, format_enum_stub(exact_enum)
+  end
+
+  local class_query, member_query = query:match("^([%w_]+)[%.%:]([%w_]+)$")
+  if class_query and member_query then
+    local cls = index.classes[class_query] or index.classes_lower[class_query:lower()]
+    if not cls then
+      local hints = suggest_names(class_query, all_type_names(index))
+      local msg = string.format("docs stub: %s 中未找到类型 %q", STUB_FILE, class_query)
+      if #hints > 0 then
+        msg = msg .. "\n相似类型: " .. table.concat(hints, ", ")
+      end
+      return false, msg
+    end
+    local method = cls.methods_by_name[member_query] or cls.methods_lower[member_query:lower()]
+    if method then
+      return true, format_member_stub(cls, method, "method")
+    end
+    local field = cls.fields_by_name[member_query] or cls.fields_lower[member_query:lower()]
+    if field then
+      return true, format_member_stub(cls, field, "field")
+    end
+    local hints = suggest_names(member_query, all_member_names(cls))
+    local msg = string.format("docs stub: 类型 %s 中未找到成员 %q", cls.name, member_query)
+    if #hints > 0 then
+      msg = msg .. "\n相似成员: " .. table.concat(hints, ", ")
+    end
+    msg = msg .. string.format("\n查看全量成员: lua tools/cli.lua docs stub %s", cls.name)
+    return false, msg
+  end
+
+  local cls = index.classes[query] or index.classes_lower[query:lower()]
+  if cls then
+    return true, format_class_stub(cls)
+  end
+
+  local short_enum = index.enum_short_lower[query:lower()]
+  if short_enum then
+    return true, format_enum_stub(short_enum)
+  end
+
+  local hints = suggest_names(query, all_type_names(index))
+  local msg = string.format("docs stub: %s 中未找到类型 %q", STUB_FILE, query)
+  if #hints > 0 then
+    msg = msg .. "\n相似类型: " .. table.concat(hints, ", ")
+  end
+  return false, msg
+end
+
+local function stub(root, query)
+  local body = read_file(root .. "/" .. STUB_FILE)
+  if not body then
+    io.stderr:write(string.format("docs stub: 找不到 %s；请确认在仓库根运行或先执行 lua tools/cli.lua sync\n", STUB_FILE))
+    return exit_code.FAILURE
+  end
+  local index = M.parse_stub(body)
+  local ok, output = M.query_stub(index, query)
+  if not ok then
+    io.stderr:write(output .. "\n")
+    return exit_code.FAILURE
+  end
+  io.stdout:write(output)
   return exit_code.OK
 end
 
@@ -349,10 +765,14 @@ function M.usage()
   lua tools/cli.lua docs sync
   lua tools/cli.lua docs sync api <类型名或官方 URL>
   lua tools/cli.lua docs search <查询>
+  lua tools/cli.lua docs get <文档键>
+  lua tools/cli.lua docs stub <类型名|类型.成员|类型:成员>
 
 sync 缺省同步 lua/00–22、教程索引、game_api/README 与 API 总索引所列最新 changelog。
 sync api 只增加一个 API 成员页；类型名由已缓存的 API 总索引解析，也可传官方完整 URL。
-search 只读 .toolcache/se-manual/，大小写不敏感地查找字面文本，最多显示 20 条。
+search 只读 .toolcache/se-manual/，大小写不敏感地查找字面文本，最多显示 20 条并附带 docs get 提示。
+get 读取 .toolcache/se-manual/<文档键>.txt 并输出原文。
+stub 离线解析仓库根 EggyAPI.lua，精简输出指定类声明/字段/方法签名，或精准定位类成员与上下文档注释。
 同步显式触发，不自动刷新；任一下载或解析失败时保留旧缓存。curl 缺失退出码 3。
 ]=]
 end
@@ -369,6 +789,18 @@ function M.main(args, env)
       return exit_code.USAGE
     end
     return search(root, table.concat(args, " ", 2))
+  elseif action == "get" then
+    if not first or #args ~= 2 then
+      io.stderr:write("docs get: 缺少或多余的文档键参数\n\n" .. M.usage())
+      return exit_code.USAGE
+    end
+    return get_doc(root, first)
+  elseif action == "stub" then
+    if not first or #args ~= 2 then
+      io.stderr:write("docs stub: 请提供单个类型名或 类型.成员 / 类型:成员 查询\n\n" .. M.usage())
+      return exit_code.USAGE
+    end
+    return stub(root, first)
   elseif action ~= "sync" then
     io.stderr:write("docs: 未知操作 " .. tostring(action) .. "\n\n" .. M.usage())
     return exit_code.USAGE
