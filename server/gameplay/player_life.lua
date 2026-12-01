@@ -46,6 +46,7 @@ function LifeBehavior.new_env(player_tree, opts)
     noticed_health = nil,
     suppress_health_note = false,
     reborning = false,
+    reconciled_character = nil,
     damage_filter = nil,
   }
   local seeded = env.data
@@ -191,6 +192,18 @@ function LifeBehavior.wire_spoke(s3, tree)
   end)
 end
 
+--- 控制器投影对账：把上限、存活态血量与移速按权威状态补齐。
+--- 幂等；角色晚于入图出现或换角色时都从这里补，避免引擎新控制器停在上限默认血量。
+function LifeBehavior.reconcile_controller(self)
+  local env = self.life_env
+  if env.tree:is_disposed() then return end
+  LifeVitals.sync_controller_max_health(self)
+  if env.states.life_phase:now() == "alive" then
+    LifeVitals.write_controller_health_from_authority(self)
+  end
+  LifeVitals.apply_walk(self)
+end
+
 --- 控制器事件绑定：跟随 states.character，角色重建时对称解绑并重新订阅。
 function LifeBehavior.wire_controller(s3, tree)
   local env = tree.life_env
@@ -218,6 +231,13 @@ function LifeBehavior.wire_controller(s3, tree)
       end
     end
   end)
+  -- 角色就绪或换角色的那一步按权威状态对账控制器投影；reaction 才允许写状态。
+  s3:reaction("ControllerProjection", function(rs)
+    local character = rs:d(env.states.character)
+    if character == nil or env.reconciled_character == character then return end
+    env.reconciled_character = character
+    LifeBehavior.reconcile_controller(tree)
+  end, { env.states.character })
 end
 
 function PlayerLife.mount(s3, player_tree, opts)

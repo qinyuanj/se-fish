@@ -829,6 +829,8 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     player.Character = { Controller = rebuilt, Position = { x = 0, y = 0, z = 0 }, Size = { y = 2 } }
     player.CharacterAdded:Fire(player.Character)
     runtime.clock:step(0.1)
+    assert.equals(GameCfg.Vitals.MaxHealth, rebuilt.MaxHealth, "新控制器一就绪就要同步上限")
+    assert.equals(GameCfg.Vitals.MaxHealth, rebuilt.Health, "新控制器不得停在引擎默认血量")
     rebuilt.OnReborn:Fire()
     assert.equals(GameCfg.Vitals.MaxHealth, rebuilt.Health, "新控制器的 OnReborn 必须对账血量")
     old_controller.Died:Fire()
