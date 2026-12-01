@@ -215,7 +215,7 @@ lua tools/cli.lua screenshot --hwnd <hwnd> --out tmp/verify-se-fish/<run-id>/ste
 ### 证据落盘位置（Cleanup 严禁删除）
 
 - **日常验证证据**：`tmp/verify-se-fish/<run-id>/`（目录内含 `summary.md`、命令输出/日志节选 `*.log`、双帧截图 `*.png`）。
-- **正式 C 级条款归档**：`docs/acceptance/evidence/<session-name>/session.md`（逐条标 `✅` 或 `❌` 后运行 `lua tools/cli.lua acceptance --infer` 复核状态反推）。
+- **本地 C 级试玩会话记录**：`evidence/<session-name>/session.md`（本地开发期目录，已由 `.gitignore` 忽略、不入版本库；正式验收结论归档至对应 Issue/PR）。
 
 ### 证明标准
 
@@ -237,7 +237,7 @@ lua tools/cli.lua screenshot --hwnd <hwnd> --out tmp/verify-se-fish/<run-id>/ste
    - 若本轮额外拉起了编辑器进程：仅按本轮记录的 PID/端口执行 `lua tools/cli.lua editor stop <pid|port>`。**严禁**按 `client.exe` 进程名批量强杀，也禁止停掉用户原本正在使用的编辑器窗口。
 3. **还原 `qa-slot` 并同步宿主**：
    - 若开跑前记录的槽名非空，用 `lua tools/cli.lua qa-slot set <原槽名>` 还原；若原本为空且仅本次开启了临时槽，用 `lua tools/cli.lua qa-slot off` 还原，再执行 `lua tools/cli.lua deploy` 使宿主目录同步恢复（切勿用 `git checkout` 误清用户对 `common/game_cfg.lua` 的其他未提交改动）。
-4. **确认证据完好**：清理完成后显式检查 `tmp/verify-se-fish/<run-id>/`（或 `docs/acceptance/evidence/<session-name>/session.md`）依然存在且非空——**任何删除证据的清理都是失败的清理**。
+4. **确认证据完好**：清理完成后显式检查 `tmp/verify-se-fish/<run-id>/`（或本地 `evidence/<session-name>/session.md`）依然存在且非空——**任何删除证据的清理都是失败的清理**。
 
 ---
 

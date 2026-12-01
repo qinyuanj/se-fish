@@ -69,9 +69,8 @@ lua tools/cli.lua screenshot --out tmp/19-full-clear-a.png
 lua tools/cli.lua screenshot --out tmp/19-full-clear-b.png
 editor-cli play stop
 
-# 3. 将观察结论与截图清单写入 evidence/<日期>-<会话号>/session.md 并标 ✅ 后，校验并抬升棘轮基线
+# 3. 将观察结论与截图清单写入本地 evidence/<日期>-<会话号>/session.md（不入库）并归档至对应 Issue/PR
 lua tools/cli.lua acceptance --check
-lua tools/cli.lua acceptance --update-baseline
 ```
 
 ## Gotchas

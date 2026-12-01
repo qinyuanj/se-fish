@@ -39,11 +39,18 @@ local function make_player(id)
     self.HealthChanged:Fire(self.Health)
     if self.Health <= 0 then self.Died:Fire() end
   end
+  local played_anims = {}
   local character = {
     Controller = controller,
     Position = { x = -11.75, y = 2, z = -20 },
     Rotation = { GetForward = function() return { x = 0, y = 0, z = 1 } end },
-    Animator = { LoadAnimation = function() return { Play = function() end } end },
+    played_anims = played_anims,
+    Animator = {
+      LoadAnimation = function(_, anim)
+        played_anims[#played_anims + 1] = anim
+        return { Play = function() end }
+      end,
+    },
   }
   return {
     UserId = id,
@@ -321,11 +328,27 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     assert.are.equal(2.5, fish.Position.y)
     assert.are.equal(-18, fish.Position.z)
     assert.are.equal(1, #compendium)
+    assert.are.same({ GameCfg.Casting.LandedAnimation }, player.Character.played_anims)
     local land = 0
     for _, fact in ipairs(quests) do if fact.kind == "Land" then land = land + 1 end end
     assert.are.equal(1, land)
     runtime.clock:advance(GameCfg.Casting.LandedHoldSec)
     assert.are.equal("idle", last_cast().phase)
+  end)
+
+  it("上岸动作加载失败不影响举鱼与图鉴入账", function()
+    boot({ roll = 1, multiplier_roll = 100 })
+    player.Character.Animator = { LoadAnimation = function() error("no-anim") end }
+    cast()
+    hook()
+    local session = last_cast().reelSession
+    runtime.clock:advance(2)
+    click(session, 1, 1)
+    click(session, 8, 2)
+    runtime.clock:advance(1)
+    click(session, 4, 3)
+    assert.are.equal("landed", last_cast().phase)
+    assert.are.equal(1, alive_units("LandedFish_"))
   end)
 
   it("无人点击在宽限后脱钩，线留到玩家收竿；宽限内批次能救回，迟到批次不能", function()
@@ -354,6 +377,7 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     click(session, 10, 1)
     assert.are.equal("idle", last_cast().phase)
     assert.are.equal(0, alive_units("CastLine_"))
+    assert.are.equal(0, #player.Character.played_anims)
   end)
 
   it("麻痹只挡住收线点击且不立刻脱钩，濒死死亡与离场逆序拆掉钓线", function()

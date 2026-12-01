@@ -343,7 +343,8 @@ function Mgr:spawn_landed(player, catch, position)
     local species = catch and GameCfg.Fish[catch.fishId]
     if not (player and species and type(catch.mult) == 'number') then return nil, 'bad-catch' end
     local fish, err = spawn_fish_entry(self, catch.fishId, species, catch.mult, position, player, Mgr.State.await_lift, {
-        LiftAttempts = 0, holder_tree = self.get_player_tree and self:get_player_tree(player) or nil,
+        LiftAttempts = 0, await_lift_at = safe_now(self),
+        holder_tree = self.get_player_tree and self:get_player_tree(player) or nil,
     }, self.CreateUnit)
     if not fish then return nil, err end
     local body = fish.carrier.body
@@ -353,7 +354,9 @@ function Mgr:spawn_landed(player, catch, position)
             fish.conns[#fish.conns + 1] = body.OnLiftedEnd:Connect(function() self:release(fish, 'liftEnd') end)
         end
     end
-    self:request_lift(fish)
+    if not self:request_lift(fish) then
+        print('[FishTree] 上岸抓举首次请求未受理', player.UserId, 'fish=' .. tostring(fish.Id))
+    end
     if type(self.on_state_changed) == 'function' then self.on_state_changed(fish) end
     return fish
 end

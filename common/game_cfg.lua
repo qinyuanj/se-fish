@@ -200,6 +200,8 @@ GameCfg.FishUnit = {
     -- （Lift 是占用语义，确认前连调会把刚抓起的鱼放开）
     LiftConfirmSec = 1,
     LiftAttempts = 3,
+    -- 上岸后等待抓举的兜底时长；超时按放下处理让鱼自行逃走，避免永久停在原地
+    AwaitLiftTimeoutSec = 10,
     AwaitDriftTolerance = 0.05,
     LinearDamping = 0.5,
     AngularDamping = 0.5,

@@ -7,7 +7,6 @@ local CLASSES = {
   { name = '入口', patterns = { '^AGENTS%.md$' } },
   { name = '术语', patterns = { '^GLOSSARY%.md$' } },
   { name = '规范', patterns = { '^CODING_STANDARDS%.md$' } },
-  { name = '源数据', patterns = { '^docs/design/' } },
   { name = '决策', patterns = { '^docs/adr/' } },
   { name = '验收', patterns = { '^docs/acceptance/' } },
   { name = '操作', patterns = {
@@ -20,7 +19,6 @@ local CLASSES = {
     '^docs/packages%-reference%.md$',
   } },
   { name = '调研', patterns = { '^docs/research/' } },
-  { name = '生成物', patterns = { '^docs/uml/' } },
 }
 
 local ROOT_FILES = { ['AGENTS.md'] = true, ['CODING_STANDARDS.md'] = true, ['GLOSSARY.md'] = true }

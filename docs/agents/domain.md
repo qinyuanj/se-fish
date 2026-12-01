@@ -7,7 +7,7 @@
 - **`GLOSSARY.md`**（仓库根）：领域术语表，给出每个玩法概念该说的词与该避开的说法。
 - **`docs/adr/`**：先查 [ADR 索引](../adr/README.md)，按需读与你要动的区域相关的 ADR。
 - **架构分层**：新增模块或调整依赖前读 [架构分层与依赖门禁](../architecture.md)。
-- **工程约定**：修改代码、运行测试或操作编辑器前读 [开发工作流](workflow.md)；质量工具（dsh-uml-viewer 插件的 `uml_crap`、`uml_mutate`、`uml_dry`，范围在 `uml-quality.json` 的 `standardTools`）见开发工作流的「架构图与质量工具」。
+- **工程约定**：修改代码、运行测试或操作编辑器前读 [开发工作流](workflow.md)；出货集边界与开发区读点导航见 [开发区索引与读点账本](dev-zone.md)；质量工具（dsh-uml-viewer 插件的 `uml_crap`、`uml_mutate`、`uml_dry`，范围在 `uml-quality.json` 的 `standardTools`）见开发工作流的「架构图与质量工具」。
 
 不存在的文件**静默跳过**。`/domain-modeling` 在术语或决策真正定下来时按需创建。
 

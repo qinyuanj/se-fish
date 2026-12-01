@@ -7,12 +7,12 @@ function LiftedBehavior.request_lift(self, fish)
     local env = self.lifted_env
     local cfg = env.cfg
     local owner = fish.Owner
-    if fish.State ~= self.State.await_lift or self.held[owner.UserId]
-        or fish.LiftAttempts >= cfg().LiftAttempts then return false end
-    local controller = owner.Character and owner.Character.Controller
-    if not controller then return false end
-    fish.LiftAttempts = fish.LiftAttempts + 1
+    if fish.State ~= self.State.await_lift or fish.LiftAttempts >= cfg().LiftAttempts then return false end
+    -- 每次请求都推进确认窗：手里有鱼或角色未就绪时也不 disarm 重试，障碍消失后由同一窗口再试
     fish.lift_at = self:now()
+    local controller = owner.Character and owner.Character.Controller
+    if not controller or self.held[owner.UserId] then return false end
+    fish.LiftAttempts = fish.LiftAttempts + 1
     -- SE 实测 Lift 的指定目标支持 WorldUnit；仍由原生 OnLiftedBegin 确认成功。
     local ok, err = pcall(function() controller:Lift(fish.carrier.body) end)
     if not ok then print('[FishTree] Lift 调用失败', owner.UserId, tostring(err)) end
@@ -124,11 +124,16 @@ end
 function LiftedPhase.update(host, fish, now)
     if fish.State ~= host.State.await_lift then return end
     host:stabilize(fish)
-    if fish.lift_at and now - fish.lift_at >= GameCfg.FishUnit.LiftConfirmSec then
-        if not host:request_lift(fish) and fish.LiftAttempts >= GameCfg.FishUnit.LiftAttempts and not fish.lift_gave_up then
-            fish.lift_gave_up = true
-            print('[FishTree] 抓举未确认，放弃重试', fish.Owner.UserId, 'fish=' .. tostring(fish.Id))
-        end
+    local cfg = GameCfg.FishUnit
+    if fish.await_lift_at and now - fish.await_lift_at >= cfg.AwaitLiftTimeoutSec then
+        print('[FishTree] 上岸抓举超时，鱼自行逃走', fish.Owner.UserId, 'fish=' .. tostring(fish.Id))
+        host:release_await_lift(fish, 'timeout')
+        return
+    end
+    if fish.lift_gave_up or not fish.lift_at or now - fish.lift_at < cfg.LiftConfirmSec then return end
+    if not host:request_lift(fish) and fish.LiftAttempts >= cfg.LiftAttempts then
+        fish.lift_gave_up = true
+        print('[FishTree] 抓举未确认，放弃重试', fish.Owner.UserId, 'fish=' .. tostring(fish.Id))
     end
 end
 

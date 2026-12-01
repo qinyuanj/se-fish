@@ -52,11 +52,11 @@
 
 | 状态 | 反推规则 |
 | --- | --- |
-| `evidenced` | A/B 级条款的 ID 出现在 `tests/native/spec/` 或 `tests/probes/` 的文件正文里；C 级条款出现在某次试玩会话记录的 `✅` 行里 |
-| `blocked` | C 级条款还没有任何会话记录标 `✅` |
+| `evidenced` | A/B 级条款的 ID 出现在 `tests/native/spec/` 或 `tests/probes/` 的文件正文里 |
+| `blocked` | C 级条款（试玩观察记录不入库，离线反推统一记为 `blocked`） |
 | `unverified` | 其余条款 |
 
-所以「补证据」不需要改分片：写一条断言、让它的正文提到条款号，状态自己就变成 `evidenced`。C 级取证后，在 `evidence/<日期>-<会话号>/session.md` 的对照表里把该条标成 `✅`。
+所以「补证据」不需要改分片：写一条断言、让它的正文提到条款号，状态自己就变成 `evidenced`。C 级试玩记录保留在本地 `evidence/<日期>-<会话号>/session.md`（不入版本库），需要留存时贴入对应 Issue/PR。
 
 **正文提到不等于断言了这条。** 如果一条条款只有一段被取证（如 9-05），或证据文件只在注释里说明「不归本单」（如 11-20），就在 `tools/acceptance.lua` 的 `M.INFER_EXCEPTIONS` 里显式登记，并写明原因；gate 用例盯着每条例外仍然有命中。不允许靠改条款文案或删证据文件绕过。
 

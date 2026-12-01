@@ -15,7 +15,7 @@ local function fixture_policy()
   }
 end
 
--- 真实仓库扫描只做一次：Arch.scan 只读仓库、每次返回新表，三个用例共享同一张图。
+-- 真实仓库扫描只做一次：Arch.scan 只读仓库、每次返回新表，用例共享同一张图。
 local scanned
 local function scan_real()
   if not scanned then scanned = assert(Arch.scan('.', Arch.policy)) end
@@ -27,32 +27,6 @@ local function kinds(result)
   for _, item in ipairs(result.violations) do out[#out + 1] = item.kind end
   table.sort(out)
   return out
-end
-
-local function is_business(id)
-  return (id:match('^client%.') or id:match('^common%.') or id:match('^server%.'))
-    and not id:match('^server%._trigger%.')
-end
-
-local function declared_levels()
-  local handle = assert(io.open('policy.edn', 'rb'))
-  local text = handle:read('*a')
-  handle:close()
-  local groups = {}
-  for group in assert(text:match(':levels%s+%[(.*)%]}')):gmatch('%[([^%]]*)%]') do
-    local ids = {}
-    for id in group:gmatch(':([%w_%.%-]+)') do ids[#ids + 1] = id end
-    groups[#groups + 1] = ids
-  end
-  return groups
-end
-
-local function level_of(groups, id)
-  for rank, ids in ipairs(groups) do
-    for _, prefix in ipairs(ids) do
-      if id == prefix or id:sub(1, #prefix + 1) == prefix .. '.' then return rank - 1 end
-    end
-  end
 end
 
 describe('架构分层门禁', function()
@@ -219,64 +193,5 @@ describe('架构分层门禁', function()
     local expected = Arch.levels_edn(Arch.policy)
     assert.is_true(text:find(expected, 1, true) ~= nil, expected)
     assert.equals(':levels [[:client.packages :server.packages :common.packages]', expected:sub(1, 61))
-  end)
-
-  it('docs/uml/se-fish.edn 的模块、层级与依赖边与声明保持同步', function()
-    local handle = assert(io.open('docs/uml/se-fish.edn', 'rb'))
-    local text = handle:read('*a')
-    handle:close()
-
-    local uml_ids = {}
-    for id in text:gmatch(':id%s+:([%w_%.%-]+)') do
-      uml_ids[id] = true
-    end
-
-    local source_modules = {}
-    local missing = {}
-    for _, id in ipairs(scan_real().modules) do
-      if is_business(id) then
-        source_modules[id] = true
-        if not uml_ids[id] then
-          missing[#missing + 1] = id
-        end
-      end
-    end
-    table.sort(missing)
-    assert.same({}, missing)
-
-    local extra = {}
-    for id in pairs(uml_ids) do
-      if is_business(id) and not source_modules[id] then
-        extra[#extra + 1] = id
-      end
-    end
-    table.sort(extra)
-    assert.same({}, extra)
-
-    local levels = declared_levels()
-    local drifted = {}
-    for id, level in text:gmatch(':id%s+:([%w_%.%-]+)[^}]-:level%s+(%d+)') do
-      local expected = level_of(levels, id)
-      if expected ~= tonumber(level) then
-        drifted[#drifted + 1] = id .. ': EDN ' .. level .. ' / policy.edn ' .. tostring(expected)
-      end
-    end
-    table.sort(drifted)
-    assert.same({}, drifted)
-
-    local source_edges, uml_edges = {}, {}
-    for _, edge in ipairs(scan_real().edges) do
-      if is_business(edge.from) and is_business(edge.to) then
-        source_edges[#source_edges + 1] = edge.from .. ' -> ' .. edge.to
-      end
-    end
-    for from, kind, to in text:gmatch('{:from%s+:([%w_%.%-]+)%s+:kind%s+:(%a+)%s+:to%s+:([%w_%.%-]+)}') do
-      if (kind == 'dependency' or kind == 'inheritance') and is_business(from) and is_business(to) then
-        uml_edges[#uml_edges + 1] = from .. ' -> ' .. to
-      end
-    end
-    table.sort(source_edges)
-    table.sort(uml_edges)
-    assert.same(source_edges, uml_edges)
   end)
 end)

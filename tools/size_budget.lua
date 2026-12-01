@@ -7,6 +7,7 @@
 -- 退出码：0 通过或基线已收窄 / 1 有基线外超限文件或读取失败 / 2 用法错误或棘轮拒绝。
 local exit_code = require("tools.exit_code")
 local lfs = require("lfs")
+local repo_budget = require("tools.repo_budget")
 
 local M = {}
 
@@ -197,9 +198,11 @@ function M.usage()
   return table.concat({
     "用法: lua tools/cli.lua size [--update-baseline|--report]",
     "",
-    "按 " .. M.TOKENIZER .. " 口径统计 client/common/server（排除 packages、data、_trigger、tests、tmp），",
-    "单个文件超过 " .. M.LIMIT .. " tokens 且不在 " .. M.BASELINE .. " 里即失败（退出码 1）。",
-    "--update-baseline 只在没有新超限文件时收窄基线（棘轮只许减少）；--report 只列超限清单不判红。",
+    "同时执行两项体积门禁：",
+    "1. 单文件 token 预算（" .. M.TOKENIZER .. "）：client/common/server（排除 packages、data、_trigger、tests、tmp），",
+    "   单文件超过 " .. M.LIMIT .. " tokens 且不在 " .. M.BASELINE .. " 里即失败（退出码 1）。",
+    "2. 三级仓库体积预算（" .. repo_budget.BASELINE .. "）：产品冻结 / 开发区分级上限 / 非知识类趋零。",
+    "--update-baseline 只在两项均无违规时收窄基线（棘轮只许减少）；--report 只列明细不判红。",
   }, "\n") .. "\n"
 end
 
@@ -264,6 +267,17 @@ function M.main(args, env)
     return exit_code.FAILURE
   end
   local over, new = M.check(rows, baseline)
+  local repo_stats, repo_err = repo_budget.measure(root)
+  if not repo_stats then
+    io.stderr:write("size: 三级体积预算测量失败: " .. tostring(repo_err) .. "\n")
+    return exit_code.FAILURE
+  end
+  local repo_base, repo_missing = repo_budget.read_baseline(root)
+  if not repo_base then
+    io.stderr:write("size: " .. tostring(repo_missing) .. "\n")
+    return exit_code.FAILURE
+  end
+  local repo_ok, repo_violations = repo_budget.check(repo_stats, repo_base)
 
   if opts.mode == "report" then
     local sorted = sorted_by_tokens(over)
@@ -272,6 +286,7 @@ function M.main(args, env)
     for _, row in ipairs(sorted) do
       print(string.format("  %d tokens  %s", row.tokens, row.path))
     end
+    print(repo_budget.format_report(repo_stats, repo_base))
     return exit_code.OK
   end
 
@@ -282,17 +297,34 @@ function M.main(args, env)
       print_over("size: 拒绝更新基线：" .. #new .. " 个基线外超限文件（棘轮只许减少）：", new)
       return exit_code.USAGE
     end
+    if not repo_missing and not repo_ok then
+      io.stderr:write("size: 拒绝更新三级体积基线（棘轮只许收窄）：\n")
+      for _, v in ipairs(repo_violations) do
+        io.stderr:write("  " .. v.message .. "\n")
+      end
+      return exit_code.USAGE
+    end
     local ok, write_err = M.write_baseline(root, over)
     if not ok then
       io.stderr:write("size: 写入基线失败: " .. tostring(write_err) .. "\n")
       return exit_code.FAILURE
     end
-    print(string.format("size: 基线已写入 %s（%d 个超限文件）", M.BASELINE, #over))
+    local rok, rwrite_err = repo_budget.write_baseline(root, repo_stats, repo_missing and nil or repo_base)
+    if not rok then
+      io.stderr:write("size: 写入仓库体积基线失败: " .. tostring(rwrite_err) .. "\n")
+      return exit_code.FAILURE
+    end
+    print(string.format("size: 基线已写入 %s（%d 个超限文件）与 %s", M.BASELINE, #over, repo_budget.BASELINE))
     return exit_code.OK
   end
 
   if missing and #over > 0 then
     io.stderr:write("size: 缺少基线文件 " .. M.BASELINE
+      .. "，先跑 lua tools/cli.lua size --update-baseline\n")
+    return exit_code.FAILURE
+  end
+  if repo_missing then
+    io.stderr:write("size: 缺少基线文件 " .. repo_budget.BASELINE
       .. "，先跑 lua tools/cli.lua size --update-baseline\n")
     return exit_code.FAILURE
   end
@@ -302,9 +334,17 @@ function M.main(args, env)
     io.stderr:write("  拆分模块后再提交；基线只许收窄，不要靠改预算过关。\n")
     return exit_code.FAILURE
   end
+  if not repo_ok then
+    io.stderr:write("size: 三级仓库体积预算未通过：\n")
+    for _, v in ipairs(repo_violations) do
+      io.stderr:write("  " .. v.message .. "\n")
+    end
+    return exit_code.FAILURE
+  end
   local max_row = sorted_by_tokens(over)[1]
-  print(string.format("size: 门禁通过，%d 个文件均在预算内（存量超限 %d 个在基线内%s）",
-    #rows, #over, max_row and string.format("，最大 %s %d tokens", max_row.path, max_row.tokens) or ""))
+  print(string.format("size: 门禁通过，%d 个文件均在预算内（存量超限 %d 个在基线内%s）；三级体积通过（产品 %d 文件 / %d B）",
+    #rows, #over, max_row and string.format("，最大 %s %d tokens", max_row.path, max_row.tokens) or "",
+    repo_stats.buckets.product.files, repo_stats.buckets.product.bytes))
   return exit_code.OK
 end
 
