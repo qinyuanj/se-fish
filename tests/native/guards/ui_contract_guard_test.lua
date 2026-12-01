@@ -259,6 +259,7 @@ local function make_env(width, height)
       GuideView.spec(),
       MessageView.spec(),
       HudMenuView.spec({ debug_enabled = true }),
+      GMView.hud_spec({ debug_enabled = true }),
       SquadView.hud_spec(),
       GroundLootView.aim_toggle_spec(),
       GrillView.spec(),
@@ -521,6 +522,20 @@ describe("UI 契约与全态几何守卫", function()
       w:show_notice("欢迎来到危险垂钓岛")
 
       audit_state(env, tag .. ":MainHUD")
+
+      -- 展开左侧开发试玩 GM 抽屉并巡检 4 个 Tab
+      local gm_toggle = env.root:FindFirstChild("BtnGMDrawerToggle", true)
+      assert.is_not_nil(gm_toggle)
+      Eui.click(gm_toggle)
+      for _, tab_name in ipairs({ "BtnGMTabAttr", "BtnGMTabItem", "BtnGMTabSave", "BtnGMTabFish" }) do
+        local tab_btn = env.root:FindFirstChild(tab_name, true)
+        assert.is_not_nil(tab_btn, "缺少 GM Tab 按钮 " .. tab_name)
+        Eui.click(tab_btn)
+        audit_state(env, tag .. ":GMDrawer:" .. tab_name)
+      end
+      local gm_collapse = env.root:FindFirstChild("BtnGMDrawerCollapse", true)
+      assert.is_not_nil(gm_collapse)
+      Eui.click(gm_collapse)
 
       -- 展开菜单
       local menu_btn = env.root:FindFirstChild("BtnMenuEntry", true)

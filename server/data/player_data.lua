@@ -978,22 +978,19 @@ function PlayerData:reset_to_initial(include_initial_grants)
     local backpack = {}
     local bait = include_initial_grants == true and initial_grants(items, backpack) or {}
     local ids = GameCfg.Items.ContainerId
-    self.touched = true
-    self.data.FishCoin = 0
-    self.data.containers = { [ids.ItemBar] = items, [ids.Backpack] = backpack }
-    self.data.upgrade_level = 0
-    self.data.Bait = bait
-    self.data.weapons = {}
-    self.data.selected_slot = nil
-    self.data.selected_bait = nil
-    self.data.selected_weapon = nil
-    self.data.Progress = {}
-    self.data.Zone = GameCfg.Ferry.HomeZone
-    self.extra = defaults(self.data.Zone)
-    self:sanitize_held()
-    self.revision = (self.revision or 0) + 1
-    self:sync()
-    self:publish_item_bar()
+    local ok = self:change_coin(-self.data.FishCoin, function(data)
+        data.containers = { [ids.ItemBar] = items, [ids.Backpack] = backpack }
+        data.upgrade_level = 0
+        data.Bait = bait
+        data.weapons = {}
+        data.selected_slot = nil
+        data.selected_bait = nil
+        data.selected_weapon = nil
+        data.Progress = {}
+        data.Zone = GameCfg.Ferry.HomeZone
+        self.extra = defaults(data.Zone)
+    end, 'gm-reset')
+    if not ok then return false, '重置金币失败' end
     return true
 end
 
