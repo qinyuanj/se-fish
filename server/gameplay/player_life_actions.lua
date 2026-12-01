@@ -105,7 +105,7 @@ function LifeActions.try_recover(self)
     if live and inst.extra and inst.extra.survival and live ~= inst.extra.survival then
       write_recover_mark(live, env.survival_cfg.WeakSec)
     end
-    self:_weak_revive()
+    self:_weak_revive(false)
   end)
   if not accepted then env.recover_flying = false end
 end

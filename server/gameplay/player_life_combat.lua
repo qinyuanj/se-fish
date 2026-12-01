@@ -40,14 +40,23 @@ local function damage_lethal(self, before, hit)
 end
 
 local function apply_damage_amount(self, before, amount, hit)
-  if before - amount <= 0 then return damage_lethal(self, before, hit) end
+  local starvation = hit and hit.category == "hunger"
+  if before - amount <= 0 and not starvation then return damage_lethal(self, before, hit) end
   local player = self.life_env.player
   local ok_ctrl, controller = EngineRead.read_controller(player, "PlayerLife.apply_damage")
   if not ok_ctrl or not controller or type(controller.TakeDamage) ~= "function" then return false end
   if EngineRead.call_method(controller, "TakeDamage", "PlayerLife.apply_damage.TakeDamage", amount) ~= true then return false end
   local after = read_damage_health(player, "PlayerLife.apply_damage.after")
   if not after then return false end
-  if after <= 0 then return damage_lethal(self, before, hit) end
+  if after <= 0 or (starvation and self.life_env.states.life_phase:now() == "dead") then
+    if not starvation then return damage_lethal(self, before, hit) end
+    if self.life_env.states.life_phase:now() == "alive" then LifeVitals.enter_dead(self, false) end
+    -- Died 后引擎可能自动 Reborn；业务与 HUD 仍提交 0 血，OnReborn 负责重新锁速。
+    self.life_env.states.health:set(0)
+    LifeVitals.publish(self)
+    LifeCombat.publish_notice(self, before, hit)
+    return true, before
+  end
   self.life_env.states.health:set(after)
   LifeVitals.write_vitals(self)
   if after >= before then return false end

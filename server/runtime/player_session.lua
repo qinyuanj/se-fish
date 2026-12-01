@@ -177,7 +177,16 @@ function PlayerSession.spawn_player_tree(self, player, data, world, effects_opts
     speed_writer = opts.speed_writer,
     growth_writer = growth_writer,
     max_health_of = function(target_player) return self._max_health_of and self._max_health_of(target_player) end,
-    on_downed = opts.on_player_downed,
+    on_downed = function(target_player)
+      local fish_host = env.fish_host
+      if fish_host and type(fish_host.on_died) == "function" then
+        local ok_d, err_d = pcall(fish_host.on_died, fish_host, target_player)
+        if not ok_d then
+          print("[PlayerSession] operation=fish_host.on_died", "player=" .. tostring(target_player and target_player.UserId), tostring(err_d))
+        end
+      end
+      if type(opts.on_player_downed) == "function" then opts.on_player_downed(target_player) end
+    end,
     fish_units = opts.fish_units,
     lookup_tree = function(target_user_id) return env.player_trees[target_user_id] end,
     players = function() return HostWiring.active_player_list(env) end,

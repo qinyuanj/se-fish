@@ -179,6 +179,14 @@ local function try_pickup(helpers, self, player, loot_id)
     return false, "rejected"
   end
   persist_player_inventory(helpers, env, player, "loot:pickup")
+  -- 库存快照先落账，任务队列再从最新数据复制草稿，避免覆盖本次拾取。
+  if row.kind == "bait" and tree.quest then
+    tree.quest:notify("PickBait", player, {
+      itemId = row.itemId,
+      count = row.count or 1,
+      eventId = "loot:" .. id,
+    })
+  end
   helpers.publish(env)
   helpers.reply(env, player, { ok = true, action = "Pickup", id = id })
   return true

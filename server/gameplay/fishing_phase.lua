@@ -220,9 +220,24 @@ function FishingBehavior.finish_reel(self, outcome, notify)
   self:clear_session()
 end
 
+---播一次上岸动作；角色或动画器不可用时静默降级，不阻塞上岸结算。
+local function play_landed_animation(player, character)
+  local anim = GameCfg.Casting.LandedAnimation
+  if not (player and character and type(anim) == "string" and anim ~= "") then return false end
+  local ok_read, animator = pcall(function() return character.Animator end)
+  if not (ok_read and animator) then return false end
+  local ok, err = pcall(function()
+    animator:LoadAnimation(anim):Play()
+  end)
+  if not ok then print("[FishingPhase] 上岸动作播放失败", player.UserId, tostring(err)) end
+  return ok
+end
+
 function FishingBehavior.land_fish(self, current)
   local env = self.fishing_env
   local player = env.player
+  local ch = character_of(env.tree)
+  play_landed_animation(player, ch)
   if env.compendium and type(env.compendium.record_landing) == "function" then
     local ok, recorded, reason = pcall(env.compendium.record_landing, env.compendium, player, {
       fishId = current.fishId, mult = current.mult, reelSerial = current.reelSerial,
@@ -231,7 +246,6 @@ function FishingBehavior.land_fish(self, current)
     elseif not recorded and reason ~= "replay" then print("[FishingPhase] 图鉴未入账", player.UserId, current.fishId, tostring(reason)) end
   end
   if env.fish_unit and type(env.fish_unit.spawn_landed) == "function" then
-    local ch = character_of(env.tree)
     local origin, rot = ch and ch.Position, ch and ch.Rotation
     if origin and rot and type(rot.GetForward) == "function" then
       local fwd = rot:GetForward()

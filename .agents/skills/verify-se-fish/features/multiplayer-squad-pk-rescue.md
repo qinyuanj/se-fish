@@ -91,7 +91,7 @@ lua tests/probes/local_link_runtime.lua
    - **安全区与 PK（9-25）**：在 Z1 验证免伤，跨入 Z2+ 核对跨界飘字、`ZonePvpBadgeText` 变更为野外 PK 区，以及非同队掉血、同队免伤；
    - **2 秒读条抢救**：A 濒死后测试 B 开救后走开 >1 米中断救援，再重救站定满 2 秒核对 A 恢复 10% 血量上限；
    - **`RemoteEvent` 收发与离场（生产开关 #13）**：关闭窗口 B 后用 `probe_online_players.lua` 核对 `count` 回落且小队少于 2 人自动解散。
-5. **取证与归档**：用 `lua tools/cli.lua screenshot --all` 或 `--hwnd <hwnd>` 连拍取证，写入 `docs/acceptance/evidence/<session>/session.md` 并运行 `lua tools/cli.lua acceptance --infer`。
+5. **取证与归档**：用 `lua tools/cli.lua screenshot --all` 或 `--hwnd <hwnd>` 连拍取证，写入本地 `evidence/<session>/session.md`（不入库）并将结论归档至对应 Issue/PR。
 
 ### L4：共建多人测试 / 真实设备复验（发布前）
 

@@ -174,6 +174,36 @@ describe("Spoke 主 HUD 1A 左上横向胶囊状态条与金币视图", function
     env.view:dispose()
   end)
 
+  it("濒死与死亡相位饥饿归零不闪红边、不弹饥饿提醒", function()
+    local env = mount_vitals(1080, { initial_now = 100 })
+    local cfg = GameCfg.Vitals
+    local flash_names = { "FlashTop", "FlashBottom", "FlashLeft", "FlashRight" }
+
+    env.writer:update_vitals({ health = 1, max_health = 300, hunger = 0, max_hunger = 100 })
+    assert.equals(1, #env.notices)
+    for _, name in ipairs(flash_names) do assert.is_true(env.nodes[name].Visible, name) end
+
+    -- 濒死相位：红边立即熄灭，暂停计时也不再加播提醒
+    env.writer:ingest_event("SurvivalState", { phase = "downed" })
+    for _, name in ipairs(flash_names) do assert.is_false(env.nodes[name].Visible, name) end
+    local before = #env.notices
+    env.writer:step_clock(cfg.WarnIntervalSec + 1, 100 + cfg.WarnIntervalSec + 1)
+    assert.equals(before, #env.notices)
+
+    -- 死亡相位：同样不闪红边、不提醒
+    env.writer:ingest_event("SurvivalState", { phase = "dead" })
+    env.writer:step_clock(cfg.WarnIntervalSec + 1, 100 + 2 * cfg.WarnIntervalSec + 2)
+    assert.equals(before, #env.notices)
+    for _, name in ipairs(flash_names) do assert.is_false(env.nodes[name].Visible, name) end
+
+    -- 回到存活态且仍饥饿时恢复红边与提醒
+    env.writer:ingest_event("SurvivalState", { phase = "alive" })
+    for _, name in ipairs(flash_names) do assert.is_true(env.nodes[name].Visible, name) end
+    assert.equals(before + 1, #env.notices)
+
+    env.view:dispose()
+  end)
+
   it("重连重置与销毁后全部动态节点零残留", function()
     local env = mount_vitals(1080)
     local first_batch = {}

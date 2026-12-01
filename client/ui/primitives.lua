@@ -6,6 +6,7 @@
 --   4. 九宫格一律经 Primitives.safe_stretch 按实际宽高钳制（top+bottom < h）；
 --   5. HUD 文字条用羽化渐变 15009，浮层用深海玻璃平铺 11017。
 
+local EngineRead = require("common.engine_read")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 
@@ -109,7 +110,7 @@ function Primitives.resolution(ctx, options)
     local ok, size = pcall(function() return ctx.root_node.Size end)
     raw = ok and size or nil
   end
-  if type(raw) ~= "table" and type(raw) ~= "userdata" then return nil end
+  if not EngineRead.is_object(raw) then return nil end
   ---@cast raw table
   local ok_x, x = pcall(function() return raw.x or raw.X end)
   local ok_y, y = pcall(function() return raw.y or raw.Y end)

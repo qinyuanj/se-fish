@@ -3,27 +3,22 @@ local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local PlayerLifeController = require("server.gameplay.player_life_controller")
 
 local LifeVitals = {}
 
 local is_finite = Number.is_finite_number
 
---- 判断数值是否为有限正数。
----@param value any
----@return boolean
-function LifeVitals.pos_num(value)
-  return is_finite(value) and value > 0
-end
-
-local pos_num = LifeVitals.pos_num
-
---- 安全读取玩家当前生命值。
----@param player any
----@return number|nil
-function LifeVitals.read_health(player)
-  local ok, health = EngineRead.read_health(player, "PlayerLife.read_health")
-  return ok and health or nil
-end
+-- 控制器投影、血量上限与移速派生拆到 player_life_controller，这里保留同一入口名供调用方使用。
+LifeVitals.pos_num = PlayerLifeController.pos_num
+LifeVitals.read_health = PlayerLifeController.read_health
+LifeVitals.max_health = PlayerLifeController.max_health
+LifeVitals.sync_controller_max_health = PlayerLifeController.sync_controller_max_health
+LifeVitals.reborn_if_needed = PlayerLifeController.reborn_if_needed
+LifeVitals.set_controller_health = PlayerLifeController.set_controller_health
+LifeVitals.write_controller_health_from_authority = PlayerLifeController.write_controller_health_from_authority
+LifeVitals.apply_walk = PlayerLifeController.apply_walk
+LifeVitals.reapply_growth = PlayerLifeController.reapply_growth
 
 --- 判断当前时刻是否已达到或超过截止时间（带极小浮点容差）。
 ---@param now number
@@ -57,22 +52,6 @@ function LifeVitals.mark_table(self)
   if type(inst.extra) ~= "table" then inst.extra = {} end
   if type(inst.extra.survival) ~= "table" then inst.extra.survival = {} end
   return inst.extra.survival
-end
-
-function LifeVitals.max_health(self)
-  local env = self.life_env
-  local opts, memos, vitals_cfg = env.opts, env.memos, env.vitals_cfg
-  if type(opts.max_health_of) == "function" then
-    local ok, value = pcall(opts.max_health_of, env.player)
-    if not ok then
-      print("[PlayerLife] operation=max_health", "player=" .. tostring(env.player.UserId), tostring(value))
-      return nil
-    end
-    if is_finite(value) and value >= 1 then return math.floor(value) end
-  end
-  local value = memos.max_health and memos.max_health:now() or vitals_cfg.MaxHealth
-  if not is_finite(value) or value < 1 then return vitals_cfg.MaxHealth end
-  return math.floor(value)
 end
 
 -- ===== 下行消息与状态镜像 =====
@@ -163,99 +142,6 @@ function LifeVitals.carrying_barrel(self, source)
   return false
 end
 
-function LifeVitals.set_controller_health(self, value)
-  local env = self.life_env
-  if not EngineRead.write_health(env.player, value, "PlayerLife.set_controller_health") then return false end
-  local ok_r, read = EngineRead.read_health(env.player, "PlayerLife.set_controller_health.verify")
-  if not ok_r then return false end
-  env.noticed_health = read
-  env.states.health:set(read)
-  return true
-end
-
--- ===== 移速与成长 =====
-
-local function read_walk_speed(player, controller, context, label)
-  local ok, current, reason = EngineRead.read_field(controller, "WalkSpeed", context)
-  if ok then return current, true, nil end
-  if reason ~= "missing" then
-    print(label, player and player.UserId, tostring(reason))
-  end
-  return nil, false, reason
-end
-
-function LifeVitals.apply_walk(self, base_override)
-  local env = self.life_env
-  local tree, states, player = env.tree, env.states, env.player
-  if tree.walk_projection_rejected then return false, "rejected" end
-  local ok_ctrl, controller, reason_ctrl = EngineRead.read_controller(player, "PlayerLife.apply_walk")
-  if not ok_ctrl or not controller then
-    if reason_ctrl ~= "missing" then
-      print("[PlayerLife] apply_walk 读取控制器失败", player and player.UserId, tostring(reason_ctrl))
-    end
-    return false, reason_ctrl or "missing"
-  end
-
-  local base = pos_num(base_override) and base_override or (env.memos.walk_speed and env.memos.walk_speed:now() or nil)
-  if not pos_num(base) then
-    local current, ok_read, reason_read = read_walk_speed(player, controller, "PlayerLife.apply_walk", "[PlayerLife] apply_walk 读取移速失败")
-    if not ok_read and reason_read ~= "missing" then return false, reason_read end
-    if ok_read and pos_num(current) and not tree:get_modifier_remaining("weak") then base = current end
-  end
-
-  local speed = base
-  local failed_err
-  if is_finite(base) then
-    if states.is_paralyzed:now() == true then speed = 0 end
-    local ok_w, _, reason_w = EngineRead.write_field(controller, "WalkSpeed", speed, "PlayerLife.apply_walk")
-    if not ok_w then
-      failed_err = reason_w or "write_error"
-      print("[PlayerLife] apply_walk 写入移速失败", player and player.UserId, "speed=" .. tostring(speed), tostring(failed_err))
-    end
-  end
-  if not failed_err and type(env.speed_writer) == "function" then
-    local ok_sw, res_sw = pcall(env.speed_writer, player, speed)
-    if not ok_sw or res_sw == false then
-      failed_err = ok_sw and "returned-false" or tostring(res_sw)
-      print("[PlayerLife] apply_walk speed_writer 失败", player and player.UserId, "speed=" .. tostring(speed), failed_err)
-    end
-  end
-  if failed_err then return false, failed_err end
-  return true
-end
-
-function LifeVitals.reapply_growth(self)
-  local env = self.life_env
-  local player = env.player
-  local ok_ctrl, controller, reason_ctrl = EngineRead.read_controller(player, "PlayerLife.reapply_growth")
-  if not ok_ctrl and reason_ctrl ~= "missing" then
-    print("[PlayerLife] reapply_growth 读取控制器失败", player and player.UserId, tostring(reason_ctrl))
-  end
-  local before = (ok_ctrl and controller) and read_walk_speed(player, controller,
-    "PlayerLife.reapply_growth.before", "[PlayerLife] reapply_growth 读取原移速失败") or nil
-
-  local growth_err
-  if type(env.growth_writer) == "function" then
-    local ok_gw, res_gw = pcall(env.growth_writer, player)
-    if not ok_gw or res_gw == false or (type(res_gw) == "table" and res_gw.Ok == false) then
-      growth_err = not ok_gw and tostring(res_gw)
-        or (type(res_gw) == "table" and tostring(res_gw.Error or "returned-false") or "returned-false")
-      print("[PlayerLife] reapply_growth growth_writer 失败", player and player.UserId, growth_err)
-    end
-  end
-
-  local grown
-  if not growth_err and ok_ctrl and controller and type(env.growth_writer) == "function" then
-    local current = read_walk_speed(player, controller, "PlayerLife.reapply_growth.after",
-      "[PlayerLife] reapply_growth 读取成长后移速失败")
-    if pos_num(current) and current ~= before then grown = current end
-  end
-  local walk_ok, walk_err = LifeVitals.apply_walk(self, grown)
-  if growth_err then return false, growth_err end
-  if not walk_ok then return false, walk_err end
-  return true
-end
-
 -- ===== 相位推进与平台计时恢复 =====
 
 function LifeVitals.clear_combat_effects(self)
@@ -263,6 +149,15 @@ function LifeVitals.clear_combat_effects(self)
   if type(tree.clear_all_modifiers) == "function" then
     tree:clear_all_modifiers(true)
   end
+end
+
+--- 失活结算：解除沧龙叼人、取消首领攻击预警、清空活鱼咬击与追击目标并终止钓鱼。
+---@param self table
+function LifeVitals.notify_incapacitated(self)
+  local env = self.life_env
+  if type(env.on_downed) ~= "function" then return end
+  local ok_d, err_d = pcall(env.on_downed, env.player)
+  if not ok_d then print("[PlayerLife] on_downed 回调失败", env.player and env.player.UserId, tostring(err_d)) end
 end
 
 function LifeVitals.enter_downed(self)
@@ -279,10 +174,8 @@ function LifeVitals.enter_downed(self)
     states.life_phase:set("downed")
   end)
   LifeVitals.clear_combat_effects(self)
-  if type(env.on_downed) == "function" then
-    local ok_d, err_d = pcall(env.on_downed, env.player)
-    if not ok_d then print("[PlayerLife] on_downed 回调失败", env.player and env.player.UserId, tostring(err_d)) end
-  end
+  LifeVitals.notify_incapacitated(self)
+  LifeVitals.apply_walk(self)
   LifeVitals.publish(self)
   return true
 end
@@ -291,6 +184,7 @@ function LifeVitals.enter_dead(self, from_engine)
   local env = self.life_env
   local states, survival_cfg = env.states, env.survival_cfg
   local now = env.clock.now()
+  local was_alive = states.life_phase:now() == "alive"
   env.rescue:set(nil)
   env.platform:set(nil)
   states.platform_pending:set(false)
@@ -299,12 +193,20 @@ function LifeVitals.enter_dead(self, from_engine)
     env.downed_until:set(nil)
     env.dead_until:set(now + survival_cfg.DeadSec)
     env.engine_death:set(from_engine == true)
+    env.episode:set(env.episode:now() + 1)
+    -- 引擎原生致死时权威血量与镜像同步归零，避免死亡期 HUD 仍显示 1 血。
+    if from_engine == true then
+      states.health:set(0)
+      env.noticed_health = 0
+    end
   end)
   LifeVitals.clear_combat_effects(self)
+  if was_alive then LifeVitals.notify_incapacitated(self) end
+  LifeVitals.apply_walk(self)
   LifeVitals.publish(self)
 end
 
-function LifeVitals.revive_to(self, health, min_hunger, with_weak)
+function LifeVitals.revive_to(self, health, min_hunger, with_weak, with_reborn)
   local env = self.life_env
   local states, vitals_cfg, survival_cfg, tree, player = env.states, env.vitals_cfg, env.survival_cfg, env.tree, env.player
   local cap = LifeVitals.max_health(self)
@@ -313,6 +215,17 @@ function LifeVitals.revive_to(self, health, min_hunger, with_weak)
   local raw_hunger = states.hunger:now()
   if is_finite(min_hunger) and raw_hunger < min_hunger then raw_hunger = min_hunger end
   local hunger = math.max(0, math.min(vitals_cfg.MaxHunger, math.floor(raw_hunger)))
+  if states.life_phase:now() == "dead" and with_reborn ~= false then
+    local ok_ctrl, controller = EngineRead.read_controller(player, "PlayerLife.revive_to.Reborn")
+    if not ok_ctrl or not controller or type(controller.Reborn) ~= "function" then return false end
+    local ok_rb, reborned = LifeVitals.reborn_if_needed(self)
+    if not ok_rb then return false end
+    -- 业务死亡但引擎未处于死亡态时，仍需 Reborn 从重生点刷新角色。
+    if not reborned and EngineRead.call_method(controller, "Reborn", "PlayerLife.revive_to.Reborn") ~= true then return false end
+  elseif not LifeVitals.reborn_if_needed(self) then
+    return false
+  end
+  LifeVitals.sync_controller_max_health(self, cap)
   if not LifeVitals.set_controller_health(self, next_health) then return false end
   SpokeRuntime.batch(function()
     states.hunger:set(hunger)
@@ -348,9 +261,9 @@ function LifeVitals.min_hunger(self)
   return math.floor(env.vitals_cfg.MaxHunger * env.survival_cfg.ReviveHungerPercent / 100)
 end
 
-function LifeVitals.weak_revive(self)
+function LifeVitals.weak_revive(self, with_reborn)
   if self.life_env.states.life_phase:now() ~= "dead" then return false end
-  return LifeVitals.revive_to(self, LifeVitals.percent_health(self), LifeVitals.min_hunger(self), true)
+  return LifeVitals.revive_to(self, LifeVitals.percent_health(self), LifeVitals.min_hunger(self), true, with_reborn)
 end
 
 function LifeVitals.full_revive(self)

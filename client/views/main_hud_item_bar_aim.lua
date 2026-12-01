@@ -1,6 +1,7 @@
 -- 主 HUD 道具栏的爆炸物瞄准与投掷行为（归属 L2 client.views）：
 -- 点按直投、长按实时在 3D 世界地面挂载落点指示器 ThrowLandingIndicator 与顶部提示胶囊。
 
+local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local Tokens = require("client.ui.tokens")
@@ -16,6 +17,7 @@ local BANNER_W, BANNER_H = 440, 48
 local RING_SIZE, CENTER_SIZE = 144, 40
 local LABEL_W, LABEL_H = 144, 36
 local INDICATOR_Y_OFFSET = 0.15
+local RAYCAST_MAX_DIST = 200
 
 local Behavior = {}
 
@@ -23,11 +25,33 @@ local function make_vec3(x, y, z)
   return (Vector3 ~= nil and type(Vector3.New) == "function") and Vector3.New(x, y, z) or { x = x, y = y, z = z }
 end
 
+local function read_upper(v, has_z)
+  if not EngineRead.is_object(v) then return nil end
+  local ok, r = pcall(function() return { v.X, v.Y, has_z and v.Z or 0 } end)
+  if not ok or type(r) ~= "table" then return nil end
+  local x, y, z = r[1], r[2], r[3]
+  if not (Number.is_finite_number(x) and Number.is_finite_number(y) and Number.is_finite_number(z)) then return nil end
+  ---@cast x number
+  ---@cast y number
+  ---@cast z number
+  return has_z and { x = x, y = y, z = z } or { x = x, y = y }
+end
+
+---@param v any
+---@return { x: number, y: number }|nil
+local function read_vec2(v)
+  local x, y = ViewUtil.read_vec2(v)
+  if x == nil then return read_upper(v, false) end
+  ---@cast x number
+  ---@cast y number
+  return { x = x, y = y }
+end
+
 ---@param v any
 ---@return { x: number, y: number, z: number }|nil
 local function read_vec3(v)
   local x, y, z = ViewUtil.read_vec3(v)
-  if x == nil then return nil end
+  if x == nil then return read_upper(v, true) end
   ---@cast x number
   ---@cast y number
   ---@cast z number
@@ -77,22 +101,75 @@ local function raycast_target(ray, ground_y)
   local ok, target = pcall(function()
     local origin, direction = ray.Origin, ray.Direction
     if origin == nil or direction == nil then return nil end
+    local d = read_vec3(direction)
     ---@type any
     local physics = game ~= nil and game:GetService("PhysicsService") or nil
-    if physics ~= nil and physics.Raycast then
-      local hit = physics:Raycast(origin, direction, nil) or nil
-      local pos = hit ~= nil and read_vec3(hit.Position) or nil
-      if pos ~= nil then return pos end
+    if physics ~= nil and physics.Raycast and d ~= nil then
+      local len = math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
+      if Number.is_finite_number(len) and len > 1e-6 then
+        local scale = RAYCAST_MAX_DIST / len
+        local hit = physics:Raycast(origin, make_vec3(d.x * scale, d.y * scale, d.z * scale), nil) or nil
+        local pos = hit ~= nil and read_vec3(hit.Position) or nil
+        if pos ~= nil then return pos end
+      end
     end
     if not Number.is_finite_number(ground_y) then return nil end
     ---@cast ground_y number
-    local o, d = read_vec3(origin), read_vec3(direction)
+    local o = read_vec3(origin)
     if o == nil or d == nil or d.y >= -1e-4 then return nil end
     local t = (ground_y - o.y) / d.y
     if not Number.is_finite_number(t) or t <= 0 then return nil end
     return { x = o.x + d.x * t, y = ground_y, z = o.z + d.z * t }
   end) -- 宿主 PhysicsService 射线检测失败时安全回退
   return (ok and type(target) == "table") and read_vec3(target) or nil
+end
+
+---@param camera any
+---@return any, any
+local function read_live_camera_pose(camera)
+  if camera == nil then return nil, nil end
+  local ok, raw_pos, raw_dir = pcall(function()
+    local live = camera.LiveCamera or camera.MainCamera
+    if live == nil then return nil, nil end
+    return live.Position, live.Rotation and live.Rotation:GetForward() or nil
+  end)
+  if not ok or read_vec3(raw_pos) == nil or read_vec3(raw_dir) == nil then return nil, nil end
+  return raw_pos, raw_dir
+end
+
+---@param camera any
+---@return { x: number, y: number }|nil
+local function read_viewport_size(camera)
+  local raw_pos, raw_dir = read_live_camera_pose(camera)
+  local p, f = read_vec3(raw_pos), read_vec3(raw_dir)
+  if p == nil or f == nil then return nil end
+  local ok, sp = pcall(function()
+    return camera:WorldToScreenPoint(make_vec3(p.x + f.x * 10, p.y + f.y * 10, p.z + f.z * 10))
+  end)
+  local center = ok and read_vec2(sp) or nil
+  if center == nil or center.x <= 0 or center.y <= 0 then return nil end
+  return { x = center.x * 2, y = center.y * 2 }
+end
+
+---@return { x: number, y: number }|nil
+local function read_eui_size()
+  local ok, size = pcall(function()
+    local game_ui = rawget(_G, "GameUI")
+    local root = (type(game_ui) == "table" and type(game_ui.get_ui_root) == "function")
+      and game_ui:get_ui_root() or nil
+    if root == nil and game ~= nil then
+      ---@type any
+      local players = game:GetService("Players")
+      local lp = players and players.LocalPlayer or nil
+      local pg = lp and lp.PlayerGui or nil
+      local mgr = pg and pg.EuiManager or nil
+      root = mgr and mgr:GetRootNode() or nil
+    end
+    return root and root.Size or nil
+  end)
+  local sz = ok and read_vec2(size) or nil
+  if sz == nil or sz.x <= 0 or sz.y <= 0 then return nil end
+  return sz
 end
 
 ---@param origin { x: number, y: number, z: number }
@@ -119,7 +196,10 @@ local function fallback_throw_target(origin_pos, character, range)
   local ok_cam, cam_ray = pcall(function()
     ---@type any
     local camera = game ~= nil and game:GetService("CameraService") or nil
-    return camera and camera:ViewportPointToRay(0.5, 0.5) or nil
+    if camera == nil then return nil end
+    local live_pos, live_dir = read_live_camera_pose(camera)
+    if live_pos ~= nil and live_dir ~= nil then return { Origin = live_pos, Direction = live_dir } end
+    return camera:ViewportPointToRay(0.5, 0.5)
   end)
   if ok_cam and cam_ray ~= nil then
     local hit = raycast_target(cam_ray, origin.y)
@@ -134,11 +214,19 @@ local function fallback_throw_target(origin_pos, character, range)
 end
 
 function MainHudItemBarAim.default_resolve_aim_target(pos, ground_y)
-  if pos == nil then return nil end
+  local p = read_vec2(pos)
+  if p == nil then return nil end
   local ok_ray, ray = pcall(function() -- 宿主 CameraService 未就绪或射线转换失败时安全回退
     ---@type any
     local camera = game ~= nil and game:GetService("CameraService") or nil
-    return camera and camera:ScreenPointToRay(pos.x, pos.y, GameCfg.Ability.Throw.Range * 2) or nil
+    if camera == nil then return nil end
+    local x_px, y_px = p.x, p.y
+    local vp, eui = read_viewport_size(camera), read_eui_size()
+    if vp ~= nil and eui ~= nil then
+      x_px = p.x * (vp.x / eui.x)
+      y_px = (eui.y - p.y) * (vp.y / eui.y)
+    end
+    return camera:ScreenPointToRay(x_px, y_px, 0)
   end)
   if not ok_ray or ray == nil then return nil end
   return raycast_target(ray, ground_y)
@@ -226,7 +314,7 @@ end
 function Behavior.enter_throw_aim(self, press)
   press.aiming = true
   self.drag_source = nil
-  self:refresh_aim_target(press.pos)
+  self:refresh_aim_target(press.moved_pos)
   if type(self.on_aim_begin) == "function" then self.on_aim_begin(press.index) end
   self.aim_slot:set(press.index)
 end
@@ -243,7 +331,7 @@ function Behavior.tick_press(self)
   if not press.aiming then
     if press.gesture:update(now) then self:enter_throw_aim(press) end
   else
-    self:refresh_aim_target(press.pos)
+    self:refresh_aim_target(press.moved_pos)
   end
 end
 
@@ -258,7 +346,7 @@ function Behavior.handle_press_move(self, slot_index, moved)
     if press.gesture.canceled then self.press_active:set(false) end
     return
   end
-  press.pos, press.moved = moved, true
+  press.moved_pos, press.pos, press.moved = moved, moved, true
   self:refresh_aim_target(moved)
 end
 
@@ -270,7 +358,8 @@ function Behavior.finish_aim_throw(self, slot_index, ended)
   local press = self.slot_press
   if press == nil or press.index ~= slot_index or not press.aiming then return false end
   self.slot_press = nil
-  if ended ~= nil and (press.pos == nil or ended.x ~= press.pos.x or ended.y ~= press.pos.y) then
+  if press.moved_pos ~= nil and ended ~= nil
+      and (ended.x ~= press.moved_pos.x or ended.y ~= press.moved_pos.y) then
     self:refresh_aim_target(ended)
   end
   local target = self.aim_target:now()
@@ -293,7 +382,7 @@ function Behavior.apply_press_gesture(self, slot_index, ended)
   local result = press.gesture:finish(now, ended)
   if result == "tap" or result == "long" then
     self.throw_handled = { index = slot_index, valid = true }
-    self.send_throw(slot_index, result == "long" and self:resolve_landing_target(ended or press.pos) or nil)
+    self.send_throw(slot_index, result == "long" and self:resolve_landing_target(press.moved_pos) or nil)
   end
 end
 

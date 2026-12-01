@@ -4,6 +4,7 @@ local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local FishermanView = require("client.views.fisherman_view")
 local Eui = require("tests.support.eui_double")
+local fs = require("tests.support.fs_fixture")
 
 local function model(scale) return { Scale = { x = scale, y = scale, z = scale } } end
 local function base(scale) return { x = scale, y = scale, z = scale } end
@@ -141,6 +142,78 @@ describe("钓鱼佬模型按区脉冲", function()
     feed(1)
     frames(writer)
     assert.same(1, writes)
+    root:Destroy()
+  end)
+
+  it("启动阶段不阻塞等待模型，延迟加载的模型在喂食时按需解析并脉冲", function()
+    local client_main = assert(fs.slurp("client/main.lua"))
+    assert.is_nil(client_main:find("wait_for_child", 1, true), "client/main.lua 不得在 HUD 初始化调用阻塞 wait_for_child")
+
+    local store, writer = ClientStore.new({ initial_now = 1000 })
+    local shared, resolved_calls = {}, 0
+    local late_unit = model(1.5)
+    local anchors = {
+      {
+        npc = GameCfg.Interact.Fishermen[2],
+        name = GameCfg.Interact.Fishermen[2].AnchorNames[1],
+        index = 2,
+        position = { x = 40, y = 0, z = 0 },
+      },
+    }
+    local root = Eui.node({ Name = "UIRoot" })
+    RootView.mount(root, store, {
+      hud = {
+        FishermanView.presentation_spec({
+          shared = shared,
+          models = {},
+          resolve_model = function(index)
+            resolved_calls = resolved_calls + 1
+            if index == 2 then return { unit = late_unit, baseScale = base(1.5) } end
+          end,
+        }),
+      },
+      docks = { fisherman = FishermanView.bubble_spec({ shared = shared, anchors = anchors }) },
+      services = { send_interact = function() end, next_seq = function() return 1 end },
+      create_node = function(kind, props)
+        return Eui.node({
+          Kind = kind, Name = props and props.Name, Parent = props and props.Parent,
+          Text = props and (props.Text or props.ButtonText) or "",
+          TouchEnabled = kind == "EUIButton",
+        })
+      end,
+    })
+    assert.equals(0, resolved_calls)
+    writer:update_spatial({ x = 40, y = 0, z = 0 }, {})
+    local btn = root:FindFirstChild("BtnFishermanFeed2_" .. anchors[1].name, true)
+    assert.is_true(Eui.click(btn))
+    writer:ingest_event("InteractResult", { ok = true, action = "Feed", coins = 5 })
+    assert.equals(1, resolved_calls)
+    writer:advance_clock(1 / 60)
+    assert.is_true(late_unit.Scale.x > 1.5)
+    frames(writer)
+    assert.same({ x = 1.5, y = 1.5, z = 1.5 }, late_unit.Scale)
+    root:Destroy()
+  end)
+
+  it("钓鱼佬兑换成功提示映射为可读中文品名，缺失定义时回退原 ID", function()
+    local store, writer = ClientStore.new({ initial_now = 1000 })
+    local notices = {}
+    local root = Eui.node({ Name = "UIRoot" })
+    RootView.mount(root, store, {
+      hud = { FishermanView.presentation_spec() },
+      services = { notify = function(text) notices[#notices + 1] = text end },
+      create_node = function(kind, props) return Eui.node({ Kind = kind, Name = props and props.Name }) end,
+    })
+    writer:ingest_event("InteractResult", {
+      ok = true, action = "Feed", exchange = { from = "item31", to = "item121" },
+    })
+    writer:ingest_event("InteractResult", {
+      ok = true, action = "Feed", exchange = { from = "unknownFrom", to = "unknownTo" },
+    })
+    assert.same({
+      "交付完成：虾尾 → 夜明珠",
+      "交付完成：unknownFrom → unknownTo",
+    }, notices)
     root:Destroy()
   end)
 end)

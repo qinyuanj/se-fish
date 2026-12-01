@@ -4,6 +4,7 @@
 --   3. 严格区分「立体 CTA（gold/blue/hud/hud_gold）」、「极简页签（tab/tab_active）」与
 --      「扁平列表行（card/surface/selected/danger）」，根治圆角嵌套与文字挤压。
 
+local EngineRead = require("common.engine_read")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
@@ -124,7 +125,7 @@ end
 
 local function read_button_size(button)
   local ok, sz = pcall(function() return button.Size end)
-  if not ok or sz == nil or (type(sz) ~= "table" and type(sz) ~= "userdata") then return nil, nil end
+  if not ok or not EngineRead.is_object(sz) then return nil, nil end
   ---@cast sz table
   return sz.x or sz.X, sz.y or sz.Y
 end

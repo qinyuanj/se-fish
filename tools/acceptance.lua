@@ -24,12 +24,10 @@ M.LEVELS = { 'A', 'B', 'C' }
 -- 反推出的三种状态：有证据即 evidenced；没有证据的 C 级条款一律 blocked；其余 unverified。
 M.STATUS = { 'evidenced', 'blocked', 'unverified' }
 
--- 证据面：条款走到哪一步不再由人写，从三类文件反推（#326）。
--- 断言面按条款号出现即算；C 级条款只有试玩会话的 ✅ 行才算取证。
+-- 证据面：条款走到哪一步不再由人写，从离线断言面反推（#326）。
+-- A/B 级条款按条款号出现即算；C 级试玩记录（evidence/）不入版本库，由本地留档或 Issue 归档，
+-- 仓库离线反推统一将 C 级条款记为 blocked。
 M.ASSERTION_LANES = { 'tests/native/spec', 'tests/probes' }
-M.EVIDENCE_DIR = 'evidence'
-M.SESSION_FILE = 'session.md'
-M.SESSION_MARK = '✅'
 -- 例外：正文提到条款号、却不构成该条整体取证的两处。机器分不出「只取证了一段」与
 -- 「注释里写着不归本单」，只能显式记在这里；guard 用例盯着每条例外仍然有命中。
 -- keepEvidence 表示这条例外仍然记下证据路径（部分取证），不带则连路径也不记。
@@ -49,10 +47,6 @@ local function read_text(root, relative)
   local body = handle:read('a')
   handle:close()
   return body
-end
-
-local function exists(root, relative)
-  return lfs.attributes(root .. '/' .. relative) ~= nil
 end
 
 local function trim(text)
@@ -218,7 +212,7 @@ function M.parse_shard(body, path, section)
   return shard
 end
 
--- 证据文件：断言面（spec 与 probes 的 .lua）加试玩会话记录（evidence/*/session.md）。
+-- 证据文件：离线断言面（spec 与 probes 的 .lua）；evidence/ 属本地开发期记录，不入仓库反推。
 -- 顺序固定，反推出的路径与计数才幂等。
 function M.evidence_files(root)
   local out = {}
@@ -227,27 +221,11 @@ function M.evidence_files(root)
       if name:match('%.lua$') then out[#out + 1] = { path = dir .. '/' .. name, assertion = true } end
     end
   end
-  for _, name in ipairs(list_dir(root, M.EVIDENCE_DIR)) do
-    local path = M.EVIDENCE_DIR .. '/' .. name .. '/' .. M.SESSION_FILE
-    if exists(root, path) then out[#out + 1] = { path = path, session = true } end
-  end
   return out
 end
 
--- 试玩会话里标成 ✅ 的条款号：只有这些行说明「这一场真的取证了」。
--- 同一节可能有 ✅（复核）与 ⛔（观察到不符）两行，✅ 一旦出现就保留；回归是缺陷，不是状态回退。
-function M.session_covered(body)
-  local covered = {}
-  each_line(body, function(_, line)
-    local id, mark = line:match('^%s*|%s*(%d+%-%d%d)%s*|%s*([^|]*)')
-    if id and mark:find(M.SESSION_MARK, 1, true) then covered[id] = true end
-  end)
-  return covered
-end
-
 -- 反推：条款 → 证据路径 → 状态。
--- 断言面：A/B 条款的条款号出现即算；C 级条款只认试玩会话的 ✅ 行。
--- 没有证据的 C 级条款一律 blocked（唯一合法阻塞），其余 unverified。
+-- 断言面：A/B 条款的条款号出现即算；C 级条款不在仓库离线反推，统一记为 blocked（唯一合法阻塞），其余 unverified。
 -- 同时找出证据文件里出现、矩阵里却没有的条款号（孤儿号），供门禁判红。
 function M.infer(matrix, root)
   local known, non_standard = {}, {}
@@ -266,21 +244,15 @@ function M.infer(matrix, root)
     local body = read_text(root, file.path)
     if body then
       local ids = M.clause_ids(body)
-      if file.session then
-        for id in pairs(M.session_covered(body)) do
-          if known[id] then hits[id][#hits[id] + 1] = file.path end
+      for _, id in ipairs(ids) do
+        local clause = known[id]
+        if clause and clause.level ~= 'C' then
+          hits[id][#hits[id] + 1] = file.path
         end
-      else
-        for _, id in ipairs(ids) do
-          local clause = known[id]
-          if clause and clause.level ~= 'C' then
-            hits[id][#hits[id] + 1] = file.path
-          end
-        end
-        for _, clause in ipairs(non_standard) do
-          if clause.level ~= 'C' and M.clause_mentioned(body, clause.id) then
-            hits[clause.id][#hits[clause.id] + 1] = file.path
-          end
+      end
+      for _, clause in ipairs(non_standard) do
+        if clause.level ~= 'C' and M.clause_mentioned(body, clause.id) then
+          hits[clause.id][#hits[clause.id] + 1] = file.path
         end
       end
       for _, id in ipairs(ids) do
@@ -599,7 +571,7 @@ end
 function M.render_baseline(values)
   return table.concat({
     '-- 已取证棘轮的基线（#326）：由 `lua tools/cli.lua acceptance --update-baseline` 写入，只许单向调整。',
-    '-- evidenced（从 spec、probes 与 evidence/*/session.md 反推出的已取证条款数）只增：',
+    '-- evidenced（从 spec 与 probes 反推出的已取证条款数）只增：',
     '-- 调低就是悄悄丢掉已验收的能力；反方向的 --update-baseline 直接拒绝并退 2。',
     'return {',
     '  evidenced = ' .. tostring(values.evidenced) .. ',',

@@ -179,7 +179,6 @@ function LifecycleBehavior.on_player_added(self, player)
 end
 
 function LifecycleBehavior.on_player_removing(self, player)
-    local game_cfg = self.lifecycle_env.game_cfg
     self:clear_links(player)
     for _, fish in pairs(self.Fish) do
         if self.ai then
@@ -198,11 +197,7 @@ function LifecycleBehavior.on_player_removing(self, player)
     end
     for _, fish in ipairs(self:get_fish(player)) do
         if fish.State == self.State.await_lift then
-            local species = game_cfg.Fish[fish.fish_id]
-            self:set_state(fish, self.State.escaping)
-            fish.escape_at = self:now()
-            fish.flee_at = self:now() + (species and species.EscapeSec or 1)
-            fish.Owner, fish.holder = nil, nil
+            self:release_await_lift(fish, 'leave')
         end
     end
 end

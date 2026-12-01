@@ -29,9 +29,11 @@ local function notice_kind(kind)
     if kind == 'lock' then return 'lock' end
 end
 
----坐标三元组都是有限数
+---坐标三元组都是有限数（兼容纯 Lua table 与引擎 FVector3）
 local function valid_xyz(p)
-    return type(p) == 'table' and finite(p.x) and finite(p.y) and finite(p.z)
+    local t = type(p)
+    if t ~= 'table' and t ~= 'userdata' and t ~= 'FVector3' then return false end
+    return finite(p.x) and finite(p.y) and finite(p.z)
 end
 
 ---可选宽度：缺省视为合法，给了就必须是正有限数

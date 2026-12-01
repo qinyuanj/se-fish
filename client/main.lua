@@ -13,7 +13,7 @@ local MainHudItemBarView = require("client.views.main_hud_item_bar_view"); local
 local SurvivalOverlayView = require("client.views.survival_overlay_view"); local GroundLootView = require("client.views.ground_loot_view")
 local FishCombatView = require("client.views.fish_combat_view"); local GrillView = require("client.views.grill_view"); local LotteryView = require("client.views.lottery_view")
 local BlindboxView = require("client.views.blindbox_view"); local PlatformShopView = require("client.views.platform_shop_view"); local LotteryInteraction = require("client.views.lottery_interaction")
-local Util = require("common.util"); local FerryView = require("client.views.ferry_view")
+require("common.util"); local FerryView = require("client.views.ferry_view")
 local ReelOverlayView = require("client.views.reel_overlay_view"); local CastSourceView = require("client.views.cast_source_view"); local ShopView = require("client.views.shop_view")
 local FishermanView = require("client.views.fisherman_view"); local CompendiumView = require("client.views.compendium_view"); local GuideView = require("client.views.guide_view")
 local MessageView = require("client.views.message_view"); local StoryView = require("client.views.story_view"); local GMView = require("client.views.gm_view")
@@ -69,11 +69,22 @@ local function collect_anchors(rows, name, extra)
     end
 end
 
+local function find_fisherman_model(npc)
+    if type(npc) ~= "table" or type(npc.ModelName) ~= "string" then return nil end
+    local ok, unit = pcall(function() return World:FindFirstChild(npc.ModelName, true) end)
+    if not ok or not unit then return nil end
+    ---@type any
+    local target = unit
+    local ok_scale, scale = pcall(function() return target.Scale end) -- 静态化对象可能无 Scale 属性
+    if not ok_scale or not scale then return nil end
+    return { unit = target, baseScale = scale }
+end
+
 local function build_fisherman_models()
     local rows = {}
     for index, npc in ipairs(GameCfg.Interact.Fishermen) do
-        local unit = Util:wait_for_child(World, npc.ModelName)
-        if unit and unit.Scale then rows[index] = { unit = unit, baseScale = unit.Scale } end
+        local entry = find_fisherman_model(npc)
+        if entry then rows[index] = entry end
     end
     return rows
 end
@@ -119,7 +130,13 @@ Task:Spawn(function()
             return {
                 CameraZoomView.spec(),
                 ShopView.presentation_spec(),
-                FishermanView.presentation_spec({ shared = fisherman_shared, models = build_fisherman_models() }),
+                FishermanView.presentation_spec({
+                    shared = fisherman_shared,
+                    models = build_fisherman_models(),
+                    resolve_model = function(index)
+                        return find_fisherman_model(GameCfg.Interact.Fishermen[index])
+                    end,
+                }),
                 FishermanView.rescue_driver_spec(rescue_view_state),
                 SquadView.hud_spec(),
                 SquadView.rescue_driver_spec(squad_rescue_view_state),

@@ -115,6 +115,14 @@ function AttackBehavior.on_touch_ended(self)
   end
 end
 
+function AttackBehavior.on_touch_canceled(self)
+  self.pressing:set(false)
+  self.auto_fired = false
+  self.next_auto = 0
+  self.touch_handled = false
+  self.gesture:cancel()
+end
+
 --- 单击兜底，吞掉已由触摸结算的重复点击。
 function AttackBehavior.on_clicked(self)
   if self.touch_handled then self.touch_handled = false; return end
@@ -129,6 +137,10 @@ function AttackBehavior.bind_touch(self, ps, button)
   if button.OnTouchBegan and button.OnTouchEnded then
     ctx.connect(ps, button.OnTouchBegan, function() self:on_touch_began() end)
     ctx.connect(ps, button.OnTouchEnded, function() self:on_touch_ended() end)
+    local ok_cancel, cancel_sig = pcall(function() return button.OnTouchCanceled end) -- 宿主引擎可能未暴露 OnTouchCanceled
+    if ok_cancel and cancel_sig ~= nil then
+      ctx.connect(ps, cancel_sig, function() self:on_touch_canceled() end)
+    end
     ps:phase("AttackPressPhase", self.pressing, function(press_scope)
       if ctx.clock and ctx.clock.on_frame then
         press_scope:subscribe(ctx.clock.on_frame, function() self:tick() end)

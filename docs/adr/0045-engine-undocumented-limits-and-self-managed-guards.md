@@ -32,6 +32,11 @@ SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和�
    - 存根仅标注 `showTime: Float`（展示时间）、返回 void，未说明时间单位、常驻值约定或自动收起时是否有事件通知。
    - 按 [ADR-0036](0036-platform-commerce-and-ads-not-verifiable-in-editor.md)，支付在飞流程统一由服务端 `FlowTimeoutSec = 60` 超时兜底结算并释放 busy，不依赖购买面板展示时长或关闭回调；真实商品接入时在已发布地图的真实设备上核对 `showTime` 表现（归[生产开关台账](../acceptance/production-switches.md)第 1、9 项）。
 
+3. **`BaseController` 致死 `TakeDamage` 与自动 `OnReborn`**
+   - 2026-11-30 编辑器试玩（会话 `fb48b70`、`2565179`、`6b27683`）实测：致死 `TakeDamage` 可已触发 `Died` 但 `Health` 仍为 `1`；随后引擎会自动 `OnReborn`，把控制器恢复为满血、默认移速并放回出生点，即使业务 `life_phase` 仍是 `dead`。`Died` 后保留 `Health=1` 不能禁用这次自动复活，公开属性中也没有自动复活开关。
+   - 最终干净 QA 会话 `c000998` 复验：死亡时玩家 `Health=0`、`WalkSpeed=0`；业务倒计时后 `phase=alive`、生命 `30`、虚弱移速 `3.5`，落点距出生点 `0.010` 米、距死亡前偏移位置 `5.990` 米，探针 `RESULT=PASS`。
+   - 饿死结算由业务状态与玩家 `Health` 属性提交 `0` 血；移速投影显式订阅 `life_phase`，并监听 `OnReborn`，只要业务仍非 `alive` 就立即重新写 `WalkSpeed=0`。免费或满血复活倒计时由业务权威结算，死亡入口显式调用 `Reborn()`，重登恢复不重复调用；真实行为由 `server_life_phase_298_test.lua` 的引擎差异夹具与 QA 试玩探针共同锁定。
+
 ## 三、角色缩放与可动鱼载体的自研兜底与探针
 
 1. **`EggyUnit:SetScale` 3 倍缩放（变大药水）**

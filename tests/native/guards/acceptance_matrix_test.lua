@@ -119,19 +119,13 @@ describe('验收矩阵门禁', function()
       assert.same('blocked', matrix.inference.status['1-03'])
     end)
 
-    it('C 级条款只有会话 ✅ 行才算取证', function()
+    it('本地 evidence/ 不参与仓库反推，C 级条款保持 blocked', function()
       local dir = root .. '/evidence/2026-11-20-demo'
       fs.mkdirp(dir)
-      fs.write_file(dir .. '/session.md', table.concat({
-        '| 条款 | 结果 | 依据 |',
-        '| --- | --- | --- |',
-        '| 1-03 | ⏸ | 本场未覆盖 |',
-      }, '\n'))
-      assert.same('blocked', Acceptance.scan(root).inference.status['1-03'])
       fs.write_file(dir .. '/session.md', '| 1-03 | ✅ | 打开面板可读 |\n')
       local matrix = Acceptance.scan(root)
-      assert.same('evidenced', matrix.inference.status['1-03'])
-      assert.same({ 'evidence/2026-11-20-demo/session.md' }, matrix.inference.paths['1-03'])
+      assert.same('blocked', matrix.inference.status['1-03'])
+      assert.same({}, matrix.inference.paths['1-03'])
     end)
 
     it('条款行不是恰好两格就红', function()

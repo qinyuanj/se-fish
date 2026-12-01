@@ -4,7 +4,7 @@
 > **Acceptance matrix / 验收矩阵**：_Avoid_: 验收清单、测试清单、验收文档、checklist
 > 两列格式、等级口径与新增条款的入口见 [TEMPLATE.md](TEMPLATE.md)；可照抄的示范样本是 [09-multiplayer-rules.md](09-multiplayer-rules.md)。
 > 范围口径见 [ADR-0029](../adr/0029-scope-completeness-and-placeholder-first.md)：**规格内没有永久出界**，外部渠道事项进[生产开关台账](production-switches.md)，不再写成阻塞。
-> 每份分片带三节驾驶说明：从玩家视角怎么走到这个功能、用 `tools/cli.lua` 怎么从零走一遍、容易踩的坑。状态不手写：A/B 级看 `tests/native/spec/` 与 `tests/probes/` 的正文，C 级看 `evidence/*/session.md` 的 `✅` 行。
+> 每份分片带三节驾驶说明：从玩家视角怎么走到这个功能、用 `tools/cli.lua` 怎么从零走一遍、容易踩的坑。状态不手写：A/B 级看 `tests/native/spec/` 与 `tests/probes/` 的正文，C 级试玩记录不入版本库（本地 `evidence/` 忽略，正式结论归档至 Issue/PR），离线反推统一记为 `blocked`。
 > 本文件**不含手写计数**：各节条数与状态分布由扫描脚本写入下方生成块，手改会被门禁判红。
 > 接手先读 [交接说明](handover.md)：矩阵满屏 `unverified` 是正常状态、A/B/C 三档证据怎么补、怎么新增条款。
 
@@ -40,26 +40,26 @@
 
 | 节 | 标题 | 条款数 | evidenced | blocked | unverified | 缺口密度 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [1](01-overview-and-scope.md) | 概述与范围 | 19 | 7 | 1 | 11 | 63% |
-| [2](02-player-attributes.md) | 玩家属性 | 18 | 3 | 0 | 15 | 83% |
-| [3](03-inventory-and-controls.md) | 持有与操作 | 25 | 3 | 1 | 21 | 88% |
-| [4](04-fishing-system.md) | 钓鱼系统 | 31 | 5 | 1 | 25 | 84% |
+| [1](01-overview-and-scope.md) | 概述与范围 | 19 | 3 | 5 | 11 | 84% |
+| [2](02-player-attributes.md) | 玩家属性 | 18 | 2 | 1 | 15 | 89% |
+| [3](03-inventory-and-controls.md) | 持有与操作 | 25 | 1 | 3 | 21 | 96% |
+| [4](04-fishing-system.md) | 钓鱼系统 | 31 | 3 | 3 | 25 | 90% |
 | [5](05-zone-fish-data.md) | 七区鱼种完整数据 | 18 | 2 | 0 | 16 | 89% |
-| [6](06-combat-and-growth.md) | 战斗与成长 | 38 | 8 | 1 | 29 | 79% |
-| [7](07-economy-and-shop.md) | 经济与钓场商店 | 27 | 6 | 0 | 21 | 78% |
-| [8](08-npc-exchange-ferry.md) | NPC、兑换与摆渡 | 41 | 7 | 0 | 34 | 83% |
+| [6](06-combat-and-growth.md) | 战斗与成长 | 38 | 6 | 3 | 29 | 84% |
+| [7](07-economy-and-shop.md) | 经济与钓场商店 | 27 | 4 | 2 | 21 | 85% |
+| [8](08-npc-exchange-ferry.md) | NPC、兑换与摆渡 | 41 | 0 | 7 | 34 | 100% |
 | [9](09-multiplayer-rules.md) | 多人规则 | 25 | 20 | 3 | 2 | 20% |
-| [10](10-grilling.md) | 烧烤 | 28 | 13 | 0 | 15 | 54% |
-| [11](11-downed-death-revive.md) | 濒死、死亡与复活 | 42 | 20 | 0 | 22 | 52% |
-| [12](12-elite-boss-behavior.md) | 精英与首领行为 | 55 | 40 | 4 | 11 | 27% |
-| [13](13-compendium-achievements.md) | 图鉴与成就 | 18 | 10 | 0 | 8 | 44% |
-| [14](14-lottery.md) | 抽奖机 | 28 | 12 | 1 | 15 | 57% |
-| [15](15-map-blindbox.md) | 地图盲盒 | 21 | 8 | 0 | 13 | 62% |
+| [10](10-grilling.md) | 烧烤 | 28 | 10 | 3 | 15 | 64% |
+| [11](11-downed-death-revive.md) | 濒死、死亡与复活 | 42 | 17 | 3 | 22 | 60% |
+| [12](12-elite-boss-behavior.md) | 精英与首领行为 | 55 | 37 | 7 | 11 | 33% |
+| [13](13-compendium-achievements.md) | 图鉴与成就 | 18 | 8 | 2 | 8 | 56% |
+| [14](14-lottery.md) | 抽奖机 | 28 | 8 | 5 | 15 | 71% |
+| [15](15-map-blindbox.md) | 地图盲盒 | 21 | 5 | 3 | 13 | 76% |
 | [16](16-item-base-data.md) | 物品基础数据 | 17 | 3 | 0 | 14 | 82% |
 | [17](17-tutorial-story-platform.md) | 新手任务、剧情与平台边界 | 22 | 2 | 0 | 20 | 91% |
 | [18](18-save-and-recovery.md) | 存档与恢复契约 | 32 | 23 | 0 | 9 | 28% |
 | [19](19-acceptance-criteria.md) | 验收口径 | 20 | 2 | 6 | 12 | 90% |
-| 合计 | — | 525 | 194 | 18 | 313 | 63% |
+| 合计 | — | 525 | 156 | 56 | 313 | 70% |
 
-已取证 194 / 525；缺口密度 63% =（unverified + blocked）÷ 条款数。
+已取证 156 / 525；缺口密度 70% =（unverified + blocked）÷ 条款数。
 <!-- END GENERATED: acceptance-counts -->

@@ -17,6 +17,7 @@ local MOVE_TITLES = {
   playerBreath = "原子吐息走廊", charge = "直线冲撞", bite = "头部追咬", claw = "蟹钳攻击",
   tail = "甩尾", rain = "雨云", dive = "高空俯冲", jab = "前方乱刺", pinch = "正面双击",
   roar = "虎啸", airDive = "高空俯冲", airThrow = "空中投掷", mosasaurLeap = "跃起砸击", mosasaurHead = "落地甩头",
+  swing = "挥击", sweep = "横扫",
 }
 local MOVE_SHAPES = {
   discharge = "circle", bossDischarge = "circle", spin = "circle", jump = "circle", stomp = "circle", bossStomp = "circle",
@@ -145,9 +146,10 @@ function FishCombatView.bar_spec()
           local _, _, tag_rect = bar_layout(ctx, row)
           Layout.apply(tag_label, tag_rect)
           local now = clock_now(ctx)
+          local status_prefix = (row.state == "stunned" or row.label == "眩晕") and "眩晕" or "睡眠"
           tag_label.Text = (is_finite(row.wake_at) and is_finite(now))
-            and ("睡眠 " .. tostring(math.max(0, math.ceil(row.wake_at - now - 1e-9))) .. "秒")
-            or tostring(row.label)
+            and (status_prefix .. " " .. tostring(math.max(0, math.ceil(row.wake_at - now - 1e-9))) .. "秒")
+            or (MOVE_TITLES[row.label] or tostring(row.label))
         end)
       end)
     end,
@@ -297,15 +299,20 @@ local function mount_weak_zone(scope, ctx, item_sig)
   end, { item_sig })
 end
 
+local function safe_window_text(row)
+  return (row.state == "stunned" or row.label == "眩晕") and "眩晕 · 安全输出" or "睡眠 · 安全输出"
+end
+
 local function mount_sleep_zone(scope, ctx, item_sig)
   local init = item_sig:now() or {}
   if not is_vec3(init.position) then return end
   local entry = create_world_label(
     scope, ctx, { x = init.position.x, y = init.position.y + 1.8, z = init.position.z },
-    "SleepZone_" .. tostring(init.id), "睡眠 · 安全输出", COLOR.SLEEP_ICE
+    "SleepZone_" .. tostring(init.id), safe_window_text(init), COLOR.SLEEP_ICE
   )
   scope:effect("SleepZoneProjection", function(es)
     local row = es:d(item_sig) or {}
+    entry.node.Text = safe_window_text(row)
     local pos = is_vec3(row.position) and { x = row.position.x, y = row.position.y + 1.8, z = row.position.z } or nil
     update_world(entry, pos, pos ~= nil)
   end, { item_sig })
@@ -343,8 +350,11 @@ local function collect_warnings(es, store)
             range = wz.range, halfAngleDeg = wz.half_angle_deg, ground_offset = wz.ground_offset,
           }
         end
-        if row.state == "sleeping" or is_finite(row.wake_at) then
-          list[#list + 1] = { _render_kind = "sleep", _dock_key = "sleep:" .. id, id = row.id, position = row.position }
+        if row.state == "sleeping" or row.state == "stunned" or is_finite(row.wake_at) then
+          list[#list + 1] = {
+            _render_kind = "sleep", _dock_key = "sleep:" .. id,
+            id = row.id, position = row.position, state = row.state, label = row.label,
+          }
         end
       end
     end

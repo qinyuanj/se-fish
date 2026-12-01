@@ -361,6 +361,9 @@ function EffectsBehavior.wire(s2, tree)
   end
 
   memos.move_multiplier = s2:memo("MoveMultiplier", function(ms)
+    -- 濒死、急救与死亡期间不可移动：移速乘子直接归零，复活回 alive 后自动重算。
+    local phase = ms:d(states.life_phase)
+    if phase ~= nil and phase ~= "alive" then return 0 end
     if ms:d(states.is_paralyzed) then return 0 end
     local mult = ms:d(states.is_weak) and GameCfg.Survival.WeakSpeedScale or 1
     if ms:d(states.is_frost) then

@@ -146,18 +146,18 @@ describe('scene_static_baseline (#411)', function()
                 '交互判定不得再按名查场景单位（静态化后查不到）: ' .. path)
         end
 
-        -- client/main.lua 白名单：只允许对非静态钓鱼佬外观（npc.ModelName）调用 1 次 wait_for_child，
-        -- 严禁对任何交互锚点调用 wait_for_child 或 FindFirstChild。
+        -- client/main.lua 白名单：严禁调用阻塞 wait_for_child，只允许对非静态钓鱼佬外观（npc.ModelName）
+        -- 调用 1 次非阻塞 FindFirstChild，严禁对任何交互锚点调用 FindFirstChild。
         local client_code = LuaSourceStrip.strip_comments_and_strings(read_source('client/main.lua'))
         assert.is_not_nil(client_code:match('ZoneMarkers%.anchor_position%s*%('))
-        local wait_calls = {}
-        for args in client_code:gmatch('wait_for_child%s*%(([^%)]*)%)') do
-            wait_calls[#wait_calls + 1] = args:gsub('%s+', ' ')
+        assert.is_nil(client_code:match('wait_for_child%s*%('),
+            'client/main.lua 不得调用阻塞 wait_for_child（避免 HUD 初始化串行阻塞）')
+        local find_calls = {}
+        for args in client_code:gmatch('FindFirstChild%s*%(([^%)]*)%)') do
+            find_calls[#find_calls + 1] = args:gsub('%s+', ' ')
         end
-        assert.same({ 'World, npc.ModelName' }, wait_calls,
-            'client/main.lua 仅允许查找非静态钓鱼佬外观 npc.ModelName')
-        assert.is_nil(client_code:match('FindFirstChild%s*%('),
-            'client/main.lua 不得再调用 FindFirstChild 挂载交互气泡')
+        assert.same({ 'npc.ModelName, true' }, find_calls,
+            'client/main.lua 仅允许非阻塞查找非静态钓鱼佬外观 npc.ModelName')
 
         -- 全部 5 类客户端交互视图均接入跨设施互斥仲裁器（#410）。
         for _, view_path in ipairs({

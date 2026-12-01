@@ -2,9 +2,18 @@
 /log.txt
 *.log
 
-# ===== 外部链接 =====
-# 兼容旧工作区遗留的外部符号链接（正式设计文档已入库 docs/design/）
+# ===== 本地开发期保留区（同仓分区：仅留本地磁盘，不入 Git；由 repo_budget 趋零门禁锁定）=====
+# 策划原始二进制稿与数值表（已沉淀至 docs/GameSpec.md 与 common/cfg/，仅本地查阅）
 /design
+/docs/design/
+# 质量快照缓存（crapper / mutate / dry 本地按需生成）
+/.metrics/
+# 架构图视图投影（dsh-uml-viewer 按 policy.edn 本地生成，权威真源为源码与 tools/arch_policy.lua）
+/docs/uml/
+# 编辑时 API 参考存根（.emmyrc.json 已忽略、CI 零读取，sync 仍可回灌到本地查阅）
+/EggyEditorAPI.lua
+# 试玩会话记录（不作为仓库内出货验收自动反推凭据，本地留存或贴入 Issue/PR 归档）
+/evidence/
 
 # ===== AI 助手 / teamai 分发文件（工具自动下发，可重新生成）=====
 # .agents/* 而非 .agents/：agy 通过 .agents/skills.json 登记共享技能目录，

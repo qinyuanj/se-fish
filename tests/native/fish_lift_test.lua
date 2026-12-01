@@ -172,12 +172,46 @@ describe('TestFishLift', function()
         env.now = 0.3
         env.mgr:update()
         assert.are.equal(1, #env.lifts)
-        for step = 1, 40 do
+        -- 3 次确认窗内重试用尽即可；再往后是 AwaitLiftTimeoutSec 的兜底，不在本例断言范围。
+        for step = 1, 6 do
             env.now = 0.3 + step * 0.5
             env.mgr:update()
         end
         assert.are.equal(3, #env.lifts)
         assert.are.equal('awaitLift', fish.State)
+    end)
+
+    it('test_held_blocker_does_not_disarm_lift_retry', function()
+        local first = env:land(env.player)
+        first.carrier.body.OnLiftedBegin:Fire(env.player.Character)
+        local second = env:land(env.player, 'carp', 1.1)
+        assert.are.equal(1, #env.lifts)
+        assert.is_not.is_nil(second.lift_at)
+        assert.is_true(env.mgr:drop(env.player))
+        env.now = 2
+        env.mgr:update()
+        assert.are.equal(2, #env.lifts)
+        assert.are.equal('awaitLift', second.State)
+    end)
+
+    it('test_unconfirmed_await_lift_times_out_to_escaping', function()
+        local fish = env:land(env.player)
+        assert.are.equal('awaitLift', fish.State)
+        env.now = 11
+        env.mgr:update()
+        assert.are.equal('escaping', fish.State)
+        assert.same(env.player, fish.escape_by)
+    end)
+
+    it('test_owner_leaving_releases_await_lift_through_release_path', function()
+        -- 拿不到持有者树时 HolderAlive 效果不会触发，只能靠离场兜底，必须走与放下相同的释放路径
+        env.holder_trees[env.player.UserId] = nil
+        local fish = env:land(env.player)
+        fish.carrier.body.BodyType = 4
+        env.mgr:on_player_removing(env.player)
+        assert.are.equal('escaping', fish.State)
+        assert.are.equal(2, fish.carrier.body.BodyType)
+        assert.same(env.player, fish.escape_by)
     end)
 
     it('test_waiting_fish_is_held_still_and_nan_is_reset', function()

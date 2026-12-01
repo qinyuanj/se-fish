@@ -121,6 +121,7 @@ function MainHudVitalsView.mount(s, ctx, options)
   end)
   s:effect("VitalsProjection", function(es)
     local v = es:d(ctx.store.vitals)
+    local survival = es:d(ctx.store.survival)
     local src = type(v) == "table" and v or {}
     local health, max_health = src.health or cfg.MaxHealth, src.max_health or cfg.MaxHealth
     local hunger, max_hunger = src.hunger or cfg.MaxHunger, src.max_hunger or cfg.MaxHunger
@@ -128,7 +129,10 @@ function MainHudVitalsView.mount(s, ctx, options)
     bars.Hunger.set_percent(vital_percent(hunger, max_hunger))
     bars.Health.label.Text = HEALTH_PREFIX .. tostring(health)
     bars.Hunger.label.Text = HUNGER_PREFIX .. tostring(hunger)
-    is_starving:set(hunger <= 0 and health > 0)
+    -- 濒死与死亡相位不判饥饿：红边与提醒只在存活态生效。
+    local phase = type(survival) == "table" and survival.phase or nil
+    local can_starve = phase == nil or phase == "alive"
+    is_starving:set(can_starve and hunger <= 0 and health > 0)
   end)
 
   local starving_fx_active = s:memo("StarvingFxActive", function(ms)

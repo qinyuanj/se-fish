@@ -21,26 +21,77 @@ local function signal()
   }
 end
 
-local function make_player(id, x, z)
-  local controller = {
-    Health = GameCfg.Vitals.MaxHealth,
-    MaxHealth = GameCfg.Vitals.MaxHealth,
-    WalkSpeed = 16,
-    HealthChanged = signal(),
-    Died = signal(),
-    OnReborn = signal(),
+-- 控制器替身按真实引擎语义建模：初始上限是引擎默认 100，写 Health 受 MaxHealth 钳制，
+-- Dead 态静默丢弃 Health 写入，直到 Reborn 同步离开 Dead 并回满上限。
+local ENGINE_DEFAULT_MAX_HEALTH = 100
+
+local function make_controller()
+  local state = {
+    health = ENGINE_DEFAULT_MAX_HEALTH,
+    max_health = ENGINE_DEFAULT_MAX_HEALTH,
+    walk_speed = 16,
+    jump_power = 23,
+    dead = false,
     reborns = 0,
   }
-  function controller:TakeDamage(amount)
-    self.Health = math.max(0, self.Health - amount)
-    self.HealthChanged:Fire(self.Health)
-    if self.Health <= 0 then self.Died:Fire() end
+  local signals = { HealthChanged = signal(), Died = signal(), OnReborn = signal() }
+  local api = {
+    HealthChanged = signals.HealthChanged,
+    Died = signals.Died,
+    OnReborn = signals.OnReborn,
+  }
+  local set_health
+  function api.TakeDamage(_, amount)
+    set_health(state.health - amount)
   end
-  function controller:Reborn()
-    self.reborns = self.reborns + 1
-    self.Health = self.MaxHealth
-    self.OnReborn:Fire()
+  function api.GetState()
+    return state.dead and "Dead" or "Idle"
   end
+  function api.Reborn()
+    state.reborns = state.reborns + 1
+    state.dead = false
+    state.health = state.max_health
+    signals.OnReborn:Fire()
+  end
+  set_health = function(value)
+    if state.dead then return end
+    local clamped = math.max(0, math.min(value, state.max_health))
+    if clamped == state.health then return end
+    state.health = clamped
+    signals.HealthChanged:Fire(state.health)
+    if state.health <= 0 then
+      state.dead = true
+      signals.Died:Fire()
+    end
+  end
+  return setmetatable({}, {
+    __index = function(_, key)
+      if key == "Health" then return state.health end
+      if key == "MaxHealth" then return state.max_health end
+      if key == "WalkSpeed" then return state.walk_speed end
+      if key == "JumpPower" then return state.jump_power end
+      if key == "reborns" then return state.reborns end
+      return api[key]
+    end,
+    __newindex = function(_, key, value)
+      if key == "Health" then
+        set_health(value)
+      elseif key == "MaxHealth" then
+        state.max_health = value
+        if state.health > value then state.health = value end
+      elseif key == "WalkSpeed" then
+        state.walk_speed = value
+      elseif key == "JumpPower" then
+        state.jump_power = value
+      elseif type(value) == "function" then
+        api[key] = value
+      end
+    end,
+  })
+end
+
+local function make_player(id, x, z)
+  local controller = make_controller()
   local player = {
     UserId = id,
     Name = "p" .. tostring(id),
@@ -190,7 +241,7 @@ end
 describe("玩家生命双层相位宿主入口（#298）", function()
   local runtime, events, player, other, data
 
-  local function boot(overrides, other_overrides)
+  local function boot(overrides, other_overrides, runtime_opts)
     events = make_re().events
     local re = {
       get_re = function(_, name)
@@ -212,7 +263,7 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     other = make_player(2, 1, 0)
     data = make_data(player, overrides)
     local other_data = make_data(other, other_overrides)
-    runtime = ServerRuntime.new({
+    local opts = {
       damage_filter = function() return true end,
       bait_spots = { Enabled = false },
       initial_now = 100,
@@ -243,7 +294,9 @@ describe("玩家生命双层相位宿主入口（#298）", function()
           if cb then cb(outcome) end
         end,
       },
-    })
+    }
+    for key, value in pairs(runtime_opts or {}) do opts[key] = value end
+    runtime = ServerRuntime.new(opts)
     runtime:start()
     runtime:mark_started()
     join(runtime, player, data)
@@ -336,11 +389,55 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     assert.equals("alive", tree.states.life_phase:now())
     assert.equals(health, tree.states.health:now())
     assert.is_true(tree.states.hunger:now() >= min_hunger)
+    assert.is_true(runtime.life:set_hunger(player, GameCfg.Vitals.MaxHunger))
     assert.is_true(tree:get_modifier_remaining("weak") > 59)
     assert.equals(8, player.Character.Controller.WalkSpeed)
     runtime.clock:advance(60)
     assert.equals(0, tree:get_modifier_remaining("weak"))
     assert.equals(16, player.Character.Controller.WalkSpeed)
+  end)
+
+  it("饿死将生命值扣到 0 并直接进入死亡", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    local controller = player.Character.Controller
+    function controller:TakeDamage(amount)
+      local next_health = self.Health - amount
+      self.Health = math.max(1, next_health)
+      self.HealthChanged:Fire(self.Health)
+      if next_health <= 0 then self.Died:Fire() end
+    end
+    assert.is_true(require("server.gameplay.player_life_vitals").set_controller_health(tree, GameCfg.Vitals.StarveDamagePerSec))
+    assert.is_true(runtime.life:set_hunger(player, 0))
+    runtime.clock:advance(1)
+    assert.equals(1, player.Character.Controller.Health, "引擎致死可留 1 血，业务权威状态必须归零")
+    assert.equals(0, tree.states.health:now())
+    assert.equals("dead", tree.states.life_phase:now())
+    assert.equals(0, player:GetAttribute("Health"))
+  end)
+
+  it("死亡期间移速为 0，不能继续移动", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    tree.memos.walk_speed = { now = function() return 0 end }
+    assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 9999))
+    runtime.clock:advance(GameCfg.Survival.DownedSec)
+    assert.equals("dead", tree.states.life_phase:now())
+    assert.equals(0, player.Character.Controller.WalkSpeed)
+    player.Character.Controller.Health = player.Character.Controller.MaxHealth
+    player.Character.Controller.WalkSpeed = 16
+    player.Character.Controller.OnReborn:Fire()
+    assert.equals("dead", tree.states.life_phase:now())
+    assert.equals(0, player.Character.Controller.WalkSpeed, "引擎自动重生不得解除业务死亡锁速")
+  end)
+
+  it("免费复活通过 Reborn 从重生点刷新角色", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 9999))
+    runtime.clock:advance(GameCfg.Survival.DownedSec + GameCfg.Survival.DeadSec)
+    assert.equals("alive", tree.states.life_phase:now())
+    assert.equals(1, player.Character.Controller.reborns)
   end)
 
   it("广告与金豆满血复活在濒死与死亡期间均暂停倒计时，取消失败或超时后从剩余秒数继续", function()
@@ -654,5 +751,134 @@ describe("玩家生命双层相位宿主入口（#298）", function()
       assert.is_false(result.value.ok)
       assert.equals("invalid", result.value.reason)
     end
+  end)
+
+  it("入图把控制器上限与血量同步为玩家属性，受击按上限扣血", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    local controller = player.Character.Controller
+    assert.equals(GameCfg.Vitals.MaxHealth, controller.MaxHealth, "入图必须同步引擎上限")
+    assert.equals(GameCfg.Vitals.MaxHealth, controller.Health)
+    assert.equals(GameCfg.Vitals.MaxHealth, tree.states.health:now())
+    assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 50))
+    assert.equals(GameCfg.Vitals.MaxHealth - 50, controller.Health, "受击必须按上限扣血")
+    assert.equals(GameCfg.Vitals.MaxHealth - 50, tree.states.health:now())
+    assert.equals(GameCfg.Vitals.MaxHealth - 50, player:GetAttribute("Health"))
+  end)
+
+  it("濒死与死亡期间控制器移速归零，免费复活按 10% 血与半速恢复", function()
+    boot({ health = 40 })
+    local tree = runtime:get_player_tree(player.UserId)
+    local controller = player.Character.Controller
+    assert.equals(40, controller.Health)
+    assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 999))
+    assert.equals("downed", tree.states.life_phase:now())
+    assert.equals(0, controller.WalkSpeed)
+    runtime.clock:advance(GameCfg.Survival.DownedSec)
+    assert.equals("dead", tree.states.life_phase:now())
+    assert.equals(0, controller.WalkSpeed)
+    runtime.clock:advance(GameCfg.Survival.DeadSec)
+    assert.equals("alive", tree.states.life_phase:now())
+    assert.equals(math.floor(GameCfg.Vitals.MaxHealth * GameCfg.Survival.ReviveHealthPercent / 100), tree.states.health:now())
+    assert.equals(8, controller.WalkSpeed)
+  end)
+
+  it("引擎原生致死结算失活回调与零血镜像，满血复活先 Reborn 且不被二次判死", function()
+    local incapacitated = 0
+    boot(nil, nil, { on_player_downed = function() incapacitated = incapacitated + 1 end })
+    local tree = runtime:get_player_tree(player.UserId)
+    local controller = player.Character.Controller
+    controller:TakeDamage(9999)
+    assert.equals("dead", tree.states.life_phase:now())
+    assert.equals(0, tree.states.health:now(), "引擎致死必须把权威血量归零")
+    assert.equals(0, player:GetAttribute("Health"))
+    assert.equals(0, controller.WalkSpeed)
+    assert.equals(1, incapacitated, "死亡必须触发失活结算回调")
+    local LifeVitals = require("server.gameplay.player_life_vitals")
+    assert.is_true(LifeVitals.full_revive(tree))
+    assert.equals(1, controller.reborns, "Dead 态内写血前必须先 Reborn")
+    assert.equals(GameCfg.Vitals.MaxHealth, controller.Health)
+    assert.equals(GameCfg.Vitals.MaxHealth, tree.states.health:now())
+    assert.equals(16, controller.WalkSpeed)
+    runtime.clock:advance(2)
+    assert.equals("alive", tree.states.life_phase:now())
+    assert.equals(1, controller.reborns, "复活后不得被二次判死重开复活")
+  end)
+
+  it("死亡倒计时中途引擎自动 OnReborn 仍保持死亡锁血锁速，倒计时结束后虚弱复活", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    local controller = player.Character.Controller
+    assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 9999))
+    runtime.clock:advance(GameCfg.Survival.DownedSec)
+    assert.equals("dead", tree.states.life_phase:now())
+    controller.Health = controller.MaxHealth
+    controller.WalkSpeed = 16
+    controller.JumpPower = 23
+    controller.OnReborn:Fire()
+    assert.equals("dead", tree.states.life_phase:now(), "引擎自动重生不得解除业务死亡")
+    assert.equals(1, controller.Health, "死亡期控制器血量压回 1")
+    assert.equals(0, controller.WalkSpeed)
+    assert.equals(0, controller.JumpPower, "死亡期跳跃力同样压回 0")
+    runtime.clock:advance(GameCfg.Survival.DeadSec - 1)
+    assert.equals("dead", tree.states.life_phase:now())
+    runtime.clock:advance(1)
+    assert.equals("alive", tree.states.life_phase:now())
+    assert.equals(math.floor(GameCfg.Vitals.MaxHealth * GameCfg.Survival.ReviveHealthPercent / 100), tree.states.health:now())
+    assert.equals(23, controller.JumpPower, "复活后跳跃力按基础值还原")
+  end)
+
+  it("角色经 CharacterAdded 重建后新控制器的 Died 与 OnReborn 依然生效", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    local old_controller = player.Character.Controller
+    local rebuilt = make_controller()
+    player.Character = { Controller = rebuilt, Position = { x = 0, y = 0, z = 0 }, Size = { y = 2 } }
+    player.CharacterAdded:Fire(player.Character)
+    runtime.clock:step(0.1)
+    assert.equals(GameCfg.Vitals.MaxHealth, rebuilt.MaxHealth, "新控制器一就绪就要同步上限")
+    assert.equals(GameCfg.Vitals.MaxHealth, rebuilt.Health, "新控制器不得停在引擎默认血量")
+    rebuilt.OnReborn:Fire()
+    assert.equals(GameCfg.Vitals.MaxHealth, rebuilt.Health, "新控制器的 OnReborn 必须对账血量")
+    old_controller.Died:Fire()
+    assert.equals("alive", tree.states.life_phase:now(), "旧控制器必须对称解绑")
+    rebuilt.Died:Fire()
+    assert.equals("dead", tree.states.life_phase:now(), "新控制器的 Died 必须生效")
+    assert.equals(0, tree.states.health:now(), "引擎致死必须把权威血量归零")
+    assert.equals(0, rebuilt.WalkSpeed)
+  end)
+
+  it("满血复活按变大药水成长上限回满，不被引擎旧上限钳制", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    local LifeVitals = require("server.gameplay.player_life_vitals")
+    tree.states.potion_big_count:set(1)
+    local cap = LifeVitals.max_health(tree)
+    assert.is_true(cap > GameCfg.Vitals.MaxHealth, "变大药水必须抬高血量上限")
+    assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 9999))
+    assert.equals("downed", tree.states.life_phase:now())
+    assert.equals(0, player.Character.Controller.JumpPower, "濒死期跳跃力压回 0")
+    assert.is_true(LifeVitals.full_revive(tree))
+    assert.equals(cap, tree.states.health:now())
+    assert.equals(cap, player.Character.Controller.Health)
+    assert.equals(cap, player.Character.Controller.MaxHealth)
+    assert.equals(16, player.Character.Controller.WalkSpeed)
+    assert.equals(0, tree:get_modifier_remaining("weak"))
+  end)
+
+  it("控制器报告引擎 Dead 态但血量读数为正时，复活前仍先 Reborn", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    local LifeVitals = require("server.gameplay.player_life_vitals")
+    local dead_controller = make_controller()
+    dead_controller.GetState = function() return "Dead" end
+    player.Character = { Controller = dead_controller, Position = { x = 0, y = 0, z = 0 }, Size = { y = 2 } }
+    player.CharacterAdded:Fire(player.Character)
+    runtime.clock:step(0.1)
+    assert.equals("alive", tree.states.life_phase:now())
+    local ok, reborned = LifeVitals.reborn_if_needed(tree)
+    assert.is_true(ok)
+    assert.is_true(reborned, "血量读数为正时也必须凭 GetState 识别引擎死亡态")
+    assert.equals(1, dead_controller.reborns)
   end)
 end)

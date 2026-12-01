@@ -1,0 +1,13 @@
+-- 三级仓库体积预算基线：桶名:层级:字节上限:文件上限（* 不限文件数）
+-- product 层冻结产品出货集；dev 层为共享开发区分级上限；zero 层为已移出 Git 的本地开发期内容（锁 0 防回流）。
+product:product:2610575:333
+zero-design-bin:zero:0:0
+zero-metrics:zero:0:0
+zero-uml:zero:0:0
+zero-editor-stub:zero:0:0
+zero-evidence:zero:0:0
+dev-tests:dev:3145728:*
+dev-tools:dev:614400:*
+dev-docs:dev:614400:*
+dev-skills:dev:262144:*
+dev-engine-refs:dev:819200:*

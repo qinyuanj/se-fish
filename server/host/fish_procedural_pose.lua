@@ -2,6 +2,7 @@
 -- 由 FishAnimation 在 C 组路径直接调用，仅读写视觉 Rotation 偏转，
 -- 绝不修改 Position / LinearVelocity / AngularVelocity / BodyType 等物理或判定属性。
 
+local EngineRead = require('common.engine_read')
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
 local Number = require('common.number')
 
@@ -76,7 +77,7 @@ end
 ---@return any
 local function make_euler_quaternion(pitch, yaw, roll)
 	local quat = rawget(_G, 'Quaternion')
-	if (type(quat) ~= 'table' and type(quat) ~= 'userdata') or type(quat.FromEulerAngles) ~= 'function' then
+	if not EngineRead.is_object(quat) or type(quat.FromEulerAngles) ~= 'function' then
 		return nil
 	end
 	local ok, q = pcall(quat.FromEulerAngles, pitch, yaw, roll)

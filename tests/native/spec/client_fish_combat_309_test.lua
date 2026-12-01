@@ -3,14 +3,23 @@ local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local FishCombatView = require("client.views.fish_combat_view")
+local FishSnapshot = require("server.runtime.fish_snapshot")
 local SpokeClock = require("common.spoke_clock")
 
-local function mount()
-  local clock = SpokeClock.new(10)
+local function mount(initial_now)
+  local clock = SpokeClock.new(initial_now or 10)
   local store, writer = ClientStore.new({ clock = clock })
   local root = Eui.node({ Name = "UIRoot" })
   local created = {}
   local view = RootView.mount(root, store, {
+    services = {
+      create_scene_node_at = function(pos, name)
+        local node = Eui.node({ Name = name, Kind = "EUISceneNode", Position = pos })
+        node.IsSceneNode = true
+        created[#created + 1] = node
+        return node
+      end,
+    },
     create_node = function(kind, props)
       local node = Eui.node(props or {})
       node.UnitType = kind
@@ -98,5 +107,46 @@ describe("活鱼血条与预警投影（#309 客户端宿主）", function()
     env.root:Destroy()
     assert.equals(0, alive_named(env, "FishWarn_"))
     assert.is_false(env.view.is_alive:now())
+  end)
+
+  it("帝王蟹眩晕态快照透传 wake_at 与眩晕标签，视图同步显示眩晕倒计时与安全输出提示", function()
+    local row = FishSnapshot.fish_row({
+      Id = 23,
+      fish_id = "fish23Elite",
+      State = "stunned",
+      wake_at = 105,
+      combat_position = { x = 12, y = 2, z = 18 },
+      carrier = { Health = 900 },
+    })
+    assert.equals("stunned", row.state)
+    assert.equals(105, row.wake_at)
+    assert.equals("眩晕", row.label)
+
+    local env = mount(100)
+    assert.is_true(env.writer:ingest_event("FishCombatState", { list = { row } }))
+    local tag = node_named(env, "FishTag_23")
+    local safe_zone = node_named(env, "SleepZone_23")
+    assert.is_not_nil(tag)
+    assert.equals("眩晕 5秒", tag.Text)
+    assert.is_not_nil(safe_zone)
+    assert.equals("眩晕 · 安全输出", safe_zone.Text)
+
+    env.writer:step_clock(2)
+    assert.equals("眩晕 3秒", tag.Text)
+
+    -- 眩晕结束后恢复战斗态：清除安全输出世界标签并切回战斗标签
+    local awake_row = FishSnapshot.fish_row({
+      Id = 23,
+      fish_id = "fish23Elite",
+      State = "combat",
+      combat_position = { x = 12, y = 2, z = 18 },
+      carrier = { Health = 850 },
+    })
+    assert.is_nil(awake_row.wake_at)
+    assert.equals("战斗", awake_row.label)
+    assert.is_true(env.writer:ingest_event("FishCombatState", { list = { awake_row } }))
+    assert.equals("战斗", tag.Text)
+    assert.is_nil(node_named(env, "SleepZone_23"))
+    env.view:dispose()
   end)
 end)

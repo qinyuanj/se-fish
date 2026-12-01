@@ -10,13 +10,13 @@
 
 **规格说「是什么」，分片说「验到哪一步」，证据说「凭什么说验到了」，门禁说「这本账还可信吗」。**
 
-从规格到重跑是一条直路：`docs/GameSpec.md` 按 19 个小节写规格 → `docs/acceptance/` 一节一份分片，把每一句能独立判真假的规格写成一条**条款**（本轮 525 条），每行只有两格：ID 与文案，证据等级写成文案末尾的 `（A）`、`（B）` 或 `（C）` → 状态不写：A/B 级看 `tests/native/spec/` 与 `tests/probes/` 的正文有没有这条条款号，C 级看 `evidence/*/session.md` 的 `✅` 行 → 整本账由 `lua tools/cli.lua acceptance --check` 机器核对，它随 fast 车道跑；红一格会让 `test fast` 变红，从而在 PR 的 required check 上拦住。
+从规格到重跑是一条直路：`docs/GameSpec.md` 按 19 个小节写规格 → `docs/acceptance/` 一节一份分片，把每一句能独立判真假的规格写成一条**条款**（本轮 525 条），每行只有两格：ID 与文案，证据等级写成文案末尾的 `（A）`、`（B）` 或 `（C）` → 状态不写：A/B 级看 `tests/native/spec/` 与 `tests/probes/` 的正文有没有这条条款号，C 级试玩记录不入版本库、离线反推统一记为 `blocked` → 整本账由 `lua tools/cli.lua acceptance --check` 机器核对，它随 fast 车道跑；红一格会让 `test fast` 变红，从而在 PR 的 required check 上拦住。
 
 | 层 | 落在哪 | 它回答 | 谁能改 |
 | --- | --- | --- | --- |
 | 规格 | `docs/GameSpec.md` | 这条规矩是什么 | 人；改完要同步分片 |
 | 分片 | `docs/acceptance/NN-*.md` | 每条规矩验到哪一步、从哪个入口走、怎么驱动 | 人按 [TEMPLATE.md](TEMPLATE.md) 增删条款行 |
-| 证据 | `tests/native/spec/`、`tests/probes/`、`evidence/*/session.md` | 凭什么说验到了 | 写断言或试玩会话记录 |
+| 证据 | `tests/native/spec/`、`tests/probes/` | 凭什么说验到了（离线自动反推面） | 写断言或时序探针 |
 | 索引 | `docs/acceptance/README.md` 的生成块 | 19 节的条数与反推状态 | **只由脚本写**，手改判红 |
 | 门禁 | `tools/acceptance.lua`、`tests/native/guards/acceptance_matrix_test.lua` | 这本账还可信吗 | 代码；随 fast 跑 |
 | 基线 | `docs/acceptance/baseline.lua` | 已取证棘轮的一端 | 只经 `--update-baseline`，单向 |
@@ -34,10 +34,10 @@
 | 3 | 读等级后缀 | `（C）`，只能试玩观察 | `（B）`，时序探针 |
 | 4 | 怎么取 | 编辑器试玩，一次会话覆盖第 1 节这一组 | 写可重跑的时序探针（现有 `tests/native/` 用例或专项探针） |
 | 5 | 怎么重跑 | 同一会话复跑，并 `lua tools/cli.lua screenshot` 抓屏 | `lua tools/cli.lua test full` |
-| 6 | 怎么回填 | 会话记录写进 `evidence/<日期>-<会话号>/session.md`，对照表该条标 `✅` | 断言正文写上条款号 |
-| 7 | 收口 | `acceptance --check` 绿后 `acceptance --update-baseline` 抬基线 | 同左 |
+| 6 | 怎么回填 | 会话记录写进本地 `evidence/<日期>-<会话号>/session.md`（不入库），结论归档至 Issue/PR | 断言正文写上条款号 |
+| 7 | 收口 | 对应 Issue/PR 留档确认 | `acceptance --check` 绿后 `acceptance --update-baseline` 抬基线 |
 
-回填不需要改分片：状态由 `tools/acceptance.lua` 的 `M.infer` 反推。会话记录必须是仓库里的文件，抓屏清单与观察结论都写进去；抓屏走 `lua tools/cli.lua screenshot`。
+回填 A/B 级不需要改分片：状态由 `tools/acceptance.lua` 的 `M.infer` 反推。C 级试玩会话记录留在本地 `evidence/`（不入版本库）或贴入 Issue/PR；抓屏走 `lua tools/cli.lua screenshot`。
 
 ## 三、三种证据怎么取、怎么补
 
@@ -62,8 +62,7 @@
 
 - 判的是只有人在地图里才能判的性质：贴地、净空、遮挡、可读性、手感、操作距离、整体旅程。
 - 组织方式：按**会话**，一次覆盖一节或一组强相关节；零散抓单条既费事又不可比。
-- 本轮状态：C 级条款一律 `blocked`（反推结果，不手写）。取证后，会话记录落成仓库文件（`evidence/<日期>-<会话号>/session.md`，含抓屏清单与观察结论），在对照表里把该条标 `✅`。
-- 反推只认 `✅`：`⏸`（未覆盖）、`⚠️`（部分观察）、`⛔`（观察到不符）都不算取证。
+- 本轮状态：C 级条款在仓库离线反推中一律记为 `blocked`。试玩会话记录保留在本地 `evidence/<日期>-<会话号>/session.md`（不入版本库），正式验收结论归档至 Issue/PR。
 
 ### 3.4 哪一种证据不能冒充哪一种
 

@@ -57,7 +57,7 @@ Preconditions:
    - 等待约 1.2 秒按钮变为 `"放下"` 后触发放下，抓拍 `fishing-dropped.png`，核对鱼饵净扣 1 份、主按钮恢复 `"抛竿"`，且精英/首领鱼出现 `FishFleeBar_<id>`（对照条款 `4-31`）。
 
 5. **证据检查与归档**：
-   将命令、完整日志节选与双帧截图保存到 `tmp/verify-se-fish/<run-id>/`；正式 C 级条款取证（`4-29`～`4-31`）写入 `docs/acceptance/evidence/<session>/session.md` 并跑 `lua tools/cli.lua acceptance --infer`。
+   将命令、完整日志节选与双帧截图保存到 `tmp/verify-se-fish/<run-id>/`；C 级条款试玩记录（`4-29`～`4-31`）写入本地 `evidence/<session>/session.md`（不入库）并归档至对应 Issue/PR。
 
 ## Gotchas
 

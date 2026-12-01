@@ -8,7 +8,9 @@ local function isBadNumber(v)
 end
 
 local function isPoint(p)
-    return type(p) == 'table' and not isBadNumber(p.x) and not isBadNumber(p.y) and not isBadNumber(p.z)
+    local t = type(p)
+    if t ~= 'table' and t ~= 'userdata' and t ~= 'FVector3' then return false end
+    return not isBadNumber(p.x) and not isBadNumber(p.y) and not isBadNumber(p.z)
 end
 
 local function vec3_of(p)

@@ -108,7 +108,7 @@ function SlotBehavior.on_slot_touch_began(self, touch, slot_index)
   local now = self:now_sec(); if now == nil then return end
   local gesture = PressGesture.new({ long_press_sec = GameCfg.Ability.Throw.LongPressSec })
   gesture:begin(now, began)
-  self.slot_press = { index = slot_index, gesture = gesture, pos = began, aiming = false }
+  self.slot_press = { index = slot_index, gesture = gesture, pos = began, moved_pos = nil, aiming = false }
   if self:is_explosive_slot(slot_index) then self.press_active:set(true) end
 end
 
@@ -162,6 +162,20 @@ end
 
 ---@param self MainHudItemBarHandle
 ---@param slot_index number
+function SlotBehavior.on_slot_touch_canceled(self, slot_index)
+  if self.drag_source ~= nil and self.drag_source.index == slot_index then
+    self.drag_source = nil
+  end
+  if self.slot_press ~= nil and self.slot_press.index == slot_index then
+    self.slot_press = nil
+  end
+  if self.press_active:now() then self.press_active:set(false) end
+  if self.aim_slot:now() ~= nil then self.aim_slot:set(nil) end
+  if self.aim_target:now() ~= nil then self.aim_target:set(nil) end
+end
+
+---@param self MainHudItemBarHandle
+---@param slot_index number
 function SlotBehavior.on_slot_clicked(self, slot_index)
   if self.ctx.store.hud_visible:now() == false or self:consume_throw_click(slot_index) then return end
   self.send_action("SelectSlot", slot_index)
@@ -204,6 +218,10 @@ function SlotBehavior.mount_slot_node(self, cs, dock_key, slot_index, item_state
     ctx.connect(cs, background.OnTouchMoved, function(touch) self:on_slot_touch_moved(touch, slot_index) end)
   end
   ctx.connect(cs, background.OnTouchEnded, function(touch) self:on_slot_touch_ended(touch, slot_index) end)
+  local ok_cancel, cancel_sig = pcall(function() return background.OnTouchCanceled end) -- 宿主引擎可能未暴露 OnTouchCanceled
+  if ok_cancel and cancel_sig ~= nil then
+    ctx.connect(cs, cancel_sig, function() self:on_slot_touch_canceled(slot_index) end)
+  end
   ctx.connect(cs, background.OnClicked, function() self:on_slot_clicked(slot_index) end)
   cs:effect("ItemBarSlotRender:" .. dock_key, function(rs) render_slot(nodes, rs, item_state) end)
 end
