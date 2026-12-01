@@ -1,4 +1,4 @@
--- 三级仓库体积预算门禁：产品冻结 / 开发区分级上限 / 非知识类趋零。
+-- 三级仓库体积预算门禁：产品分级上限 / 开发区分级上限 / 非知识类趋零。
 -- 沿用 tools/size_baseline.txt 的纯文本基线与只收窄棘轮手法，接入 lua tools/cli.lua size 与 guards 车道。
 -- 退出语义由调用方（tools/size_budget.lua）收口；本模块提供纯分类、聚合、比对与基线读写。
 local lfs = require("lfs")
@@ -12,11 +12,11 @@ M.BASELINE = "tools/repo_budget_baseline.txt"
 -- 有序规则表：自上而下首次命中即归桶。必须覆盖全仓全部受管（git tracked）文件；
 -- 任何未命中规则的 tracked 文件记为 unclassified 并判红。
 M.BUCKETS = {
-  -- 一级：产品出货集（冻结字节与文件数，与 deploy_plan.REALMS 同源）
+  -- 一级：产品出货集（分级字节上限，文件数 * 不锁死；一级出货清单由 ship_manifest_guard_test 守卫、单文件由 5500 token 守卫）
   {
     name = "product",
     tier = "product",
-    label = "产品出货集（冻结）",
+    label = "产品出货集（分级上限）",
     patterns = { "^client/", "^common/", "^server/" },
   },
   -- 三级：已移出 Git 的本地开发期保留内容（趋零锁定 0 B / 0 文件，防 git add -f 回流）
@@ -219,7 +219,7 @@ end
 
 function M.format_baseline(stats, prev_baseline)
   local lines = {
-    "-- 三级仓库体积预算基线：产品冻结 / 开发区分级上限 / 非知识类趋零。",
+    "-- 三级仓库体积预算基线：产品分级上限 / 开发区分级上限 / 非知识类趋零。",
     "-- 逐行格式：桶名:级别:上限字节:上限文件（上限文件为 * 表示不限文件数）。",
     "-- 棘轮只许收窄：lua tools/cli.lua size --update-baseline 拒绝调高任何上限。",
   }
@@ -227,8 +227,8 @@ function M.format_baseline(stats, prev_baseline)
     local cur = stats.buckets[b.name]
     local prev = prev_baseline and prev_baseline[b.name]
     local max_bytes, max_files
-    if b.tier == "dev" and prev then
-      -- 开发区分级上限在 --update-baseline 时保持设定上限，避免把日常迭代余量压死。
+    if (b.tier == "product" or b.tier == "dev") and prev then
+      -- 产品与开发区分级上限在 --update-baseline 时保持设定上限，避免把日常迭代与合规拆文件余量压死。
       max_bytes = prev.max_bytes
       max_files = prev.max_files
     else
@@ -353,7 +353,7 @@ function M.measure(root)
         if not ok then return nil, err end
       end
     end
-    -- 同步扫描三端真实磁盘文件，防止未 git add 的文件绕过产品冻结预算。
+    -- 同步扫描三端真实磁盘文件，防止未 git add 的文件绕过产品体积预算。
     for _, realm in ipairs(deploy_plan.REALMS) do
       local files = seam.list_files(root .. "/" .. realm)
       for _, sub in ipairs(files or {}) do

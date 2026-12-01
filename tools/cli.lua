@@ -36,14 +36,14 @@ end
 local M = {}
 
 M.commands = {
-  { name = "test", mod = "tools.test", summary = "按测试车道跑 busted：test [fast|full|spec|art] [--jobs N] [-- <busted 参数>...]，缺省 fast" },
+  { name = "test", mod = "tools.test", summary = "按测试车道跑 busted：test [fast|full|guards|spec] [--jobs N] [--compact] [-- <busted 参数>...]，缺省 fast" },
   { name = "naming", mod = "tools.naming", summary = "命名改名 codemod 与旧名字符串守卫：naming [--recon|--apply|--check] [--layer l3a|l3b|all] [--root <目录>]" },
   { name = "acceptance", mod = "tools.acceptance_cli", summary = "验收矩阵校验：acceptance [--check|--write|--update-baseline|--infer]，缺省 --check" },
   { name = "emmylua", mod = "tools.emmylua", summary = "EmmyLua 诊断门禁：emmylua [--update-baseline]（基线外诊断失败）" },
-  { name = "size", mod = "tools.size_budget", summary = "单文件 token 预算门禁：size [--update-baseline|--report]（基线外超限文件失败）" },
+  { name = "size", mod = "tools.size_budget", summary = "单文件 token 预算与三级体积门禁：size [--update-baseline|--report|<file1> [file2...]]（基线外超限文件失败）" },
   { name = "deploy", mod = "tools.deploy", summary = "仓库三端一级子树镜像进编辑器宿主目录（robocopy /MIR + 编辑器收尾）" },
   { name = "sync",   mod = "tools.sync",   summary = "从宿主回同步配置 / API 存根 / data/" },
-  { name = "docs", mod = "tools.docs", summary = "同步并离线检索 SE 官方手册：docs sync [api <页面>] / docs search <查询>" },
+  { name = "docs", mod = "tools.docs", summary = "同步并离线检索 SE 官方手册与 API 存根：docs sync / docs search <查询> / docs get <条目> / docs stub <类型[.成员]>" },
   { name = "qa-slot", mod = "tools.qa_slot", summary = "查看、新建或切换 QA 存档槽（试玩前需 deploy）" },
   { name = "ability-presets", mod = "tools.ability_presets", summary = "重建技能包的编辑器侧预设（复制官方模板、刷壳与属性、回写 GameCfg key）" },
   { name = "worktree-init", mod = "tools.worktree_init", summary = "把新 worktree 补齐到能跑 test full（安装 pre-commit；幂等）" },

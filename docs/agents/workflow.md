@@ -110,11 +110,14 @@
 | `lua tools/cli.lua emmylua` | 退出码 0，无 `tools/emmylua_baseline.txt` 外诊断 |
 | `lua tools/cli.lua deploy` | 末行 `editor_verified=true`；随行 `code validate` 返回 `ok=true`、`data.valid=true`、`data.is_se_map=true`，`data.issues` 与 `meta.warnings` 为空 |
 | 试玩取证 | 运行时、界面或场景改动具备可重跑步骤、截图与日志证据；本轮 `log trace` 无错误 |
-| `/code-review` | 合入 `main` 前对 `<基线>...HEAD`（未提交时用 `git diff <基线>`）取得 Standards 与 Spec 两轴结论，硬性违规已修复或在交付说明逐条列明 |
+| `/code-review` | 开 PR / 合入 `main` 前必须对 `<基线>...HEAD`（未提交时用 `git diff <基线>`）完成 Standards + Spec 双轴审查，并在 PR 正文或评论留存结论，不得跳过直合；硬性违规已修复或在交付说明逐条列明 |
+| 引擎边界回填 | 凡经 SE 实机探针定位的引擎未公开行为，随同一 PR 回填 [ADR-0045](../adr/0045-engine-undocumented-limits-and-self-managed-guards.md) |
 
 ### CI 与合并
 
 - PR 与 `push(main)` 由 [test.yml](../../.github/workflows/test.yml) 的单一 `full` job 校验（PR 页面显示 `test / full`），它是 `main` 唯一的 required status check。纯文档 PR 在同一 job 内走 `guards` 快速路径。
+- 开 PR / 合入 `main` 前须满足上节「完成判据」的 `/code-review` 与引擎边界回填要求，不得跳过直合，亦不留口头结论。
+- 多写手并行修改代码时必须使用隔离工作区（`workspace="share"` 或独立 git worktree），避免跨切片 `emmylua` / `size` 基线与工作树状态互相干扰。
 - 合并前确认 `mergeStateStatus` 为 `CLEAN`，`pending` 与 `blocked` 均不算通过。
 - 叠栈 PR 合并底层分支时保留基分支，待上层 PR 改基到 `main` 或合入后再删。GitHub 删除基分支会直接关闭下游 PR，且重建同名分支无法重开（#326 实测）。
 

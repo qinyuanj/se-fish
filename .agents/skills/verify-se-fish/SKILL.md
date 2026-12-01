@@ -158,7 +158,7 @@ lua .agents/skills/verify-se-fish/scripts/doctor.lua --instance 28500 --json
 
 - **移动模式实测避坑**：`editor-cli 0.20.20` 下不带 `--joystick` 的 `input move-to <x> <y> <z>` 走真实物理寻路（`mode: "path"`，`input state` 显示 `Moving` 并在到点后切回 `Idle`），角色朝向自然对准行进方向；带 `--joystick` 的模拟摇杆未补偿相机偏航角且不会自动停步，镜头转过角度后极易往错误方向跑偏。
 - **客户端 UI 树与点击硬边界**：
-  - `PlayerGui` 无 `:GetDescendants()` 方法；查询 2D EUI 树一律用 `local GameUI = require('client.game_ui'); local root = GameUI:get_ui_root()` 配合 `GameUI:find_child_ui_node(subroot, name)`。
+  - `PlayerGui` 无 `:GetDescendants()` 方法；查询 2D EUI 树一律用 `local GameUI = require('client.game_ui'); local root = GameUI:get_ui_root()` 配合子节点 `:GetChildren()` 递归按 `Name` 查找。
   - `CreateSceneNodeAtPosition` 创建的 3D 场景气泡（如 `BtnShopEnter_*`、`BtnFishermanFeed*`、`BtnGrill*`、`BtnPickup_*`、`BtnPartyInvite*`）不在 `get_ui_root()` 2D 树下；且 `data/UINodes.lua` 静态隐藏节点（如 `ScreenShop`）与运行时动态容器（如 `PanelShop`）存在同名子节点（`BtnShopPage1..4`、`BtnShopBuyDetail`），查找前必须先定位动态容器再搜子树。
   - 原生 C++ `EUIButton.OnClicked:Fire()` 在真实 SE 运行时是静默 no-op（仅离线 `eui_double` 测试替身有效）；真实 UI 点击须走 `"$CLI" input touch <x_画面> <y_画面> --json`（按当前窗口实际画面分辨率换算，切勿死套固定分辨率常数），且 `input touch` 点空也返回 `success: true`，**必须以点击后的 `ClientStore` 状态/日志/截图变化反证命中**。
 
@@ -206,7 +206,20 @@ lua tools/cli.lua screenshot --all --out tmp/verify-se-fish/<run-id>/step1.png  
 lua tools/cli.lua screenshot --hwnd <hwnd> --out tmp/verify-se-fish/<run-id>/step1-A.png
 ```
 
-多窗口取证时在 `summary.md` 记录 `hwnd` → 玩家（`uid` / `name`）的对应关系；若当前终端处于无交互桌面句柄的后台会话导致 `screenshot --info` 枚举窗口为 0，如实记录该外部前提缺失，不用 `editor-cli screenshot` 冒充有效截图。
+多窗口取证时在 `summary.md` 记录 `hwnd` → 玩家（`uid` / `name`）的对应关系；若当前终端处于无交互桌面句柄的后台会话或虚拟屏导致 `screenshot --info` 枚举窗口为 0（如 `diag=VIRTUAL_DISPLAY_NO_SURFACE` / `diag=CROSS_DESKTOP_UNREACHABLE`），如实记录该外部前提缺失，**禁止**用 `editor-cli screenshot` 冒充有效截图，并立即转入下方「虚拟屏无画面时的替代遥测必采清单」。
+
+### 5. 虚拟屏无画面时的替代遥测必采清单
+
+当 `lua tools/cli.lua screenshot --info` 确认处于纯虚拟屏（如 `GameViewer Virtual Display Adapter`，`显卡 非PCI pci=0 non_pci=1`、`判定 虚拟屏`）或输出 `VIRTUAL_DISPLAY_NO_SURFACE` 无法抓帧时，视觉与交互类验收必须采集以下**最小遥测矩阵**，并在 `tmp/verify-se-fish/<run-id>/summary.md` 中附上 `screenshot --info` 原文与探针日志：
+
+| 维度 | 必采指标 | 观测方式与通过口径 |
+|---|---|---|
+| **空间位姿** | 双端（`server` + `client`）位置轨迹 `(x, y, z)` 序列、双端同步偏差（`dx/dy/dz` 或欧氏距离）、地面射线高度（`ground_y` 与贴地净空 `y - ground_y`） | 动作触发前后按帧/定频同步采样双端坐标与向下射线高度，确认无穿地、浮空或客户端与服务端位置长期漂移 |
+| **视觉表现** | 模型朝向（`Yaw` / `Rotation` 或四元数）、材质颜色 RGB 变更与复原耗时（如 `ModelColor1` 的变前值、峰值、复原值与耗时 `ms`）、骨骼/姿态或动画状态切换记录 | 触发外观/受击/动作变化后记录属性变更前后的精确值与时间戳，确认预期变色/姿态切换发生且在设定时限内复原 |
+| **UI 交互** | 关键节点 `Visible` / `TouchEnabled` / 文案（`Text`）/ 屏幕坐标或布局位置轨迹，以及提示/气泡/弹窗的自动消隐时序 | 经 `GameUI:get_ui_root()` 配合子树 `:GetChildren()` 递归采样目标节点状态迁移，确认显隐、可点状态、文案内容与自动消隐时长符合设计 |
+| **复用入口** | 双端联合遥测模板：`tests/probes/fish_drop_dual_probe.lua` | 优先复用或仿照 `tests/probes/fish_drop_dual_probe.lua` 编写双端探针（遵守 SE 沙箱单引号与 `SUMMARY ... END` 配对输出纪律），经 `editor-cli exec --file` 投递并用有界轮询回收日志 |
+
+> **诚实分层约定**：无画面替代遥测用于客观证明空间位姿、渲染属性、动画/材质状态与 UI 节点属性的运行时行为，**不得冒充肉眼审图或像素级画面验收**；涉及纯审美/构图/遮挡检查的条目仍须在报告中注明「无画面（虚拟屏），待物理屏或交互桌面复验」。
 
 ---
 

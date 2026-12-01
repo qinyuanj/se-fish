@@ -37,6 +37,7 @@
 - 三端自写代码单文件不超过 5500 tokens（`se-fish-budget-v1` 口径，`lua tools/cli.lua size` 判定）；新文件超限先拆模块，不靠调大预算过关。
 - 存量超限文件记在 `tools/size_baseline.txt`；`--update-baseline` 只许收窄，拆分后重跑把对应条目删掉。
 - 上游 `packages/`、引擎导出 `data/`、`_trigger/`、`tests/`、`tmp/` 不计入预算（与 ADR-0038 的扫描范围一致）。
+- **Reviewer 判断规则**：禁止通过删除实机探针注释、删除 EmmyLua 注解或压行代码高尔夫凑 5500 tokens 预算；发现即退回并要求拆分模块。
 
 ## 跨端通信
 

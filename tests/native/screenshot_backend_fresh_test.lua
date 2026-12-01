@@ -64,6 +64,43 @@ describe("TestScreenshotBackendParseAndPci", function()
     assert.is_false(shot.is_pci_host("INFO 显卡 混合PCI pci=1 non_pci=1\nINFO 判定 不确定\nRESULT=OK INFO 不确定"))
     assert.is_false(shot.is_pci_host("INFO 判定 不确定\nRESULT=OK INFO 不确定"))
   end)
+
+  it("test_is_virtual_display_info_and_classify_not_found_distinguish_causes", function()
+    local virtual_info = "INFO 显卡 非PCI pci=0 non_pci=1\nINFO 判定 虚拟屏\nRESULT=OK INFO 虚拟屏"
+    assert.is_true(shot.is_virtual_display_info(virtual_info))
+    assert.is_true(shot.is_virtual_display_info("INFO 显卡 非PCI pci=0 non_pci=1\nINFO 判定 不确定"))
+    assert.is_false(shot.is_virtual_display_info("INFO 显卡 PCI pci=1 non_pci=0\nINFO 判定 非虚拟屏"))
+
+    local virt_no_surface = shot.classify_not_found(
+      "WINDOW_NOT_FOUND 找不到编辑器进程（client.exe）可见窗口；当前可见窗口: ",
+      virtual_info
+    )
+    assert.are.equal("VIRTUAL_DISPLAY_NO_SURFACE", virt_no_surface.diag)
+    assert.matches("虚拟屏无匹配桌面表面", virt_no_surface.message, 1, true)
+    assert.matches("fish_drop_dual_probe.lua", virt_no_surface.message, 1, true)
+
+    local no_client_on_desktop = shot.classify_not_found(
+      "WINDOW_NOT_FOUND 找不到编辑器进程（client.exe）可见窗口（当前无运行中的 client.exe 进程）；当前可见窗口: VSCode | Terminal",
+      nil
+    )
+    assert.are.equal("NO_CLIENT_WINDOW", no_client_on_desktop.diag)
+    assert.matches("当前无运行中的试玩/编辑器客户端窗口", no_client_on_desktop.message, 1, true)
+
+    local no_client_on_virtual = shot.classify_not_found(
+      "WINDOW_NOT_FOUND 找不到编辑器进程（client.exe）可见窗口（当前无运行中的 client.exe 进程）；当前可见窗口: Notepad",
+      virtual_info
+    )
+    assert.are.equal("NO_CLIENT_WINDOW", no_client_on_virtual.diag)
+    assert.matches("不回退 editor-cli", no_client_on_virtual.message, 1, true)
+    assert.matches("fish_drop_dual_probe.lua", no_client_on_virtual.message, 1, true)
+
+    local cross_desktop = shot.classify_not_found(
+      "WINDOW_NOT_FOUND 找不到编辑器进程（client.exe）可见窗口；当前可见窗口: ",
+      nil
+    )
+    assert.are.equal("CROSS_DESKTOP_UNREACHABLE", cross_desktop.diag)
+    assert.matches("跨隔离桌面", cross_desktop.message, 1, true)
+  end)
 end)
 
 describe("TestScreenshotBackendAndFreshMain", function()
@@ -216,22 +253,26 @@ describe("TestScreenshotBackendAndFreshMain", function()
 
   it("test_auto_refuses_fallback_on_virtual_display", function()
     world.replies = {
-      { 1, "RESULT=FAIL WINDOW_NOT_FOUND 找不到编辑器进程可见窗口\n" },
+      { 1, "RESULT=FAIL WINDOW_NOT_FOUND 找不到编辑器进程可见窗口；当前可见窗口: \n" },
       { 0, "INFO 显卡 非PCI pci=0 non_pci=1\nINFO 判定 虚拟屏\nRESULT=OK INFO 虚拟屏\n" },
     }
     assert.are.equal(1, run({ "--backend", "auto", "--out", "tmp/ut-auto-virt.png" }))
     assert.are.equal(2, #world.calls)
     assert.matches("不回退 editor-cli", err_text, 1, true)
+    assert.matches("diag=VIRTUAL_DISPLAY_NO_SURFACE", err_text, 1, true)
+    assert.matches("fish_drop_dual_probe.lua", err_text, 1, true)
     assert.are.equal("", out_text)
   end)
 
   it("test_default_printwindow_does_not_fallback", function()
     world.replies = {
-      { 1, "RESULT=FAIL WINDOW_NOT_FOUND 找不到编辑器进程可见窗口\n" },
+      { 1, "RESULT=FAIL WINDOW_NOT_FOUND 找不到编辑器进程可见窗口（当前无运行中的 client.exe 进程）；当前可见窗口: Chrome\n" },
     }
     assert.are.equal(1, run({ "--out", "tmp/ut-default.png" }))
     assert.are.equal(1, #world.calls)
     assert.matches("WINDOW_NOT_FOUND", err_text, 1, true)
+    assert.matches("diag=NO_CLIENT_WINDOW", err_text, 1, true)
+    assert.matches("当前无运行中的试玩/编辑器客户端窗口", err_text, 1, true)
   end)
 
   it("test_verify_fresh_reports_changed_and_reuses_fallback_backend", function()

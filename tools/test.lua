@@ -1,4 +1,4 @@
--- test 子命令：按测试车道跑 busted（#145）。`lua tools/cli.lua test [fast|full|spec] [--jobs N] [-- <busted 参数>...]`。
+-- test 子命令：按测试车道跑 busted（#145）。`lua tools/cli.lua test [fast|full|guards|spec] [--jobs N] [--compact] [-- <busted 参数>...]`。
 -- 车道从三条扩到四条（#243）：新增 spec（条款断言车道），并让它随 full 一起跑。
 -- 车道名与 .busted 的任务名同名，始终显式传 --run=<车道>（不依赖 .busted 的 default）。
 -- 进程调用只经 tools/seam.lua（唯一接缝）：seam.which 找 busted，seam.spawn / seam.spawn_bg 在仓库根执行。
@@ -45,7 +45,7 @@ end
 
 function M.usage()
   local lines = {
-    "用法: lua tools/cli.lua test [fast|full|spec] [--jobs N] [-- <busted 参数>...]",
+    "用法: lua tools/cli.lua test [fast|full|guards|spec] [--jobs N] [--compact] [-- <busted 参数>...]",
     "",
     "在仓库根按测试车道跑 busted（显式 --run=<车道>），测试通过退出码 0、有失败或错误 1。缺省车道 " .. M.DEFAULT_LANE .. "。",
     "",
@@ -55,9 +55,10 @@ function M.usage()
     lines[#lines + 1] = string.format("  %-6s %s", l.name, l.summary)
   end
   lines[#lines + 1] = ""
-  lines[#lines + 1] = string.format("--jobs N  把车道分给 N 个 busted 进程并跑（1..%d），缺省 %d 即串行；",
+  lines[#lines + 1] = string.format("--jobs N   把车道分给 N 个 busted 进程并跑（1..%d），缺省 %d 即串行；",
     M.MAX_JOBS, M.DEFAULT_JOBS)
-  lines[#lines + 1] = "          写固定路径的车道段（slow）始终串行，段序与 .busted 的 ROOT 顺序相同。"
+  lines[#lines + 1] = "           写固定路径的车道段（slow）始终串行，段序与 .busted 的 ROOT 顺序相同。"
+  lines[#lines + 1] = "--compact  紧凑输出模式：通过时只输出末行汇总统计，失败/报错时完整输出失败详情与汇总（支持串行与并行）。"
   lines[#lines + 1] = "-- 之后的参数原样追加给 busted，例如: lua tools/cli.lua test fast -- --filter=<用例名>"
   lines[#lines + 1] = "并行时 -- 之后只能给 busted 的选项：再给 ROOT 参数与分片冲突，直接按用法错误退出。"
   lines[#lines + 1] = "busted 不在 PATH 上时退出码 3。"
@@ -81,7 +82,7 @@ end
 
 -- 解析参数；用法错误返回 nil, 原因。
 local function parse(args)
-  local opts = { lane = M.DEFAULT_LANE, rest = {}, jobs = tostring(M.DEFAULT_JOBS) }
+  local opts = { lane = M.DEFAULT_LANE, rest = {}, jobs = tostring(M.DEFAULT_JOBS), compact = false }
   local seen_lane = false
   local i = 1
   while i <= #args do
@@ -91,6 +92,8 @@ local function parse(args)
       break
     elseif a == "--help" or a == "-h" then
       opts.help = true
+    elseif a == "--compact" then
+      opts.compact = true
     elseif a == "--jobs" then
       if args[i + 1] == nil then return nil, "--jobs 后面要跟并发数" end
       opts.jobs, i = args[i + 1], i + 1
@@ -254,8 +257,14 @@ end
 -- 超时的分片按崩溃计（code=nil → 无汇总行 → errors+1），日志目录留着。
 local SHARD_TIMEOUT = 600
 
+local function is_clean_pass(code, output)
+  if code ~= 0 then return false end
+  local sum = summary_of(output or "")
+  return sum ~= nil and sum.failures == 0 and sum.errors == 0
+end
+
 -- 分片并跑：先全部起来，再按完成顺序收。哪片先完就先打哪片，失败现场不必等别的分片。
-local function run_shards(root, tmp_dir, plans)
+local function run_shards(root, tmp_dir, plans, compact)
   local started = os.clock()
   local items = {}
   for i, plan in ipairs(plans) do
@@ -289,6 +298,7 @@ local function run_shards(root, tmp_dir, plans)
           item.code = code
           item.output = seam.bg_output(item.handle)
           finished = finished + 1
+          local clean = is_clean_pass(code, item.output)
           local header = string.format("--- 分片 %d/%d（%d 个文件）退出码 %d ---",
             item.index, #items, item.count, code)
           -- 失败的分片留日志目录，成功的不留（tmp/ 不堆东西）。
@@ -297,7 +307,9 @@ local function run_shards(root, tmp_dir, plans)
           else
             seam.bg_close(item.handle)
           end
-          print_block(header, item.output)
+          if not compact or not clean then
+            print_block(header, item.output)
+          end
         end
       end
     end
@@ -333,9 +345,29 @@ function M.main(args, env)
   local base_argv = { busted, "--run=" .. opts.lane }
   for _, a in ipairs(opts.rest) do base_argv[#base_argv + 1] = a end
 
-  -- 串行就是原来的行为，一条命令跑到底（只多一个进程身份环境变量）。
+  -- 串行：缺省保持原来的行为（直接透传到控制台）；--compact 时捕获输出，通过仅打末行汇总，失败全量打印。
   if opts.jobs <= 1 then
-    if seam.spawn({ argv = base_argv, cwd = root, env = child_env() }) ~= 0 then return exit_code.FAILURE end
+    if not opts.compact then
+      if seam.spawn({ argv = base_argv, cwd = root, env = child_env() }) ~= 0 then return exit_code.FAILURE end
+      return exit_code.OK
+    end
+    local started = os.clock()
+    local code, output = seam.capture({ argv = base_argv, cwd = root, tmp_dir = root .. "/tmp", env = child_env() })
+    local sum = summary_of(output or "")
+    local failed = code ~= 0 or not sum or sum.failures > 0 or sum.errors > 0
+    if failed then
+      print_block("", output)
+      if not sum then
+        io.stdout:write("test: 没有输出汇总行（没跑完或超时），已计入 errors\n")
+        io.stdout:write(string.format("0 successes / 0 failures / 1 errors / 0 pending : %.2f seconds\n", os.clock() - started))
+      end
+      return exit_code.FAILURE
+    end
+    if sum.successes == 0 then
+      io.stdout:write("test: 这次一条用例都没有跑到（--filter 是否写错？），0 成功不等于通过\n")
+    end
+    io.stdout:write(string.format("%d successes / %d failures / %d errors / %d pending : %.2f seconds\n",
+      sum.successes, sum.failures, sum.errors, sum.pending, os.clock() - started))
     return exit_code.OK
   end
 
@@ -396,12 +428,18 @@ function M.main(args, env)
     local dirs = table.concat(segment.roots, ", ")
     if segment.blocked then
       -- 串行段：一条命令跑这段的全部 ROOT（busted 自己发现文件），输出收齐再打，好让末行能聚合它。
-      io.stdout:write(string.format("--- 串行段 %s（%s）---\n", dirs, segment.blocked))
+      if not opts.compact then
+        io.stdout:write(string.format("--- 串行段 %s（%s）---\n", dirs, segment.blocked))
+      end
       local argv = { busted, "--run=" .. opts.lane }
       for _, a in ipairs(opts.rest) do argv[#argv + 1] = a end
       for _, dir in ipairs(segment.roots) do argv[#argv + 1] = dir end
       local code, output = seam.capture({ argv = argv, cwd = root, tmp_dir = tmp_dir, env = child_env() })
-      print_block("", output)
+      if not opts.compact then
+        print_block("", output)
+      elseif not is_clean_pass(code, output) then
+        print_block(string.format("--- 串行段 %s（%s）退出码 %s ---", dirs, segment.blocked, tostring(code)), output)
+      end
       account(code, output)
     else
       local files = {}
@@ -426,8 +464,10 @@ function M.main(args, env)
         for _, file in ipairs(bucket.files) do argv[#argv + 1] = file end
         plans[#plans + 1] = { argv = argv, files = bucket.files, env = child_env(tostring(#plans + 1)) }
       end
-      io.stdout:write(string.format("--- 并行段 %s：%d 个文件分 %d 片 ---\n", dirs, #files, #plans))
-      for _, item in ipairs(run_shards(root, tmp_dir, plans)) do
+      if not opts.compact then
+        io.stdout:write(string.format("--- 并行段 %s：%d 个文件分 %d 片 ---\n", dirs, #files, #plans))
+      end
+      for _, item in ipairs(run_shards(root, tmp_dir, plans, opts.compact)) do
         account(item.code, item.output)
       end
     end

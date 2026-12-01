@@ -139,6 +139,127 @@ local function line_of(text, position)
   return select(2, text:sub(1, position):gsub("\n", "")) + 1
 end
 
+local LUA_STOP_KEYWORDS = {
+  ["and"] = true, ["break"] = true, ["do"] = true, ["else"] = true,
+  ["elseif"] = true, ["end"] = true, ["false"] = true, ["for"] = true,
+  ["function"] = true, ["goto"] = true, ["if"] = true, ["in"] = true,
+  ["local"] = true, ["nil"] = true, ["not"] = true, ["or"] = true,
+  ["repeat"] = true, ["return"] = true, ["then"] = true, ["true"] = true,
+  ["until"] = true, ["while"] = true,
+}
+
+local function skip_spaces_back(text, pos)
+  while pos >= 1 and text:sub(pos, pos):match("%s") do
+    pos = pos - 1
+  end
+  return pos
+end
+
+local function skip_balanced_back(text, pos, close_ch, open_ch)
+  local depth = 0
+  while pos >= 1 do
+    local ch = text:sub(pos, pos)
+    if ch == close_ch then
+      depth = depth + 1
+    elseif ch == open_ch then
+      depth = depth - 1
+      if depth == 0 then return pos - 1 end
+    end
+    pos = pos - 1
+  end
+  return nil
+end
+
+local function read_lhs_item_back(text, pos)
+  pos = skip_spaces_back(text, pos)
+  local item_end = pos
+  if pos < 1 then return nil, pos end
+
+  local expect_prefix = false
+  local cur = pos
+  while cur >= 1 do
+    cur = skip_spaces_back(text, cur)
+    if cur < 1 then break end
+    local ch = text:sub(cur, cur)
+    if ch == "]" then
+      local before = skip_balanced_back(text, cur, "]", "[")
+      if not before then return nil, cur end
+      cur = before
+      expect_prefix = true
+    elseif ch == ")" then
+      local before = skip_balanced_back(text, cur, ")", "(")
+      if not before then return nil, cur end
+      cur = before
+      expect_prefix = true
+    elseif ch:match("[%w_]") then
+      local word_end = cur
+      while cur >= 1 and text:sub(cur, cur):match("[%w_]") do
+        cur = cur - 1
+      end
+      local word = text:sub(cur + 1, word_end)
+      if LUA_STOP_KEYWORDS[word] then
+        if expect_prefix then return nil, cur end
+        cur = word_end
+        break
+      end
+      local prev = skip_spaces_back(text, cur)
+      if prev >= 1 and (text:sub(prev, prev) == "." or text:sub(prev, prev) == ":") then
+        cur = prev - 1
+        expect_prefix = true
+      else
+        cur = prev
+        break
+      end
+    else
+      if expect_prefix then return nil, cur end
+      break
+    end
+  end
+
+  local item_start = cur + 1
+  while item_start <= item_end and text:sub(item_start, item_start):match("%s") do
+    item_start = item_start + 1
+  end
+  if item_start > item_end then return nil, cur end
+  return text:sub(item_start, item_end), cur, item_start, item_end
+end
+
+-- 检查单条多重赋值是否同时写 MaxHealth 与 Health（点号或字符串下标写法；ADR-0045：SE 引擎会按旧上限截断初始血量）。
+local function health_multi_assign_lines(code, raw_src)
+  local src = (type(raw_src) == "string" and #raw_src == #code) and raw_src or code
+  local lines, from = {}, 1
+  while true do
+    local eq = code:find("=", from, true)
+    if not eq then break end
+    local prev = eq > 1 and code:sub(eq - 1, eq - 1) or ""
+    local next_ch = code:sub(eq + 1, eq + 1)
+    if next_ch ~= "=" and not prev:match("[=~<>]") then
+      local has_max_health, has_health, count = false, false, 0
+      local cur = eq - 1
+      while cur >= 1 do
+        local item, next_cur, item_start, item_end = read_lhs_item_back(code, cur)
+        if not item then break end
+        count = count + 1
+        local raw_item = src:sub(item_start, item_end)
+        if item:match("%.%s*MaxHealth$") or raw_item:match("%[%s*[\"']MaxHealth[\"']%s*%]$") then
+          has_max_health = true
+        end
+        if item:match("%.%s*Health$") or raw_item:match("%[%s*[\"']Health[\"']%s*%]$") then
+          has_health = true
+        end
+        local sep = skip_spaces_back(code, next_cur)
+        if sep < 1 or code:sub(sep, sep) ~= "," then break end
+        cur = sep - 1
+      end
+      if count >= 2 and has_max_health and has_health then
+        lines[#lines + 1] = line_of(code, eq)
+      end
+    end
+    from = eq + 1
+  end
+  return lines
+end
+
 -- 每条断言都是同一形状：逐文件收问题，排序后要求为空。collect 返回 nil 或问题列表，
 -- 这样一条违规不会掩盖同一文件里的下一条，失败消息也自带文件路径。
 local function scan(files, collect)
@@ -349,6 +470,54 @@ describe("三端源码守卫", function()
       return {}
     end)
     assert.is_true(checked > 0, "未扫到任何使用 self.last_seq 的服务端模块，扫描口径失效")
+  end)
+
+  it("test_max_health_and_health_are_not_multi_assigned", function()
+    local bad_samples = {
+      "controller.MaxHealth, controller.Health = max_health, max_health",
+      "controller.Health, controller.MaxHealth = max_health, max_health",
+      "carrier.Controller.MaxHealth, carrier.Controller.Health = hp, hp",
+      "ctrl.MaxHealth, ctrl.Health, ctrl.Tag = hp, hp, 'fish'",
+      "ctrl.Other, ctrl.Health, ctrl.MaxHealth = 1, hp, hp",
+      "ctrl.MaxHealth,\n  ctrl.Health = hp, hp",
+      "units[1].MaxHealth, get_ctrl().Health = hp, hp",
+      "do_something(); ctrl.MaxHealth, ctrl.Health = hp, hp",
+      'ctrl["MaxHealth"], ctrl["Health"] = hp, hp',
+      "ctrl['Health'], ctrl['MaxHealth'] = hp, hp",
+    }
+    for _, sample in ipairs(bad_samples) do
+      local hits = health_multi_assign_lines(Arch.code_only(sample), sample)
+      assert.is_true(#hits > 0, "应当拦截多重赋值：" .. sample)
+    end
+
+    local ok_samples = {
+      "controller.MaxHealth = max_health\ncontroller.Health = max_health",
+      "controller.MaxHealth = max_health; controller.Health = max_health",
+      "-- controller.MaxHealth, controller.Health = max_health, max_health",
+      "--[[ controller.Health, controller.MaxHealth = max_health, max_health ]]",
+      "controller.MaxHealth = max_health -- , controller.Health = max_health",
+      'local msg = "controller.MaxHealth, controller.Health = 200, 200"',
+      "local carrier = { MaxHealth = max_health, Health = max_health }",
+      "local payload = { Health = fish.carrier.Health, MaxHealth = fish.carrier.MaxHealth }",
+      "local max_hp, hp = controller.MaxHealth, controller.Health",
+      "local max_hp = controller.MaxHealth\ncontroller.Health = max_hp",
+      "if a.MaxHealth == b.Health then end",
+      "controller.MaxHealth, ready = max_health, true",
+      "controller.MaxHealthCap, controller.HealthBar = 10, 20",
+      'ctrl["MaxHealth"] = hp\nctrl["Health"] = hp',
+    }
+    for _, sample in ipairs(ok_samples) do
+      local hits = health_multi_assign_lines(Arch.code_only(sample), sample)
+      assert.same({}, hits, "不应误报合法写法：" .. sample)
+    end
+
+    scan(business_files(), function(path, src)
+      local bad = {}
+      for _, line in ipairs(health_multi_assign_lines(code_only_of(path), src)) do
+        bad[#bad + 1] = path .. ":" .. line .. " 禁止单条多重赋值同时写 MaxHealth 与 Health（须先 MaxHealth 后 Health 分两条语句写）"
+      end
+      return bad
+    end)
   end)
 end)
 

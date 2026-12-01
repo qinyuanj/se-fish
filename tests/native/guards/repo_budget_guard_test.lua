@@ -1,4 +1,4 @@
--- 三级仓库体积预算守卫：产品冻结、开发区分级上限、非知识类趋零。
+-- 三级仓库体积预算守卫：产品分级上限、开发区分级上限、非知识类趋零。
 -- 与 lua tools/cli.lua size 共用 tools/repo_budget.lua 与 tools/repo_budget_baseline.txt。
 local repo_budget = require("tools.repo_budget")
 
@@ -45,9 +45,47 @@ describe("三级仓库体积预算守卫", function()
     assert.is_nil(t)
   end)
 
-  it("test_check_rejects_product_growth_dev_cap_overflow_zero_growth_and_unclassified", function()
+  it("test_product_wildcard_files_allows_legal_splits_and_rejects_cap_overflow", function()
     local baseline = assert(repo_budget.parse_baseline(table.concat({
-      "product:product:100:2",
+      "product:product:100:*",
+      "dev-tests:dev:1000:*",
+      "dev-tools:dev:1000:*",
+      "dev-docs:dev:1000:*",
+      "dev-skills:dev:1000:*",
+      "dev-engine-refs:dev:1000:*",
+      "zero-design-bin:zero:0:0",
+      "zero-metrics:zero:0:0",
+      "zero-uml:zero:0:0",
+      "zero-editor-stub:zero:0:0",
+      "zero-evidence:zero:0:0",
+    }, "\n")))
+
+    -- 按 5500 token 要求把模块合法拆成多个新文件，总字节未超分级上限时应放行。
+    local split_stats = repo_budget.aggregate({
+      { path = "client/a.lua", bytes = 25 },
+      { path = "client/a_helper.lua", bytes = 25 },
+      { path = "server/b.lua", bytes = 25 },
+      { path = "common/c.lua", bytes = 20 },
+    })
+    local ok_split, v_split = repo_budget.check(split_stats, baseline)
+    assert.is_true(ok_split)
+    assert.same({}, v_split)
+
+    -- 超过 product 分级字节上限时必须判红，且不误报文件数超限。
+    local over_stats = repo_budget.aggregate({
+      { path = "client/a.lua", bytes = 60 },
+      { path = "server/b.lua", bytes = 41 },
+    })
+    local ok_over, v_over = repo_budget.check(over_stats, baseline)
+    assert.is_false(ok_over)
+    assert.are.equal(1, #v_over)
+    assert.are.equal("bytes_exceeded", v_over[1].kind)
+    assert.are.equal("product", v_over[1].bucket)
+  end)
+
+  it("test_check_rejects_product_cap_dev_cap_zero_growth_and_unclassified", function()
+    local baseline = assert(repo_budget.parse_baseline(table.concat({
+      "product:product:100:*",
       "dev-tests:dev:1000:*",
       "dev-tools:dev:1000:*",
       "dev-docs:dev:1000:*",
@@ -77,16 +115,17 @@ describe("三级仓库体积预算守卫", function()
       by_key[v.kind .. ":" .. v.bucket] = true
     end
     assert.is_true(by_key["bytes_exceeded:product"])
-    assert.is_true(by_key["files_exceeded:product"])
+    assert.is_nil(by_key["files_exceeded:product"])
     assert.is_true(by_key["bytes_exceeded:dev-tests"])
     assert.is_true(by_key["bytes_exceeded:zero-metrics"])
     assert.is_true(by_key["bytes_exceeded:zero-evidence"])
+    assert.is_true(by_key["files_exceeded:zero-evidence"])
     assert.is_true(by_key["unclassified:stray.zip"])
   end)
 
-  it("test_format_baseline_preserves_dev_caps_and_ratchets_zero_tier_down", function()
+  it("test_format_baseline_preserves_product_and_dev_caps_and_ratchets_zero_tier_down", function()
     local prev = assert(repo_budget.parse_baseline(table.concat({
-      "product:product:200:2",
+      "product:product:3145728:*",
       "dev-tests:dev:5000:*",
       "dev-tools:dev:5000:*",
       "dev-docs:dev:5000:*",
@@ -105,8 +144,8 @@ describe("三级仓库体积预算守卫", function()
     })
     local next_text = repo_budget.format_baseline(stats, prev)
     local parsed = assert(repo_budget.parse_baseline(next_text))
-    assert.are.equal(150, parsed["product"].max_bytes)
-    assert.are.equal(1, parsed["product"].max_files)
+    assert.are.equal(3145728, parsed["product"].max_bytes)
+    assert.are.equal(false, parsed["product"].max_files)
     assert.are.equal(5000, parsed["dev-tests"].max_bytes)
     assert.are.equal(false, parsed["dev-tests"].max_files)
     assert.are.equal(0, parsed["zero-metrics"].max_bytes)
@@ -117,6 +156,8 @@ describe("三级仓库体积预算守卫", function()
     local stats = assert(repo_budget.measure("."))
     local baseline, missing = repo_budget.read_baseline(".")
     assert.is_false(missing, "缺少 " .. repo_budget.BASELINE)
+    assert.are.equal(3145728, baseline["product"].max_bytes)
+    assert.are.equal(false, baseline["product"].max_files)
     local ok, violations = repo_budget.check(stats, baseline)
     local msgs = {}
     for _, v in ipairs(violations) do msgs[#msgs + 1] = v.message end

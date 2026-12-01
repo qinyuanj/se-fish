@@ -10,7 +10,8 @@
 - 鱼本体负责模型、抓举、逃脱、骨骼语义动画和业务轨迹；受击体负责技能命中、血量与死亡信号。业务不得再把 `carrier.body`、`carrier.receiver` 或 `carrier.Controller` 当作可互换目标。
 - 每个时刻只有一个位移写入口：业务轨迹拥有本体位置时，由 `FishCarrier:sync_position`（及帧更新）同步受击体；官方 AI（`server/host/fish_ai.lua`，`carrier.ai_owns_movement = true`）拥有受击体位置时，由 `FishCarrier:sync_ai_position` 镜像回本体。切换模式先停止旧指令，再交换写入权。
 - `HealthChanged` 与 `Died` 都进入同一死亡收口。通知订阅者前先读取控制器真实血量，`carrier.dead` 保证一次死亡只发布一次。
-- 本体与受击体保持碰撞隔离，避免同位动态单位互推。创建受击体失败时整条鱼载体创建失败，不交付只能看、不能受伤的鱼。
+- 本体与受击体保持碰撞隔离，避免同位动态单位互推；`receiver` 建点时必须直接挂在 `World` 根节点（禁止 `receiver.Parent = body`，规避 `EggyUnit` AI 反向同步冲突，见 [ADR-0045](0045-engine-undocumented-limits-and-self-managed-guards.md)），并经 `FishCarrier:attach` / `FishCarrier:replace_body` 与 `FishTree:isolate` 对本体、玩家角色及场上其它活鱼添加无碰撞对。初始化血量须分两条顺序语句先写 `controller.MaxHealth` 再写 `controller.Health`（禁止单条多重赋值触发旧上限 `100` 截断）。创建受击体失败时整条鱼载体创建失败，不交付只能看、不能受伤的鱼。
+- 放下（脱离抓举）时必须重建干净鱼本体：`controller:Lift(body)` 会永久锁死被抓举 `Unit` 的跨端 `Position` 复制（详见 [ADR-0045](0045-engine-undocumented-limits-and-self-managed-guards.md)），因此放下时须经 `FishCarrier:replace_body` 按 `carrier.body_spec` 在 `World` 根节点重建干净的 `BodyType = 2`（`GravityEnabled = false`、`PhysicsActive = true`、`Liftable = false`）载体，刷新 `carriers` 索引、重绑 `receiver` 无碰撞对与骨骼动画并销毁旧 `body`，随后由调用方补做角色/他鱼碰撞隔离。
 
 ## 备选方案（拒绝）
 
@@ -18,12 +19,13 @@
 2. **只用 `EggyUnit` / `HumanUnit`**：不满足原生抓举鱼本体的能力组合。
 3. **运行时给单位注入方法或元表**：引擎内部单位不是普通 Lua table，该路径不受支持。
 4. **让两个位移系统同时写两个单位**：会产生双向覆盖和帧序依赖；写入权必须显式切换。
+5. **将 `receiver` 设为 `body` 子级或放下后继续复用被 `Lift` 过的旧 `body`**：PR #452 实机探针证实 `receiver.Parent = body` 会引发 `EggyUnit` AI 反向同步冲突，复用旧 `body` 会导致客户端 `Position` 复制永久冻结在头顶高度（见 [ADR-0045](0045-engine-undocumented-limits-and-self-managed-guards.md)）。
 
 ## 后果
 
-- 伤害、抓举、AI 和鱼获逻辑都经 `FishCarrier:resolve_carrier` 解释目标身份，不各自猜测单位类型。
+- 伤害、抓举、AI 和鱼获逻辑都经 `FishCarrier:resolve_carrier` 解释目标身份，不各自猜测单位类型；因放下阶段会经 `FishCarrier:replace_body` 替换 `carrier.body`，外部不得跨阶段长期缓存旧 `body` 引用或旧 `UnitId`。
 - 双单位带来同步与死亡去重成本，这是引擎能力边界强制的结果，不再靠模块头注释重复解释。
-- `FishCarrier:despawn` 负责断信号、摘登记、清理动画状态并显式销毁受击体与本体；活鱼作用域在 `on_cleanup` 中调用回收，遵守 [ADR-0032](0032-spoke-native-lifecycle-architecture.md) 的显式所有权原则，不依赖父子销毁级联。
+- `receiver` 独立挂在 `World` 根节点、且 `body` 在放下时重建，双单位不存在父子销毁级联：`FishCarrier:replace_body` 负责在替换时销毁旧 `body` 并重绑动画与无碰撞对，`FishCarrier:despawn` 负责断信号、摘登记、清理动画状态与极品特效并显式销毁当前受击体与本体；活鱼作用域在 `on_cleanup` 中调用回收，遵守 [ADR-0032](0032-spoke-native-lifecycle-architecture.md) 的显式所有权原则。
 
 ## 骨骼动画载体演进（#435/#439）
 
