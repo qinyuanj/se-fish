@@ -1,6 +1,6 @@
 # 0045 引擎未公开限额、隐式标签语义与不可用平台接口的自研防线
 
-**Status**: accepted（2026-11-29；沉淀 #323 长期工程防线，已完成编辑器试玩探针采样回填）
+**Status**: accepted（2026-11-29；沉淀 #323 长期工程防线，已完成编辑器试玩探针采样回填；2026-12-01 回填 PR #452 实机探针结论）
 
 SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和受限平台服务未提供公开数值或明确语义。常驻多人世界不能假设平台隐式限额足够宽裕，也不能在未发布阶段绑定仅线上可用的接口。本条 ADR 将引擎未公开数值、未公开语义与已查实不可用接口的长期工程约束统一沉淀；编辑器场景读写归 [ADR-0035](0035-editor-sdk-enumeration-broken-and-exec-bypass.md)，商城与广告超时幂等归 [ADR-0036](0036-platform-commerce-and-ads-not-verifiable-in-editor.md)，本地多窗口与 AI 试玩归 [ADR-0044](0044-editor-local-multiplayer-and-ai-playtest.md)，真实线上复核项归[生产开关台账](../acceptance/production-switches.md)。
 
@@ -36,6 +36,9 @@ SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和�
    - 2026-11-30 编辑器试玩（会话 `fb48b70`、`2565179`、`6b27683`）实测：致死 `TakeDamage` 可已触发 `Died` 但 `Health` 仍为 `1`；随后引擎会自动 `OnReborn`，把控制器恢复为满血、默认移速并放回出生点，即使业务 `life_phase` 仍是 `dead`。`Died` 后保留 `Health=1` 不能禁用这次自动复活，公开属性中也没有自动复活开关。
    - 最终干净 QA 会话 `c000998` 复验：死亡时玩家 `Health=0`、`WalkSpeed=0`；业务倒计时后 `phase=alive`、生命 `30`、虚弱移速 `3.5`，落点距出生点 `0.010` 米、距死亡前偏移位置 `5.990` 米，探针 `RESULT=PASS`。
    - 饿死结算由业务状态与玩家 `Health` 属性提交 `0` 血；移速投影显式订阅 `life_phase`，并监听 `OnReborn`，只要业务仍非 `alive` 就立即重新写 `WalkSpeed=0`。免费或满血复活倒计时由业务权威结算，死亡入口显式调用 `Reborn()`，重登恢复不重复调用；真实行为由 `server_life_phase_298_test.lua` 的引擎差异夹具与 QA 试玩探针共同锁定。
+4. **`Controller.MaxHealth` 与 `Controller.Health` 多重赋值截断**
+   - **引擎事实**（PR #452 实机探针，`play_session = 79ba672` / `ec1d349` / `dc8e407`）：Lua 单条多重赋值 `controller.MaxHealth, controller.Health = max_health, max_health` 在 SE 引擎侧会先落 `Health` 写入并按旧上限（默认 `100`）截断初始血量，导致配置血量大于 `100` 的实体实际初始血量被钳位为 `100`。
+   - **自研防线**：禁止在单条多重赋值中同时写 `MaxHealth` 与 `Health`，必须拆分为两条独立顺序赋值语句（先 `controller.MaxHealth = max_health`，后 `controller.Health = max_health`，见 `server/host/fish_carrier.lua`），并由 `tests/native/guards/source_guard_test.lua` 对业务三端源码静态拦截。
 
 ## 三、角色缩放与可动鱼载体的自研兜底与探针
 
@@ -44,7 +47,10 @@ SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和�
    - **自研防线**：`common/body_scale.lua`、`server/world_host/attr_leaf.lua`、`common/carry_mount.lua` 与 `client/views/camera_zoom_view.lua` 将角色体型钳制在 `[1, 3]` 倍，调用 `SetScale` 的同时显式投影 `CameraDistance`、`InteractRange`、`BodyScaleCapped` 属性，按比例同步客户端相机距离、头顶举鱼挂点偏移与各设施/拾取交互判定半径。三倍体型在场景中的模型比例、碰撞与相机跟随可用性归条款 `2-18`，钓鱼区顶墙与水下净空归条款 `1-19` 试玩取证。
 2. **`AnimatedUnit` 抓举与挂点兼容性**
    - **编辑器试玩探针读值**（会话 `b23ac0d`，`tests/probes/engine_323_runtime_probe.lua`）：运行时新建 `AnimatedUnit`（`BodyType = 4`、`PhysicsActive = true`）实测 `IsA("AnimatedUnit") = true`、`IsA("WorldUnit") = true`、`IsA("BasePart") = true`、`IsA("SpaceUnit") = true`、`IsA("EggyUnit") = false`，`.Controller = nil`（确认无控制器，必须保留双单位架构）；`Liftable` 初始读写与 `false/true` 动态切换均生效（`liftable_toggle = true`），`OnLiftedBegin` / `OnLiftedEnd` 信号存在且可正常订阅与解绑（`signal_connect_ok = true`），`PlayAnimation` / `StopAnimation` / `GetAnimationState` 均可调用；双向挂点实测中，`AnimatedUnit` 作为子级挂入角色 `SkeletalSocketMount(SocketName = "origin", SocketOffset = (0, 1.9, 0))` 匹配成功（`set_parent_ok = true`、`parent_matched = true`），其自身下挂 `Attachment` 与 `SkeletalSocketMount` 亦创建成功；主动调用 `character.Controller:Lift(anim_fish)` 返回成功并真实触发 `OnLiftedBegin` 回调（`lift_call_ok = true`、`on_lifted_begin_fired = true`）。
-   - **自研防线**：活鱼继续执行 [ADR-0030](0030-dual-unit-fish-carrier.md) 双单位合同（鱼本体使用 `WorldUnit` 或继承自它的 `AnimatedUnit` 承载模型、动作与抓举，`EggyUnit` 受击体负责血量与受击）；七个钓鱼区可动鱼三态表现与抓举不回归归条款 `1-17`。
+   - **PR #452 放下与双单位实机探针读值**（`play_session = 79ba672` / `ec1d349` / `dc8e407`）：
+     - `controller:Lift(body)` 会对被抓举 `Unit` 造成永久性的跨端 `Position` 复制锁死——即使后续脱钩并销毁 `SkeletalSocketMount`、切回 `BodyType = 4` 并调用 `Throw()` 触发 `OnLiftedEnd`，客户端视角中该 `Unit` 仍冻结在头顶高度，不再随服务端位移同步。
+     - 将受击体设为鱼本体子级（`receiver.Parent = body`）会引发 `EggyUnit` AI 反向同步冲突，干扰受击体与本体的位移同步及碰撞行为。
+   - **自研防线**：活鱼继续执行 [ADR-0030](0030-dual-unit-fish-carrier.md) 双单位合同（鱼本体使用 `WorldUnit` 或继承自它的 `AnimatedUnit` 承载模型、动作与抓举，`EggyUnit` 受击体负责血量与受击）。放下时不得复用被 `Lift` 污染的旧载体，须经 `FishCarrier:replace_body`（`server/host/fish_carrier.lua`）销毁旧载体并在 `World` 根节点重建干净的 `BodyType = 2` 载体（同步更新登记表、重绑受击体无碰撞对与骨骼动画）；`receiver` 必须挂在 `World` 根节点（禁止 `receiver.Parent = body`），并经 `FishCarrier:attach` / `FishCarrier:replace_body` 与 `FishTree:isolate` / `FishTree:isolate_character`（`server/gameplay/fish_tree.lua`）与本体、角色及场上其它鱼保持碰撞隔离。七个钓鱼区可动鱼三态表现与抓举不回归归条款 `1-17`。
 
 ## 四、已查实不可行接口（禁止接入）
 
