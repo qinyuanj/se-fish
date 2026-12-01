@@ -50,7 +50,7 @@
 | [8](08-npc-exchange-ferry.md) | NPC、兑换与摆渡 | 41 | 7 | 0 | 34 | 83% |
 | [9](09-multiplayer-rules.md) | 多人规则 | 25 | 20 | 3 | 2 | 20% |
 | [10](10-grilling.md) | 烧烤 | 28 | 13 | 0 | 15 | 54% |
-| [11](11-downed-death-revive.md) | 濒死、死亡与复活 | 42 | 20 | 0 | 22 | 52% |
+| [11](11-downed-death-revive.md) | 濒死、死亡与复活 | 42 | 22 | 0 | 20 | 48% |
 | [12](12-elite-boss-behavior.md) | 精英与首领行为 | 55 | 40 | 4 | 11 | 27% |
 | [13](13-compendium-achievements.md) | 图鉴与成就 | 18 | 10 | 0 | 8 | 44% |
 | [14](14-lottery.md) | 抽奖机 | 28 | 12 | 1 | 15 | 57% |
@@ -59,7 +59,7 @@
 | [17](17-tutorial-story-platform.md) | 新手任务、剧情与平台边界 | 22 | 2 | 0 | 20 | 91% |
 | [18](18-save-and-recovery.md) | 存档与恢复契约 | 32 | 23 | 0 | 9 | 28% |
 | [19](19-acceptance-criteria.md) | 验收口径 | 20 | 2 | 6 | 12 | 90% |
-| 合计 | — | 525 | 194 | 18 | 313 | 63% |
+| 合计 | — | 525 | 196 | 18 | 311 | 63% |
 
-已取证 194 / 525；缺口密度 63% =（unverified + blocked）÷ 条款数。
+已取证 196 / 525；缺口密度 63% =（unverified + blocked）÷ 条款数。
 <!-- END GENERATED: acceptance-counts -->
