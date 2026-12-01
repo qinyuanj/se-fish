@@ -260,6 +260,18 @@ function M.is_pci_host(body)
   return has_pci
 end
 
+-- 解析 -Info 输出判断是否明确处于虚拟屏（或纯非 PCI 显卡环境）。
+function M.is_virtual_display_info(body)
+  for line in tostring(body or ""):gmatch("[^\r\n]+") do
+    if line:match("^INFO%s+判定%s+虚拟屏") then
+      return true
+    elseif line:match("^INFO%s+显卡%s+非PCI") then
+      return true
+    end
+  end
+  return false
+end
+
 -- 从 editor-cli 输出中提取首个 JSON 对象。
 function M.parse_json(body)
   if type(body) ~= "string" then return nil end
@@ -501,12 +513,49 @@ local function is_window_not_found(reason)
   return tostring(reason or ""):find("WINDOW_NOT_FOUND", 1, true) ~= nil
 end
 
+local TELEMETRY_HINT = "请改用无画面替代遥测（见 .agents/skills/verify-se-fish/SKILL.md「虚拟屏无画面时的替代遥测必采清单」与 tests/probes/fish_drop_dual_probe.lua）"
+
 -- 当前可见窗口为空通常意味着处于隔离桌面（如 WinSta0\exebox-*），跨桌面 PrintWindow 不可达。
 function M.is_cross_desktop_unreachable(reason)
   local text = tostring(reason or "")
   if not is_window_not_found(text) then return false end
   local after = text:match("当前可见窗口:%s*(.*)$")
   return after ~= nil and after:match("^%s*$") ~= nil
+end
+
+-- 对 WINDOW_NOT_FOUND 做结构化诊断，明确区分：
+--   - VIRTUAL_DISPLAY_NO_SURFACE：虚拟屏且当前桌面无匹配表面（含跨隔离桌面）
+--   - CROSS_DESKTOP_UNREACHABLE：当前桌面可见窗口为空（未知或非虚拟屏下跨隔离桌面）
+--   - NO_CLIENT_WINDOW：当前桌面可见其他窗口，但无运行中的试玩/编辑器客户端窗口（或窗口已最小化）
+function M.classify_not_found(reason, info_body)
+  local text = tostring(reason or "")
+  if not is_window_not_found(text) then return nil end
+  local cross_desktop = M.is_cross_desktop_unreachable(text)
+  local is_virtual = info_body ~= nil and M.is_virtual_display_info(info_body) or false
+  local no_proc = text:find("当前无运行中的", 1, true) ~= nil
+
+  if is_virtual and (cross_desktop or not no_proc) then
+    return {
+      diag = "VIRTUAL_DISPLAY_NO_SURFACE",
+      message = "虚拟屏无匹配桌面表面，不回退 editor-cli；" .. TELEMETRY_HINT,
+    }
+  end
+  if cross_desktop then
+    return {
+      diag = "CROSS_DESKTOP_UNREACHABLE",
+      message = "跨隔离桌面 PrintWindow 不可达或当前桌面无渲染表面；先运行 `lua tools/cli.lua screenshot --info` 确认是否为虚拟屏（物理 PCI 显卡可试 `--backend auto --verify-fresh`，虚拟屏" .. TELEMETRY_HINT .. "）",
+    }
+  end
+  if is_virtual then
+    return {
+      diag = "NO_CLIENT_WINDOW",
+      message = "当前无运行中的试玩/编辑器客户端窗口（且处于虚拟屏，不回退 editor-cli）；若无可用画面" .. TELEMETRY_HINT,
+    }
+  end
+  return {
+    diag = "NO_CLIENT_WINDOW",
+    message = "当前无运行中的试玩/编辑器客户端窗口（或窗口已最小化）；请确认编辑器/试玩已启动且窗口未最小化，或用 `--list` / `--window` 检查候选窗口",
+  }
 end
 
 -- 单次抓图（支持 printwindow / editor-cli / auto 回退），返回 ok, 实际使用的通道。
@@ -527,8 +576,11 @@ local function capture_single(opts, frame, env, root, out, resolved_backend, pw_
 
   local cross_desktop = M.is_cross_desktop_unreachable(reason)
   local diag_tag = cross_desktop and " diag=CROSS_DESKTOP_UNREACHABLE" or ""
-  if not allow_auto and cross_desktop then
-    io.stderr:write("screenshot: diag=CROSS_DESKTOP_UNREACHABLE（跨隔离桌面 PrintWindow 不可达）\n")
+  if not allow_auto and is_window_not_found(reason) then
+    local diag = M.classify_not_found(reason, nil)
+    if diag then
+      io.stderr:write("screenshot: diag=" .. diag.diag .. "（" .. diag.message .. "）\n")
+    end
   end
 
   if allow_auto and is_window_not_found(reason) then
@@ -542,8 +594,14 @@ local function capture_single(opts, frame, env, root, out, resolved_backend, pw_
         .. "（建议搭配 --verify-fresh 核验非静态旧帧）\n")
       return capture_editor_cli(opts, root, out), "editor-cli"
     end
-    io.stderr:write("screenshot: " .. tostring(reason) .. diag_tag
-      .. "（未检测到物理 PCI 显卡或处于虚拟屏，不回退 editor-cli）\n")
+    local diag = M.classify_not_found(reason, info_ok and info_body or nil)
+    if diag then
+      io.stderr:write("screenshot: " .. tostring(reason) .. " diag=" .. diag.diag
+        .. "（" .. diag.message .. "）\n")
+    else
+      io.stderr:write("screenshot: " .. tostring(reason) .. diag_tag
+        .. "（未检测到物理 PCI 显卡或处于虚拟屏，不回退 editor-cli；" .. TELEMETRY_HINT .. "）\n")
+    end
     return false, "printwindow"
   end
 

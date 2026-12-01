@@ -55,6 +55,9 @@ public class Sc {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] public static extern int GetWindowLong(IntPtr h, int index);
   [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern IntPtr GetThreadDesktop(uint tid);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool GetUserObjectInformationW(IntPtr h, int idx, StringBuilder buf, uint len, out uint needed);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int X; public int Y; }
   [StructLayout(LayoutKind.Sequential)] public struct MONITORINFO { public int cbSize; public RECT rcMonitor; public RECT rcWork; public uint dwFlags; }
@@ -85,6 +88,27 @@ function Get-WindowTitle([IntPtr]$h) {
   $sb = New-Object System.Text.StringBuilder 512
   [void][Sc]::GetWindowTextW($h, $sb, 512)
   return ($sb.ToString() -replace "[\r\n]+", " ")
+}
+
+function Get-CurrentDesktopName {
+  try {
+    $hd = [Sc]::GetThreadDesktop([Sc]::GetCurrentThreadId())
+    if ($hd -eq [IntPtr]::Zero) { return "" }
+    $sb = New-Object System.Text.StringBuilder 256
+    $need = [uint32]0
+    if ([Sc]::GetUserObjectInformationW($hd, 2, $sb, 256, [ref]$need)) {
+      return $sb.ToString()
+    }
+  } catch {}
+  return ""
+}
+
+function Get-EditorProcessCount {
+  try {
+    return @(Get-Process -Name $EDITOR_PROCESS -ErrorAction SilentlyContinue).Count
+  } catch {
+    return 0
+  }
 }
 
 # 窗口记录：句柄、标题、矩形、面积、所属进程 id 与进程名（取不到进程名时为空串）。
@@ -346,9 +370,39 @@ if ($Info) {
     $verdict = "不确定"
     if ($isVirtual -eq $true) { $verdict = "虚拟屏" }
     elseif ($isVirtual -eq $false) { $verdict = "非虚拟屏" }
+    elseif ($pciIds.Count -eq 0 -and $nonPciIds.Count -gt 0) { $verdict = "虚拟屏" }
     Write-Output ("INFO 判定 " + $verdict)
+
+    $desktopName = Get-CurrentDesktopName
+    $procCount = Get-EditorProcessCount
+    if ($desktopName) {
+      Write-Output ("INFO 会话 desktop=" + $desktopName + " visible_windows=" + $wins.Count + " client_procs=" + $procCount)
+    }
+
     if ($target) {
       Write-Output "INFO 通道 缺省后台抓屏（PrintWindow），窗口被遮挡也能取到当前帧；判帧新旧仍要连拍比 md5（先锁尺寸）"
+    } elseif ($wins.Count -eq 0 -and $verdict -eq "虚拟屏") {
+      $procNote = if ($procCount -gt 0) {
+        "检测到 " + $procCount + " 个 " + $EDITOR_PROCESS + ".exe 进程，但当前桌面无匹配可见表面"
+      } else {
+        "当前无运行中的试玩/编辑器客户端窗口，且当前桌面无匹配可见表面"
+      }
+      Write-Output ("INFO 诊断 VIRTUAL_DISPLAY_NO_SURFACE 虚拟屏无匹配桌面表面（" + $procNote + "，非 PCI 虚拟屏不可回退 editor-cli）")
+      Write-Output "INFO 通道 虚拟屏无法抓帧：请改用无画面替代遥测（见 .agents/skills/verify-se-fish/SKILL.md「虚拟屏无画面时的替代遥测必采清单」与 tests/probes/fish_drop_dual_probe.lua）"
+    } elseif ($wins.Count -eq 0) {
+      $procNote = if ($procCount -gt 0) {
+        "检测到 " + $procCount + " 个 " + $EDITOR_PROCESS + ".exe 进程，可能位于另一交互桌面"
+      } else {
+        "当前未检测到运行中的 " + $EDITOR_PROCESS + ".exe 进程"
+      }
+      Write-Output ("INFO 诊断 CROSS_DESKTOP_UNREACHABLE 当前桌面枚举可见窗口为 0（" + $procNote + "）")
+      Write-Output "INFO 通道 跨隔离桌面 PrintWindow 不可达：物理 PCI 显卡下可用 --backend auto --verify-fresh 回退 editor-cli"
+    } elseif (-not $Window -and $procCount -eq 0) {
+      Write-Output ("INFO 诊断 NO_CLIENT_WINDOW 当前无运行中的试玩/编辑器客户端窗口（未检测到 " + $EDITOR_PROCESS + ".exe 进程）")
+      Write-Output "INFO 通道 请先启动编辑器或试玩窗口（lua tools/cli.lua editor open），或用 --window 指定其他标题子串"
+    } elseif (-not $Window -and $procCount -gt 0) {
+      Write-Output ("INFO 诊断 NO_CLIENT_WINDOW 检测到 " + $procCount + " 个 " + $EDITOR_PROCESS + ".exe 进程，但无匹配可见窗口（可能已最小化或尚未创建主窗）")
+      Write-Output "INFO 通道 请还原编辑器/试玩窗口（确保 Iconic=False），或用 --window 指定标题子串"
     } else {
       Write-Output "INFO 通道 找不到目标窗口：先用 --window 指定标题子串，或用 --backend auto（物理 PCI 显卡下自动回退 editor-cli）"
     }
@@ -380,7 +434,16 @@ if ($List) {
 function Write-NotFound($wins) {
   $seen = ($wins | Select-Object -First 8 | Select-Object -ExpandProperty title) -join " | "
   $who = if ($Window) { "标题包含「" + $Window + "」的" } else { "编辑器进程（" + $EDITOR_PROCESS + ".exe）" }
-  Write-Result ("FAIL WINDOW_NOT_FOUND 找不到" + $who + "可见窗口；当前可见窗口: " + $seen)
+  $detail = ""
+  if (-not $Window) {
+    $procCount = Get-EditorProcessCount
+    if ($procCount -eq 0) {
+      $detail = "（当前无运行中的 " + $EDITOR_PROCESS + ".exe 进程）"
+    } elseif ($wins.Count -gt 0) {
+      $detail = "（检测到 " + $procCount + " 个 " + $EDITOR_PROCESS + ".exe 进程，窗口可能已最小化）"
+    }
+  }
+  Write-Result ("FAIL WINDOW_NOT_FOUND 找不到" + $who + "可见窗口" + $detail + "；当前可见窗口: " + $seen)
 }
 
 try {

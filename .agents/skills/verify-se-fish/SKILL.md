@@ -206,7 +206,20 @@ lua tools/cli.lua screenshot --all --out tmp/verify-se-fish/<run-id>/step1.png  
 lua tools/cli.lua screenshot --hwnd <hwnd> --out tmp/verify-se-fish/<run-id>/step1-A.png
 ```
 
-多窗口取证时在 `summary.md` 记录 `hwnd` → 玩家（`uid` / `name`）的对应关系；若当前终端处于无交互桌面句柄的后台会话导致 `screenshot --info` 枚举窗口为 0，如实记录该外部前提缺失，不用 `editor-cli screenshot` 冒充有效截图。
+多窗口取证时在 `summary.md` 记录 `hwnd` → 玩家（`uid` / `name`）的对应关系；若当前终端处于无交互桌面句柄的后台会话或虚拟屏导致 `screenshot --info` 枚举窗口为 0（如 `diag=VIRTUAL_DISPLAY_NO_SURFACE` / `diag=CROSS_DESKTOP_UNREACHABLE`），如实记录该外部前提缺失，**禁止**用 `editor-cli screenshot` 冒充有效截图，并立即转入下方「虚拟屏无画面时的替代遥测必采清单」。
+
+### 5. 虚拟屏无画面时的替代遥测必采清单
+
+当 `lua tools/cli.lua screenshot --info` 确认处于纯虚拟屏（如 `GameViewer Virtual Display Adapter`，`显卡 非PCI pci=0 non_pci=1`、`判定 虚拟屏`）或输出 `VIRTUAL_DISPLAY_NO_SURFACE` 无法抓帧时，视觉与交互类验收必须采集以下**最小遥测矩阵**，并在 `tmp/verify-se-fish/<run-id>/summary.md` 中附上 `screenshot --info` 原文与探针日志：
+
+| 维度 | 必采指标 | 观测方式与通过口径 |
+|---|---|---|
+| **空间位姿** | 双端（`server` + `client`）位置轨迹 `(x, y, z)` 序列、双端同步偏差（`dx/dy/dz` 或欧氏距离）、地面射线高度（`ground_y` 与贴地净空 `y - ground_y`） | 动作触发前后按帧/定频同步采样双端坐标与向下射线高度，确认无穿地、浮空或客户端与服务端位置长期漂移 |
+| **视觉表现** | 模型朝向（`Yaw` / `Rotation` 或四元数）、材质颜色 RGB 变更与复原耗时（如 `ModelColor1` 的变前值、峰值、复原值与耗时 `ms`）、骨骼/姿态或动画状态切换记录 | 触发外观/受击/动作变化后记录属性变更前后的精确值与时间戳，确认预期变色/姿态切换发生且在设定时限内复原 |
+| **UI 交互** | 关键节点 `Visible` / `TouchEnabled` / 文案（`Text`）/ 屏幕坐标或布局位置轨迹，以及提示/气泡/弹窗的自动消隐时序 | 经 `GameUI:get_ui_root()` 与 `GameUI:find_child_ui_node` 采样目标节点状态迁移，确认显隐、可点状态、文案内容与自动消隐时长符合设计 |
+| **复用入口** | 双端联合遥测模板：`tests/probes/fish_drop_dual_probe.lua` | 优先复用或仿照 `tests/probes/fish_drop_dual_probe.lua` 编写双端探针（遵守 SE 沙箱单引号与 `SUMMARY ... END` 配对输出纪律），经 `editor-cli exec --file` 投递并用有界轮询回收日志 |
+
+> **诚实分层约定**：无画面替代遥测用于客观证明空间位姿、渲染属性、动画/材质状态与 UI 节点属性的运行时行为，**不得冒充肉眼审图或像素级画面验收**；涉及纯审美/构图/遮挡检查的条目仍须在报告中注明「无画面（虚拟屏），待物理屏或交互桌面复验」。
 
 ---
 
