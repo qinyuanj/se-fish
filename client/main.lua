@@ -40,6 +40,15 @@ _G.GM = {
     set_health = function(value, target) host_services.send_gm({ action = "SetHealth", value = value, target = target }) end,
     set_hunger = function(value, target) host_services.send_gm({ action = "SetHunger", value = value, target = target }) end,
     next_fish = function(fishId, target) host_services.send_gm({ action = "NextFish", fishId = fishId, target = target }) end,
+    lock = function(key, value, target) host_services.send_gm({ action = "SetAttrLock", key = key, value = value, target = target }) end,
+    unlock_all = function(target) host_services.send_gm({ action = "ResetAttrLocks", target = target }) end,
+    restore = function(target) host_services.send_gm({ action = "FullRestore", target = target }) end,
+    kill = function(mode, target) host_services.send_gm({ action = "KillSelf", mode = mode, target = target }) end,
+    clear_bag = function(scope, target) host_services.send_gm({ action = "ClearInventory", scope = scope or "all", target = target }) end,
+    reset_save = function(persist, target) host_services.send_gm({ action = "ResetSave", persist = persist == true, target = target }) end,
+    preset = function(id, target) host_services.send_gm({ action = "ApplySavePreset", preset = id, target = target }) end,
+    autosave = function(paused, target) host_services.send_gm({ action = "SetAutosavePaused", paused = paused == true, target = target }) end,
+    status = function(target) host_services.send_gm({ action = "GetState", target = target }) end,
 }
 _G.ClientSpoke = { Store = client_store, clock = client_store.clock }
 _G.PlatformShop = _G.PlatformShop ---@type { open: fun(): boolean }?
@@ -156,6 +165,7 @@ Task:Spawn(function()
                 GuideView.spec(),
                 MessageView.spec(),
                 HudMenuView.spec(),
+                GMView.hud_spec(),
                 GrillView.spec(),
                 FerryView.spec(),
                 CastSourceView.spec(),
