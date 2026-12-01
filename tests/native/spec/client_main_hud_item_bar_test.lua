@@ -322,7 +322,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     assert.is_nil(env.nodes.ThrowLandingIndicator)
 
     -- 2. 长按爆炸物槽（0.5s >= LongPressSec）：按住期间立即挂载世界地面落点指示器，不需等松手
-    env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = 106, y = 108 } })
+    env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
     env.writer:advance_clock(0.5)
 
     local indicator = env.nodes.ThrowLandingIndicator
@@ -335,6 +335,9 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     assert.is_not_nil(label)
     assert.is_not_nil(banner)
     assert.is_nil(env.nodes.ThrowAimOverlay)
+
+    -- 开始拖动后按手指射线实时更新落点指示器
+    env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 106, y = 108 } })
     assert.near(106, indicator.Position.x, 1e-6)
     assert.near(108, indicator.Position.z, 1e-6)
 
@@ -460,6 +463,114 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     end)
 
     _G.game = saved_game
+    if not ok then
+      error(err, 0)
+    end
+  end)
+
+  it("爆炸物坐标换算与长按一致性：EUI转物理像素(Y翻转)、depth=0、Raycast 200m缩放、LiveCamera未拖动与松手一致", function()
+    local saved_game = rawget(_G, "game")
+    local saved_game_ui = rawget(_G, "GameUI")
+    local ok, err = pcall(function()
+      local screen_calls, raycast_calls = {}, {}
+      local vp_called = false
+      local live_cam = {
+        Position = { x = 100, y = 10, z = 100 },
+        Rotation = { GetForward = function() return { x = 0, y = -0.5, z = 0.8660254 } end },
+      }
+      local camera = {
+        LiveCamera = live_cam,
+        WorldToScreenPoint = function(_, pt)
+          -- 验证探测点为 live.Position + forward * 10，返回物理视口中心 (672.5, 504.5) => 1345x1009
+          assert.near(100, pt.x, 1e-4)
+          assert.near(5, pt.y, 1e-4)
+          assert.near(108.660254, pt.z, 1e-4)
+          return { X = 672.5, Y = 504.5, Z = 10 }, true
+        end,
+        ScreenPointToRay = function(_, x, y, depth)
+          screen_calls[#screen_calls + 1] = { x = x, y = y, depth = depth }
+          return { Origin = { x = 100, y = 10, z = 100 }, Direction = { x = 0, y = -3, z = 4 } }
+        end,
+        ViewportPointToRay = function()
+          vp_called = true
+          return { Origin = { x = 0, y = 0, z = 0 }, Direction = { x = -1, y = 1, z = 0 } }
+        end,
+      }
+      local next_hit = { Position = { x = 100, y = 2, z = 112 } }
+      local physics = {
+        Raycast = function(_, origin, dir, params)
+          raycast_calls[#raycast_calls + 1] = { origin = origin, dir = dir, params = params }
+          return next_hit
+        end,
+      }
+      _G.GameUI = { get_ui_root = function() return { Size = { X = 1920, Y = 1441 } } end }
+      _G.game = {
+        GetService = function(_, service)
+          if service == "CameraService" then return camera end
+          if service == "PhysicsService" then return physics end
+          return nil
+        end,
+      }
+
+      local throws = {}
+      local env = mount_hud({
+        height = 1080,
+        on_throw = function(slot, target) throws[#throws + 1] = { slot = slot, target = target } end,
+      })
+      env.writer:update_spatial({ x = 100, y = 2, z = 100 }, {})
+      env.writer:ingest_event("ItemBarState", {
+        slotCount = 3,
+        slots = { [1] = { itemId = ITEM_GRENADE, count = 3 } },
+      })
+      local c1 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 3 }).ItemBarSlots[1]
+
+      -- 1. 长按底部槽位不拖动：走 LiveCamera 正前射线（不调 ScreenPointToRay 也不调 ViewportPointToRay），
+      --    Raycast 收到长度 200 的缩放向量；松手即便微偏仍在按钮上也投向指示器原落点
+      env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
+      env.writer:advance_clock(0.5)
+      local ind1 = env.nodes.ThrowLandingIndicator
+      assert.is_not_nil(ind1)
+      assert.is_false(vp_called)
+      assert.equals(0, #screen_calls)
+      assert.is_true(#raycast_calls >= 1)
+      local d1 = raycast_calls[#raycast_calls].dir
+      assert.near(200, math.sqrt(d1.x * d1.x + d1.y * d1.y + d1.z * d1.z), 1e-4)
+      assert.near(100, ind1.Position.x, 1e-6)
+      assert.near(112, ind1.Position.z, 1e-6)
+
+      -- 故意切掉 next_hit 后微偏松手：因为从未拖动，不重新用底部槽位 EndedPosition 射射线，直接按指示器坐标投出
+      next_hit = { Position = { x = 999, y = 2, z = 999 } }
+      env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = c1.x + 2, y = c1.y + 1 } })
+      assert.equals(0, #screen_calls)
+      assert.equals(1, #throws)
+      assert.same({ x = 100, y = 2, z = 112 }, throws[1].target)
+
+      -- 2. 长按后拖动到 EUI 屏幕坐标 (960, 360.25)：验证 EUI -> 物理像素换算与 Y 轴翻转、depth=0、Raycast 200m 缩放
+      next_hit = { Position = { x = 105, y = 2, z = 110 } }
+      env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
+      env.writer:advance_clock(0.5)
+      env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 960, y = 360.25 } })
+      assert.equals(1, #screen_calls)
+      assert.near(960 * (1345 / 1920), screen_calls[1].x, 1e-4)
+      assert.near((1441 - 360.25) * (1009 / 1441), screen_calls[1].y, 1e-4)
+      assert.equals(0, screen_calls[1].depth)
+      local d2 = raycast_calls[#raycast_calls].dir
+      assert.near(0, d2.x, 1e-6)
+      assert.near(-120, d2.y, 1e-4)
+      assert.near(160, d2.z, 1e-4)
+      local ind2 = env.nodes.ThrowLandingIndicator
+      assert.near(105, ind2.Position.x, 1e-6)
+      assert.near(110, ind2.Position.z, 1e-6)
+
+      env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = 960, y = 360.25 } })
+      assert.equals(2, #throws)
+      assert.same({ x = 105, y = 2, z = 110 }, throws[2].target)
+
+      env.view:dispose()
+    end)
+
+    _G.game = saved_game
+    _G.GameUI = saved_game_ui
     if not ok then
       error(err, 0)
     end

@@ -108,7 +108,7 @@ function SlotBehavior.on_slot_touch_began(self, touch, slot_index)
   local now = self:now_sec(); if now == nil then return end
   local gesture = PressGesture.new({ long_press_sec = GameCfg.Ability.Throw.LongPressSec })
   gesture:begin(now, began)
-  self.slot_press = { index = slot_index, gesture = gesture, pos = began, aiming = false }
+  self.slot_press = { index = slot_index, gesture = gesture, pos = began, moved_pos = nil, aiming = false }
   if self:is_explosive_slot(slot_index) then self.press_active:set(true) end
 end
 

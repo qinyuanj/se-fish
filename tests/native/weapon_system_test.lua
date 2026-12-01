@@ -253,6 +253,55 @@ describe('TestMgrWeapon', function()
         assert.same({ action = 'attack', aim = { x = 0, y = 0.6, z = 0.8 } }, payload)
     end)
 
+    it('test_camera_aim_payload_prefers_live_camera_forward_and_supports_uppercase_and_wsp_fallback', function()
+        local prior = _G.game
+        local ok, err = pcall(function()
+            local Aim = require('client.weapon_aim')
+            -- 1. LiveCamera 优先于 ViewportPointToRay，支持大写 X/Y/Z
+            local vp_called = false
+            _G.game = { GetService = function(_, name)
+                if name == 'CameraService' then
+                    return {
+                        LiveCamera = { Rotation = { GetForward = function() return { X = 0, Y = -0.252, Z = 0.968 } end } },
+                        ViewportPointToRay = function() vp_called = true; return { Direction = { x = -0.5, y = 0.2, z = 0.8 } } end,
+                    }
+                end
+            end }
+            local p1 = Aim:attack_payload()
+            assert.is_false(vp_called)
+            assert.same({ action = 'attack', aim = { x = 0, y = -0.252, z = 0.968 } }, p1)
+
+            -- 2. 无 LiveCamera 时读 MainCamera.Rotation:GetForward()
+            _G.game = { GetService = function(_, name)
+                if name == 'CameraService' then
+                    return {
+                        MainCamera = { Rotation = { GetForward = function() return { x = 0.1, y = -0.2, z = 0.97 } end } },
+                    }
+                end
+            end }
+            assert.same({ action = 'attack', aim = { x = 0.1, y = -0.2, z = 0.97 } }, Aim:attack_payload())
+
+            -- 3. 无 LiveCamera/MainCamera 时，先尝试 WorldToScreenPoint 中心像素再调 ViewportPointToRay
+            local captured_vp = nil
+            _G.game = { GetService = function(_, name)
+                if name == 'CameraService' then
+                    return {
+                        WorldToScreenPoint = function() return { X = 672.5, Y = 504.5, Z = 10 }, true end,
+                        ViewportPointToRay = function(_, x, y)
+                            captured_vp = { x = x, y = y }
+                            return { Direction = { x = 0, y = -0.3, z = 0.95 } }
+                        end,
+                    }
+                end
+            end }
+            local p3 = Aim:attack_payload()
+            assert.same({ x = 672.5, y = 504.5 }, captured_vp)
+            assert.same({ action = 'attack', aim = { x = 0, y = -0.3, z = 0.95 } }, p3)
+        end)
+        _G.game = prior
+        assert.is_true(ok, tostring(err))
+    end)
+
     it('test_cast_guard_requires_staged_swing_for_melee_only', function()
         local meleeIndex
         for _, entry in ipairs(GameCfg.Ability.InitialAbilities or {}) do
