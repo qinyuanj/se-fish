@@ -200,13 +200,13 @@ function LifeVitals.apply_walk(self, base_override)
   if not pos_num(base) then
     local current, ok_read, reason_read = read_walk_speed(player, controller, "PlayerLife.apply_walk", "[PlayerLife] apply_walk 读取移速失败")
     if not ok_read and reason_read ~= "missing" then return false, reason_read end
-    if ok_read and pos_num(current) and not tree:get_modifier_remaining("weak") then base = current end
+    if ok_read and pos_num(current) and (tree:get_modifier_remaining("weak") or 0) <= 0 then base = current end
   end
 
   local speed = base
   local failed_err
   if is_finite(base) then
-    if states.is_paralyzed:now() == true then speed = 0 end
+    if states.life_phase:now() ~= "alive" or states.is_paralyzed:now() == true then speed = 0 end
     local ok_w, _, reason_w = EngineRead.write_field(controller, "WalkSpeed", speed, "PlayerLife.apply_walk")
     if not ok_w then
       failed_err = reason_w or "write_error"
@@ -304,7 +304,7 @@ function LifeVitals.enter_dead(self, from_engine)
   LifeVitals.publish(self)
 end
 
-function LifeVitals.revive_to(self, health, min_hunger, with_weak)
+function LifeVitals.revive_to(self, health, min_hunger, with_weak, with_reborn)
   local env = self.life_env
   local states, vitals_cfg, survival_cfg, tree, player = env.states, env.vitals_cfg, env.survival_cfg, env.tree, env.player
   local cap = LifeVitals.max_health(self)
@@ -313,6 +313,11 @@ function LifeVitals.revive_to(self, health, min_hunger, with_weak)
   local raw_hunger = states.hunger:now()
   if is_finite(min_hunger) and raw_hunger < min_hunger then raw_hunger = min_hunger end
   local hunger = math.max(0, math.min(vitals_cfg.MaxHunger, math.floor(raw_hunger)))
+  if states.life_phase:now() == "dead" and with_reborn ~= false then
+    local ok_ctrl, controller = EngineRead.read_controller(player, "PlayerLife.revive_to.Reborn")
+    if not ok_ctrl or not controller or type(controller.Reborn) ~= "function" then return false end
+    if EngineRead.call_method(controller, "Reborn", "PlayerLife.revive_to.Reborn") ~= true then return false end
+  end
   if not LifeVitals.set_controller_health(self, next_health) then return false end
   SpokeRuntime.batch(function()
     states.hunger:set(hunger)
@@ -348,9 +353,9 @@ function LifeVitals.min_hunger(self)
   return math.floor(env.vitals_cfg.MaxHunger * env.survival_cfg.ReviveHungerPercent / 100)
 end
 
-function LifeVitals.weak_revive(self)
+function LifeVitals.weak_revive(self, with_reborn)
   if self.life_env.states.life_phase:now() ~= "dead" then return false end
-  return LifeVitals.revive_to(self, LifeVitals.percent_health(self), LifeVitals.min_hunger(self), true)
+  return LifeVitals.revive_to(self, LifeVitals.percent_health(self), LifeVitals.min_hunger(self), true, with_reborn)
 end
 
 function LifeVitals.full_revive(self)

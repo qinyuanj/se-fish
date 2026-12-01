@@ -39,11 +39,16 @@ end
 
 local function new_player(userId, x)
   local controller = { Health = GameCfg.Vitals.MaxHealth, MaxHealth = GameCfg.Vitals.MaxHealth,
-    WalkSpeed = 10, HealthChanged = signal(), Died = signal(), OnReborn = signal() }
+    WalkSpeed = 10, HealthChanged = signal(), Died = signal(), OnReborn = signal(), reborns = 0 }
   function controller:TakeDamage(amount)
     self.Health = math.max(0, self.Health - amount)
     self.HealthChanged:Fire(self.Health)
     if self.Health <= 0 then self.Died:Fire() end
+  end
+  function controller:Reborn()
+    self.reborns = self.reborns + 1
+    self.Health = self.MaxHealth
+    self.OnReborn:Fire()
   end
   local player = { UserId = userId, Name = 'p' .. userId, attrs = {},
     Character = { Controller = controller, Position = vec(x or 0, 0, 0), Size = { y = 2 } },
@@ -336,8 +341,8 @@ describe('条款 11 广告满血复活（占位广告位）', function()
     assert.same(GameCfg.Platform.Placeholder.Ads.revive, deadFlow.goodsId)
   end)
 
-  -- 11-21 / 11-22：广告满血复活原地满血、饥饿至少 10%、不带虚弱，从濒死与死亡入口各走一次。
-  it('11-21/11-22 广告复活后原地满血、饥饿至少 10%、不带虚弱', function()
+  -- 11-21 / 11-22：濒死入口原地满血，死亡入口经 Reborn 从重生点满血；饥饿至少 10%、不带虚弱。
+  it('11-21/11-22 广告复活按相位处理落点、满血、饥饿至少 10%、不带虚弱', function()
     for _, entry in ipairs({ 'downed', 'dead' }) do
       local player = join(7102 + (entry == 'dead' and 1 or 0)) -- 每个入口一名玩家，各走一轮死亡
       down(player)
@@ -348,6 +353,7 @@ describe('条款 11 广告满血复活（占位广告位）', function()
       assert.is_not_nil(flowOpen(), entry .. ' 入口没有拉起广告流程')
       confirm(player, 'success')
       assert.same('alive', env.s:phase(player), entry .. ' 入口的广告成功没有复活')
+      assert.same(entry == 'dead' and 1 or 0, ctrl(player).reborns, '只有死亡入口应经过 Reborn')
       assert.same(GameCfg.Vitals.MaxHealth, ctrl(player).Health, '满血复活必须是血量上限而不是 10%')
       assert.is_true(hunger(player) >= minHunger(), '复活后饥饿低于上限的 10%')
       assert.is_nil(lastPayload('SurvivalState').weakUntil, '满血复活不带虚弱')
@@ -415,6 +421,7 @@ describe('条款 11 广告满血复活（占位广告位）', function()
       assert.same(GameCfg.Platform.Placeholder.Goods.reviveFull, opened.goodsId)
       confirm(player, 'success')
       assert.same('alive', env.s:phase(player), entry .. ' 入口 5 金豆支付成功没有复活')
+      assert.same(entry == 'dead' and 1 or 0, ctrl(player).reborns, '只有死亡入口应经过 Reborn')
       assert.same(GameCfg.Vitals.MaxHealth, ctrl(player).Health)
       assert.is_true(hunger(player) >= minHunger())
       assert.is_nil(lastPayload('SurvivalState').weakUntil)

@@ -8,7 +8,7 @@ local function fixture(logs)
     local all = {}
     local world = {}
     local function unit(kind, parent)
-        local u = { Parent = parent, attrs = {}, Controller = kind == 'Character' and { WalkSpeed = 7, MaxHealth = 100, Health = 100 } or nil }
+        local u = { Parent = parent, attrs = {}, Controller = kind == 'Character' and { WalkSpeed = 7, MaxHealth = 100, Health = 100, Reborn = function(self) self.Health = self.MaxHealth end } or nil }
         function u:GetAttribute(k) return self.attrs[k] end
         function u:SetAttribute(k, v) self.attrs[k] = v end
         function u:IsA(k) return k == kind end

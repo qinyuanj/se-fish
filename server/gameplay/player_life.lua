@@ -87,6 +87,13 @@ function LifeBehavior.on_died(self)
   end
 end
 
+function LifeBehavior.on_reborn(self)
+  local env = self.life_env
+  if not env.tree:is_disposed() and env.states.life_phase:now() ~= "alive" then
+    LifeVitals.apply_walk(self)
+  end
+end
+
 function LifeBehavior.finish_spawn(self)
   local env = self.life_env
   local tree, player, states, raw = env.tree, env.player, env.states, env.raw
@@ -152,6 +159,7 @@ function LifeBehavior.wire_spoke(s3, tree)
   local env = tree.life_env
   local states = env.states
   s3:effect("WeakSpeedWatch", function(es)
+    es:d(states.life_phase)
     es:d(states.is_weak)
     es:d(states.is_frost)
     es:d(states.is_paralyzed)
@@ -172,6 +180,7 @@ function LifeBehavior.wire_controller(s3, tree)
   local signals = {
     { "HealthChanged", function(next_health) LifeBehavior.on_health_changed(tree, next_health) end },
     { "Died", function() LifeBehavior.on_died(tree) end },
+    { "OnReborn", function() LifeBehavior.on_reborn(tree) end },
   }
   for _, item in ipairs(signals) do
     local name, fn = item[1], item[2]

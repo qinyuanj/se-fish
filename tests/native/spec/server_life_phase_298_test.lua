@@ -336,11 +336,55 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     assert.equals("alive", tree.states.life_phase:now())
     assert.equals(health, tree.states.health:now())
     assert.is_true(tree.states.hunger:now() >= min_hunger)
+    assert.is_true(runtime.life:set_hunger(player, GameCfg.Vitals.MaxHunger))
     assert.is_true(tree:get_modifier_remaining("weak") > 59)
     assert.equals(8, player.Character.Controller.WalkSpeed)
     runtime.clock:advance(60)
     assert.equals(0, tree:get_modifier_remaining("weak"))
     assert.equals(16, player.Character.Controller.WalkSpeed)
+  end)
+
+  it("饿死将生命值扣到 0 并直接进入死亡", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    local controller = player.Character.Controller
+    function controller:TakeDamage(amount)
+      local next_health = self.Health - amount
+      self.Health = math.max(1, next_health)
+      self.HealthChanged:Fire(self.Health)
+      if next_health <= 0 then self.Died:Fire() end
+    end
+    assert.is_true(require("server.gameplay.player_life_vitals").set_controller_health(tree, GameCfg.Vitals.StarveDamagePerSec))
+    assert.is_true(runtime.life:set_hunger(player, 0))
+    runtime.clock:advance(1)
+    assert.equals(1, player.Character.Controller.Health, "引擎致死可留 1 血，业务权威状态必须归零")
+    assert.equals(0, tree.states.health:now())
+    assert.equals("dead", tree.states.life_phase:now())
+    assert.equals(0, player:GetAttribute("Health"))
+  end)
+
+  it("死亡期间移速为 0，不能继续移动", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    tree.memos.walk_speed = { now = function() return 0 end }
+    assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 9999))
+    runtime.clock:advance(GameCfg.Survival.DownedSec)
+    assert.equals("dead", tree.states.life_phase:now())
+    assert.equals(0, player.Character.Controller.WalkSpeed)
+    player.Character.Controller.Health = player.Character.Controller.MaxHealth
+    player.Character.Controller.WalkSpeed = 16
+    player.Character.Controller.OnReborn:Fire()
+    assert.equals("dead", tree.states.life_phase:now())
+    assert.equals(0, player.Character.Controller.WalkSpeed, "引擎自动重生不得解除业务死亡锁速")
+  end)
+
+  it("免费复活通过 Reborn 从重生点刷新角色", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 9999))
+    runtime.clock:advance(GameCfg.Survival.DownedSec + GameCfg.Survival.DeadSec)
+    assert.equals("alive", tree.states.life_phase:now())
+    assert.equals(1, player.Character.Controller.reborns)
   end)
 
   it("广告与金豆满血复活在濒死与死亡期间均暂停倒计时，取消失败或超时后从剩余秒数继续", function()
