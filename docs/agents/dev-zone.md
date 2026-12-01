@@ -2,13 +2,13 @@
 
 本文定义本仓库在同仓分区架构下的三区边界（产品出货集、共享开发区、本地保留开发期区），登记全部非出货目录的读取点与治理规则。
 
-重算当前工作区受管体积统计请运行 `lua tools/cli.lua size --report`。
+重算当前工作区受管体积统计请运行 `lua tools/cli.lua size --report`；检查指定文件的 `se-fish-budget-v1` token 数请运行 `lua tools/cli.lua size <file1> [file2...]`。
 
 ## 同仓三区边界
 
 仓库按是否出货与是否入 Git 分为三区，全部由门禁强制锁定。
 
-1. **产品出货集（Git 受管，冻结）**。唯一真源在 [tools/deploy_plan.lua](../../tools/deploy_plan.lua) 的 `M.REALMS` 与 `M.MANIFEST`，覆盖 `client/`、`common/`、`server/` 共 60 个一级条目、333 个 `.lua` 文件。由 [ship_manifest_guard_test.lua](../../tests/native/guards/ship_manifest_guard_test.lua) 与 [tools/repo_budget.lua](../../tools/repo_budget.lua) 的 `product` 层锁定，三端出现未登记路径、非 `.lua` 文件或超基线增长立即红灯。
+1. **产品出货集（Git 受管，分级上限 3 MiB）**。唯一真源在 [tools/deploy_plan.lua](../../tools/deploy_plan.lua) 的 `M.REALMS` 与 `M.MANIFEST`，覆盖 `client/`、`common/`、`server/` 共 60 个一级条目。目录结构由 [ship_manifest_guard_test.lua](../../tests/native/guards/ship_manifest_guard_test.lua) 守卫（三端出现未登记一级路径或非 `.lua` 文件立即红灯），单文件体量由 [tools/size_budget.lua](../../tools/size_budget.lua) 的 5500 token 门禁守卫；[tools/repo_budget.lua](../../tools/repo_budget.lua) 的 `product` 桶采用分级字节上限（3 MiB = `3145728` B，文件数 `*` 不锁死），在兜住出货集总量的同时与按 5500 token 拆分新文件解耦。
 2. **共享开发区（Git 受管，分级上限）**。所有 CI 与协作者冷 clone 必须读取的测试、工具、知识文档、受管技能与 CI 离线只读引擎真源（`EggyAPI.lua` 与 `data/`）。由 `repo_budget.lua` 的 `dev-*` 分级上限约束，不进入地图部署。
 3. **本地保留开发期区（`.gitignore` 忽略，不入 Git，磁盘本地保留）**。仅用于本地开发期查阅、缓存或试玩复盘的大二进制与派生文件，已通过 `git rm --cached` 移出版本库并在 `.gitignore` 登记，同时由 `repo_budget.lua` 的 5 个 `zero-*` 桶锁死 `0 B / 0 文件`，防止 `git add -f` 回流。
 

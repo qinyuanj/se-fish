@@ -97,6 +97,55 @@ local function read_file(path)
   return body
 end
 
+local function is_abs_path(path)
+  return path:match("^%a:/") ~= nil or path:sub(1, 2) == "//" or path:sub(1, 1) == "/"
+end
+
+local function resolve_input_file(root, raw_path)
+  local norm = tostring(raw_path or ""):gsub("\\", "/")
+  if norm == "" then return nil, "文件路径不能为空" end
+  local candidates = {}
+  if is_abs_path(norm) then
+    candidates[1] = norm
+  else
+    local clean_root = tostring(root or "."):gsub("\\", "/")
+    if clean_root == "." or clean_root == "" then
+      candidates[1] = norm
+    else
+      candidates[1] = clean_root .. "/" .. norm
+      candidates[2] = norm
+    end
+  end
+  for _, full in ipairs(candidates) do
+    local mode = lfs.attributes(full, "mode")
+    if mode == "file" then
+      return full, nil
+    elseif mode ~= nil then
+      return nil, "不是普通文件（" .. tostring(mode) .. "）: " .. raw_path
+    end
+  end
+  return nil, "文件不存在: " .. raw_path
+end
+
+-- 按指定路径列表计算单文件 token 数，返回 { { path=, tokens=, limit=, over= }, ... }。
+function M.measure_files(root, paths)
+  local rows = {}
+  for _, raw in ipairs(paths or {}) do
+    local full, err = resolve_input_file(root, raw)
+    if not full then return nil, err end
+    local body, rerr = read_file(full)
+    if not body then return nil, "读取失败: " .. tostring(rerr) end
+    local tokens = M.count(body)
+    rows[#rows + 1] = {
+      path = tostring(raw):gsub("\\", "/"),
+      tokens = tokens,
+      limit = M.LIMIT,
+      over = tokens > M.LIMIT,
+    }
+  end
+  return rows
+end
+
 -- 遍历三端，按路径字典序返回 { {path=, tokens=}, ... }；读不出的文件直接报错，不静默跳过。
 function M.measure(root)
   local rows = {}
@@ -194,32 +243,57 @@ function M.check(rows, baseline)
   return over, new
 end
 
+local REPO_BUDGET_HINT = "  处置指引：运行 lua tools/cli.lua size --report 查看各桶明细，详见 docs/agents/dev-zone.md\n"
+
 function M.usage()
   return table.concat({
-    "用法: lua tools/cli.lua size [--update-baseline|--report]",
+    "用法: lua tools/cli.lua size [--update-baseline|--report|<file1> [file2...]]",
     "",
-    "同时执行两项体积门禁：",
-    "1. 单文件 token 预算（" .. M.TOKENIZER .. "）：client/common/server（排除 packages、data、_trigger、tests、tmp），",
-    "   单文件超过 " .. M.LIMIT .. " tokens 且不在 " .. M.BASELINE .. " 里即失败（退出码 1）。",
-    "2. 三级仓库体积预算（" .. repo_budget.BASELINE .. "）：产品冻结 / 开发区分级上限 / 非知识类趋零。",
-    "--update-baseline 只在两项均无违规时收窄基线（棘轮只许减少）；--report 只列明细不判红。",
+    "支持两种调用方式：",
+    "- 指定路径：<file1> [file2...] 计算并输出指定文件的 " .. M.TOKENIZER .. " token 数及是否超过 "
+      .. M.LIMIT .. " 上限（与 --report / --update-baseline 互斥，冲突返回退出码 2）。",
+    "- 无路径参数时同时执行两项体积门禁：",
+    "  1. 单文件 token 预算（" .. M.TOKENIZER .. "）：client/common/server（排除 packages、data、_trigger、tests、tmp），",
+    "     单文件超过 " .. M.LIMIT .. " tokens 且不在 " .. M.BASELINE .. " 里即失败（退出码 1）。",
+    "  2. 三级仓库体积预算（" .. repo_budget.BASELINE .. "）：产品分级上限 / 开发区分级上限 / 非知识类趋零。",
+    "--update-baseline 只在两项均无违规时收窄基线（棘轮只许减少，保留产品与开发区分级上限）；--report 只列明细不判红。",
   }, "\n") .. "\n"
 end
 
 function M.parse(args)
-  local opts = { mode = "check" }
+  local opts = { mode = "check", files = {} }
+  local mode_flag = nil
   for _, a in ipairs(args or {}) do
     if a == "--help" or a == "-h" then
       opts.help = true
     elseif a == "--update-baseline" then
-      if opts.mode ~= "check" then return nil, "重复指定 --update-baseline" end
+      if mode_flag then
+        return nil, mode_flag == "--update-baseline"
+          and "重复指定 --update-baseline"
+          or "--update-baseline 与 " .. mode_flag .. " 互斥"
+      end
+      mode_flag = "--update-baseline"
       opts.mode = "update"
     elseif a == "--report" then
-      if opts.mode ~= "check" then return nil, "重复指定 --report" end
+      if mode_flag then
+        return nil, mode_flag == "--report"
+          and "重复指定 --report"
+          or "--report 与 " .. mode_flag .. " 互斥"
+      end
+      mode_flag = "--report"
       opts.mode = "report"
-    else
+    elseif tostring(a):sub(1, 1) == "-" then
       return nil, "未知参数: " .. tostring(a)
+    else
+      if a == "" then return nil, "文件路径不能为空" end
+      opts.files[#opts.files + 1] = a
     end
+  end
+  if not opts.help and #opts.files > 0 then
+    if mode_flag then
+      return nil, "指定文件路径与 " .. mode_flag .. " 互斥"
+    end
+    opts.mode = "files"
   end
   return opts
 end
@@ -256,6 +330,26 @@ function M.main(args, env)
   end
 
   local root = (env and env.repo_root) or "."
+  if opts.mode == "files" then
+    local file_rows, ferr = M.measure_files(root, opts.files)
+    if not file_rows then
+      io.stderr:write("size: " .. tostring(ferr) .. "\n")
+      return exit_code.FAILURE
+    end
+    local any_over = false
+    for _, row in ipairs(file_rows) do
+      if row.over then
+        any_over = true
+        print(string.format("size: %s  %d / %d tokens（超限 +%d，口径 %s）",
+          row.path, row.tokens, M.LIMIT, row.tokens - M.LIMIT, M.TOKENIZER))
+      else
+        print(string.format("size: %s  %d / %d tokens（通过，口径 %s）",
+          row.path, row.tokens, M.LIMIT, M.TOKENIZER))
+      end
+    end
+    return any_over and exit_code.FAILURE or exit_code.OK
+  end
+
   local rows, measure_err = M.measure(root)
   if not rows then
     io.stderr:write("size: " .. tostring(measure_err) .. "\n")
@@ -302,6 +396,7 @@ function M.main(args, env)
       for _, v in ipairs(repo_violations) do
         io.stderr:write("  " .. v.message .. "\n")
       end
+      io.stderr:write(REPO_BUDGET_HINT)
       return exit_code.USAGE
     end
     local ok, write_err = M.write_baseline(root, over)
@@ -339,6 +434,7 @@ function M.main(args, env)
     for _, v in ipairs(repo_violations) do
       io.stderr:write("  " .. v.message .. "\n")
     end
+    io.stderr:write(REPO_BUDGET_HINT)
     return exit_code.FAILURE
   end
   local max_row = sorted_by_tokens(over)[1]

@@ -5,9 +5,44 @@
 --   3. 基线解析把 `--` 注释当条目 → 棘轮凭空多个豁免；
 --   4. 门禁把基线内的存量文件误报成新超限 → 存量文件一改就被挡住，人只会去改预算。
 local budget = require("tools.size_budget")
+local exit_code = require("tools.exit_code")
+local fs = require("tests.support.fs_fixture")
 
 local function tokens_of(path, tokens)
   return { path = path, tokens = tokens }
+end
+
+local function capture_main(args, env)
+  local out_buf, err_buf = {}, {}
+  local orig_print = _G.print
+  local orig_stderr = io.stderr
+  local orig_write = io.write
+  _G.print = function(...)
+    local parts = {}
+    for i = 1, select("#", ...) do
+      parts[i] = tostring(select(i, ...))
+    end
+    out_buf[#out_buf + 1] = table.concat(parts, "\t") .. "\n"
+  end
+  io.write = function(...)
+    for i = 1, select("#", ...) do
+      out_buf[#out_buf + 1] = tostring(select(i, ...))
+    end
+    return io.stdout
+  end
+  io.stderr = {
+    write = function(_, ...)
+      for i = 1, select("#", ...) do
+        err_buf[#err_buf + 1] = tostring(select(i, ...))
+      end
+    end,
+  }
+  local ok, code_or_err = pcall(budget.main, args, env)
+  _G.print = orig_print
+  io.stderr = orig_stderr
+  io.write = orig_write
+  if not ok then error(code_or_err, 0) end
+  return code_or_err, table.concat(out_buf), table.concat(err_buf)
 end
 
 describe("token 预算门禁", function()
@@ -109,5 +144,98 @@ describe("token 预算门禁", function()
     end
     table.sort(stale)
     assert.same({}, stale)
+  end)
+
+  it("test_parse_supports_file_paths_and_rejects_conflicting_flags", function()
+    local check_opts, check_err = budget.parse({})
+    assert.is_nil(check_err)
+    assert.are.equal("check", check_opts.mode)
+    assert.same({}, check_opts.files)
+
+    local file_opts, file_err = budget.parse({ "client/a.lua", "server/b.lua" })
+    assert.is_nil(file_err)
+    assert.are.equal("files", file_opts.mode)
+    assert.same({ "client/a.lua", "server/b.lua" }, file_opts.files)
+
+    assert.is_nil((budget.parse({ "--report", "client/a.lua" })))
+    assert.is_nil((budget.parse({ "client/a.lua", "--report" })))
+    assert.is_nil((budget.parse({ "--update-baseline", "client/a.lua" })))
+    assert.is_nil((budget.parse({ "client/a.lua", "--update-baseline" })))
+    assert.is_nil((budget.parse({ "--report", "--update-baseline" })))
+    assert.is_nil((budget.parse({ "--unknown-flag" })))
+  end)
+
+  it("test_usage_documents_file_paths_and_tiered_product_budget", function()
+    local text = budget.usage()
+    assert.is_truthy(text:find("<file1>", 1, true))
+    assert.is_truthy(text:find("se-fish-budget-v1", 1, true))
+    assert.is_truthy(text:find("产品分级上限", 1, true))
+  end)
+
+  it("test_main_measures_explicit_file_paths_and_rejects_flag_conflicts", function()
+    local dir = fs.temp_dir()
+    local ok, run_err = pcall(function()
+      fs.write_file(dir .. "/small.lua", "local a = 1\nreturn a\n")
+      fs.write_file(dir .. "/big.lua", string.rep("local x = 1\n", 1500))
+
+      local code_ok, out_ok, err_ok = capture_main({ "small.lua" }, { repo_root = dir })
+      assert.are.equal(exit_code.OK, code_ok)
+      assert.are.equal("", err_ok)
+      assert.is_truthy(out_ok:find("small.lua", 1, true))
+      assert.is_truthy(out_ok:find("5500", 1, true))
+      assert.is_truthy(out_ok:find("se-fish-budget-v1", 1, true))
+      assert.is_truthy(out_ok:find("通过", 1, true))
+
+      local code_over, out_over, err_over = capture_main({ "small.lua", "big.lua" }, { repo_root = dir })
+      assert.are.equal(exit_code.FAILURE, code_over)
+      assert.are.equal("", err_over)
+      assert.is_truthy(out_over:find("small.lua", 1, true))
+      assert.is_truthy(out_over:find("big.lua", 1, true))
+      assert.is_truthy(out_over:find("超限", 1, true))
+
+      local code_missing, _, err_missing = capture_main({ "missing.lua" }, { repo_root = dir })
+      assert.are.equal(exit_code.FAILURE, code_missing)
+      assert.is_truthy(err_missing:find("missing.lua", 1, true))
+
+      local code_conflict1 = capture_main({ "--report", "small.lua" }, { repo_root = dir })
+      assert.are.equal(exit_code.USAGE, code_conflict1)
+      local code_conflict2 = capture_main({ "small.lua", "--update-baseline" }, { repo_root = dir })
+      assert.are.equal(exit_code.USAGE, code_conflict2)
+    end)
+    fs.rmrf(dir)
+    if not ok then error(run_err, 0) end
+  end)
+
+  it("test_main_appends_guidance_hint_when_repo_budget_fails", function()
+    local dir = fs.temp_dir()
+    local ok, run_err = pcall(function()
+      fs.write_file(dir .. "/tools/size_baseline.txt", "-- empty\n")
+      fs.write_file(dir .. "/tools/repo_budget_baseline.txt", table.concat({
+        "product:product:10:*",
+        "zero-design-bin:zero:0:0",
+        "zero-metrics:zero:0:0",
+        "zero-uml:zero:0:0",
+        "zero-editor-stub:zero:0:0",
+        "zero-evidence:zero:0:0",
+        "dev-tests:dev:10000:*",
+        "dev-tools:dev:10000:*",
+        "dev-docs:dev:10000:*",
+        "dev-skills:dev:10000:*",
+        "dev-engine-refs:dev:10000:*",
+      }, "\n") .. "\n")
+      fs.write_file(dir .. "/client/a.lua", "local payload = 'over ten bytes limit'\nreturn payload\n")
+
+      local code_check, _, err_check = capture_main({}, { repo_root = dir })
+      assert.are.equal(exit_code.FAILURE, code_check)
+      assert.is_truthy(err_check:find("lua tools/cli.lua size --report", 1, true))
+      assert.is_truthy(err_check:find("docs/agents/dev-zone.md", 1, true))
+
+      local code_update, _, err_update = capture_main({ "--update-baseline" }, { repo_root = dir })
+      assert.are.equal(exit_code.USAGE, code_update)
+      assert.is_truthy(err_update:find("lua tools/cli.lua size --report", 1, true))
+      assert.is_truthy(err_update:find("docs/agents/dev-zone.md", 1, true))
+    end)
+    fs.rmrf(dir)
+    if not ok then error(run_err, 0) end
   end)
 end)
