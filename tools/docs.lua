@@ -613,8 +613,19 @@ function M.parse_stub(text)
             summary = first_doc_summary(doc_lines),
           }
           cls.methods[#cls.methods + 1] = method
-          cls.methods_by_name[method_name] = method
-          cls.methods_lower[method_name:lower()] = method
+          local exact_list = cls.methods_by_name[method_name]
+          if not exact_list then
+            exact_list = {}
+            cls.methods_by_name[method_name] = exact_list
+          end
+          exact_list[#exact_list + 1] = method
+          local lower_key = method_name:lower()
+          local lower_list = cls.methods_lower[lower_key]
+          if not lower_list then
+            lower_list = {}
+            cls.methods_lower[lower_key] = lower_list
+          end
+          lower_list[#lower_list + 1] = method
           if not cls.start_line then cls.start_line = doc_start end
           cls.end_line = math.max(cls.end_line or i, i)
         end
@@ -659,16 +670,27 @@ local function format_enum_stub(item)
   return table.concat(out, "\n") .. "\n"
 end
 
-local function format_member_stub(cls, member, kind)
-  local out = {}
-  if kind == "method" then
-    out[#out + 1] = string.format("-- %s:%d-%d（%s）", STUB_FILE, member.start_line, member.end_line, cls.decl)
+local function format_methods_stub(cls, methods)
+  local blocks = {}
+  for _, member in ipairs(methods) do
+    local out = {
+      string.format("-- %s:%d-%d（%s）", STUB_FILE, member.start_line, member.end_line, cls.decl),
+    }
     for _, line in ipairs(member.doc_lines) do out[#out + 1] = line end
     out[#out + 1] = member.signature
-  else
-    out[#out + 1] = string.format("-- %s:%d（%s）", STUB_FILE, member.line, cls.decl)
-    out[#out + 1] = member.text
+    blocks[#blocks + 1] = table.concat(out, "\n")
   end
+  return table.concat(blocks, "\n\n") .. "\n"
+end
+
+local function format_member_stub(cls, member, kind)
+  if kind == "method" then
+    return format_methods_stub(cls, { member })
+  end
+  local out = {
+    string.format("-- %s:%d（%s）", STUB_FILE, member.line, cls.decl),
+    member.text,
+  }
   return table.concat(out, "\n") .. "\n"
 end
 
@@ -698,7 +720,7 @@ function M.query_stub(index, raw_query)
     return true, format_enum_stub(exact_enum)
   end
 
-  local class_query, member_query = query:match("^([%w_]+)[%.%:]([%w_]+)$")
+  local class_query, sep_query, member_query = query:match("^([%w_]+)([%.%:])([%w_]+)$")
   if class_query and member_query then
     local cls = index.classes[class_query] or index.classes_lower[class_query:lower()]
     if not cls then
@@ -709,9 +731,18 @@ function M.query_stub(index, raw_query)
       end
       return false, msg
     end
-    local method = cls.methods_by_name[member_query] or cls.methods_lower[member_query:lower()]
-    if method then
-      return true, format_member_stub(cls, method, "method")
+    local methods = cls.methods_by_name[member_query] or cls.methods_lower[member_query:lower()]
+    if methods and #methods > 0 then
+      if #methods > 1 then
+        local filtered = {}
+        for _, m in ipairs(methods) do
+          if m.sep == sep_query then filtered[#filtered + 1] = m end
+        end
+        if #filtered > 0 then
+          return true, format_methods_stub(cls, filtered)
+        end
+      end
+      return true, format_methods_stub(cls, methods)
     end
     local field = cls.fields_by_name[member_query] or cls.fields_lower[member_query:lower()]
     if field then

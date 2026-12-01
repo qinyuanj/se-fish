@@ -76,6 +76,20 @@ describe("tools.docs stub / search / get", function()
     assert.is_truthy(out_dot:find("---尝试抓举身前的目标", 1, true))
     assert.is_truthy(out_dot:find("---@param force_lift_unit? EggyUnit", 1, true))
     assert.is_truthy(out_dot:find("function EggyController:Lift(force_lift_unit) end", 1, true))
+
+    -- 同名实例方法与静态方法（如 CFrame:LookAt 与 CFrame.LookAt）应按分隔符精确区分。
+    local code_inst, out_inst = capture_io(function()
+      return docs.main({ "stub", "CFrame:LookAt" }, { repo_root = root })
+    end)
+    local code_stat, out_stat = capture_io(function()
+      return docs.main({ "stub", "CFrame.LookAt" }, { repo_root = root })
+    end)
+    assert.are.equal(0, code_inst)
+    assert.are.equal(0, code_stat)
+    assert.is_truthy(out_inst:find("function CFrame:LookAt(", 1, true))
+    assert.is_nil(out_inst:find("function CFrame.LookAt(", 1, true))
+    assert.is_truthy(out_stat:find("function CFrame.LookAt(", 1, true))
+    assert.is_nil(out_stat:find("function CFrame:LookAt(", 1, true))
   end)
 
   it("test_stub_locates_class_field_and_enum", function()
@@ -287,6 +301,13 @@ describe("fish_drop_dual_probe 沙盒冒烟", function()
   local probe_path = fs.repo_root() .. "/tests/probes/fish_drop_dual_probe.lua"
 
   it("test_probe_aborts_gracefully_without_game_global_and_samples_mock_world", function()
+    local src_file = assert(io.open(probe_path, "rb"))
+    local probe_src = src_file:read("a")
+    src_file:close()
+    -- 代码区遵循 SE exec 单引号纪律且不调用 World:GetChildren()（ADR-0035）。
+    local code_no_comments = probe_src:gsub("%-%-[^\n]*", "")
+    assert.is_nil(code_no_comments:find('"', 1, true))
+
     local chunk, load_err = loadfile(probe_path)
     assert.is_nil(load_err)
     assert.is_function(chunk)
@@ -302,12 +323,16 @@ describe("fish_drop_dual_probe 沙盒冒烟", function()
     end
 
     local ok, run_err = pcall(function()
-      -- 无 game 时优雅中止。
+      -- 无 game 时优雅中止并输出 SUMMARY / END 配对行。
       rawset(_G, "game", nil)
       chunk()
-      assert.is_truthy(logs[1] and logs[1]:find("ABORT", 1, true))
+      local abort_joined = table.concat(logs, "\n")
+      assert.is_truthy(abort_joined:find("ABORT", 1, true))
+      assert.is_truthy(abort_joined:find("SUMMARY", 1, true))
+      assert.is_truthy(abort_joined:find("END", 1, true))
 
-      -- 模拟客户端带鱼体、受击体、BtnAttack 与 DamageFloat 的两帧采样。
+      -- 模拟客户端带鱼体、受击体、BtnAttack 与 DamageFloat 的两帧采样；
+      -- 第 2 帧模拟 replace_body 换体后 UnitId 变化（receiver 仍保留旧名），验证最近邻兜底不断联。
       logs = {}
       local hb_callback
       local disconnected = false
@@ -322,7 +347,6 @@ describe("fish_drop_dual_probe 沙盒冒烟", function()
         Visible = true,
         ModelColor1 = { r = 1, g = 0.5, b = 0.2, a = 1 },
         Parent = { Name = "World" },
-        GetChildren = function() return {} end,
       }
       local receiver = {
         Name = "FishHitReceiver_101",
@@ -331,7 +355,6 @@ describe("fish_drop_dual_probe 沙盒冒烟", function()
         Visible = false,
         Parent = { Name = "World" },
         Controller = { Health = 80, MaxHealth = 120 },
-        GetChildren = function() return {} end,
       }
       local ui_root = {
         Name = "EuiRoot",
@@ -368,7 +391,9 @@ describe("fish_drop_dual_probe 沙盒冒烟", function()
           },
         },
         World = {
-          GetChildren = function() return { body, receiver } end,
+          -- 严格经 GetDescendants() 枚举，禁止依赖 GetChildren()（ADR-0035）。
+          GetDescendants = function() return { body, receiver } end,
+          GetChildren = function() error("ADR-0035: World:GetChildren forbidden") end,
         },
         Players = {
           LocalPlayer = {
@@ -389,7 +414,9 @@ describe("fish_drop_dual_probe 沙盒冒烟", function()
       rawset(_G, "FISH_DROP_PROBE_CONFIG", { duration_sec = 0.3, interval_sec = 0.2, max_samples = 2 })
       chunk()
       assert.is_function(hb_callback)
+      body.UnitId = 201
       body.Position = { x = 1, y = 1.2, z = 2 }
+      receiver.Position = { x = 1, y = 1.2, z = 2 }
       receiver.Controller.Health = 55
       hb_callback(0.3)
       assert.is_true(disconnected)
@@ -397,11 +424,14 @@ describe("fish_drop_dual_probe 沙盒冒烟", function()
       local joined = table.concat(logs, "\n")
       assert.is_truthy(joined:find("CARRIER", 1, true))
       assert.is_truthy(joined:find("bodyType=2", 1, true))
+      assert.is_truthy(joined:find("recvMatch=id", 1, true))
+      assert.is_truthy(joined:find("recvMatch=nearest", 1, true))
       assert.is_truthy(joined:find("hp=80.00/120.00", 1, true))
       assert.is_truthy(joined:find("hp=55.00/120.00", 1, true))
       assert.is_truthy(joined:find("btnFound=true", 1, true))
       assert.is_truthy(joined:find("damageFloats=1", 1, true))
       assert.is_truthy(joined:find("TRAJ", 1, true))
+      assert.is_truthy(joined:find("SUMMARY", 1, true))
       assert.is_truthy(joined:find("END", 1, true))
     end)
 

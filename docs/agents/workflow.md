@@ -116,8 +116,7 @@
 ### CI 与合并
 
 - PR 与 `push(main)` 由 [test.yml](../../.github/workflows/test.yml) 的单一 `full` job 校验（PR 页面显示 `test / full`），它是 `main` 唯一的 required status check。纯文档 PR 在同一 job 内走 `guards` 快速路径。
-- 开 PR / 合入 `main` 前必须完成 `/code-review`（Standards + Spec 双轴）并在 PR 正文或评论留存结论，不得跳过直合。
-- 凡经 SE 实机探针定位的引擎未公开行为，须随同一 PR 回填 [ADR-0045](../adr/0045-engine-undocumented-limits-and-self-managed-guards.md)，不留口头结论。
+- 开 PR / 合入 `main` 前须满足上节「完成判据」的 `/code-review` 与引擎边界回填要求，不得跳过直合，亦不留口头结论。
 - 多写手并行修改代码时必须使用隔离工作区（`workspace="share"` 或独立 git worktree），避免跨切片 `emmylua` / `size` 基线与工作树状态互相干扰。
 - 合并前确认 `mergeStateStatus` 为 `CLEAN`，`pending` 与 `blocked` 均不算通过。
 - 叠栈 PR 合并底层分支时保留基分支，待上层 PR 改基到 `main` 或合入后再删。GitHub 删除基分支会直接关闭下游 PR，且重建同名分支无法重开（#326 实测）。

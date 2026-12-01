@@ -197,6 +197,11 @@ describe("token 预算门禁", function()
       assert.are.equal(exit_code.FAILURE, code_missing)
       assert.is_truthy(err_missing:find("missing.lua", 1, true))
 
+      -- 隔离 repo_root 下不存在的文件不得静默回退到进程当前目录。
+      local code_isolated, _, err_isolated = capture_main({ "client/main.lua" }, { repo_root = dir })
+      assert.are.equal(exit_code.FAILURE, code_isolated)
+      assert.is_truthy(err_isolated:find("client/main.lua", 1, true))
+
       local code_conflict1 = capture_main({ "--report", "small.lua" }, { repo_root = dir })
       assert.are.equal(exit_code.USAGE, code_conflict1)
       local code_conflict2 = capture_main({ "small.lua", "--update-baseline" }, { repo_root = dir })

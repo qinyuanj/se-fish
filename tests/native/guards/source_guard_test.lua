@@ -221,11 +221,12 @@ local function read_lhs_item_back(text, pos)
     item_start = item_start + 1
   end
   if item_start > item_end then return nil, cur end
-  return text:sub(item_start, item_end), cur
+  return text:sub(item_start, item_end), cur, item_start, item_end
 end
 
--- 检查单条多重赋值是否同时写 .MaxHealth 与 .Health（ADR-0045：SE 引擎会按旧上限截断初始血量）。
-local function health_multi_assign_lines(code)
+-- 检查单条多重赋值是否同时写 MaxHealth 与 Health（点号或字符串下标写法；ADR-0045：SE 引擎会按旧上限截断初始血量）。
+local function health_multi_assign_lines(code, raw_src)
+  local src = (type(raw_src) == "string" and #raw_src == #code) and raw_src or code
   local lines, from = {}, 1
   while true do
     local eq = code:find("=", from, true)
@@ -236,11 +237,16 @@ local function health_multi_assign_lines(code)
       local has_max_health, has_health, count = false, false, 0
       local cur = eq - 1
       while cur >= 1 do
-        local item, next_cur = read_lhs_item_back(code, cur)
+        local item, next_cur, item_start, item_end = read_lhs_item_back(code, cur)
         if not item then break end
         count = count + 1
-        if item:match("%.%s*MaxHealth$") then has_max_health = true end
-        if item:match("%.%s*Health$") then has_health = true end
+        local raw_item = src:sub(item_start, item_end)
+        if item:match("%.%s*MaxHealth$") or raw_item:match("%[%s*[\"']MaxHealth[\"']%s*%]$") then
+          has_max_health = true
+        end
+        if item:match("%.%s*Health$") or raw_item:match("%[%s*[\"']Health[\"']%s*%]$") then
+          has_health = true
+        end
         local sep = skip_spaces_back(code, next_cur)
         if sep < 1 or code:sub(sep, sep) ~= "," then break end
         cur = sep - 1
@@ -476,9 +482,11 @@ describe("三端源码守卫", function()
       "ctrl.MaxHealth,\n  ctrl.Health = hp, hp",
       "units[1].MaxHealth, get_ctrl().Health = hp, hp",
       "do_something(); ctrl.MaxHealth, ctrl.Health = hp, hp",
+      'ctrl["MaxHealth"], ctrl["Health"] = hp, hp',
+      "ctrl['Health'], ctrl['MaxHealth'] = hp, hp",
     }
     for _, sample in ipairs(bad_samples) do
-      local hits = health_multi_assign_lines(Arch.code_only(sample))
+      local hits = health_multi_assign_lines(Arch.code_only(sample), sample)
       assert.is_true(#hits > 0, "应当拦截多重赋值：" .. sample)
     end
 
@@ -496,15 +504,16 @@ describe("三端源码守卫", function()
       "if a.MaxHealth == b.Health then end",
       "controller.MaxHealth, ready = max_health, true",
       "controller.MaxHealthCap, controller.HealthBar = 10, 20",
+      'ctrl["MaxHealth"] = hp\nctrl["Health"] = hp',
     }
     for _, sample in ipairs(ok_samples) do
-      local hits = health_multi_assign_lines(Arch.code_only(sample))
+      local hits = health_multi_assign_lines(Arch.code_only(sample), sample)
       assert.same({}, hits, "不应误报合法写法：" .. sample)
     end
 
-    scan(business_files(), function(path)
+    scan(business_files(), function(path, src)
       local bad = {}
-      for _, line in ipairs(health_multi_assign_lines(code_only_of(path))) do
+      for _, line in ipairs(health_multi_assign_lines(code_only_of(path), src)) do
         bad[#bad + 1] = path .. ":" .. line .. " 禁止单条多重赋值同时写 MaxHealth 与 Health（须先 MaxHealth 后 Health 分两条语句写）"
       end
       return bad

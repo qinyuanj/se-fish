@@ -113,7 +113,6 @@ local function resolve_input_file(root, raw_path)
       candidates[1] = norm
     else
       candidates[1] = clean_root .. "/" .. norm
-      candidates[2] = norm
     end
   end
   for _, full in ipairs(candidates) do
