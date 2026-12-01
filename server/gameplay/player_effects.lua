@@ -405,7 +405,13 @@ function EffectsBehavior.wire(s2, tree)
 
   memos.walk_speed = s2:memo("WalkSpeed", function(ms)
     local comp = ms:d(memos.attr_plan).attributes.PlayerWalkSpeed
-    return math.max(0, (comp.Base + comp.BaseExtra) * (1 + comp.Ratio) + comp.Bonus)
+    ---@type number
+    local speed = math.max(0.0, (comp.Base + comp.BaseExtra) * (1 + comp.Ratio) + comp.Bonus)
+    local locks = states.gm_locks and ms:d(states.gm_locks) or nil
+    if type(locks) == "table" and finite_positive(locks.speed_mult) and speed > 0 then
+      speed = speed * locks.speed_mult
+    end
+    return speed
   end)
 
   memos.weapon_damage_components = s2:memo("WeaponDamageComponents", function(ms)

@@ -5,6 +5,7 @@ local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local Modal = require("client.views.economy_modal")
 local ViewUtil = require("client.views.view_util")
+local GmDrawerView = require("client.views.gm_drawer_view")
 
 local GMView = {}
 
@@ -198,6 +199,13 @@ end
 
 function GMView.modal_spec()
   return mount
+end
+
+--- 返回可折叠左侧开发试玩 GM 抽屉 HUD spec（仅调试开关开启时挂载）。
+---@param opts table|nil { get_resolution?, debug_enabled? }
+---@return table spec
+function GMView.hud_spec(opts)
+  return GmDrawerView.spec(opts)
 end
 
 return GMView

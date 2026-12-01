@@ -182,7 +182,7 @@ GameCfg.Party = {
 }
 
 GameCfg.Debug = {
-    Enabled = false,
+    Enabled = true,
     InitialGrants = {
         { itemId = GameCfg.Items.Id.StarterRod, count = 1, containerId = GameCfg.Items.ContainerId.ItemBar },
         { itemId = GameCfg.Items.Id.Worm, count = 10, containerId = GameCfg.Items.ContainerId.Bait },
