@@ -483,17 +483,19 @@ describe('FishSkeletalAnimation (#439)', function()
                 assert.are.equal(tree.State.held, fish.State)
                 assert.are.equal(1, #body.AnimCalls)
 
-                -- 放下进入 escaping -> move
+                -- 放下进入 escaping -> move（release 会替换为未受 Lift 污染的新本体，需刷新 body 引用）
                 assert.is_true(tree:release(fish, 'drop'))
                 assert.are.equal(tree.State.escaping, fish.State)
-                assert.are.equal(2, #body.AnimCalls)
-                assert.are.equal('Swim_2', body.AnimCalls[2].clip)
+                body = fish.carrier.body
+                assert.is_true(#body.AnimCalls >= 1)
+                assert.are.equal('Swim_2', body.AnimCalls[#body.AnimCalls].clip)
 
                 -- 移除后清理动画记录，不再更新
+                local calls_before_remove = #body.AnimCalls
                 tree:remove(fish)
                 assert.is_nil(FishAnimation.records[fish.carrier])
                 clock:step(1.0)
-                assert.are.equal(2, #body.AnimCalls)
+                assert.are.equal(calls_before_remove, #body.AnimCalls)
             end)
         end)
 
@@ -529,6 +531,7 @@ describe('FishSkeletalAnimation (#439)', function()
                 tree:on_lifted(fish, player.Character)
                 assert.is_true(tree:release(fish, 'drop'))
                 assert.are.equal(tree.State.Combat, fish.State)
+                body = fish.carrier.body
                 assert.are.equal('fish_015_a_walk', body.AnimCalls[#body.AnimCalls].clip)
                 assert.are.equal(1.0, body.AnimCalls[#body.AnimCalls].speed)
 

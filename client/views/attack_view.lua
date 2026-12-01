@@ -16,12 +16,16 @@ local AttackView = {}
 
 local HINTS = {
   ["cannot-act"] = "现在不能攻击", unavailable = "武器未就绪",
+  ["cast-failed"] = "攻击未就绪", ["swing-unavailable"] = "当前无法攻击",
   cooldown = "出手太快", reloading = "换弹中",
   empty = "弹匣已空，自动换弹", ["not-a-gun"] = "手持的不是枪械",
   ["mag-full"] = "弹匣是满的", ["bad-slot"] = "格子不存在",
   ["bad-throwable"] = "这个不能投掷", ["bad-target"] = "落点无效",
   ["bad-weapon"] = "武器未配置", ["bad-aim"] = "瞄准无效",
 }
+
+local DAMAGE_FLOAT_DURATION_SEC = 0.85
+local DAMAGE_FLOAT_RISE_PX = 50
 
 local function is_gun(weapon_id)
   return weapon_id ~= nil and GameCfg.Ability.Guns[weapon_id] ~= nil
@@ -319,19 +323,25 @@ function AttackBehavior.on_server_event(self, event)
     local amount = tonumber(payload.amount)
     if not is_num(amount) then return end
     ---@cast amount number
+    self.damage_seq = (self.damage_seq or 0) + 1
     self.damage_notice:set({
       amount = math.floor(amount + 0.5),
       critical = payload.critical == true,
-      seq = (self.damage_notice:now() and self.damage_notice:now().seq or 0) + 1,
+      seq = self.damage_seq,
+      started_at = self:now_of(),
     })
   end
 end
 
---- 伤害飘字：置于屏幕中上部，开模态时抑制。
+--- 伤害飘字：置于屏幕中上部，向上飘动并在约 0.85s 后自动消失；开模态时抑制。
 ---@param es table EffectScope
 function AttackBehavior.on_damage_float(self, es)
   local notice = es:d(self.damage_notice)
   if type(notice) ~= "table" or es:d(self.ctx.store.active_modal) ~= nil then return end
+  local now0 = self:now_of()
+  if now0 ~= nil and notice.started_at ~= nil and (now0 - notice.started_at) >= DAMAGE_FLOAT_DURATION_SEC then
+    return
+  end
   local res = Primitives.resolution(self.ctx) or { x = 1920, y = 1080 }
   local base_x = Layout.snap4(res.x / 2 + (((notice.seq or 0) % 5) - 2) * 28)
   local base_y = Layout.snap4(res.y * 0.62)
@@ -343,7 +353,30 @@ function AttackBehavior.on_damage_float(self, es)
     bold = true, color = notice.critical and Tokens.COLOR.TEXT_GOLD or Tokens.COLOR.WHITE,
     outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = Tokens.Z.HUD_ACCENT,
   })
-  Primitives.tween_position(node, base_x, base_y + 48, Tokens.ANIM.SLOW)
+  if self.ctx.clock and self.ctx.clock.on_frame then
+    es:subscribe(self.ctx.clock.on_frame, function()
+      local now = self:now_of()
+      if now == nil then return end
+      local started = notice.started_at
+      if started == nil then
+        notice.started_at = now
+        started = now
+      end
+      local elapsed = now - started
+      if elapsed >= DAMAGE_FLOAT_DURATION_SEC then
+        if self.damage_notice:now() == notice then
+          self.damage_notice:set(nil)
+        end
+        return
+      end
+      if elapsed > 0 then
+        local progress = math.min(1, elapsed / DAMAGE_FLOAT_DURATION_SEC)
+        local eased = 1 - (1 - progress) * (1 - progress)
+        node.Position = Tokens.vec2(base_x, base_y + DAMAGE_FLOAT_RISE_PX * eased)
+        Primitives.safe_write(node, "Opacity", math.max(0.15, 1 - progress * 0.85))
+      end
+    end)
+  end
 end
 
 --- 挂载攻击键与远程 HUD：句柄、可见性 memo、phase 与事件。
@@ -359,13 +392,14 @@ function AttackView.mount(scope, ctx, options)
     clock_now = ViewUtil.resolve_clock(ctx, "AttackView"),
     backpack_open = backpack_open,
     damage_notice = State.new("AttackView.damage_notice", nil),
+    damage_seq = 0,
     auto_fired = false, next_auto = 0, mags = {},
     ammo_rev = State.new("AttackView.ammo_rev", 0),
     reloading = State.new("AttackView.reloading", false),
   }, AttackBehavior)
 
   local active = scope:memo("AttackVisible", function(ms)
-    return ms:d(ctx.store.hud_visible) ~= false and ViewUtil.equipped_weapon(ms:d(ctx.store.item_bar)) ~= nil
+    return ms:d(ctx.store.hud_visible) ~= false
   end)
   scope:phase("AttackButton", active, function(ps) self:mount_control(ps) end)
 

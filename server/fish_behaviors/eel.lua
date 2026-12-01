@@ -122,7 +122,9 @@ end
 
 local function step(mgr, fish, now, _pos, params)
     local body = fish.carrier.body
-    body.Position = fish.combat_position
+    if not fish.drop_fall then
+        body.Position = fish.combat_position
+    end
     body.LinearVelocity = Vector3.New(0, 0, 0)
     if wake_up(mgr, fish, body, now) then return end
     local attacking = fish.State == mgr.State.attacking

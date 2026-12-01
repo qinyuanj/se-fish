@@ -32,6 +32,12 @@ FishProceduralPose.CONFIG = {
 	CRAB_ATTACK_PITCH_RAD = math.rad(28),
 	CRAB_ATTACK_START_FACTOR = 0.25,
 	CRAB_STUN_ROLL_RAD = math.rad(55),
+
+	-- 全鱼种通用受击高频阻尼摇晃（由 FishAnimation.trigger_hit 驱动）
+	HIT_DURATION_SEC = 0.25,
+	HIT_ROLL_MAX_RAD = math.rad(24),
+	HIT_PITCH_MAX_RAD = math.rad(12),
+	HIT_SHAKE_OMEGA = 55,
 }
 
 local ROTATION_EPSILON = 1e-4
@@ -252,15 +258,40 @@ local function compute_pose_offsets(state, now)
 	return 0, 0, 0
 end
 
+--- 计算受击高频阻尼摇晃偏移 (pitch, roll)（弧度）及是否仍在受击窗口内。
+---@param record table?
+---@param now number?
+---@return number, number, boolean
+function FishProceduralPose.compute_hit_offsets(record, now)
+	if type(record) ~= 'table' or record.hit_started_at == nil or record.hit_until == nil then
+		return 0, 0, false
+	end
+	local t = finite_number(now)
+	if t == nil or t >= record.hit_until then
+		return 0, 0, false
+	end
+	local duration = math.max(1e-4, record.hit_until - record.hit_started_at)
+	local decay = math.max(0, math.min(1, (record.hit_until - t) / duration))
+	local elapsed = math.max(0, t - record.hit_started_at)
+	local cfg = FishProceduralPose.CONFIG
+	local roll = math.sin(elapsed * cfg.HIT_SHAKE_OMEGA) * cfg.HIT_ROLL_MAX_RAD * decay
+	local pitch = cfg.HIT_PITCH_MAX_RAD * decay
+	return pitch, roll, true
+end
+
 ---@param carrier table
 ---@param state FishProceduralPoseState
+---@param record table?
 ---@param now number
 ---@param force boolean?
-local function apply_pose(carrier, state, now, force)
+local function apply_pose(carrier, state, record, now, force)
 	local body = carrier and carrier.body
 	if not is_body_valid(body) then return end
 	sync_external_base_rotation(state, body)
 	local pitch, yaw, roll = compute_pose_offsets(state, now)
+	local hit_pitch, hit_roll = FishProceduralPose.compute_hit_offsets(record, now)
+	pitch = pitch + hit_pitch
+	roll = roll + hit_roll
 	local is_zero = (pitch == 0 and yaw == 0 and roll == 0)
 	if is_zero and state.resting_at_base and not force then
 		return
@@ -298,19 +329,19 @@ function FishProceduralPose.on_state(carrier, record, new_state, now)
 		-- 眩晕立即打断进行中的攻击前倾脉冲并切入侧倾
 		state.attack_started_at = nil
 		state.attack_until = nil
-		apply_pose(carrier, state, t, true)
+		apply_pose(carrier, state, record, t, true)
 		return
 	end
 	if new_state == 'idle' then
 		if state.attack_until == nil or t >= state.attack_until then
 			state.attack_started_at = nil
 			state.attack_until = nil
-			apply_pose(carrier, state, t, true)
+			apply_pose(carrier, state, record, t, true)
 		end
 		return
 	end
 	if changed then
-		apply_pose(carrier, state, t, true)
+		apply_pose(carrier, state, record, t, true)
 	end
 end
 
@@ -325,7 +356,30 @@ function FishProceduralPose.on_attack(carrier, record, now)
 	if state.state == 'stun' then return end
 	state.attack_started_at = t
 	state.attack_until = t + FishProceduralPose.CONFIG.CRAB_ATTACK_DURATION_SEC
-	apply_pose(carrier, state, t, true)
+	apply_pose(carrier, state, record, t, true)
+end
+
+---@param carrier table
+---@param record table
+---@param now number?
+function FishProceduralPose.on_hit(carrier, record, now)
+	if type(carrier) ~= 'table' or type(record) ~= 'table' then return end
+	local t = finite_number(now) or finite_number(record.last_now) or 0
+	local state = ensure_state(record, carrier.body, t)
+	apply_pose(carrier, state, record, t, true)
+end
+
+---@param carrier table
+---@param record table
+---@param now number?
+function FishProceduralPose.on_rebind(carrier, record, now)
+	if type(carrier) ~= 'table' or type(record) ~= 'table' then return end
+	local t = finite_number(now) or finite_number(record.last_now) or 0
+	record.c_hook_state = {}
+	local state = ensure_state(record, carrier.body, t)
+	state.state = record.desired_state or 'idle'
+	state.state_started_at = t
+	apply_pose(carrier, state, record, t, true)
 end
 
 ---@param carrier table
@@ -337,7 +391,64 @@ function FishProceduralPose.on_update(carrier, record, now, _dt)
 	local t = finite_number(now) or finite_number(record.last_now)
 	if t == nil then return end
 	local state = ensure_state(record, carrier.body, t)
-	apply_pose(carrier, state, t, false)
+	apply_pose(carrier, state, record, t, false)
+end
+
+--- 为 A/B 组与占位鱼叠加独立受击抖动，窗口结束后自动复原基准朝向；无受击时零读写开销。
+---@param carrier table
+---@param record table
+---@param now number?
+---@param force boolean?
+---@return boolean
+function FishProceduralPose.apply_hit_shake(carrier, record, now, force)
+	if type(carrier) ~= 'table' or type(record) ~= 'table' then return false end
+	local body = carrier.body
+	if not is_body_valid(body) then return false end
+	local hit_pitch, hit_roll, active = FishProceduralPose.compute_hit_offsets(record, now)
+	local pose = record.hit_pose
+	if not active then
+		if type(pose) ~= 'table' or (pose.resting_at_base and not force) then
+			return false
+		end
+		sync_external_base_rotation(pose, body)
+		local restored = compose_rotation(pose.base_rot, 0, 0, 0)
+		if restored ~= nil and safe_write_rotation(body, restored) then
+			pose.last_applied_rot = restored
+			pose.resting_at_base = true
+		end
+		return true
+	end
+	if type(pose) ~= 'table' then
+		local base = safe_read_rotation(body) or make_euler_quaternion(0, 0, 0)
+		pose = {
+			base_rot = base,
+			last_applied_rot = base,
+			resting_at_base = true,
+		}
+		record.hit_pose = pose
+	else
+		sync_external_base_rotation(pose, body)
+	end
+	local target_rot = compose_rotation(pose.base_rot, hit_pitch, 0, hit_roll)
+	if target_rot == nil then return false end
+	if safe_write_rotation(body, target_rot) then
+		pose.last_applied_rot = target_rot
+		pose.resting_at_base = false
+		return true
+	end
+	return false
+end
+
+--- 在替换 body 或销毁前还原旧体受击抖动并清空缓存。
+---@param body any
+---@param record table?
+function FishProceduralPose.reset_hit_shake(body, record)
+	if type(record) ~= 'table' then return end
+	local pose = record.hit_pose
+	if type(pose) == 'table' and not pose.resting_at_base and is_body_valid(body) and pose.base_rot ~= nil then
+		safe_write_rotation(body, pose.base_rot)
+	end
+	record.hit_pose = nil
 end
 
 ---@param _carrier table
@@ -348,6 +459,7 @@ function FishProceduralPose.on_cleanup(_carrier, record)
 		record.c_hook_state.pose = nil
 	end
 	record.c_hook_state = nil
+	record.hit_pose = nil
 end
 
 return FishProceduralPose

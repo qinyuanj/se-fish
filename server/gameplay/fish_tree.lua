@@ -51,6 +51,7 @@ local FishBehaviorKit = require('server.fish_behaviors.kit')
 ---@field release function
 ---@field escaping function
 ---@field set_heading function
+---@field update_drop_fall function
 ---@field end_air_attacks function
 ---@field end_boss_attack function
 ---@field release_carried function
@@ -138,6 +139,7 @@ LiftedPhase.install(Mgr, { cfg = cfg, service = service, createUnit = createUnit
 EscapingPhase.install(Mgr, {
     cfg = cfg, service = service, readPosition = readPosition, distanceSq = distanceSq,
     flatDirection = flatDirection, towardWater = towardWater, inWater = inWater,
+    carrier_host = MgrFishCarrier,
 })
 CombatPhase.install(Mgr, {
     distanceSq = distanceSq, readPosition = readPosition, flatDirection = flatDirection,
@@ -152,19 +154,27 @@ end
 
 function Mgr:isolate(fish)
     local body = fish.carrier.body
-    for _, player in ipairs(self:players()) do noCollide(body, player.Character) end
+    local receiver = fish.carrier.receiver
+    for _, player in ipairs(self:players()) do
+        noCollide(body, player.Character)
+        noCollide(receiver, player.Character)
+    end
     for _, other in pairs(self.Fish) do
         if other ~= fish and other.carrier then
             noCollide(body, other.carrier.body)
             noCollide(body, other.carrier.receiver)
-            noCollide(other.carrier.body, fish.carrier.receiver)
+            noCollide(other.carrier.body, receiver)
+            noCollide(receiver, other.carrier.receiver)
         end
     end
 end
 
 function Mgr:isolate_character(character)
     for _, fish in pairs(self.Fish) do
-        if fish.carrier then noCollide(fish.carrier.body, character) end
+        if fish.carrier then
+            noCollide(fish.carrier.body, character)
+            noCollide(fish.carrier.receiver, character)
+        end
     end
 end
 
@@ -233,6 +243,9 @@ end
 function Mgr:begin_phase_frame(fish, now)
     if self.Fish[fish.Id] ~= fish then return nil end
     now = now or self:now()
+    if fish.drop_fall and self.update_drop_fall then
+        self:update_drop_fall(fish, now)
+    end
     if self.ai and not MgrFishCarrier:sync_ai_position(fish.carrier) then self:remove(fish); return nil end
     local controlled = self:ai_controlled(fish, now)
     local dt = fish.anim_at and math.max(0, now - fish.anim_at) or 0

@@ -3,6 +3,7 @@
 -- 沿用 tests/support/fish_escape 共享夹具；describe/it 名称保留旧类名与方法名，
 -- 并按方法名字典序注册以保持与旧套件一致的执行顺序。
 local FishEscape = require('tests.support.fish_escape')
+local GameCfg = require('common.game_cfg')
 
 local function vec(x, y, z)
     return { x = x, y = y, z = z }
@@ -12,6 +13,11 @@ local WALL = { Name = 'Wall' }
 
 local function speed(v)
     return math.sqrt(v.x * v.x + v.z * v.z)
+end
+
+local function finish_drop_fall(env)
+    env.now = env.now + (GameCfg.FishUnit.DropFallSec or 0.35)
+    env.mgr:update()
 end
 
 describe('TestFishEscape', function()
@@ -42,22 +48,74 @@ describe('TestFishEscape', function()
         env.player.Character.Controller.Throw = function() threw = threw + 1 end
         env.player.Character.Rotation = { GetForward = function() return vec(1, 0, 0) end }
         local fish = env:held_fish(env.player, 'bass', 1.4)
+        local old_body = fish.carrier.body
         assert.is_true(env.mgr:drop(env.player))
         local body = fish.carrier.body
         assert.are.equal(0, threw)
         assert.are.equal('escaping', fish.State)
+        assert.is_false(body == old_body, '放下时必须用干净新体替换被 Lift 污染的旧体')
+        assert.is_true(old_body.Destroyed)
         assert.same(env.world, body.Parent)
         assert.is_true(env:mounts()[1].Destroyed)
         assert.are.equal(2, body.BodyType)
-        assert.is_true(body.Position.x > 10 and body.Position.x <= 12.5)
+        -- 放下瞬间位于玩家头顶起点，待经过 DropFallSec 后落至前方地面并朝水逃跑
+        assert.near(10, body.Position.x, 1e-9)
+        assert.near(2 + GameCfg.FishUnit.LiftSocketOffset.y, body.Position.y, 1e-9)
         assert.near(-20, body.Position.z, 1e-9)
-        assert.near(3, speed(body.LinearVelocity), 1e-6)
-        -- 墙外水区已覆盖南岸，这个落点朝南即可回水。
-        assert.is_true(body.LinearVelocity.z < 0)
+        assert.is_not_nil(fish.drop_fall)
         assert.is_nil(env.mgr:get_held(env.player))
         assert.are.equal('bass', fish.fish_id)
         assert.are.equal(1.4, fish.mult)
         assert.same(env.player, env.pushed[#env.pushed])
+
+        -- 推进一半下落时长：水平线性推进、垂直按重力加速弧线下降
+        env.now = env.now + GameCfg.FishUnit.DropFallSec * 0.5
+        env.mgr:update()
+        assert.near(10.75, body.Position.x, 1e-6)
+        assert.is_true(body.Position.y < 3.9 and body.Position.y > 2)
+        assert.is_not_nil(fish.drop_fall)
+
+        -- 推进到完整 DropFallSec：精准落到前方地面并开始朝水逃跑
+        env.now = GameCfg.FishUnit.DropFallSec
+        env.mgr:update()
+        assert.is_nil(fish.drop_fall)
+        assert.near(11.5, body.Position.x, 1e-6)
+        assert.near(2, body.Position.y, 1e-6)
+        assert.near(-20, body.Position.z, 1e-9)
+        assert.near(3, speed(body.LinearVelocity), 1e-6)
+        -- 墙外水区已覆盖南岸，这个落点朝南即可回水。
+        assert.is_true(body.LinearVelocity.z < 0)
+        assert.is_not_nil(fish.facing)
+        assert.is_true(fish.facing.z < 0)
+    end)
+
+    it('test_drop_ground_raycast_lands_on_surface_plus_ground_height', function()
+        env:prepare()
+        env.player.Character.Rotation = { GetForward = function() return vec(1, 0, 0) end }
+        env.hits = { { Instance = { Name = 'Ground' }, Position = vec(11.5, 0.2, -20), Distance = 4.2 } }
+        local fish = env:held_fish(env.player, 'bass', 1)
+        assert.is_true(env.mgr:drop(env.player))
+        finish_drop_fall(env)
+        assert.near(11.5, fish.carrier.body.Position.x, 1e-6)
+        assert.near(0.2 + GameCfg.FishUnit.DropGroundHeight, fish.carrier.body.Position.y, 1e-6)
+        assert.near(-20, fish.carrier.body.Position.z, 1e-6)
+    end)
+
+    it('test_escape_advances_body_position_when_ai_does_not_own_movement', function()
+        env:prepare()
+        env.mgr.ai = {
+            custom = function() return true end,
+            move_direction = function() return false end,
+            remove = function() end,
+            stop = function() end,
+        }
+        local fish = env:held_fish(env.player, 'bass', 1)
+        assert.is_true(env.mgr:drop(env.player))
+        finish_drop_fall(env)
+        local start_z = fish.carrier.body.Position.z
+        env.now = env.now + 0.1
+        env.mgr:update()
+        assert.is_true(fish.carrier.body.Position.z < start_z, 'AI 未接管位移时必须由脚本兜底推进位置')
     end)
 
     -- 上岸但还没被举起（awaitLift）的鱼：持有者一死，抓举相位里的 HolderAlive 效果要把鱼放走
@@ -107,6 +165,7 @@ describe('TestFishEscape', function()
         local fish = env:held_fish()
         fish.carrier.body.OnLiftedEnd:Fire()
         assert.are.equal('escaping', fish.State)
+        finish_drop_fall(env)
         assert.near(3, speed(fish.carrier.body.LinearVelocity), 1e-6)
     end)
 
@@ -145,6 +204,7 @@ describe('TestFishEscape', function()
         assert.is_not.is_nil(env.mgr.Fish[waiting.Id])
         assert.is_not.is_nil(env.mgr.Fish[held.Id])
         env.mgr:drop(env.player)
+        finish_drop_fall(env)
         -- 岸上高度 y=3 高于水面 2.183，(x,z) 在池塘里就算入水
         held.carrier.body.Position = vec(-10, 3, -12)
         env.mgr:update()
@@ -163,6 +223,8 @@ describe('TestFishEscape', function()
         env:prepare()
         local fish = env:held_fish()
         env.mgr:drop(env.player)
+        finish_drop_fall(env)
+        env.rays = {}
         local body = fish.carrier.body
         local trigger = { Name = 'Z1_Shop', IsA = function(_, name) return name == 'TriggerUnit' end }
         local ghost = { Name = 'Ghost', CanCollide = false }
@@ -190,6 +252,7 @@ describe('TestFishEscape', function()
         env:prepare()
         local fish = env:held_fish()
         env.mgr:drop(env.player)
+        finish_drop_fall(env)
         local body = fish.carrier.body
         local before = { x = body.LinearVelocity.x, z = body.LinearVelocity.z }
         -- 静态优化墙体在引擎射线命中时 hit.Instance == nil，必须被视为实墙触发转向
@@ -205,10 +268,11 @@ describe('TestFishEscape', function()
         env:prepare()
         local fish = env:held_fish()
         env.mgr:drop(env.player)
+        finish_drop_fall(env)
         local body = fish.carrier.body
         -- 虾池水面中心 (240,-44)，南北边缘 -56/-32：两个落点均在水区之外、离虾池最近。
         body.Position = vec(240, 1, -28)
-        env.now = env.now + 3.05
+        env.now = 3.05
         env.mgr:update()
         assert.near(0, body.LinearVelocity.x, 1e-6)
         assert.near(-3, body.LinearVelocity.z, 1e-6)
@@ -227,6 +291,7 @@ describe('TestFishEscape', function()
         env:prepare()
         local fish = env:held_fish()
         assert.is_true(env.mgr:drop(env.player))
+        finish_drop_fall(env)
         local velocity = fish.carrier.body.LinearVelocity
         local escapedAt = fish.escape_at
         env.now = 0.5
@@ -241,6 +306,7 @@ describe('TestFishEscape', function()
         env:prepare()
         local fish = env:held_fish()
         env.mgr:drop(env.player)
+        finish_drop_fall(env)
         local body = fish.carrier.body
         local start = body.LinearVelocity
         -- 被别的方向带偏后，3 秒整点重新朝水
