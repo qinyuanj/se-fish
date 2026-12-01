@@ -73,6 +73,34 @@ describe('fish_warning_geometry.warn', function()
         approx(geom.edges[2].x, 4)
     end)
 
+    it('线段落点与 yaw 不一致时左右边界仍垂直于真实方向且半宽精确等于 width', function()
+        local cases = {
+            { yaw = 0, landing = { x = 10, y = 0, z = 0 }, width = 3 },
+            { yaw = 0, landing = { x = 6, y = 0, z = 8 }, width = 2.5 },
+            { yaw = math.pi / 2, landing = { x = -3, y = 0, z = 4 }, width = 4 },
+        }
+        for _, c in ipairs(cases) do
+            local geom = Geometry.warn({
+                position = { x = 0, y = 0, z = 0 }, range = 5, yaw = c.yaw,
+                landingPoint = c.landing, width = c.width,
+            }, 'line')
+            local len = math.sqrt(c.landing.x ^ 2 + c.landing.z ^ 2)
+            local hx, hz = c.landing.x / len, c.landing.z / len
+            -- 首组左右边界（edges[1], edges[2]）与中心点（edges[3]），末组同理
+            local pairs_to_check = {
+                { geom.edges[1], geom.edges[2] },
+                { geom.edges[#geom.edges - 2], geom.edges[#geom.edges - 1] },
+            }
+            for _, pair in ipairs(pairs_to_check) do
+                local l, r = pair[1], pair[2]
+                local dx, dz = r.x - l.x, r.z - l.z
+                local span = math.sqrt(dx * dx + dz * dz)
+                approx(span, c.width * 2)
+                approx(dx * hx + dz * hz, 0)
+            end
+        end
+    end)
+
     it('扇形默认半角 60 度并给中心点', function()
         local geom = Geometry.warn({ position = { x = 0, y = 0, z = 0 }, range = 10 }, 'cone')
         assert.are.equal('cone', geom.shape)

@@ -1,5 +1,7 @@
 
 local GameCfg = require("common.game_cfg")
+local GarBiteNotice = require("common.gar_bite_notice")
+local ClientStore = require("client.store.client_store")
 local ServerRuntime = require("server.server_runtime")
 
 local function signal()
@@ -112,11 +114,15 @@ local function make_re()
     get_re = function(_, name)
       events[name] = events[name] or {
         clients = {},
+        broadcasts = {},
         OnServerEvent = signal(),
         FireClient = function(self, target, payload)
           self.clients[#self.clients + 1] = { player = target, value = payload }
           if name == "SpecialItemResult" then target.last_result = payload end
           if name == "SpecialItemState" then target.lastState = payload end
+        end,
+        FireAllClients = function(self, payload)
+          self.broadcasts[#self.broadcasts + 1] = payload
         end,
       }
       return events[name]
@@ -613,5 +619,46 @@ describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function(
       if call[1] == "bind" then rebinds = rebinds + 1 end
     end
     assert.is_true(rebinds > binds, "清理完成后重新选中必须重新绑定外观")
+  end)
+
+  it("哥斯拉吐息预警 ID 与空战预警负整数空间隔离，共存与清理互不覆盖误清", function()
+    boot("item170")
+    act(player, { action = "breath" })
+    assert.is_true(player.last_result.ok)
+
+    local notices = events.GarBiteNotice and events.GarBiteNotice.broadcasts or {}
+    assert.is_true(#notices >= 1)
+    local breath_lock = notices[#notices]
+    assert.equals("lock", breath_lock.kind)
+    assert.is_true(GarBiteNotice.valid(breath_lock))
+    assert.is_true(breath_lock.fishId <= -1000000000, "玩家吐息预警 ID 须落入高偏移负区间")
+
+    local air_lock = GarBiteNotice.lock(-1, { x = 20, y = 5, z = 20 }, 0, 1, 6, 180, 5)
+    air_lock.shape, air_lock.move = "circle", "airDive"
+    assert.not_equals(air_lock.fishId, breath_lock.fishId)
+
+    local store, writer = ClientStore.new({ initial_now = 1000 })
+    assert.is_true(writer:ingest_event("GarBiteNotice", air_lock))
+    assert.is_true(writer:ingest_event("GarBiteNotice", breath_lock))
+    local warnings = store.world_warnings:now()
+    assert.is_not_nil(warnings["-1"])
+    assert.is_not_nil(warnings[tostring(breath_lock.fishId)])
+
+    -- 吐息结束后发 clear，只清玩家吐息预警，空战预警 -1 完好保留
+    runtime.clock:step(GameCfg.Ability.SpecialItem.Godzilla.Breath.DurationSec + 0.1)
+    local breath_clear = notices[#notices]
+    assert.equals("clear", breath_clear.kind)
+    assert.equals(breath_lock.fishId, breath_clear.fishId)
+    assert.is_true(writer:ingest_event("GarBiteNotice", breath_clear))
+    warnings = store.world_warnings:now()
+    assert.is_nil(warnings[tostring(breath_lock.fishId)])
+    assert.is_not_nil(warnings["-1"])
+
+    -- 反向：空战 clear(-1) 也不误清玩家吐息预警
+    assert.is_true(writer:ingest_event("GarBiteNotice", breath_lock))
+    assert.is_true(writer:ingest_event("GarBiteNotice", GarBiteNotice.clear(-1, "hit")))
+    warnings = store.world_warnings:now()
+    assert.is_nil(warnings["-1"])
+    assert.is_not_nil(warnings[tostring(breath_lock.fishId)])
   end)
 end)

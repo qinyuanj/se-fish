@@ -108,9 +108,11 @@ function FishSnapshot.fish_row(fish, logger)
     and Number.is_finite_number(fish.flee_at)) and fish.flee_at or nil
   local flee_sec = (flee_at ~= nil and Number.is_finite_number(species.EscapeSec)
     and species.EscapeSec > 0) and species.EscapeSec or nil
-  local wake_at = (state == FishTree.State.sleeping and Number.is_finite_number(fish.wake_at))
+  local sleeping = state == FishTree.State.sleeping
+  local stunned = state == "stunned"
+  local wake_at = ((sleeping or stunned) and Number.is_finite_number(fish.wake_at))
     and fish.wake_at or nil
-  local label = fish.MoveName or (state == FishTree.State.sleeping and "睡眠")
+  local label = fish.MoveName or (sleeping and "睡眠") or (stunned and "眩晕")
     or LABEL_BY_PHASE[phase] or "举鱼"
   return {
     id = fish.Id,

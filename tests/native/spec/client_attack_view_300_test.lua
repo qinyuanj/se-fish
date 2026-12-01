@@ -33,6 +33,7 @@ local function mount(store, sent, notices, opts)
       if opts.with_touch and kind == "EUIButton" then
         node.OnTouchBegan = Eui.Signal()
         node.OnTouchEnded = Eui.Signal()
+        node.OnTouchCanceled = Eui.Signal()
       end
       return node
     end,
@@ -168,6 +169,39 @@ describe("客户端攻击与瞄准投影宿主入口（#300）", function()
     button.OnTouchEnded:Fire()
     assert.equals("reload", sent[#sent].action)
     root:Destroy()
+  end)
+
+  it("连发攻击键触发 OnTouchCanceled 后立即停止连发，且长按取消不误发换弹或射击", function()
+    local store, writer = ClientStore.new({ initial_now = 100 })
+    local sent, notices = {}, {}
+    local root = mount(store, sent, notices, { with_touch = true })
+
+    writer:ingest_event("ItemBarState", {
+      weapons = { item139 = 1, item137 = 1 },
+      held = { kind = "weapon", id = "item139" },
+      slots = {},
+    })
+    local button = child(root, "BtnAttack")
+    button.OnTouchBegan:Fire()
+    writer:advance_clock(0.05)
+    assert.equals(1, #sent)
+    button.OnTouchCanceled:Fire()
+    writer:advance_clock(GameCfg.Ability.Guns.item139.IntervalSec * 3)
+    assert.equals(1, #sent, "触摸取消后不得继续发送 attack")
+
+    -- 半自动枪长按期间触摸取消不误发 reload/attack
+    writer:ingest_event("ItemBarState", {
+      weapons = { item139 = 1, item137 = 1 },
+      held = { kind = "weapon", id = "item137" },
+      slots = {},
+    })
+    button.OnTouchBegan:Fire()
+    writer:advance_clock(GameCfg.Ability.Throw.LongPressSec + 0.1)
+    button.OnTouchCanceled:Fire()
+    assert.equals(1, #sent)
+
+    root:Destroy()
+    assert.equals(0, button.OnTouchCanceled:Count())
   end)
 
   it("远程武器（#421）：手持枪械显示独立换弹键与实时弹量，满弹/换弹中正确反馈，切近战或展开背包隐藏", function()

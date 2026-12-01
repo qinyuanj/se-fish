@@ -62,4 +62,10 @@ function Gesture:move(pos)
     if moved_far(self, pos) then self.canceled = true end
 end
 
+function Gesture:cancel()
+    self.active = false
+    self.long_fired = false
+    self.canceled = true
+end
+
 return Gesture

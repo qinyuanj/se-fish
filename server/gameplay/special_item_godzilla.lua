@@ -7,6 +7,10 @@ local SpecialItemShared = require("server.gameplay.special_item_shared")
 
 local SpecialItemGodzilla = {}
 
+-- 玩家哥斯拉吐息预警 ID 高偏移负区间，与 boss_flight.lua 的 -1..-N 负整数空间完全隔离。
+local PLAYER_BREATH_NOTICE_OFFSET = 1000000000
+local PLAYER_BREATH_UID_MOD = 1000000000000
+
 local finite = Number.is_finite_number
 local breath_remaining = SpecialItemShared.breath_remaining
 local character_of = SpecialItemShared.character_of
@@ -268,7 +272,8 @@ function SpecialItemGodzilla.cast_breath(env)
     end
   end
   local uid = player and player.UserId
-  local nid = (finite(uid) and uid ~= 0) and -math.floor(math.abs(uid)) or -1
+  local uid_part = (finite(uid) and uid ~= 0) and (math.floor(math.abs(uid)) % PLAYER_BREATH_UID_MOD) or 0
+  local nid = -(PLAYER_BREATH_NOTICE_OFFSET + uid_part)
   env.breath_notice_id = nid
   publish_breath_notice(env, {
     kind = "lock", fishId = nid, position = origin, yaw = math.atan(forward.x, forward.z),

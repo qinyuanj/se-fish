@@ -65,6 +65,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       node.OnTouchBegan = Eui.Signal()
       node.OnTouchMoved = Eui.Signal()
       node.OnTouchEnded = Eui.Signal()
+      node.OnTouchCanceled = Eui.Signal()
       for k, v in pairs(props) do
         if k ~= "Parent" and k ~= "Name" then
           node[k] = v
@@ -87,6 +88,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
         node.OnTouchBegan = Eui.Signal()
         node.OnTouchMoved = Eui.Signal()
         node.OnTouchEnded = Eui.Signal()
+        node.OnTouchCanceled = Eui.Signal()
         nodes[name] = node
         scene_nodes[#scene_nodes + 1] = node
         created[#created + 1] = node
@@ -366,6 +368,21 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     assert.equals(1, #actions)
     assert.same({ action = "SelectSlot", value = 2 }, actions[1])
 
+    -- 4. 长按进入爆炸物瞄准态后触发 OnTouchCanceled：销毁落点指示器与顶部胶囊、不误投、后续帧不复现
+    env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = 104, y = 104 } })
+    env.writer:advance_clock(0.5)
+    local cancel_ind = env.nodes.ThrowLandingIndicator
+    local cancel_banner = env.nodes.ThrowAimBanner
+    assert.is_not_nil(cancel_ind)
+    assert.is_not_nil(cancel_banner)
+    assert.is_nil(cancel_ind.Destroyed)
+    env.nodes.ItemBarSlot1.OnTouchCanceled:Fire()
+    assert.is_true(cancel_ind.Destroyed)
+    assert.is_true(cancel_banner.Destroyed)
+    assert.equals(2, #throws, "触摸取消不得误发投掷")
+    env.writer:advance_clock(0.5)
+    assert.is_true(env.nodes.ThrowLandingIndicator == cancel_ind and cancel_ind.Destroyed)
+
     env.view:dispose()
   end)
 
@@ -541,6 +558,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       assert.equals(0, node.OnTouchBegan:Count(), "重连后 OnTouchBegan 连接必须归零: " .. tostring(node.Name))
       assert.equals(0, node.OnTouchMoved:Count(), "重连后 OnTouchMoved 连接必须归零: " .. tostring(node.Name))
       assert.equals(0, node.OnTouchEnded:Count(), "重连后 OnTouchEnded 连接必须归零: " .. tostring(node.Name))
+      assert.equals(0, node.OnTouchCanceled:Count(), "重连后 OnTouchCanceled 连接必须归零: " .. tostring(node.Name))
     end
     assert.is_nil(env.nodes.ItemBarSlot1.Destroyed)
     assert.equals(1, env.nodes.ItemBarSlot1.OnClicked:Count())
@@ -553,6 +571,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       assert.equals(0, node.OnTouchBegan:Count(), "根 UI 销毁后 OnTouchBegan 连接必须归零: " .. tostring(node.Name))
       assert.equals(0, node.OnTouchMoved:Count(), "根 UI 销毁后 OnTouchMoved 连接必须归零: " .. tostring(node.Name))
       assert.equals(0, node.OnTouchEnded:Count(), "根 UI 销毁后 OnTouchEnded 连接必须归零: " .. tostring(node.Name))
+      assert.equals(0, node.OnTouchCanceled:Count(), "根 UI 销毁后 OnTouchCanceled 连接必须归零: " .. tostring(node.Name))
     end
   end)
 end)

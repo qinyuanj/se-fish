@@ -39,8 +39,8 @@ local function line(item, pos, oy, range, fx, fz)
   for i = 0, steps - 1 do
     local ratio = i / (steps - 1)
     local bx, bz = pos.x + hx * len * ratio, pos.z + hz * len * ratio
-    edges[#edges + 1] = point(bx - fz * half_w, oy, bz + hx * half_w)
-    edges[#edges + 1] = point(bx + fz * half_w, oy, bz - hx * half_w)
+    edges[#edges + 1] = point(bx - hz * half_w, oy, bz + hx * half_w)
+    edges[#edges + 1] = point(bx + hz * half_w, oy, bz - hx * half_w)
     if i == 0 or i == steps - 1 then edges[#edges + 1] = point(bx, oy, bz) end
   end
   return { shape = "line", edges = edges, center = point(pos.x + hx * len * 0.5, oy, pos.z + hz * len * 0.5) }

@@ -125,12 +125,20 @@ function FishermanView.confirm_modal_spec()
   end
 end
 
+local function item_display_name(item_id)
+  local defs = GameCfg.Items and GameCfg.Items.Definitions
+  local def = type(defs) == "table" and item_id ~= nil and defs[item_id] or nil
+  if type(def) == "table" and type(def.Name) == "string" and def.Name ~= "" then return def.Name end
+  return tostring(item_id)
+end
+
 local function notify_feeding_result(ctx, result)
   if result.action == GameCfg.Rescue.Action and result.reason == "busy" then ViewUtil.notify(ctx, "正在抢救中") end
   local text
   if result.ok then
     if result.achievement then text = "交付完成：解锁新成果"
-    elseif result.exchange then text = "交付完成：" .. tostring(result.exchange.from) .. " → " .. tostring(result.exchange.to)
+    elseif result.exchange then
+      text = "交付完成：" .. item_display_name(result.exchange.from) .. " → " .. item_display_name(result.exchange.to)
     elseif result.coins and result.coins > 0 then text = "喂食成功，获得 " .. tostring(result.coins) .. " 金币" end
   elseif result.reason == "nothing" then text = "未选中可喂食物品"
   elseif result.reason == "full" then text = "交付失败：产物需要背包空位" end
@@ -139,7 +147,7 @@ end
 
 function FishermanView.presentation_spec(options)
   options = type(options) == "table" and options or {}
-  local shared, models = options.shared or {}, options.models or {}
+  local shared, models, resolve_model = options.shared or {}, options.models or {}, options.resolve_model
   return {
     name = "FishermanPresentation",
     mount = function(scope, ctx)
@@ -147,7 +155,15 @@ function FishermanView.presentation_spec(options)
       scope:subscribe(ctx.store.on_server_event, function(event)
         if event.channel ~= "InteractResult" or type(event.payload) ~= "table" then return end
         notify_feeding_result(ctx, event.payload)
-        if event.payload.ok then shared.pulse_left = PULSE_FRAMES; pulse_active:set(true) end
+        if event.payload.ok then
+          local index = shared.last_feed_index
+          if index ~= nil and models[index] == nil and type(resolve_model) == "function" then
+            local resolved = resolve_model(index)
+            if type(resolved) == "table" and resolved.unit ~= nil then models[index] = resolved end
+          end
+          shared.pulse_left = PULSE_FRAMES
+          pulse_active:set(true)
+        end
       end)
       scope:phase("FishermanPulsePhase", pulse_active, function(ps)
         ps:subscribe(ctx.clock.on_frame, function()

@@ -484,7 +484,8 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
     assert.equals(1, #notices)
     local lock_notice = notices[1]
     assert.is_true(GarBiteNotice.valid(lock_notice))
-    assert.equals(-88, lock_notice.fishId)
+    local expected_id = -1000000088
+    assert.equals(expected_id, lock_notice.fishId)
     assert.equals("lock", lock_notice.kind)
     assert.equals("line", lock_notice.shape)
     assert.equals(GameCfg.Ability.SpecialItem.Godzilla.Breath.Range, lock_notice.range)
@@ -493,8 +494,9 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
     -- 客户端接入该广播并在玩家前方 0..30m、两侧 ±3m 画出地面走廊
     local client = mount_client(1000)
     assert.is_true(client.writer:ingest_event("GarBiteNotice", lock_notice))
-    local label = find_node(client.created, "FishWarn_-88")
-    local corridor_edges = alive_nodes(client.created, "WarnEdge_-88_")
+    local id_str = tostring(expected_id)
+    local label = find_node(client.created, "FishWarn_" .. id_str)
+    local corridor_edges = alive_nodes(client.created, "WarnEdge_" .. id_str .. "_")
     assert.is_not_nil(label)
     assert.matches("30m", label.Text, 1, true)
     assert.is_true(#corridor_edges >= 10)
@@ -516,12 +518,12 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
     assert.equals(2, #notices)
     local clear_notice = notices[2]
     assert.is_true(GarBiteNotice.valid(clear_notice))
-    assert.equals(-88, clear_notice.fishId)
+    assert.equals(expected_id, clear_notice.fishId)
     assert.equals("clear", clear_notice.kind)
 
     assert.is_true(client.writer:ingest_event("GarBiteNotice", clear_notice))
-    assert.is_nil(find_node(client.created, "FishWarn_-88"))
-    assert.equals(0, #alive_nodes(client.created, "WarnEdge_-88_"))
+    assert.is_nil(find_node(client.created, "FishWarn_" .. id_str))
+    assert.equals(0, #alive_nodes(client.created, "WarnEdge_" .. id_str .. "_"))
 
     client.view:dispose()
     runtime:shutdown()
