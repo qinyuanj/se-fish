@@ -24,12 +24,19 @@ local function lastNotice(env, kind)
     end
 end
 
--- 放下后把玩家摆到鱼身 (dx,dz) 处；返回鱼、鱼身位置、伤害记录
+-- 放下并完成头顶落地后把玩家摆到鱼身 (dx,dz) 处；返回鱼、鱼身位置、伤害记录
 local function dropNear(env, dx, dz)
     env:prepare()
     local damages = armPlayer(env.player, 300)
+    local fall_sec = GameCfg.FishUnit.DropFallSec or 0.35
+    env.now = -fall_sec - 0.05
     local fish = env:held_fish(env.player, 'alligatorGar')
     env.mgr:drop(env.player)
+    env.player.Character.Position = vec(999, 2, 999)
+    env.other.Character.Position = vec(999, 2, 999)
+    env.now = -0.01
+    env.mgr:update()
+    env.now = 0
     local p = fish.carrier.body.Position
     env.player.Character.Position = vec(p.x + dx, 2, p.z + dz)
     return fish, p, damages

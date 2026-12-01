@@ -446,13 +446,51 @@ describe('TestFishCarrierEngine', function()
       return mgr:spawn(SPAWN_OPTS)
     end)
 
-    -- #32 跨包契约：受击体带 EnableController，包内 _applyDamage 才找得到 target.Controller
+    -- #32 跨包契约 + ADR-0030 独立双单位：受击体挂世界根（不挂在 body 下，防止替换/销毁 body 连带摧毁受击体）
     assert.are.equal(true, carrier.receiver.EnableController)
     assert.are.equal('EggyUnit', carrier.receiver.UnitType)
-    assert.is_true(carrier.receiver.Parent == carrier.body)
+    assert.is_true(carrier.receiver.Parent == world)
+    assert.is_false(carrier.receiver.Parent == carrier.body)
     assert.is_not.is_nil(carrier.Controller)
     assert.are.equal(50, carrier.Controller.MaxHealth)
     assert.are.equal(50, carrier.Controller.Health)
+  end)
+
+  it('test_replace_body_rebuilds_clean_kinematic_body_and_preserves_receiver', function()
+    local mgr = freshManager()
+    local world = newFakeWorld()
+    withFakeEngine(world, function()
+      local carrier = mgr:spawn(SPAWN_OPTS)
+      local old_body = carrier.body
+      local old_id = old_body.UnitId
+      local receiver = carrier.receiver
+      -- 先扣一次血，确认更换 body 后血量与受击体都完整保留
+      carrier.Controller:TakeDamage(15)
+      assert.are.equal(35, carrier.Health)
+
+      local new_body = mgr:replace_body(carrier, { x = 10, y = 3.9, z = -20 })
+      assert.is_not_nil(new_body)
+      assert.is_false(new_body == old_body)
+      assert.is_true(carrier.body == new_body)
+      assert.is_true(old_body.Destroyed == true, '被 Lift 污染的旧体必须被销毁')
+      assert.is_nil(receiver.Destroyed, '独立挂世界根的受击体不得随旧体销毁')
+      assert.are.equal(35, carrier.Health)
+      assert.are.equal(35, carrier.Controller.Health)
+      assert.are.equal(2, new_body.BodyType)
+      assert.is_false(new_body.GravityEnabled)
+      assert.is_true(new_body.PhysicsActive)
+      assert.is_false(new_body.Liftable)
+      assert.is_true(new_body.Parent == world)
+      assert.are_not.equal(old_body.Name, new_body.Name)
+      assert.near(10, new_body.Position.x, 1e-9)
+      assert.near(3.9, new_body.Position.y, 1e-9)
+      assert.near(-20, new_body.Position.z, 1e-9)
+      assert.is_nil(mgr.carriers[old_id])
+      assert.is_true(mgr.carriers[new_body.UnitId] == carrier)
+      assert.are.equal(1, #new_body.NoCollidePairs)
+      assert.is_true(new_body.NoCollidePairs[1] == receiver)
+      assert.same({ x = 10, y = 3.9, z = -20 }, carrier.last_position)
+    end)
   end)
 
   it('test_spawn_builds_a_liftable_worldunit_body', function()
@@ -623,6 +661,43 @@ describe('TestFishCarrierSeam', function()
     local src = readSource(CARRIER_PATH)
     assert.is_true(contains(src, 'EnableController = true'), '受击体必须带 EnableController = true')
     assert.is_true(contains(src, 'createUnit("EggyUnit"'), '受击体必须是带 Controller 的单位类型')
+  end)
+
+  it('test_attach_sets_max_health_before_health_under_engine_clamping', function()
+    -- 回归守护：SE 引擎写 Health 会按当前 MaxHealth（默认 100）钳位，必须先设 MaxHealth 再设 Health。
+    local mgr = freshManager()
+    local world = newFakeWorld()
+    local raw_create = world.CreateUnit
+    world.CreateUnit = function(self, kind, values)
+      local unit = raw_create(self, kind, values)
+      if kind == 'EggyUnit' and unit.Controller then
+        local backing = { Health = 100, MaxHealth = 100 }
+        local base = unit.Controller
+        base.Health, base.MaxHealth = nil, nil
+        unit.Controller = setmetatable(base, {
+          __index = backing,
+          __newindex = function(_, key, val)
+            if key == 'Health' then
+              backing.Health = math.min(val, backing.MaxHealth)
+            elseif key == 'MaxHealth' then
+              backing.MaxHealth = val
+            else
+              rawset(base, key, val)
+            end
+          end,
+        })
+      end
+      return unit
+    end
+    local carrier = withFakeEngine(world, function()
+      return mgr:spawn({
+        fish_id = 'T1', RenderMeshId = 'official://mesh/7000544',
+        Position = newVector3(1, 2, 3), MaxHealth = 300, GravityEnabled = false,
+      })
+    end)
+    assert.is_not_nil(carrier)
+    assert.are.equal(300, carrier.Controller.MaxHealth)
+    assert.are.equal(300, carrier.Controller.Health)
   end)
 
   it('test_vendor_contract_is_still_controller_take_damage', function()

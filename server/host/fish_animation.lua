@@ -18,8 +18,10 @@ local FishProceduralPose = require('server.host.fish_procedural_pose')
 ---@field fish_id string?
 ---@field entry FishCustomAssetEntry?
 ---@field anim_group ('A'|'B'|'C')?
+---@field bound_body any
 ---@field ready_at number?
 ---@field ready_fired boolean
+---@field rebind_resync_at number?
 ---@field desired_state 'idle'|'lifted'|'move'|'stun'
 ---@field pending_attack boolean
 ---@field active_key string?
@@ -27,6 +29,14 @@ local FishProceduralPose = require('server.host.fish_procedural_pose')
 ---@field attack_index integer
 ---@field last_now number?
 ---@field c_hook_state table?
+---@field hit_pending boolean
+---@field hit_started_at number?
+---@field hit_until number?
+---@field flash_until number?
+---@field flash_active boolean
+---@field base_color any
+---@field base_color_cached boolean
+---@field hit_pose table?
 
 local FishAnimation = {}
 
@@ -40,6 +50,12 @@ FishAnimation.STATE = {
 
 FishAnimation.SYNC_READY_DELAY_SEC = 0.5
 FishAnimation.DEFAULT_ATTACK_DURATION_SEC = 0.8
+FishAnimation.HIT_DURATION_SEC = 0.25
+FishAnimation.HIT_FLASH_SEC = 0.14
+FishAnimation.HIT_FLASH_RGBA = { 255, 85, 85, 255 }
+FishAnimation.DEFAULT_RESTORE_RGBA = { 255, 255, 255, 255 }
+
+local NIL_COLOR_SENTINEL = {}
 
 FishAnimation.SPEED = {
     GROUP_A_IDLE = 0.55,
@@ -230,6 +246,73 @@ local function is_skeletal_group(record)
     return record.anim_group == 'A' or record.anim_group == 'B'
 end
 
+---@param rgba number[]
+---@return any
+local function make_color(rgba)
+    local color_cls = rawget(_G, 'Color')
+    if color_cls == nil then return nil end
+    local ok_fn, new_fn = pcall(function() return color_cls.New end)
+    if not ok_fn or type(new_fn) ~= 'function' then return nil end
+    local ok, c = pcall(new_fn, rgba[1], rgba[2], rgba[3], rgba[4])
+    return ok and c or nil
+end
+
+---@param body any
+---@param record FishAnimRecord
+local function cache_base_color(body, record)
+    if body == nil or record.base_color_cached then return end
+    -- SE userdata 读取缺失或已销毁对象的属性可能抛错，静默忽略保护主玩法
+    local ok, current = pcall(function() return body.ModelColor1 end)
+    if ok then
+        record.base_color = current ~= nil and current or NIL_COLOR_SENTINEL
+        record.base_color_cached = true
+    end
+end
+
+---@param body any
+---@param record FishAnimRecord
+local function apply_hit_flash(body, record)
+    if body == nil then return end
+    cache_base_color(body, record)
+    local flash = make_color(FishAnimation.HIT_FLASH_RGBA)
+    if flash == nil then return end
+    local ok = pcall(function() body.ModelColor1 = flash end) -- 无 ModelColor1 或已销毁时静默忽略
+    if ok then
+        record.flash_active = true
+    end
+end
+
+---@param body any
+---@param record FishAnimRecord
+local function restore_hit_flash(body, record)
+    if not record.flash_active then return end
+    record.flash_active = false
+    if body ~= nil then
+        local restore = record.base_color
+        if restore == nil or restore == NIL_COLOR_SENTINEL then
+            restore = make_color(FishAnimation.DEFAULT_RESTORE_RGBA)
+        end
+        if restore ~= nil then
+            pcall(function() body.ModelColor1 = restore end) -- 已销毁或只读替身静默降级
+        end
+    end
+    record.base_color = nil
+    record.base_color_cached = false
+end
+
+---@param body any
+---@param record FishAnimRecord
+---@param current_now number
+local function step_hit_flash(body, record, current_now)
+    if record.flash_until == nil then return end
+    if current_now >= record.flash_until then
+        record.flash_until = nil
+        restore_hit_flash(body, record)
+    elseif not record.flash_active then
+        apply_hit_flash(body, record)
+    end
+end
+
 --- 登记活体鱼载体动画状态；在建点后设置 0.5 秒同步就绪窗口。
 ---@param carrier table?
 ---@param fish_id string?
@@ -244,8 +327,10 @@ function FishAnimation.register(carrier, fish_id, now)
         fish_id = fish_id,
         entry = entry,
         anim_group = entry and entry.AnimGroup or nil,
+        bound_body = carrier.body,
         ready_at = t and (t + FishAnimation.SYNC_READY_DELAY_SEC) or nil,
         ready_fired = false,
+        rebind_resync_at = nil,
         desired_state = FishAnimation.STATE.IDLE,
         pending_attack = false,
         active_key = nil,
@@ -253,12 +338,109 @@ function FishAnimation.register(carrier, fish_id, now)
         attack_index = 0,
         last_now = t,
         c_hook_state = entry and entry.AnimGroup == 'C' and {} or nil,
+        hit_pending = false,
+        hit_started_at = nil,
+        hit_until = nil,
+        flash_until = nil,
+        flash_active = false,
+        base_color = nil,
+        base_color_cached = false,
+        hit_pose = nil,
     }
     FishAnimation.records[carrier] = record
+    cache_base_color(carrier.body, record)
     if record.anim_group == 'C' then
         FishProceduralPose.on_register(carrier, record, t)
     end
     return record
+end
+
+--- 载体更换 body 后重绑动画与姿态：保留语义态与物种，清理旧 body 状态并对新 body 重启表现。
+---@param carrier table?
+---@param now number?
+---@return boolean
+function FishAnimation.rebind(carrier, now)
+    if type(carrier) ~= 'table' then return false end
+    local record = FishAnimation.records[carrier]
+    if not record then return false end
+    local current_now = sync_clock(record, now, nil)
+    local old_body = record.bound_body
+    if old_body ~= nil and old_body ~= carrier.body then
+        restore_hit_flash(old_body, record)
+        FishProceduralPose.reset_hit_shake(old_body, record)
+    else
+        record.hit_pose = nil
+    end
+    record.bound_body = carrier.body
+    record.base_color = nil
+    record.base_color_cached = false
+    record.flash_active = false
+    cache_base_color(carrier.body, record)
+
+    local flash_still_active = record.hit_pending
+        or (record.flash_until ~= nil and (current_now == nil or current_now < record.flash_until))
+    if flash_still_active then
+        apply_hit_flash(carrier.body, record)
+    end
+
+    if record.anim_group == 'C' then
+        FishProceduralPose.on_rebind(carrier, record, current_now)
+        return true
+    end
+    if is_skeletal_group(record) then
+        record.active_key = nil
+        record.rebind_resync_at = nil
+        if record.ready_fired then
+            if record.attack_until ~= nil and (current_now == nil or current_now < record.attack_until) then
+                if not apply_attack(carrier, record, current_now) then
+                    record.attack_until = nil
+                    apply_sustained(carrier, record, true)
+                end
+            else
+                record.attack_until = nil
+                apply_sustained(carrier, record, true)
+            end
+            if current_now ~= nil then
+                record.rebind_resync_at = current_now + FishAnimation.SYNC_READY_DELAY_SEC
+            end
+        elseif current_now ~= nil then
+            record.ready_at = current_now + FishAnimation.SYNC_READY_DELAY_SEC
+        end
+    end
+    if record.hit_until ~= nil then
+        FishProceduralPose.apply_hit_shake(carrier, record, current_now or record.hit_started_at, true)
+    end
+    return true
+end
+
+--- 触发受击反馈：高频阻尼摇晃 + 短暂受击闪红，覆盖 A/B/C 全鱼种与占位鱼。
+---@param carrier table?
+---@param now number?
+---@return boolean
+function FishAnimation.trigger_hit(carrier, now)
+    if type(carrier) ~= 'table' then return false end
+    local record = FishAnimation.records[carrier]
+    if not record then return false end
+    local current_now = sync_clock(record, now, nil)
+    if current_now ~= nil then
+        record.hit_pending = false
+        record.hit_started_at = current_now
+        record.hit_until = current_now + FishAnimation.HIT_DURATION_SEC
+        record.flash_until = current_now + FishAnimation.HIT_FLASH_SEC
+    else
+        record.hit_pending = true
+        record.hit_started_at = 0
+        record.hit_until = FishAnimation.HIT_DURATION_SEC
+        record.flash_until = FishAnimation.HIT_FLASH_SEC
+    end
+    record.bound_body = carrier.body
+    apply_hit_flash(carrier.body, record)
+    if record.anim_group == 'C' then
+        FishProceduralPose.on_hit(carrier, record, record.hit_started_at)
+    else
+        FishProceduralPose.apply_hit_shake(carrier, record, record.hit_started_at, true)
+    end
+    return true
 end
 
 --- 上报业务持续语义态（idle / move / stun）；传入 attack 时转 trigger_attack。
@@ -318,7 +500,7 @@ function FishAnimation.trigger_attack(carrier, now)
     return apply_attack(carrier, record, current_now)
 end
 
---- 帧更新：推进 0.5 秒同步就绪补播与一次性攻击回落。
+--- 帧更新：推进受击反馈、0.5 秒同步就绪补播与一次性攻击回落。
 ---@param carrier table?
 ---@param now number?
 ---@param dt number?
@@ -329,11 +511,27 @@ function FishAnimation.update(carrier, now, dt)
     if not record then return false end
     local current_now = sync_clock(record, now, dt)
     if current_now == nil then return false end
+    if record.hit_pending then
+        record.hit_pending = false
+        record.hit_started_at = current_now
+        record.hit_until = current_now + FishAnimation.HIT_DURATION_SEC
+        record.flash_until = current_now + FishAnimation.HIT_FLASH_SEC
+    end
+    step_hit_flash(carrier.body, record, current_now)
     if record.anim_group == 'C' then
         FishProceduralPose.on_update(carrier, record, current_now, finite_time(dt) or 0)
+        if record.hit_until ~= nil and current_now >= record.hit_until then
+            record.hit_started_at = nil
+            record.hit_until = nil
+        end
         return true
     end
-    if not is_skeletal_group(record) then return false end
+    local hit_updated = FishProceduralPose.apply_hit_shake(carrier, record, current_now, false)
+    if record.hit_until ~= nil and current_now >= record.hit_until then
+        record.hit_started_at = nil
+        record.hit_until = nil
+    end
+    if not is_skeletal_group(record) then return hit_updated or record.flash_active end
     if not record.ready_fired then
         if record.ready_at == nil or current_now < record.ready_at then
             return false
@@ -349,7 +547,14 @@ function FishAnimation.update(carrier, now, dt)
     end
     if record.attack_until ~= nil and current_now >= record.attack_until then
         record.attack_until = nil
+        record.rebind_resync_at = nil
         return apply_sustained(carrier, record, true)
+    end
+    if record.rebind_resync_at ~= nil and current_now >= record.rebind_resync_at then
+        record.rebind_resync_at = nil
+        if record.attack_until == nil then
+            return apply_sustained(carrier, record, true)
+        end
     end
     return true
 end
@@ -360,9 +565,9 @@ function FishAnimation.cleanup(carrier)
     if type(carrier) ~= 'table' then return end
     local record = FishAnimation.records[carrier]
     if not record then return end
-    if record.anim_group == 'C' then
-        FishProceduralPose.on_cleanup(carrier, record)
-    end
+    restore_hit_flash(carrier.body, record)
+    FishProceduralPose.reset_hit_shake(carrier.body, record)
+    FishProceduralPose.on_cleanup(carrier, record)
     FishAnimation.records[carrier] = nil
 end
 

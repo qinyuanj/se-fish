@@ -61,19 +61,68 @@ function M:set_up()
     local function body(position)
         nextUnit = nextUnit + 1
         local unit = { UnitId = nextUnit, Position = position, BodyType = 4, Parent = nil, Pairs = {},
-            LinearVelocity = vec(0, 0, 0), AngularVelocity = vec(0, 0, 0),
+            LinearVelocity = vec(0, 0, 0), AngularVelocity = vec(0, 0, 0), Destroyed = false,
             OnLiftedBegin = signal(), OnLiftedEnd = signal() }
         function unit:AddNoCollisionPairWithUnit(other) self.Pairs[other] = true end
+        function unit:Destroy() self.Destroyed = true end
         return unit
+    end
+    local function make_receiver(index, position)
+        local receiver = {
+            UnitId = 'r' .. tostring(index),
+            Position = position,
+            Pairs = {},
+            Controller = { LiftedEnabled = true },
+        }
+        function receiver:AddNoCollisionPairWithUnit(other) self.Pairs[other] = true end
+        function receiver:SetPosition(pos) self.Position = pos end
+        return receiver
     end
     package.loaded['server.host.fish_carrier'] = {
         spawn = function(_, opts)
             local carrier = { Opts = opts, body = body(opts.Position),
-                receiver = { UnitId = 'r' .. tostring(#env.spawned + 1), Controller = { LiftedEnabled = true } } }
+                receiver = make_receiver(#env.spawned + 1, opts.Position) }
             env.spawned[#env.spawned + 1] = carrier
             return carrier
         end,
         despawn = function(_, carrier) env.despawned[#env.despawned + 1] = carrier end,
+        sync_position = function(_, carrier, targetPosition)
+            local pos = targetPosition or (carrier.body and carrier.body.Position)
+            if pos and carrier.receiver then
+                local offset = carrier.receiver_offset or vec(0, 0, 0)
+                carrier.receiver.Position = pos + offset
+                carrier.last_position = { x = pos.x, y = pos.y, z = pos.z }
+            end
+        end,
+        replace_body = function(_, carrier, position, overrides)
+            if not carrier then return nil end
+            local old_body = carrier.body
+            local pos = position or (old_body and old_body.Position) or vec(0, 0, 0)
+            if type(pos) == 'table' and getmetatable(pos) == nil then
+                pos = vec(pos.x, pos.y, pos.z)
+            end
+            local new_body = body(pos)
+            new_body.Parent = env.world
+            new_body.BodyType = 2
+            new_body.GravityEnabled = false
+            new_body.PhysicsActive = true
+            new_body.Liftable = false
+            if old_body and old_body.Rotation ~= nil then
+                new_body.Rotation = old_body.Rotation
+            end
+            if type(overrides) == 'table' then
+                for k, v in pairs(overrides) do new_body[k] = v end
+            end
+            carrier.body = new_body
+            if carrier.receiver then
+                new_body:AddNoCollisionPairWithUnit(carrier.receiver)
+            end
+            if old_body and old_body.Destroy then
+                old_body:Destroy()
+            end
+            carrier.last_position = { x = pos.x, y = pos.y, z = pos.z }
+            return new_body
+        end,
         sync_ai_position = function(_, carrier)
             if not carrier.ai_owns_movement then return true end
             local p, offset = carrier.receiver.Position, carrier.receiver_offset or vec(0, 0, 0)

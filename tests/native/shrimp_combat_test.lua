@@ -4,16 +4,23 @@
 -- 沿用 tests/support/fish_combat 共享夹具；describe/it 名称保留旧类名与方法名，
 -- 并按方法名字典序注册以保持旧套件执行顺序。
 local FishCombat = require('tests.support.fish_combat')
+local GameCfg = require('common.game_cfg')
 
 local function drop(env, id)
     env:prepare()
     env.player.Character.Controller.Health = 2000
     env.player.Character.Controller.TakeDamage = function() end
+    local fall_sec = GameCfg.FishUnit.DropFallSec or 0.35
+    env.now = -fall_sec - 0.05
     local fish = env:held_fish(env.player, id)
     env.mgr:drop(env.player)
+    env.player.Character.Position = { x = 999, y = 2, z = 999 }
+    env.other.Character.Controller.Health = 0
+    env.now = -0.01
+    env.mgr:update()
+    env.now = 0
     local p = fish.carrier.body.Position
     env.player.Character.Position = { x = p.x, y = p.y, z = p.z + 1 }
-    env.other.Character.Controller.Health = 0
     return fish
 end
 

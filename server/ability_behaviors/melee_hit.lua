@@ -14,6 +14,7 @@ local HITTABLE_UNIT_TYPES = {
 	HumanUnit = true,
 	pet_unit = true,
 	PhysicsUnit = true,
+	AnimatedUnit = true,
 }
 
 local function _getPosition(unit)
@@ -38,6 +39,10 @@ end
 
 local function _isHittable(unit)
 	if not unit then return false end
+	local fc = M.services.FishCarrier
+	if fc and type(fc.resolve_carrier) == "function" and fc:resolve_carrier(unit) ~= nil then
+		return true
+	end
 	local ut = unit.UnitType
 	if ut ~= nil then
 		return HITTABLE_UNIT_TYPES[ut] == true or (ut == "WorldUnit" and unit.PhysicsActive == true)
@@ -156,13 +161,57 @@ local function spawn_weapon(anchor_script, owner, swing_seq, state)
 	state.weapon_mount = mount
 end
 
+local function read_unit_position_safe(unit)
+	if not unit then return nil end
+	local ok, pos = pcall(_getPosition, unit)
+	if not ok or pos == nil then return nil end
+	local x, y, z
+	local ok_xyz = pcall(function()
+		x, y, z = pos.x, pos.y, pos.z
+	end)
+	if not ok_xyz or type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then return nil end
+	if x ~= x or y ~= y or z ~= z then return nil end
+	return { x = x, y = y, z = z }
+end
+
+local function read_forward_xz(owner)
+	local ok, fwd = pcall(function()
+		local rot = owner and owner.Rotation
+		if rot and rot.GetForward then return rot:GetForward() end
+		return nil
+	end)
+	if ok and fwd ~= nil then
+		local fx, fz
+		local ok_xz = pcall(function()
+			fx, fz = fwd.x, fwd.z
+		end)
+		if ok_xz and type(fx) == "number" and type(fz) == "number" and fx == fx and fz == fz then
+			local len = math.sqrt(fx * fx + fz * fz)
+			if len > 1e-4 then return fx / len, fz / len end
+		end
+	end
+	local yaw = _getYaw(owner)
+	if type(yaw) == "number" and yaw == yaw then
+		return math.sin(yaw), math.cos(yaw)
+	end
+	return 0.0, 1.0
+end
+
 local function process_hit(hit, target)
 	local state, owner = hit.state, hit.owner
 	local is_self = target == owner or (owner and target and owner.UnitId and target.UnitId and owner.UnitId == target.UnitId)
 	if not target or not target.UnitId or not _isHittable(target) or is_self then return end
 	if state and state.weapon_unit and target == state.weapon_unit then return end
+	local fc = M.services.FishCarrier
+	local carrier = (fc and type(fc.resolve_carrier) == "function") and fc:resolve_carrier(target) or nil
+	if carrier and hit.hit_carriers[carrier] then return end
 	if hit.hit_map[target.UnitId] then return end
 	hit.hit_map[target.UnitId] = true
+	if carrier then
+		hit.hit_carriers[carrier] = true
+		if carrier.body and carrier.body.UnitId then hit.hit_map[carrier.body.UnitId] = true end
+		if carrier.receiver and carrier.receiver.UnitId then hit.hit_map[carrier.receiver.UnitId] = true end
+	end
 	if not _applyDamage(target, hit.damage, state and state.hit) then return end
 	print("[melee_hit] 命中 uid=" .. tostring(hit.player and hit.player.UserId or owner.UnitId),
 		"target=" .. tostring(target.UnitId), "damage=" .. tostring(hit.damage))
@@ -172,6 +221,41 @@ local function process_hit(hit, target)
 	if hit.player and state and state.effect and modifier and modifier.apply_weapon_effect then
 		local ok, err = pcall(modifier.apply_weapon_effect, modifier, hit.player, target, state.effect)
 		if not ok then print("[melee_hit] 武器特效应用失败", tostring(err)) end
+	end
+end
+
+local function scan_fallback_fish_hits(owner, hit)
+	local fc = M.services.FishCarrier
+	local carriers = fc and fc.carriers
+	if type(carriers) ~= "table" then return end
+	local op = read_unit_position_safe(owner)
+	if not op then return end
+	local fwd_x, fwd_z = read_forward_xz(owner)
+	local max_range = (hit.range or 2.0) + 0.8
+	for _, carrier in pairs(carriers) do
+		if type(carrier) == "table" and carrier.dead ~= true and not hit.hit_carriers[carrier] then
+			local recv, body = carrier.receiver, carrier.body
+			local already = (recv and recv.UnitId and hit.hit_map[recv.UnitId])
+				or (body and body.UnitId and hit.hit_map[body.UnitId])
+			if not already then
+				local fp = read_unit_position_safe(recv) or read_unit_position_safe(body)
+				if fp then
+					local dx, dz = fp.x - op.x, fp.z - op.z
+					local dist_xz = math.sqrt(dx * dx + dz * dz)
+					if dist_xz <= max_range and math.abs(fp.y - op.y) <= 2.6 then
+						local in_sector = dist_xz <= 1.2
+						if not in_sector and dist_xz > 1e-4 then
+							local dot = (dx / dist_xz) * fwd_x + (dz / dist_xz) * fwd_z
+							in_sector = dot >= 0.15
+						end
+						if in_sector then
+							local target = (recv and recv.UnitId) and recv or body
+							if target then process_hit(hit, target) end
+						end
+					end
+				end
+			end
+		end
 	end
 end
 
@@ -192,6 +276,7 @@ local function start_swing(run)
 		offset = anchor_script:GetAttribute("ABILITY_ANOSTATE_HITBOX_OFFSET") or Vector3.New(0, 1, 0),
 		scale = _safeScale(anchor_script:GetAttribute("ABILITY_ANOSTATE_HITBOX_SCALE"), Vector3.New(2, 2, 2)),
 		damage = anchor_script:GetAttribute("ABILITY_ANOSTATE_BULLET_DAMAGE") or 0.0,
+		range = 2.0,
 	}
 	if player then
 		local swing = SwingRegistry.take_swing(player.UserId)
@@ -199,9 +284,11 @@ local function start_swing(run)
 			print("[melee_hit] 玩家挥砍缺少服务端登记，只播表现不结算伤害 uid=" .. tostring(player.UserId))
 			return
 		end
-		hit_box.offset = Vector3.New(0, 1, swing.range / 2)
-		hit_box.scale = Vector3.New(2, 2, swing.range)
+		local range = (type(swing.range) == "number" and swing.range > 0) and swing.range or 2.0
+		hit_box.offset = Vector3.New(0, 1, range / 2)
+		hit_box.scale = Vector3.New(2, 2, range)
 		hit_box.damage = M.services.GM:get_melee_damage(player, swing.damage)
+		hit_box.range = range
 		state.effect = swing.effect
 	end
 	state.hit = M.services.Vitals:new_hit(player or owner, "weapon")
@@ -236,8 +323,10 @@ local function start_swing(run)
 		player = player,
 		state = state,
 		damage = hit_box.damage,
+		range = hit_box.range,
 		power = anchor_script:GetAttribute("ABILITY_ANOSTATE_HITPOWER") or 0.0,
 		hit_map = {},
+		hit_carriers = {},
 	}
 	run.swing_dock:effect("active", function(swing_scope)
 		hit.state.enter_conn = HostSignal.connect(swing_scope, tu.OnTriggerEnter, function(other_unit)
@@ -249,6 +338,7 @@ local function start_swing(run)
 	if type(units) == "table" then
 		for _, unit in ipairs(units) do process_hit(hit, unit) end
 	end
+	scan_fallback_fish_hits(owner, hit)
 end
 
 local REQUIRED_SERVICES = { "Vitals", "FishCarrier", "GM", "Modifier" }

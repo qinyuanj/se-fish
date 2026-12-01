@@ -123,11 +123,24 @@ describe("客户端攻击与瞄准投影宿主入口（#300）", function()
     assert.is_nil(child(root, "BtnAttack"))
   end)
 
-  it("空手不建攻击键，近战文案是攻击", function()
+  it("空手也建攻击键，文案是攻击且点击可发送 action=attack，补齐失败提示", function()
     local store, writer = ClientStore.new({ initial_now = 100 })
-    local root = mount(store, {}, {})
+    local sent, notices = {}, {}
+    local root = mount(store, sent, notices)
     writer:ingest_event("ItemBarState", { weapons = {}, held = {}, slots = {} })
-    assert.is_nil(child(root, "BtnAttack"))
+    local button = child(root, "BtnAttack")
+    local label = child(root, "AttackLabel")
+    assert.is_not_nil(button)
+    assert.is_not_nil(label)
+    assert.equals("攻击", label.Text)
+    assert.is_true(Eui.click(button))
+    assert.equals("attack", sent[#sent].action)
+
+    writer:ingest_event("WeaponResult", { ok = false, action = "attack", reason = "cast-failed" })
+    assert.equals("攻击未就绪", notices[#notices])
+    writer:ingest_event("WeaponResult", { ok = false, action = "attack", reason = "swing-unavailable" })
+    assert.equals("当前无法攻击", notices[#notices])
+
     writer:ingest_event("ItemBarState", {
       weapons = { item136 = 1 },
       held = { kind = "weapon", id = "item136" },
@@ -135,6 +148,46 @@ describe("客户端攻击与瞄准投影宿主入口（#300）", function()
     })
     assert.equals("攻击", child(root, "AttackLabel").Text)
     assert.is_not_nil(GameCfg.Ability.MeleeWeapons.item136)
+    root:Destroy()
+  end)
+
+  it("DamageFloat 向上飘动并在 0.9s 后自动消失，连续同值伤害重置计时与起点", function()
+    local store, writer = ClientStore.new({ initial_now = 100 })
+    local root = mount(store, {}, {})
+    writer:ingest_event("DamageNotice", { amount = 5, category = "weapon" })
+    local first = child(root, "DamageFloat")
+    assert.is_not_nil(first)
+    assert.equals("5", first.Text)
+    local start_y = first.Position.y
+
+    -- 推进 0.3s：节点仍在并明显向上飘动
+    writer:advance_clock(0.3)
+    local mid = child(root, "DamageFloat")
+    assert.is_not_nil(mid)
+    assert.is_true(mid.Position.y > start_y + 15, "DamageFloat 应明显向上飘动")
+
+    -- 推进至超过 0.85s（总计 0.9s）：自动消失
+    writer:advance_clock(0.6)
+    assert.is_nil(child(root, "DamageFloat"))
+
+    -- 连续两次同值伤害 5：第二次重置起点与计时器，不会按第一次过期时间提前消失
+    writer:ingest_event("DamageNotice", { amount = 5, category = "weapon" })
+    local hit1 = child(root, "DamageFloat")
+    assert.is_not_nil(hit1)
+    writer:advance_clock(0.6)
+    assert.is_not_nil(child(root, "DamageFloat"))
+    writer:ingest_event("DamageNotice", { amount = 5, category = "weapon" })
+    local hit2 = child(root, "DamageFloat")
+    assert.is_not_nil(hit2)
+    assert.is_not.equal(hit1, hit2)
+    assert.equals(start_y, hit2.Position.y)
+    -- 再推进 0.4s（距第一次已 1.0s，距第二次仅 0.4s）：仍可见
+    writer:advance_clock(0.4)
+    assert.is_not_nil(child(root, "DamageFloat"))
+    -- 再推进 0.5s（距第二次已 0.9s）：自动消失
+    writer:advance_clock(0.5)
+    assert.is_nil(child(root, "DamageFloat"))
+    root:Destroy()
   end)
 
   it("长按连发与换弹完全由注入 SpokeClock 短寿命相位驱动，无需引擎 RunService/World", function()

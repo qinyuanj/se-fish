@@ -165,7 +165,7 @@ function PlayerSession.spawn_player_tree(self, player, data, world, effects_opts
     fish_carrier = opts.fish_carrier,
     delivery_epoch = opts.delivery_epoch,
     physics = opts.physics,
-    weapon_fish_unit = opts.fish_unit,
+    weapon_fish_unit = opts.fish_unit or env.fish_host,
     players_service = opts.players_service,
     ability = opts.ability,
     lottery_in_range = opts.lottery_in_range,
