@@ -359,10 +359,14 @@ local function wire_hooks(runtime, env)
   PlayerGM.configure({
     player_data = opts.player_data,
     save = opts.save,
+    get_tree = function(user_id) return runtime:get_player_tree(user_id) end,
     cast = { set_next_fish = function(_, target, fishId) return runtime:set_next_fish(target, fishId) end },
     vitals = {
       set_health = function(_, target, value) return runtime.life:set_health(target, value) end,
       set_hunger = function(_, target, value) return runtime.life:set_hunger(target, value) end,
+      max_health_of = function(_, target) return runtime.life:max_health_of(target) end,
+      snapshot_health = function(_, target) return runtime.life:snapshot_health(target) end,
+      phase = function(_, target) return runtime.life:phase(target) end,
     },
   })
   env.fish_host.on_killed = function(killed)

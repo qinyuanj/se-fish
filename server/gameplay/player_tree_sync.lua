@@ -2,6 +2,7 @@
 local DeepCopy = require("common.deep_copy")
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
+local GmFramework = require("common.gm_framework")
 local Number = require("common.number")
 local Spoke = require("common.packages.spoke.api")
 local PlayerProjection = require("server.gameplay.player_projection")
@@ -93,6 +94,7 @@ function TreeSync.init_all_states(states, raw, character)
   local phase = raw.survival.dead and "dead" or (raw.survival.dying and "downed" or "alive")
   states.life_phase = State.new("PlayerTree.life_phase", phase)
   states.platform_pending = State.new("PlayerTree.platform_pending", false)
+  states.gm_locks = State.new("PlayerTree.gm_locks", GmFramework.default_locks())
 end
 
 function TreeSync.log_error(env, tag, err)

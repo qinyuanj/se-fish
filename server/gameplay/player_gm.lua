@@ -1,8 +1,11 @@
 local GameCfg = require('common.game_cfg')
+local GmFramework = require('common.gm_framework')
+local GmOps = require('server.gameplay.player_gm_ops')
 local SignalRouter = require('server.host.world_signal_router')
 
 local Mgr = { attack_bonuses = {} }
 local active_trees = {}
+local custom_actions = {}
 local isValidPlayer = SignalRouter.is_valid_player
 
 -- 物品栏直推：宿主提供 send_item_bar 时优先走它，不再碰玩家树。
@@ -24,7 +27,6 @@ local function sync_target(self, target, data)
     return false
 end
 
-
 local AttackStep = 25
 local BaseAttack = 0.0
 for _, entry in ipairs(GameCfg.Ability.InitialAbilities) do
@@ -45,12 +47,16 @@ function Mgr:add_attack(_, _, target)
     return true
 end
 
+function Mgr:set_attack(data, payload, target)
+    return GmOps.set_attack(self, BaseAttack, data, payload, target)
+end
+
 function Mgr:on_player_removing(player)
     if not isValidPlayer(player) then return end
     self.attack_bonuses[player.UserId] = nil
 end
 
-local MaxItemCount = 99
+local MaxItemCount = GmFramework.MAX_ITEM_COUNT or 99
 
 local function isInt(n)
     return type(n) == 'number' and n == math.floor(n)
@@ -113,35 +119,132 @@ function Mgr:next_fish(_, payload, target)
     return true
 end
 
-local Actions = { Coin = 'coin', Item = 'item', SetHealth = 'set_health', SetHunger = 'set_hunger',
-    NextFish = 'next_fish', AddAttack = 'add_attack', GetAttack = 'get_attack',
-    ApplyState = 'ApplyState', SaveState = 'SaveState', ReadState = 'ReadState',
-    SelectSaveSlot = 'SelectSaveSlot' }
+function Mgr:set_attr_lock(data, payload, target)
+    return GmOps.set_attr_lock(self, active_trees, data, payload, target)
+end
+
+function Mgr:reset_attr_locks(data, payload, target)
+    return GmOps.reset_attr_locks(self, active_trees, data, payload, target)
+end
+
+function Mgr:full_restore(data, payload, target)
+    return GmOps.full_restore(self, active_trees, data, payload, target)
+end
+
+function Mgr:kill_self(data, payload, target)
+    return GmOps.kill_self(self, active_trees, data, payload, target)
+end
+
+function Mgr:clear_inventory(data, payload, target)
+    return GmOps.clear_inventory(self, active_trees, data, payload, target)
+end
+
+function Mgr:apply_save_preset(data, payload, target)
+    return GmOps.apply_save_preset(self, active_trees, data, payload, target, sync_target)
+end
+
+function Mgr:reset_save(data, payload, target)
+    local ok, reason = data:reset_to_initial(true)
+    if not ok then return false, reason end
+    sync_target(self, target, data)
+    GmOps.full_restore(self, active_trees, data, payload, target)
+    return true
+end
 
 function Mgr.get_attack(_self)
     return true
 end
 
+--- 允许外部模块向 GM 框架注册自定义动作，同步登记到 GmFramework 命令表。
+---@param action string
+---@param handler fun(mgr: table, data: any, payload: table, target: any, tree: table|nil): boolean, string|nil
+---@param meta? { domain?: string, label?: string, sync?: boolean }
+---@return boolean ok, string|nil reason
+function Mgr.register_action(action, handler, meta)
+    if type(action) ~= 'string' or action == '' or type(handler) ~= 'function' then
+        return false, '自定义 GM 动作参数无效'
+    end
+    meta = type(meta) == 'table' and meta or {}
+    local ok, reason = GmFramework.register_command({
+        action = action,
+        domain = meta.domain,
+        label = meta.label,
+    })
+    if not ok then return false, reason end
+    custom_actions[action] = { handler = handler, sync = meta.sync == true }
+    return true, nil
+end
+
+local Actions = {
+    Coin = 'coin',
+    Item = 'item',
+    SetHealth = 'set_health',
+    SetHunger = 'set_hunger',
+    NextFish = 'next_fish',
+    AddAttack = 'add_attack',
+    SetAttack = 'set_attack',
+    GetAttack = 'get_attack',
+    SetAttrLock = 'set_attr_lock',
+    ResetAttrLocks = 'reset_attr_locks',
+    FullRestore = 'full_restore',
+    KillSelf = 'kill_self',
+    ClearInventory = 'clear_inventory',
+    ApplySavePreset = 'apply_save_preset',
+    ResetSave = 'reset_save',
+    ApplyState = 'ApplyState',
+    SaveState = 'SaveState',
+    ReadState = 'ReadState',
+    SelectSaveSlot = 'SelectSaveSlot',
+    SetAutosavePaused = 'SetAutosavePaused',
+}
+
 -- 存档类动作：只有这些走 Save 接口，其余走 Mgr 上的发放 handler；GetState 仅作协议分支返回快照。
-local SaveActions = { ApplyState = true, SaveState = true, ReadState = true, SelectSaveSlot = true }
+local SaveActions = {
+    ApplyState = true,
+    SaveState = true,
+    ReadState = true,
+    SelectSaveSlot = true,
+    ResetSave = true,
+    SetAutosavePaused = true,
+}
 
 -- 调试开关关闭时直接拒绝；返回 true 表示已回包，调用方回 false。
 local function reject_disabled(self, player, payload)
     if GameCfg.Debug and GameCfg.Debug.Enabled then return false end
     print('[PlayerGM] 调试开关关闭，拒绝', player and player.UserId)
-    self:reply(player, { ok = false, action = type(payload) == 'table' and payload.action or nil,
-        reason = '调试开关已关闭' })
+    self:reply(player, {
+        ok = false,
+        action = type(payload) == 'table' and payload.action or nil,
+        reason = '调试开关已关闭',
+    })
     return true
 end
 
--- 存档类动作的公共回包：Apply/Read 先同步树，再回状态与物品栏快照。
-local function finish_save_action(self, player, payload, target, data, method, ok, reason)
-    if ok and (method == 'ApplyState' or method == 'ReadState') then
-        sync_target(self, target, data)
+local function safe_snapshot(data)
+    if type(data) == 'table' and type(data.get_item_bar_snapshot) == 'function' then
+        return data:get_item_bar_snapshot()
     end
-    self:reply(player, { ok = ok, action = payload.action, target = target.UserId,
-        reason = reason, status = self.Save:status(target.UserId),
-        snapshot = data:get_item_bar_snapshot() })
+    return nil
+end
+
+-- 存档类动作的公共回包：Apply/Read/Reset 先同步树与生命状态，再回状态、物品栏快照与 GM 元数据。
+local function finish_save_action(self, player, payload, target, data, method, ok, reason)
+    if ok and (method == 'ApplyState' or method == 'ReadState' or method == 'ResetSave') then
+        sync_target(self, target, data)
+        if method == 'ResetSave' then
+            GmOps.full_restore(self, active_trees, data, payload, target)
+        end
+    end
+    local reply_payload = {
+        ok = ok,
+        action = payload.action,
+        target = target.UserId,
+        reason = reason,
+        status = self.Save:status(target.UserId),
+        snapshot = safe_snapshot(data),
+    }
+    GmOps.attach_meta(self, active_trees, target, reply_payload)
+    self:reply(player, reply_payload)
 end
 
 -- 存档类动作分发：GetState 直接回包，其余调对应 Save 接口并由 finish 收尾。
@@ -163,6 +266,16 @@ local function run_save_action(self, player, payload, target, data, method)
         if not ok then finish(false, reason) end
         return ok
     end
+    if method == 'ResetSave' then
+        local ok, reason = self.Save:reset_state(target.UserId, data, payload.persist == true, finish)
+        if not ok then finish(false, reason) end
+        return ok
+    end
+    if method == 'SetAutosavePaused' then
+        local ok, reason = self.Save:set_autosave_paused(target.UserId, payload.paused)
+        finish(ok, reason)
+        return ok
+    end
     local ok, reason = self.Save:select_next_slot(target.UserId, payload.slot, finish)
     if not ok then finish(false, reason) end
     return ok
@@ -170,12 +283,27 @@ end
 
 -- 日志里的业务值：按发放动作取第一个有意义的字段。
 local function action_value(payload)
-    return payload.amount or payload.itemId or payload.value or payload.scene or payload.fishId
+    return payload.amount or payload.itemId or payload.value or payload.key
+        or payload.presetId or payload.preset or payload.scope or payload.mode
+        or payload.scene or payload.fishId
 end
 
--- 只有改玩家数据的动作才需要把数据推回玩家树。
+local NO_SYNC_METHODS = {
+    next_fish = true,
+    add_attack = true,
+    set_attack = true,
+    get_attack = true,
+    set_attr_lock = true,
+    reset_attr_locks = true,
+    full_restore = true,
+    kill_self = true,
+    apply_save_preset = true,
+    reset_save = true,
+}
+
+-- 只有改玩家数据且未内部同步的动作才需要把数据推回玩家树。
 local function should_sync(method)
-    return method ~= 'next_fish' and method ~= 'add_attack' and method ~= 'get_attack'
+    return not NO_SYNC_METHODS[method]
 end
 
 -- 发放日志：结果、玩家、目标与业务值。
@@ -184,10 +312,16 @@ local function log_action(player, payload, target, ok)
         tostring(payload.action), tostring(action_value(payload)), tostring(payload.count or ''))
 end
 
+local DAMAGE_METHODS = {
+    add_attack = true,
+    set_attack = true,
+    get_attack = true,
+    reset_attr_locks = true,
+}
+
 -- 攻击类动作的回包附带近战伤害数值，其余动作不带。
 local function reply_damage(self, method, target, ok)
-    if not ok then return nil end
-    if method ~= 'add_attack' and method ~= 'get_attack' then return nil end
+    if not ok or not DAMAGE_METHODS[method] then return nil end
     return self:get_melee_damage(target, BaseAttack)
 end
 
@@ -197,36 +331,71 @@ local function reply_reason(ok, reason)
     return reason or '请求未通过'
 end
 
--- 发放回包：动作、目标、伤害与拒绝原因。
-local function action_reply(self, payload, target, method, ok, reason)
-    return { ok = ok, action = payload.action, target = target and target.UserId,
-        damage = reply_damage(self, method, target, ok), reason = reply_reason(ok, reason) }
+-- 发放回包：动作、目标、伤害、拒绝原因、可选存档态与公共元数据。
+local function action_reply(self, payload, target, data, method, ok, reason)
+    local out = {
+        ok = ok,
+        action = payload.action,
+        target = target and target.UserId,
+        damage = reply_damage(self, method, target, ok),
+        reason = reply_reason(ok, reason),
+    }
+    if method == 'apply_save_preset' or method == 'clear_inventory' or method == 'reset_save' then
+        out.snapshot = safe_snapshot(data)
+        if self.Save and target then out.status = self.Save:status(target.UserId) end
+    end
+    return GmOps.attach_meta(self, active_trees, target, out)
 end
 
 -- 发放类动作：调用对应 handler，按动作决定是否同步树，再回包与伤害数值。
 local function run_action(self, player, payload, method, target, data)
     local ok, reason = false, '请求或目标无效'
-    if data and method then ok, reason = self[method](self, data, payload, target) end
+    if data and method and type(self[method]) == 'function' then
+        ok, reason = self[method](self, data, payload, target)
+    end
     log_action(player, payload, target, ok)
     if ok and should_sync(method) then sync_target(self, target, data) end
-    self:reply(player, action_reply(self, payload, target, method, ok, reason))
+    self:reply(player, action_reply(self, payload, target, data, method, ok, reason))
+    return ok
+end
+
+local function run_custom_action(self, player, payload, custom, target, data)
+    local ok, reason = false, '请求或目标无效'
+    if data and target then
+        local tree = GmOps.resolve_tree(self, active_trees, target)
+        ok, reason = custom.handler(self, data, payload, target, tree)
+    end
+    log_action(player, payload, target, ok)
+    if ok and custom.sync and data then sync_target(self, target, data) end
+    self:reply(player, action_reply(self, payload, target, data, nil, ok, reason))
     return ok
 end
 
 function Mgr:handle(player, payload)
     if reject_disabled(self, player, payload) then return false end
     if type(payload) ~= 'table' then return false end
-    local is_get_state = payload.action == 'GetState'
-    local method = not is_get_state and Actions[payload.action] or nil
+    local action = payload.action
+    local custom = type(action) == 'string' and custom_actions[action] or nil
+    if custom then
+        local target = self:resolve_target(player, payload.target)
+        local data = target and self.player_data and self.player_data:get_data_inst(target)
+        return run_custom_action(self, player, payload, custom, target, data)
+    end
+    local is_get_state = action == 'GetState'
+    local method = not is_get_state and Actions[action] or nil
     local target = (is_get_state or method) and self:resolve_target(player, payload.target)
     local data = target and self.player_data and self.player_data:get_data_inst(target)
-    local saves = data ~= nil and self.Save ~= nil and (is_get_state or SaveActions[method] == true)
-    if saves then return run_save_action(self, player, payload, target, data, method) end
+    local saves = data ~= nil and self.Save ~= nil and (is_get_state or SaveActions[action] == true)
+    if saves then return run_save_action(self, player, payload, target, data, action) end
     return run_action(self, player, payload, method, target, data)
 end
 
 function Mgr.configure(opts)
-    Mgr.player_data, Mgr.Save, Mgr.cast, Mgr.Vitals = opts.player_data, opts.save, opts.cast, opts.vitals
+    Mgr.player_data = opts.player_data
+    Mgr.Save = opts.save
+    Mgr.cast = opts.cast
+    Mgr.Vitals = opts.vitals
+    Mgr.get_tree = opts.get_tree
 end
 
 function Mgr.mount(scope, player_tree, opts)

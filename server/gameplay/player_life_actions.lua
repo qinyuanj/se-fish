@@ -278,23 +278,34 @@ end
 function LifeActions.advance_alive_second(self, now)
   local env = self.life_env
   local states, vitals_cfg, tree = env.states, env.vitals_cfg, env.tree
+  local locks = states.gm_locks and states.gm_locks:now() or nil
+  local god_mode = type(locks) == "table" and locks.god_mode == true
+  local lock_hunger = type(locks) == "table" and type(locks.lock_hunger) == "number" and locks.lock_hunger or nil
   local sec = math.floor(now)
   if sec > env.last_hunger_sec then
     local elapsed = math.min(sec - env.last_hunger_sec, vitals_cfg.MaxCatchUpSec)
     env.last_hunger_sec = sec
-    local hunger, damage = Vitals.advance(states.hunger:now(), elapsed, vitals_cfg)
-    if hunger ~= states.hunger:now() then states.hunger:set(hunger) end
-    if LifeVitals.carrying_barrel(self, LifeVitals.live_data(self)) then
+    local damage = 0
+    if lock_hunger ~= nil then
+      if states.hunger:now() ~= lock_hunger then states.hunger:set(lock_hunger) end
+    else
+      local hunger
+      hunger, damage = Vitals.advance(states.hunger:now(), elapsed, vitals_cfg)
+      if hunger ~= states.hunger:now() then states.hunger:set(hunger) end
+    end
+    if not god_mode and LifeVitals.carrying_barrel(self, LifeVitals.live_data(self)) then
       LifeCombat.apply_damage(self, vitals_cfg.HeldDamage.DamagePerSec * elapsed, tree:new_hit(nil, "heldItem"))
     end
-    if damage > 0 and states.life_phase:now() == "alive" then
+    if not god_mode and damage > 0 and states.life_phase:now() == "alive" then
       LifeCombat.apply_damage(self, damage, tree:new_hit(nil, "hunger"))
     end
     LifeVitals.write_vitals(self)
   end
   LifeVitals.apply_walk(self)
-  local health = read_health(env.player)
-  if health and health <= 0 then LifeVitals.enter_dead(self, true) end
+  if not god_mode then
+    local health = read_health(env.player)
+    if health and health <= 0 then LifeVitals.enter_dead(self, true) end
+  end
 end
 
 function LifeActions.on_second(self)

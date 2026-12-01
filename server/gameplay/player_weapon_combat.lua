@@ -132,6 +132,18 @@ local gun_mag = PlayerWeaponCombat.gun_mag
 local ammo_extra = PlayerWeaponCombat.ammo_extra
 
 ---@param session PlayerWeaponSession
+---@return table<string, any>|nil
+local function read_gm_locks(session)
+  local states = session and session.tree and session.tree.states
+  local sig = type(states) == "table" and states.gm_locks or nil
+  if type(sig) == "table" and type(sig.now) == "function" then
+    local locks = sig:now()
+    return type(locks) == "table" and locks or nil
+  end
+  return nil
+end
+
+---@param session PlayerWeaponSession
 ---@param player any
 ---@param weapon_id string|nil
 ---@return table|nil
@@ -139,7 +151,9 @@ local function attack_melee(session, player, weapon_id)
   local cfg = weapon_id and GameCfg.Ability.MeleeWeapons[weapon_id] or GameCfg.Ability.Unarmed
   if not cfg then return fail(session.remote, player, "attack", "bad-weapon", { weapon = weapon_id }) end
   local now, key = session.now(), weapon_id or "unarmed"
-  if now - (session.melee_at[key] or 0) < cfg.IntervalSec then
+  local locks = read_gm_locks(session)
+  local no_cooldown = locks ~= nil and locks.no_cooldown == true
+  if not no_cooldown and now - (session.melee_at[key] or 0) < cfg.IntervalSec then
     return fail(session.remote, player, "attack", "cooldown", { weapon = weapon_id })
   end
   local damage = cfg.Damage * (weapon_id and damage_scale(session.tree, "melee") or 1)
@@ -172,11 +186,18 @@ end
 ---@return table|nil
 local function attack_gun(session, player, weapon_id, cfg, aim)
   local now = session.now()
+  local locks = read_gm_locks(session)
+  local no_cooldown = locks ~= nil and locks.no_cooldown == true
+  local infinite_ammo = locks ~= nil and locks.infinite_ammo == true
   local mag, size = gun_mag(session, weapon_id, cfg, now)
+  if infinite_ammo and (mag.reload_until or mag.ammo <= 0) then
+    mag.reload_until = nil
+    mag.ammo = size
+  end
   if mag.reload_until then
     return fail(session.remote, player, "attack", "reloading", ammo_extra(weapon_id, mag, size, now))
   end
-  if now - (session.fire_at[weapon_id] or 0) < cfg.IntervalSec then
+  if not no_cooldown and now - (session.fire_at[weapon_id] or 0) < cfg.IntervalSec then
     return fail(session.remote, player, "attack", "cooldown", ammo_extra(weapon_id, mag, size))
   end
   if mag.ammo <= 0 then
@@ -190,7 +211,9 @@ local function attack_gun(session, player, weapon_id, cfg, aim)
     if not fx or not fy or not fz then return fail(session.remote, player, "attack", "no-forward", { weapon = weapon_id }) end
     dir = { x = fx, y = fy, z = fz }
   end
-  mag.ammo = mag.ammo - 1
+  if not infinite_ammo then
+    mag.ammo = mag.ammo - 1
+  end
   session.fire_at[weapon_id] = now
   play_anim(session.tracks, player, cfg.Anim)
   local scale = damage_scale(session.tree, "ranged")
