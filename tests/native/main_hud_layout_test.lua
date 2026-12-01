@@ -312,12 +312,28 @@ describe('主界面布局模块', function()
             local drawer, items = MainHudLayout.menu_items(layout, 4)
             assert.is_not_nil(drawer, case)
             assert.equals(4, #items, case)
+            -- 常态在警告键下方；矮屏可移至任务区右侧，但浮层仍须避开全部引擎保留区。
+            local warning
+            for _, zone in ipairs(layout.reserved) do
+                if zone.name == 'WarningKey' then warning = zone.rect end
+            end
+            assert.is_not_nil(warning, case .. ' 缺 WarningKey 保留区')
+            local _, _, warning_bottom = edges(warning)
+            local _, _, _, entry_top = edges(entry)
+            if entry_top > warning_bottom - 12 then
+                fail('%s 菜单入口未整体下移到警告键保留区下方 %s', case, describe_rect(entry))
+            end
             local screen = { x = 960, y = input.height / 2, w = 1920 - 2 * EDGE, h = input.height - 2 * EDGE }
             if not inside(drawer, screen) then
                 fail('%s 菜单浮层出屏 %s', case, describe_rect(drawer))
             end
             if overlaps(drawer, entry) then
                 fail('%s 菜单浮层压住 MenuEntry', case)
+            end
+            for _, zone in ipairs(layout.reserved) do
+                if overlaps(drawer, zone.rect) then
+                    fail('%s 菜单浮层进入保留区 %s%s', case, zone.name, describe_rect(zone.rect))
+                end
             end
             for i = 1, #items do
                 if not inside(items[i], drawer) then

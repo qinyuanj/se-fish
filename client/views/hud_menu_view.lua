@@ -1,4 +1,4 @@
--- Spoke 主 HUD 右上角 2A 单一紧凑菜单入口与浮层视图（归属 L2 client.views）。
+-- 主 HUD 菜单入口与浮层（L2 client.views）。
 
 local Spoke = require("common.packages.spoke.api")
 local GameCfg = require("common.game_cfg")
@@ -33,9 +33,9 @@ local function build_menu_entries(ctx, debug_enabled)
   return entries
 end
 
---- 挂载右上角单一「菜单」入口按钮与展开态浮层（Spoke.State + Phase）。
+--- 挂载菜单入口与展开浮层。
 ---@param s table EffectBuilder
----@param ctx table RootView 上下文 { root_node, store, services, create_node, connect }
+---@param ctx table RootView 上下文
 ---@param options table|nil { get_resolution?, debug_enabled? }
 function HudMenuView.mount(s, ctx, options)
   options = options or {}
@@ -110,7 +110,7 @@ function HudMenuView.mount(s, ctx, options)
   end)
 end
 
---- 返回可供 RootView.mount({ hud = { ... } }) 直接注册的 HUD spec。
+--- 返回 RootView HUD spec。
 ---@param options table|nil { get_resolution?, debug_enabled? }
 ---@return table spec
 function HudMenuView.spec(options)
