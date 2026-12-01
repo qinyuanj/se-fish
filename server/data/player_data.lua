@@ -943,6 +943,60 @@ function PlayerData:discard_slot(index)
     return true
 end
 
+function PlayerData:clear_inventory(scope)
+    if not self.inited then return false, '状态尚未就绪' end
+    local ids = GameCfg.Items.ContainerId
+    local valid = scope == 'all' or scope == 'itemBar' or scope == 'backpack'
+        or scope == 'weapons' or scope == 'bait'
+    if not valid then return false, '无效清空范围' end
+    self:update_data(function(data)
+        if scope == 'all' or scope == 'itemBar' then
+            data.containers[ids.ItemBar] = {}
+            data.selected_slot = nil
+        end
+        if scope == 'all' or scope == 'backpack' then
+            data.containers[ids.Backpack] = {}
+        end
+        if scope == 'all' or scope == 'weapons' then
+            data.weapons = {}
+            data.selected_weapon = nil
+            self.extra.inventory.weapons = {}
+            self.extra.inventory.selection.weapon = nil
+        end
+        if scope == 'all' or scope == 'bait' then
+            data.Bait = {}
+        end
+    end, true)
+    return true
+end
+
+function PlayerData:reset_to_initial(include_initial_grants)
+    if not self.inited then return false, '状态尚未就绪' end
+    ---@type table[]
+    local items = {}
+    ---@type table[]
+    local backpack = {}
+    local bait = include_initial_grants == true and initial_grants(items, backpack) or {}
+    local ids = GameCfg.Items.ContainerId
+    self.touched = true
+    self.data.FishCoin = 0
+    self.data.containers = { [ids.ItemBar] = items, [ids.Backpack] = backpack }
+    self.data.upgrade_level = 0
+    self.data.Bait = bait
+    self.data.weapons = {}
+    self.data.selected_slot = nil
+    self.data.selected_bait = nil
+    self.data.selected_weapon = nil
+    self.data.Progress = {}
+    self.data.Zone = GameCfg.Ferry.HomeZone
+    self.extra = defaults(self.data.Zone)
+    self:sanitize_held()
+    self.revision = (self.revision or 0) + 1
+    self:sync()
+    self:publish_item_bar()
+    return true
+end
+
 function PlayerData:publish_item_bar()
     if self.on_item_bar_changed then
         self.on_item_bar_changed(self.Player, self)

@@ -68,8 +68,16 @@ function LifeCombat.apply_damage(self, amount, hit)
   local env = self.life_env
   local states, player = env.states, env.player
   if states.life_phase:now() ~= "alive" or env.recovering:now() or not pos_num(amount) then return false end
+  local locks = states.gm_locks and states.gm_locks:now() or nil
+  if type(locks) == "table" and locks.god_mode == true then return false end
   local before = read_damage_health(player, "PlayerLife.apply_damage.before")
   if not before then return false end
+  if type(locks) == "table" and type(locks.lock_health) == "number" then
+    if before <= locks.lock_health then return false end
+    if before - amount < locks.lock_health then
+      amount = before - locks.lock_health
+    end
+  end
   env.suppress_health_note = true
   local applied, actual = apply_damage_amount(self, before, amount, hit)
   env.suppress_health_note = false

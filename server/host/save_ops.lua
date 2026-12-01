@@ -266,4 +266,67 @@ function SaveOps.select_next_slot(host, userId, slot, done)
     return true
 end
 
+--- 切换自动存档暂停状态（GM 调试或测试场景防止误写云端存档）。
+---@param host SaveHost
+---@param userId any
+---@param paused any
+---@return boolean ok, string? failure
+function SaveOps.set_autosave_paused(host, userId, paused)
+    if type(paused) ~= 'boolean' then return false, '暂停开关须为布尔值' end
+    local s = host:session(userId)
+    if s.transition or s.State ~= 'ready' then return false, '存档尚未就绪' end
+    s.paused = paused
+    return true
+end
+
+--- 等待写队列空闲后重置玩家数据为初始开荒态；默认暂停自动存，persist=true 时立即落库并恢复自动存。
+---@param host SaveHost
+---@param userId any
+---@param data any
+---@param persist any
+---@param done function?
+---@return boolean accepted, string? failure
+function SaveOps.reset_state(host, userId, data, persist, done)
+    local s = host:session(userId)
+    if s.transition or s.State ~= 'ready' or not host:is_current(userId, s, data) then
+        return false, '存档尚未就绪'
+    end
+    local do_persist = persist == true
+    local include_grants = true
+    if type(persist) == 'table' then
+        do_persist = persist.persist == true
+        if persist.include_initial_grants ~= nil then
+            include_grants = persist.include_initial_grants == true
+        end
+    end
+    s.transition = true
+    host:after_idle(userId, function()
+        if not host:is_current(userId, s, data) then return end
+        local ok, reason = data:reset_to_initial(include_grants)
+        if not ok then
+            s.transition = false
+            SaveStore.callback('GM 重置', userId, done, false, reason)
+            return
+        end
+        if do_persist then
+            local snapshot = data:serialize()
+            s.transition, s.paused = false, false
+            local accepted = host:enqueue(userId, snapshot, 'gm-reset', function(saved_ok, result)
+                if not host:is_current(userId, s, data) then return end
+                s.paused = not saved_ok
+                SaveStore.callback('GM 重置保存', userId, done, saved_ok, saved_ok and nil or result)
+            end)
+            if not accepted then
+                s.paused = true
+                SaveStore.callback('GM 重置拒绝', userId, done, false, '存档写入未受理')
+            end
+            return
+        end
+        s.paused = true
+        s.transition = false
+        SaveStore.callback('GM 重置', userId, done, true, nil)
+    end)
+    return true
+end
+
 return SaveOps

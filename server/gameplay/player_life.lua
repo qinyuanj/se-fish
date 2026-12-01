@@ -86,6 +86,16 @@ end
 function LifeBehavior.on_died(self)
   local env = self.life_env
   if env.tree:is_disposed() then return end
+  local locks = env.states.gm_locks and env.states.gm_locks:now() or nil
+  if type(locks) == "table" and locks.god_mode == true then
+    env.engine_death:set(true)
+    LifeVitals.reborn_if_needed(self)
+    env.engine_death:set(false)
+    local cap = LifeVitals.max_health(self)
+    if cap then LifeVitals.set_controller_health(self, cap) end
+    LifeVitals.write_vitals(self)
+    return
+  end
   if env.states.life_phase:now() == "alive" then
     LifeVitals.enter_dead(self, true)
   else
@@ -184,6 +194,7 @@ function LifeBehavior.wire_spoke(s3, tree)
     es:d(states.is_weak)
     es:d(states.is_frost)
     es:d(states.is_paralyzed)
+    if states.gm_locks then es:d(states.gm_locks) end
     LifeVitals.apply_walk(tree)
   end)
   s3:subscribe(env.clock.on_second, function(sec) LifeActions.on_second_tick(tree, sec) end)

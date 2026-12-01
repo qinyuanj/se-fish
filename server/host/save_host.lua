@@ -117,6 +117,8 @@ function SaveHost:apply_temporary(userId, data, patch, done) return SaveOps.appl
 function SaveHost:save_explicit(userId, data, done) return SaveOps.save_explicit(self, userId, data, done) end
 function SaveHost:read_explicit(userId, data, done) return SaveOps.read_explicit(self, userId, data, done) end
 function SaveHost:select_next_slot(userId, slot, done) return SaveOps.select_next_slot(self, userId, slot, done) end
+function SaveHost:set_autosave_paused(userId, paused) return SaveOps.set_autosave_paused(self, userId, paused) end
+function SaveHost:reset_state(userId, data, persist, done) return SaveOps.reset_state(self, userId, data, persist, done) end
 
 function SaveHost:release_session(userId, player)
     local s = self.sessions[userId]
