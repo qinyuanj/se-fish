@@ -43,6 +43,7 @@ M.MANIFEST = {
     { name = "flight_path.lua", dir = false },
     { name = "game_cfg.lua", dir = false },
     { name = "gar_bite_notice.lua", dir = false },
+    { name = "gm_framework.lua", dir = false },
     { name = "grill_curve.lua", dir = false },
     { name = "host_signal.lua", dir = false },
     { name = "lottery_draw.lua", dir = false },
