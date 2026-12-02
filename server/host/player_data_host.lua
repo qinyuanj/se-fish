@@ -137,6 +137,12 @@ local function precheck(ctx)
     return true
 end
 
+local function ensure_slot_selected(target, slot)
+    if target.data.selected_slot ~= slot then
+        target:select_slot(slot)
+    end
+end
+
 local function transform(ctx, target)
     local held = target.extra.inventory.selection.held
     if ctx.op == 'attack' then
@@ -163,11 +169,11 @@ local function transform(ctx, target)
         local count = target.extra.growth.potions[entry.itemId] or 0
         if limit and count >= limit then return nil, 'potion-capped' end
         target.extra.growth.potions[entry.itemId] = count + 1
-        target:select_slot(slot)
+        ensure_slot_selected(target, slot)
         target:update_data(function(d) d.containers[GameCfg.Items.ContainerId.ItemBar][slot] = nil end, true)
         return { ok = true, op = 'eat', held = false, itemId = entry.itemId, action = 'potion' }
     end
-    target:select_slot(slot)
+    ensure_slot_selected(target, slot)
     local itemId = target:eat_slot(slot)
     if not itemId then return nil, 'empty' end
     return { ok = true, op = 'eat', held = false, itemId = itemId, cooked = GameCfg.Items.cook_rate(entry) }
