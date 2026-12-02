@@ -14,6 +14,7 @@
 - [0013](0013-scene-markers-as-zone-geometry-source.md) — 改动七区坐标、水域、摆渡或交互点：编辑态场景标记校验导出只读几何表、可钓水域方案 A 与自研气泡定案。
 - [0030](0030-dual-unit-fish-carrier.md) — 改动活鱼抓举、受伤、AI 或销毁：鱼本体（`WorldUnit`）与受击体（`EggyUnit`）双单位载体合同。
 - [0031](0031-persistent-operation-identity.md) — 改动存档写入、重试、交易或外部交付：持久会话 fencing 与三类操作身份分层。
+- [0048](0048-consumable-stacking-data-model.md) — 改动背包/快捷栏堆叠、消耗品数量协议或存档格位迁移：仅同类消耗品堆叠（不含鱼）、上限 99、`count` 向下兼容与拆分/丢弃/出售契约。
 
 ## 验收口径与范围
 - [0028](0028-solo-clear-on-shared-world.md) — 设计业务闭环、多人边界或存档边界：Solo clear 跑在真实多人服务端权威骨架上、四类证据与状态边界。

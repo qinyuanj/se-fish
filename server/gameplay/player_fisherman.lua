@@ -1,5 +1,7 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
+local InventoryStack = require("common.inventory_stack")
+local Number = require("common.number")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local InteractionPoints = require("server.host.interaction_points")
 local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
@@ -7,6 +9,7 @@ local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
 local PlayerFisherman = {}
 local FishermanBehavior = {}
 local ITEM_BAR = GameCfg.Items.ContainerId.ItemBar
+local BACKPACK = GameCfg.Items.ContainerId.Backpack
 
 local function selected_entry(data)
   local items = data.data.containers[ITEM_BAR]
@@ -44,21 +47,42 @@ local function entry_category(item_id)
   return "item"
 end
 
-local function saleable(data, point)
+local function resolve_sell_count(available, req_count, sell_all)
+  if sell_all == true then return available end
+  if req_count == nil then return 1 end
+  if not Number.is_finite_number(req_count) or req_count < 1 or req_count ~= math.floor(req_count) then
+    return nil
+  end
+  if req_count > available then return nil end
+  return math.floor(req_count)
+end
+
+local function saleable(data, point, req_count, sell_all)
   local slot, entry = selected_entry(data)
   if entry then
     local rate = GameCfg.Items.cook_rate(entry)
     local price = GameCfg.Items.sale_price(entry.itemId, entry.mult, rate)
     if price then
-      return price, function(d) d.containers[ITEM_BAR][slot] = nil end,
-          entry.itemId, entry_category(entry.itemId)
+      local available = entry.count or 1
+      local take = resolve_sell_count(available, req_count, sell_all)
+      if not take then return nil end
+      return price * take, function(d)
+        local cur = d.containers[ITEM_BAR][slot]
+        if cur and (cur.count or 1) > take then
+          cur.count = (cur.count or 1) - take
+        else
+          d.containers[ITEM_BAR][slot] = nil
+        end
+      end, entry.itemId, entry_category(entry.itemId), take
     end
   end
   local bait_id = data.data.selected_bait
   local price = bait_id and point.BaitPrice[bait_id]
   local count = bait_id and data.data.Bait[bait_id]
   if price and type(count) == "number" and count >= 1 then
-    return price, function(d) d.Bait[bait_id] = d.Bait[bait_id] - 1 end, bait_id, "bait"
+    local take = resolve_sell_count(count, req_count, sell_all)
+    if not take then return nil end
+    return price * take, function(d) d.Bait[bait_id] = d.Bait[bait_id] - take end, bait_id, "bait", take
   end
   return nil
 end
@@ -244,20 +268,75 @@ end
 
 --- 卖鱼与吃鱼（拆分前 mount 体内的 feed）。
 --- 喂食草稿：卖掉选中的鱼或饵料加币，需要时顺手记一条任务事实。
-local function feed_draft(draft, point, operation, opts)
-  local earned, consume, item_id, category = saleable(draft, point)
+local function feed_draft(draft, point, operation, opts, req_count, sell_all)
+  local earned, consume, item_id, category, sold_count = saleable(draft, point, req_count, sell_all)
   if not earned then return nil, "nothing" end
   local before_coin, before_item = draft.data.FishCoin, item_count(draft, item_id)
   if not draft:add_coin(earned, consume, "feed") then return nil, "nothing" end
   if opts.quest and opts.quest.record_fact then
     opts.quest:record_fact(draft, "Feed", {
-      itemId = item_id, category = category, eventId = operation.id,
+      itemId = item_id, category = category, count = sold_count, eventId = operation.id,
     })
   end
   return {
-    ok = true, action = "Feed", coins = earned, itemId = item_id, category = category,
+    ok = true, action = "Feed", coins = earned, itemId = item_id, category = category, count = sold_count,
     coinBefore = before_coin, coinAfter = draft.data.FishCoin,
     itemBefore = before_item, itemAfter = item_count(draft, item_id),
+  }
+end
+
+local function collect_sell_all_fish(draft)
+  local to_sell = {}
+  ---@type number
+  local total_coins = 0
+  local sold_count, kept_count = 0, 0
+  for _, pair in ipairs({
+    { ITEM_BAR, draft:item_bar_capacity() },
+    { BACKPACK, draft:backpack_capacity() },
+  }) do
+    local container_id, capacity = pair[1], pair[2]
+    local items = draft.data.containers[container_id] or {}
+    for index = 1, capacity do
+      local entry = items[index]
+      if type(entry) == "table" and (entry.count or 1) > 0 then
+        local ok_sell, value = InventoryStack.is_sell_all_fish_candidate(entry)
+        if ok_sell and value then
+          local cnt = entry.count or 1
+          to_sell[#to_sell + 1] = { container = container_id, slot = index, item_id = entry.itemId, count = cnt }
+          total_coins = total_coins + value
+          sold_count = sold_count + cnt
+        elseif InventoryStack.is_protected_fish_or_token(entry) then
+          kept_count = kept_count + (entry.count or 1)
+        end
+      end
+    end
+  end
+  return to_sell, total_coins, sold_count, kept_count
+end
+
+local function sell_all_fish_draft(draft, operation, opts)
+  local to_sell, total_coins, sold_count, kept_count = collect_sell_all_fish(draft)
+  if sold_count == 0 or total_coins <= 0 then
+    return nil, "nothing", kept_count
+  end
+  local before_coin = draft.data.FishCoin
+  local ok = draft:add_coin(total_coins, function(d)
+    for _, row in ipairs(to_sell) do
+      d.containers[row.container][row.slot] = nil
+    end
+  end, "sell_all_fish")
+  if not ok then return nil, "nothing", kept_count end
+  if opts.quest and opts.quest.record_fact then
+    for idx, row in ipairs(to_sell) do
+      opts.quest:record_fact(draft, "Feed", {
+        itemId = row.item_id, category = "fish", count = row.count, eventId = operation.id .. ":" .. tostring(idx),
+      })
+    end
+  end
+  return {
+    ok = true, action = "SellAllFish", coins = total_coins,
+    sold_count = sold_count, kept_count = kept_count,
+    coinBefore = before_coin, coinAfter = draft.data.FishCoin,
   }
 end
 
@@ -287,13 +366,13 @@ local function feed_committed(self, env, data, opts, operation, point, written, 
   feed_quest_after(opts, env.player, data, operation, result)
 end
 
-function FishermanBehavior.feed(self, operation, point)
+function FishermanBehavior.feed(self, operation, point, req_count, sell_all)
   local env = self.fisherman_env
   local player, data, save, opts = env.player, env.data, env.save, env.opts
   local selected_slot, selected_bait = data.data.selected_slot, data.data.selected_bait
   local accepted = save:execute(player, data, operation, function(draft)
     draft.data.selected_slot, draft.data.selected_bait = selected_slot, selected_bait
-    return feed_draft(draft, point, operation, opts)
+    return feed_draft(draft, point, operation, opts, req_count, sell_all)
   end, function(written, result)
     feed_committed(self, env, data, opts, operation, point, written, result)
   end)
@@ -301,11 +380,53 @@ function FishermanBehavior.feed(self, operation, point)
   return true
 end
 
+function FishermanBehavior.sell_all_fish(self, operation, point)
+  local env = self.fisherman_env
+  local player, data, save, opts = env.player, env.data, env.save, env.opts
+  local _, _, pre_sold, pre_kept = collect_sell_all_fish(data)
+  if pre_sold == 0 then
+    self:reply({
+      ok = false, action = "SellAllFish", reason = "nothing",
+      coins = 0, sold_count = 0, kept_count = pre_kept,
+    })
+    return false
+  end
+  local accepted = save:execute(player, data, operation, function(draft)
+    local result, reason = sell_all_fish_draft(draft, operation, opts)
+    return result, reason
+  end, function(written, result)
+    if env.cleaned then return end
+    if not written then
+      self:reply({ ok = false, action = "SellAllFish", reason = result, coins = 0, sold_count = 0, kept_count = pre_kept })
+      return
+    end
+    result.operation = operation
+    SpokeRuntime.batch(function() env.tree:sync_from_data(data) end)
+    self:reply(result)
+    play_eat(point)
+    local quest = opts.quest
+    if quest ~= nil then
+      if quest.record_fact and quest.refresh_committed then
+        quest:refresh_committed(env.player, data)
+      elseif quest.notify then
+        quest:notify("Feed", env.player, { category = "fish", count = result.sold_count, eventId = operation.id })
+      end
+    end
+  end)
+  if accepted ~= true then return false end
+  return true
+end
+
 --- 动作处理（拆分前 mount 体内的 handle）。
---- 载荷形状：已清理、非本人、非渔夫喂食交互一律不动手。
+--- 载荷形状：已清理、非本人、非渔夫喂食/一键卖鱼交互一律不动手。
 local function handle_payload_ok(env, actor, payload)
   if env.cleaned or actor ~= env.player or type(payload) ~= "table" then return false end
-  if payload.target ~= "fisherman" or payload.action ~= "Feed" then return false end
+  if payload.target ~= "fisherman" then return false end
+  if payload.action ~= "Feed" and payload.action ~= "SellAllFish" then return false end
+  if payload.count ~= nil and (not Number.is_finite_number(payload.count) or payload.count < 1 or payload.count ~= math.floor(payload.count)) then
+    return false
+  end
+  if payload.all ~= nil and type(payload.all) ~= "boolean" then return false end
   return true
 end
 
@@ -334,10 +455,18 @@ function FishermanBehavior.handle(self, actor, payload)
   if not operation then return replayed == true end
   if not claim_seq(env, payload) then return false end
   local point = resolve_fisherman(player)
-  if not point then return false end
+  if not point then
+    if payload.action == "SellAllFish" then
+      self:reply({ ok = false, action = "SellAllFish", reason = "range" })
+    end
+    return false
+  end
+  if payload.action == "SellAllFish" then
+    return self:sell_all_fish(operation, point)
+  end
   local request = exchangeable(data, point)
   if request then return self:exchange(operation, point, request) end
-  return self:feed(operation, point)
+  return self:feed(operation, point, payload.count, payload.all)
 end
 
 --- 装配渔夫交互实例：状态与依赖集中在 fisherman_env，方法由 FishermanBehavior 提供。
