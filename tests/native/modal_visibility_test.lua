@@ -8,6 +8,7 @@ local CompendiumView = require("client.views.compendium_view")
 local PlatformShopView = require("client.views.platform_shop_view")
 local LotteryView = require("client.views.lottery_view")
 local BlindboxView = require("client.views.blindbox_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
 local GMView = require("client.views.gm_view")
 local ShopView = require("client.views.shop_view")
 local StoryView = require("client.views.story_view")
@@ -118,6 +119,8 @@ describe("弹窗定位与配色", function()
       services = {
         open_modal = function(id, payload) writer:open_modal(id, payload) end,
         close_modal = function(id) writer:close_modal(id) end,
+        set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
+        clear_red_dot = function(key) writer:clear_red_dot(key) end,
         request_compendium = function() end,
         request_records = function() end,
         request_blindbox_state = function() end,
@@ -130,12 +133,14 @@ describe("弹窗定位与配色", function()
       },
       hud = { CompendiumView.entry_spec() },
       modals = {
+        menu = UnifiedMenuView.modal_spec(),
         compendium = CompendiumView.modal_spec(),
         platform = PlatformShopView.modal_spec(),
         lottery = LotteryView.modal_spec(),
         blindbox = BlindboxView.modal_spec(),
         gm = GMView.modal_spec(),
         shop = ShopView.modal_spec(),
+        shop_keeper = ShopView.keeper_dialogue_spec(),
         story = StoryView.modal_spec(),
         fisherman = FishermanView.modal_spec(),
         confirm = FishermanView.confirm_modal_spec(),
@@ -167,13 +172,13 @@ describe("弹窗定位与配色", function()
     _G.Vector2, _G.Color = oldVector, oldColor
   end)
 
-  it("面板落在界面中心并挂载 14588 半透遮罩，不再钉在左下角", function()
+  it("面板落在水平居中安全区并挂载 14588 半透遮罩，不再钉在左下角", function()
     Eui.click(child(root, "BtnCompendiumEntry"))
-    local panel = child(root, "ScreenCompendium")
-    local backdrop = child(root, "ScreenCompendium_backdrop")
+    local panel = child(root, "PanelUnifiedMenu")
+    local backdrop = child(root, "PanelUnifiedMenu_backdrop")
     assert.is_not_nil(panel)
     assert.are.equal(1140, panel.Position.x)
-    assert.are.equal(540, panel.Position.y)
+    assert.is_true(panel.Position.y > 400 and panel.Position.y < 700)
     assert.is_not_nil(backdrop)
     assert.are.equal("official://image/14588", backdrop.Image)
     assert.is_true(backdrop.Opacity > 0.3 and backdrop.Opacity < 0.9)
@@ -188,29 +193,30 @@ describe("弹窗定位与配色", function()
     assert.is_not_nil(entry:FindFirstChild("LabelButtonText", false))
 
     Eui.click(entry)
-    local panel = child(root, "ScreenCompendium")
+    local panel = child(root, "PanelUnifiedMenu")
     assert.is_not_nil(panel)
     assert.is_not_nil(panel.Color)
     assert.is_true(panel.Color.a > 200)
   end)
 
-  it("图鉴弹窗内部控件按中心语义自上而下排布、列表行用纯容器且零重叠", function()
+  it("图鉴页内部控件按中心语义自上而下排布、列表行在可滚动容器内且零重叠", function()
     Eui.click(child(root, "BtnCompendiumEntry"))
-    local panel = child(root, "ScreenCompendium")
-    assert_tree_layout_valid(panel, "图鉴")
+    local panel = child(root, "PanelUnifiedMenu")
+    assert_tree_layout_valid(panel, "统一菜单(图鉴页)")
 
-    local title = child(panel, "LabelCompendiumTitle")
-    local page1 = child(panel, "BtnCompendiumPage_1")
-    local grade1 = child(panel, "BtnCompendiumGrade_normal")
-    local summary = child(panel, "LabelCompendiumSummary")
-    local detail_card = child(panel, "CompendiumDetailCard")
-    local fish_btn = child(panel, "BtnCompendiumFish_bass")
+    local content = child(panel, "UnifiedMenuContent")
+    local page1 = child(content, "BtnCompendiumPage_1")
+    local grade1 = child(content, "BtnCompendiumGrade_normal")
+    local summary = child(content, "LabelCompendiumSummary")
+    local detail_card = child(content, "CompendiumDetailCard")
+    local scroll_list = child(content, "CompendiumScrollList")
+    local fish_btn = child(content, "BtnCompendiumFish_bass")
+    assert.are.equal("EUIListView", scroll_list.Kind)
     assert.are.equal("EUILayout", fish_btn.Parent.Kind)
-    assert.is_true(title.Position.y > page1.Position.y)
     assert.is_true(page1.Position.y > grade1.Position.y)
     assert.is_true(grade1.Position.y > summary.Position.y)
     assert.is_true(summary.Position.y > detail_card.Position.y)
-    assert.is_true(summary.Position.y > fish_btn.Parent.Position.y)
+    assert.is_true(summary.Position.y > scroll_list.Position.y)
     assert.is_true(fish_btn.Position.x > 0 and fish_btn.Position.y > 0)
 
     Eui.click(child(root, "BtnCompendiumGrade_rare"))
@@ -219,20 +225,29 @@ describe("弹窗定位与配色", function()
     assert_tree_layout_valid(panel, "图鉴第二区极品页")
   end)
 
-  it("地图商店、抽奖机、盲盒、GM、钓场商店、剧情与钓鱼佬弹窗均零重叠、零双字且不越界", function()
+  it("统一菜单各页签、抽奖机、GM、钓场商店、店主与钓鱼佬底部对话框、剧情与确认弹窗均零重叠且不越界", function()
+    writer:open_modal("menu", { tab = "backpack" })
+    assert_tree_layout_valid(child(root, "PanelUnifiedMenu"), "统一菜单(背包页)")
+
     writer:open_modal("platform")
     writer:ingest_event("PlatformResult", {
       action = "CoinShop",
       ok = true,
       offers = GameCfg.Platform.Placeholder.CoinPage.Offers,
     })
-    assert_tree_layout_valid(child(root, "ScreenPlatform"), "地图商店")
+    assert_tree_layout_valid(child(root, "PanelUnifiedMenu"), "统一菜单(商城-地图商店)")
+
+    writer:open_modal("blindbox")
+    assert_tree_layout_valid(child(root, "PanelUnifiedMenu"), "统一菜单(商城-盲盒)")
+
+    writer:open_modal("squad")
+    assert_tree_layout_valid(child(root, "PanelUnifiedMenu"), "统一菜单(组队页)")
+
+    writer:open_modal("settings")
+    assert_tree_layout_valid(child(root, "PanelUnifiedMenu"), "统一菜单(设置帮助页)")
 
     writer:open_modal("lottery")
     assert_tree_layout_valid(child(root, "ScreenLottery"), "抽奖机")
-
-    writer:open_modal("blindbox")
-    assert_tree_layout_valid(child(root, "ScreenBlindbox"), "盲盒")
 
     writer:open_modal("gm")
     assert_tree_layout_valid(child(root, "ScreenGM"), "GM")
@@ -244,11 +259,14 @@ describe("弹窗定位与配色", function()
     Eui.click(child(root, "BtnShopPage4"))
     assert_tree_layout_valid(child(root, "PanelShop"), "钓场商店(金币页)")
 
+    writer:open_modal("shop_keeper", { stand = GameCfg.Shop.Stands[1] })
+    assert_tree_layout_valid(child(root, "PanelShopKeeper"), "店主底部对话框")
+
     writer:open_modal("story", { title = "开场", lines = { "欢迎来到钓场" }, read_key = "opening" })
-    assert_tree_layout_valid(child(root, "ScreenStory"), "剧情弹窗")
+    assert_tree_layout_valid(child(root, "ScreenStory"), "剧情底部对话框")
 
     writer:open_modal("fisherman", { zoneId = GameCfg.Zones[1].Id })
-    assert_tree_layout_valid(child(root, "PanelFisherman"), "钓鱼佬对话弹窗")
+    assert_tree_layout_valid(child(root, "PanelFisherman"), "钓鱼佬底部对话框")
 
     writer:open_modal("confirm", { msg = "确认交付信物？" })
     assert_tree_layout_valid(child(root, "PanelConfirm"), "确认弹窗")

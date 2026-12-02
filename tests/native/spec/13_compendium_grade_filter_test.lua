@@ -4,6 +4,7 @@ local GameCfg = require("common.game_cfg")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local CompendiumView = require("client.views.compendium_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
 local Eui = require("tests.support.eui_double")
 
 local function child(root, name)
@@ -11,8 +12,9 @@ local function child(root, name)
 end
 
 local function visible_fish_ids(panel)
+  local list = child(panel, "CompendiumScrollList") or panel
   local ids = {}
-  for _, node in pairs(panel.children) do
+  for _, node in pairs(list.children) do
     if tostring(node.Name):match("^CompendiumRow_") and node.Visible then
       for _, sub in pairs(node.children) do
         local id = tostring(sub.Name):match("^BtnCompendiumFish_(.+)$")
@@ -55,11 +57,13 @@ describe("条款 13-03：图鉴四档品级筛选与七区分页正交", functio
       services = {
         open_modal = function(id, payload) writer:open_modal(id, payload) end,
         close_modal = function(id) writer:close_modal(id) end,
+        set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
+        clear_red_dot = function(key) writer:clear_red_dot(key) end,
         request_compendium = function() sent.compendium = sent.compendium + 1 end,
         request_records = function(fishId) sent.records[#sent.records + 1] = fishId end,
       },
       hud = { CompendiumView.entry_spec() },
-      modals = { compendium = CompendiumView.modal_spec() },
+      modals = { menu = UnifiedMenuView.modal_spec(), compendium = CompendiumView.modal_spec() },
       create_node = function(kind, props)
         local n = Eui.node({
           Kind = kind,
@@ -86,7 +90,7 @@ describe("条款 13-03：图鉴四档品级筛选与七区分页正交", functio
 
   it("13-03：四档品级按钮存在、可点且与七区分页按钮无重叠遮挡", function()
     Eui.click(child(root, "BtnCompendiumEntry"))
-    local panel = child(root, "ScreenCompendium")
+    local panel = child(root, "PanelUnifiedMenu")
     assert.is_not_nil(panel)
 
     local buttons = {}
@@ -122,7 +126,7 @@ describe("条款 13-03：图鉴四档品级筛选与七区分页正交", functio
 
   it("13-03：默认选中第 1 区普通，四档品级切换精确过滤鱼种", function()
     Eui.click(child(root, "BtnCompendiumEntry"))
-    local panel = child(root, "ScreenCompendium")
+    local panel = child(root, "PanelUnifiedMenu")
 
     local normal_ids = visible_fish_ids(panel)
     assert.same(6, #normal_ids)
@@ -152,7 +156,7 @@ describe("条款 13-03：图鉴四档品级筛选与七区分页正交", functio
 
   it("13-03：品级筛选与七区分页独立正交，不互相重置", function()
     Eui.click(child(root, "BtnCompendiumEntry"))
-    local panel = child(root, "ScreenCompendium")
+    local panel = child(root, "PanelUnifiedMenu")
 
     Eui.click(child(panel, "BtnCompendiumGrade_elite"))
     assert.same({ "eel" }, visible_fish_ids(panel))
@@ -173,7 +177,7 @@ describe("条款 13-03：图鉴四档品级筛选与七区分页正交", functio
 
   it("13-03：筛选后未收集剪影文案、五项详情、全服纪录与 98 总数不回归", function()
     Eui.click(child(root, "BtnCompendiumEntry"))
-    local panel = child(root, "ScreenCompendium")
+    local panel = child(root, "PanelUnifiedMenu")
 
     writer:ingest_event("CompendiumState", {
       state = "ready",

@@ -1,15 +1,17 @@
--- 主 HUD 菜单入口与浮层（L2 client.views）。
+-- 主 HUD 右上角统一「背包」入口视图（归属 L2 client.views）：
+-- 合并原菜单抽屉入口与背包入口为单个带红点徽章的右上角按钮，点击直接打开统一菜单（默认停在背包页）。
 
-local Spoke = require("common.packages.spoke.api")
 local GameCfg = require("common.game_cfg")
 local MainHudLayout = require("client.main_hud_layout")
 local Tokens = require("client.ui.tokens")
+local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
 
-local State = Spoke.State
 local HudMenuView = {}
+
+local RED_DOT_SIZE = 16
 
 local function call_service(ctx, name, ...)
   local services = type(ctx) == "table" and ctx.services or nil
@@ -17,26 +19,15 @@ local function call_service(ctx, name, ...)
   if type(fn) == "function" then fn(...) end
 end
 
-local function build_menu_entries(ctx, debug_enabled)
-  local entries = {
-    { "BtnMenuCompendium", "图鉴", function()
-      call_service(ctx, "open_modal", "compendium"); call_service(ctx, "request_compendium")
-    end },
-    { "BtnMenuBlindbox", "盲盒", function()
-      call_service(ctx, "open_modal", "blindbox"); call_service(ctx, "request_blindbox_state")
-    end },
-    { "BtnMenuPlatformShop", "地图商店", function() call_service(ctx, "open_platform_shop") end },
-  }
-  if debug_enabled then
-    entries[#entries + 1] = { "BtnMenuGM", "GM 调试", function() call_service(ctx, "open_modal", "gm") end }
-  end
-  return entries
+local function has_any_red_dot(dots)
+  if type(dots) ~= "table" then return false end
+  return dots.backpack == true or dots.compendium == true
 end
 
---- 挂载菜单入口与展开浮层。
+--- 挂载右上角统一「背包」入口按钮与红点徽章。
 ---@param s table EffectBuilder
 ---@param ctx table RootView 上下文
----@param options table|nil { get_resolution?, debug_enabled? }
+---@param options table|nil { get_resolution? }
 function HudMenuView.mount(s, ctx, options)
   options = options or {}
   local resolution = ViewUtil.get_resolution(ctx, options)
@@ -44,74 +35,48 @@ function HudMenuView.mount(s, ctx, options)
   local layout = MainHudLayout.compute({
     width = resolution.x, height = resolution.y, itemBarSlots = GameCfg.Items.ItemBarSlots,
   })
+  ---@type { x: number, y: number, w: number, h: number }|nil
   local entry_rect = layout.rects.MenuEntry
   if entry_rect == nil then return end
 
-  local menu_open = State.new("HudMenuView.menu_open", false)
   local entry_btn, entry_label = Controls.button(s, ctx, {
     name = "BtnMenuEntry", parent = ctx.root_node, rect = entry_rect,
-    text = "菜单", variant = "hud", font_size = Tokens.FONT_SIZE.BODY, bold = true,
+    text = "背包", variant = "hud", font_size = Tokens.FONT_SIZE.BODY, bold = true,
     z_order = Tokens.Z.HUD_CONTENT,
     on_click = function()
       if ctx.store.hud_visible:now() ~= false and ctx.store.active_modal:now() == nil then
-        menu_open:set(not menu_open:now())
+        call_service(ctx, "open_modal", "menu", { tab = "backpack" })
       end
     end,
   })
   entry_btn.Opacity = Tokens.OPACITY.HUD_SURFACE
 
-  s:effect("HudMenuAutoClose", function(es)
+  local red_dot = Primitives.image(s, ctx, {
+    name = "MenuEntryRedDot",
+    parent = entry_btn,
+    rect = Layout.from_top_right(entry_rect.w, entry_rect.h, 4, 4, RED_DOT_SIZE, RED_DOT_SIZE),
+    image = Tokens.ASSET.CIRCLE,
+    color = Tokens.COLOR.DANGER,
+    opacity = Tokens.OPACITY.SOLID,
+    z_order = 3,
+    visible = false,
+    touch = false,
+    swallow = false,
+  })
+
+  s:effect("HudMenuEntryProjection", function(es)
     local hud_visible = es:d(ctx.store.hud_visible) ~= false
     local active_modal = es:d(ctx.store.active_modal)
-    local open_now = es:d(menu_open) == true
+    local dots = ctx.store.red_dots ~= nil and es:d(ctx.store.red_dots) or nil
     entry_btn.Visible = hud_visible
     entry_btn.TouchEnabled = hud_visible and active_modal == nil
     if entry_label ~= nil then entry_label.Visible = hud_visible end
-    if (not hud_visible or active_modal ~= nil) and open_now then
-      menu_open:set(false)
-      return
-    end
-    entry_btn.LocalZOrder = (hud_visible and open_now) and Tokens.Z.HUD_POPUP_CONTENT or Tokens.Z.HUD_CONTENT
-  end)
-
-  local drawer_active = s:memo("HudMenuDrawerActive", function(ms)
-    return ms:d(ctx.store.hud_visible) ~= false
-      and ms:d(ctx.store.active_modal) == nil
-      and ms:d(menu_open) == true
-  end)
-
-  s:phase("HudMenuDrawerPhase", drawer_active, function(ps)
-    local debug_enabled = options.debug_enabled ~= nil and options.debug_enabled == true
-      or (options.debug_enabled == nil and GameCfg.Debug ~= nil and GameCfg.Debug.Enabled == true)
-    local items = build_menu_entries(ctx, debug_enabled)
-    local drawer_rect, item_rects = MainHudLayout.menu_items(layout, #items)
-    if drawer_rect == nil then return end
-
-    Primitives.dismiss_mask(ps, ctx, {
-      name = "HudMenuDismiss", width = resolution.x, height = resolution.y,
-      z_order = Tokens.Z.HUD_POPUP_MASK, on_click = function() menu_open:set(false) end,
-    })
-    local drawer = Primitives.hud_panel(ps, ctx, {
-      name = "MenuDrawerPanel", parent = ctx.root_node, rect = drawer_rect,
-      opacity = Tokens.OPACITY.HUD_SURFACE, z_order = Tokens.Z.HUD_POPUP_BG, touch = true, swallow = true,
-    })
-    Primitives.tween_fade_in(drawer, Tokens.OPACITY.HUD_SURFACE, Tokens.ANIM.FAST)
-
-    for index, item in ipairs(items) do
-      local item_rect = item_rects[index]
-      if item_rect ~= nil then
-        Controls.button(ps, ctx, {
-          name = item[1], parent = ctx.root_node, rect = item_rect, text = item[2],
-          variant = "hud", font_size = Tokens.FONT_SIZE.BODY, bold = true, z_order = Tokens.Z.HUD_POPUP_CONTENT,
-          on_click = function() menu_open:set(false); item[3]() end,
-        })
-      end
-    end
+    red_dot.Visible = hud_visible and has_any_red_dot(dots)
   end)
 end
 
 --- 返回 RootView HUD spec。
----@param options table|nil { get_resolution?, debug_enabled? }
+---@param options table|nil { get_resolution? }
 ---@return table spec
 function HudMenuView.spec(options)
   return ViewUtil.hud_spec("HudMenu", HudMenuView.mount, options)

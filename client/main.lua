@@ -18,6 +18,8 @@ local ReelOverlayView = require("client.views.reel_overlay_view"); local CastSou
 local FishermanView = require("client.views.fisherman_view"); local CompendiumView = require("client.views.compendium_view"); local GuideView = require("client.views.guide_view")
 local MessageView = require("client.views.message_view"); local StoryView = require("client.views.story_view"); local GMView = require("client.views.gm_view")
 local HudMenuView = require("client.views.hud_menu_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
+local LootFeedView = require("client.views.loot_feed_view")
 local SquadView = require("client.views.squad_view"); local GameUI = require("client.game_ui"); local ClientHostAdapter = require("client.host_adapter")
 local Task = game:GetService("Task") ---@cast Task Task
 local World = game:GetService("World") ---@cast World World
@@ -175,6 +177,7 @@ Task:Spawn(function()
                 }),
                 AttackView.spec({ backpack_open = hud_backpack_open }),
                 GuideView.spec(),
+                LootFeedView.spec(),
                 MessageView.spec(),
                 HudMenuView.spec(),
                 GMView.hud_spec(),
@@ -195,7 +198,9 @@ Task:Spawn(function()
             }
         end,
         modals = {
-            shop = ShopView.modal_spec(), fisherman = FishermanView.modal_spec(),
+            menu = UnifiedMenuView.modal_spec({ invite_state = squad_invite_view_state }),
+            shop = ShopView.modal_spec(), shop_keeper = ShopView.keeper_dialogue_spec(),
+            fisherman = FishermanView.modal_spec(),
             confirm = FishermanView.confirm_modal_spec(), lottery = LotteryView.modal_spec(),
             blindbox = BlindboxView.modal_spec(), platform = PlatformShopView.modal_spec(),
             compendium = CompendiumView.modal_spec(), story = StoryView.modal_spec(), gm = GMView.modal_spec(),

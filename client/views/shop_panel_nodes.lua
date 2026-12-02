@@ -1,4 +1,4 @@
--- 钓场商店面板节点构建与单行卡片排布（归属 L2 client.views）。
+-- 钓场商店面板节点构建、滚动列表与行节点原地复用（归属 L2 client.views）。
 
 local GameCfg = require("common.game_cfg")
 local Tokens = require("client.ui.tokens")
@@ -15,12 +15,12 @@ local LIST_W, BODY_H, DETAIL_W, ROW_W, ROW_H = 660, 504, 340, 324, 36
 local SHOP_DETAIL_LAYOUT = {
   { "LabelShopDetailName", 96, 20, 224, 36, Tokens.FONT_SIZE.BODY, true, Tokens.COLOR.TEXT_DARK, 0, 1 },
   { "LabelShopDetailPrice", 128, 60, 192, 28, Tokens.FONT_SIZE.BODY, true, Tokens.COLOR.TEXT_GOLD_DARK, 0, 1 },
-  { "LabelShopDetailDesc", 20, 100, 300, 160, Tokens.FONT_SIZE.CAPTION, false, Tokens.COLOR.TEXT_DARK, 0, 0 },
-  { "LabelShopDetailLimit", 20, 276, 300, 32, Tokens.FONT_SIZE.CAPTION, false, Tokens.COLOR.TEXT_MUTED, 0, 1 },
-  { "LabelShopDetailUpgrade", 20, 316, 300, 32, Tokens.FONT_SIZE.CAPTION, true, Tokens.COLOR.TEXT_GOLD_DARK, 0, 1 },
+  { "LabelShopDetailDesc", 20, 96, 300, 128, Tokens.FONT_SIZE.CAPTION, false, Tokens.COLOR.TEXT_DARK, 0, 0 },
+  { "LabelShopDetailLimit", 20, 232, 300, 28, Tokens.FONT_SIZE.CAPTION, false, Tokens.COLOR.TEXT_MUTED, 0, 1 },
+  { "LabelShopDetailUpgrade", 20, 268, 300, 28, Tokens.FONT_SIZE.CAPTION, true, Tokens.COLOR.TEXT_GOLD_DARK, 0, 1 },
 }
 
---- 建面板静态节点：PanelShop 壳、页签栏、金币余额、列表纯容器、金币页卡片与详情卡片。
+--- 建面板静态节点：PanelShop 壳、页签栏、金币余额、可滚动商品列表、金币页卡片、详情卡片与数量步进器。
 ---@param self table ShopPanelHandle
 ---@param shop_text table 文案表
 function ShopPanelNodes.create_nodes(self, shop_text)
@@ -59,9 +59,22 @@ function ShopPanelNodes.create_nodes(self, shop_text)
   self.list_panel = Primitives.container(scope, ctx, {
     name = "ShopListPanel", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD, 144, LIST_W, BODY_H), z_order = 1,
   })
-  self.list = Primitives.container(scope, ctx, {
-    name = "ShopList", parent = self.list_panel, rect = Layout.center_in(LIST_W, BODY_H, LIST_W, BODY_H), z_order = 1,
+  local list_rect = Layout.center_in(LIST_W, BODY_H, LIST_W, BODY_H)
+  self.list = ctx.create_node(scope, "EUIListView", {
+    Name = "ShopList",
+    Parent = self.list_panel,
+    Position = Tokens.vec2(list_rect.x, list_rect.y),
+    Size = Tokens.vec2(list_rect.w, list_rect.h),
+    BackgroundImage = Tokens.ASSET.BLOCK,
+    BackgroundOpacity = 0,
+    Visible = true,
+    TouchEnabled = true,
+    SwallowTouchEnabled = false,
+    LocalZOrder = 1,
   })
+  Primitives.safe_write(self.list, "Direction", 1)
+  Primitives.safe_write(self.list, "BackgroundImage", Tokens.ASSET.BLOCK)
+  Primitives.safe_write(self.list, "BackgroundOpacity", 0)
 
   local coin_w = PANEL_W - PAD * 2
   self.coin_panel = Modal.surface(scope, ctx, panel, "ShopCoinPanel",
@@ -95,57 +108,131 @@ function ShopPanelNodes.create_nodes(self, shop_text)
     name = "ImageShopDetailCoin", parent = self.detail_panel, rect = Layout.from_top_left(BODY_H, 96, 62, 24, 24),
     image = Tokens.ASSET.COIN, visible = false, z_order = 2,
   })
+
+  local step_top, step_h = 308, 44
+  self.qty_reset_btn = Controls.button(scope, ctx, {
+    name = "BtnShopQtyReset", parent = self.detail_panel,
+    rect = Layout.from_top_left(BODY_H, 24, step_top, 52, step_h),
+    text = "1", label_name = "LabelShopQtyReset", variant = "surface", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
+    on_click = function() self:set_quantity(1) end,
+  })
+  self.qty_minus_btn = Controls.button(scope, ctx, {
+    name = "BtnShopQtyMinus", parent = self.detail_panel,
+    rect = Layout.from_top_left(BODY_H, 84, step_top, 64, step_h),
+    text = "-1", label_name = "LabelShopQtyMinus", variant = "surface", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
+    on_click = function() self:step_quantity(-1) end,
+  })
+  self.qty_label = Primitives.label(scope, ctx, {
+    name = "LabelShopQtyValue", parent = self.detail_panel,
+    rect = Layout.from_top_left(BODY_H, 156, step_top, 68, step_h),
+    text = "1", font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_DARK,
+    align_x = 1, align_y = 1, z_order = 2,
+  })
+  self.qty_plus_btn = Controls.button(scope, ctx, {
+    name = "BtnShopQtyPlus", parent = self.detail_panel,
+    rect = Layout.from_top_left(BODY_H, 232, step_top, 64, step_h),
+    text = "+1", label_name = "LabelShopQtyPlus", variant = "surface", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
+    on_click = function() self:step_quantity(1) end,
+  })
+
   self.buy, self.buy_label = Controls.button(scope, ctx, {
-    name = "BtnShopBuyDetail", parent = self.detail_panel, rect = Layout.from_top_left(BODY_H, 40, 420, 260, 60),
+    name = "BtnShopBuyDetail", parent = self.detail_panel, rect = Layout.from_top_left(BODY_H, 40, 368, 260, 56),
     text = shop_text.Buy, label_name = "LabelShopBuyDetail", variant = "gold",
     font_size = Tokens.FONT_SIZE.BUTTON, touch = false, z_order = 2,
   })
+  self.shortfall_btn, self.shortfall_label = Controls.button(scope, ctx, {
+    name = "BtnShopCoinShortfall", parent = self.detail_panel,
+    rect = Layout.from_top_left(BODY_H, 20, 436, 300, 44),
+    text = "", label_name = "LabelShopCoinShortfall", variant = "surface",
+    font_size = Tokens.FONT_SIZE.MICRO, text_color = Tokens.COLOR.TEXT_GOLD_DARK,
+    visible = false, touch = false, z_order = 2,
+    on_click = function() self:on_shortfall_clicked() end,
+  })
 end
 
---- 建一行商品卡片（324×36）：单层纯色平铺底板、4px 栅格横向无重叠。
+--- 原地更新既有商品行节点的状态（选中态、文本、图标与可点击性），严禁重建节点。
+---@param handle table
+---@param row table
+---@param is_selected boolean
+function ShopPanelNodes.update_row(handle, row, is_selected)
+  handle.row_ref = row
+  Controls.set_button_style(handle.button, is_selected and "selected" or "card")
+  handle.button.TouchEnabled = row.selectable == true
+  handle.bg.Color = Tokens.color(is_selected and Tokens.COLOR.MODAL_CARD_ACTIVE or Tokens.COLOR.MODAL_CARD)
+
+  local icon_visible = row.icon ~= nil and row.icon ~= ""
+  handle.icon.Visible = icon_visible
+  if icon_visible then handle.icon.Image = row.icon end
+
+  handle.name_lbl.Text = row.name or ""
+  handle.price_lbl.Text = row.priceText or ""
+
+  local has_new = row.newText ~= nil and row.newText ~= ""
+  handle.new_lbl.Text = has_new and row.newText or ""
+  handle.new_lbl.Visible = has_new
+
+  local has_state = row.stateText ~= nil and row.stateText ~= ""
+  handle.state_lbl.Text = has_state and row.stateText or ""
+  handle.state_lbl.Visible = has_state
+end
+
+--- 建一行可复用的商品卡片句柄（324×36）：单层纯色平铺底板、4px 栅格横向无重叠。
 ---@param self table ShopPanelHandle
----@param es table
+---@param row_scope table 切页级作用域
 ---@param row table
 ---@param index number
 ---@param is_selected boolean
-function ShopPanelNodes.create_row(self, es, row, index, is_selected)
+---@return table handle
+function ShopPanelNodes.create_row_handle(self, row_scope, row, index, is_selected)
   local ctx = self.ctx
   local icon_visible = row.icon ~= nil and row.icon ~= ""
-  local button = Controls.button(es, ctx, {
+  local handle = { row_ref = row, index = index }
+  handle.button = Controls.button(row_scope, ctx, {
     name = "ShopRow" .. index, parent = self.list,
     rect = Layout.grid_cell(BODY_H, 0, 0, 2, index, ROW_W, ROW_H, 12, 4),
     variant = is_selected and "selected" or "card",
     icon_only = true, touch = row.selectable, z_order = 2,
-    on_click = function() if row.selectable then self.selected:set(index) end end,
+    on_click = function()
+      local latest = handle.row_ref
+      if latest ~= nil and latest.selectable then self:select_row(index) end
+    end,
   })
-  Primitives.image(es, ctx, {
-    name = "ShopRowBackground" .. index, parent = button, rect = Layout.center_in(ROW_W, ROW_H, ROW_W, ROW_H),
+  handle.bg = Primitives.image(row_scope, ctx, {
+    name = "ShopRowBackground" .. index, parent = handle.button, rect = Layout.center_in(ROW_W, ROW_H, ROW_W, ROW_H),
     image = Tokens.ASSET.BLOCK,
     color = is_selected and Tokens.COLOR.MODAL_CARD_ACTIVE or Tokens.COLOR.MODAL_CARD, z_order = 0,
   })
-  local icon = Primitives.image(es, ctx, {
-    name = "ShopRowIcon" .. index, parent = button, rect = Layout.from_top_left(ROW_H, 6, 4, 28, 28),
+  handle.icon = Primitives.image(row_scope, ctx, {
+    name = "ShopRowIcon" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 6, 4, 28, 28),
     image = icon_visible and row.icon or Tokens.ASSET.SLOT_WOOD_BG, visible = icon_visible, z_order = 1,
   })
-  if icon_visible then icon.Image = row.icon end
-  Primitives.image(es, ctx, {
-    name = "ShopRowCoin" .. index, parent = button, rect = Layout.from_top_left(ROW_H, 164, 8, 20, 20),
+  if icon_visible then handle.icon.Image = row.icon end
+  Primitives.image(row_scope, ctx, {
+    name = "ShopRowCoin" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 164, 8, 20, 20),
     image = Tokens.ASSET.COIN, z_order = 1,
   })
 
-  local row_labels = {
-    { "ShopRowName", 38, 122, row.name, true, Tokens.COLOR.TEXT_DARK, 0, true },
-    { "ShopRowPrice", 188, 48, row.priceText, true, Tokens.COLOR.TEXT_GOLD_DARK, 0, true },
-    { "ShopRowNew", 236, 32, row.newText, true, Tokens.COLOR.DANGER, 2, row.newText ~= nil and row.newText ~= "" },
-    { "ShopRowState", 272, 48, row.stateText, false, Tokens.COLOR.TEXT_MUTED, 2, row.stateText ~= nil and row.stateText ~= "" },
-  }
-  for _, spec in ipairs(row_labels) do
-    Primitives.label(es, ctx, {
-      name = spec[1] .. index, parent = button, rect = Layout.from_top_left(ROW_H, spec[2], 6, spec[3], 24),
-      text = spec[4], font_size = Tokens.FONT_SIZE.MICRO, bold = spec[5], color = spec[6],
-      align_x = spec[7], align_y = 1, visible = spec[8], z_order = 1,
-    })
-  end
+  handle.name_lbl = Primitives.label(row_scope, ctx, {
+    name = "ShopRowName" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 38, 6, 122, 24),
+    text = row.name, font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.TEXT_DARK,
+    align_x = 0, align_y = 1, visible = true, z_order = 1,
+  })
+  handle.price_lbl = Primitives.label(row_scope, ctx, {
+    name = "ShopRowPrice" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 188, 6, 48, 24),
+    text = row.priceText, font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.TEXT_GOLD_DARK,
+    align_x = 0, align_y = 1, visible = true, z_order = 1,
+  })
+  handle.new_lbl = Primitives.label(row_scope, ctx, {
+    name = "ShopRowNew" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 236, 6, 32, 24),
+    text = row.newText, font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.DANGER,
+    align_x = 2, align_y = 1, visible = row.newText ~= nil and row.newText ~= "", z_order = 1,
+  })
+  handle.state_lbl = Primitives.label(row_scope, ctx, {
+    name = "ShopRowState" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 272, 6, 48, 24),
+    text = row.stateText, font_size = Tokens.FONT_SIZE.MICRO, bold = false, color = Tokens.COLOR.TEXT_MUTED,
+    align_x = 2, align_y = 1, visible = row.stateText ~= nil and row.stateText ~= "", z_order = 1,
+  })
+  return handle
 end
 
 return ShopPanelNodes

@@ -64,41 +64,46 @@ end
 ---@type BlindboxPanelHandle
 local BlindboxBehavior = {}
 
---- 建面板节点：浅奶白底板 + 保底提示卡片 + 蓝单抽/金十连按钮 + 结果卡片。
+--- 建内容区节点：保底提示卡片 + 蓝单抽/金十连按钮 + 结果卡片。
 ---@param self BlindboxPanelHandle
-function BlindboxBehavior.create_nodes(self)
-  local scope, ctx = self.scope, self.ctx
-  local panel = Modal.panel(scope, ctx, "ScreenBlindbox", GameCfg.Blindbox.HintText, {
-    width = PANEL_W, height = PANEL_H, close_name = "BtnBlindboxClose", modal_id = "blindbox",
-  })
-  self.panel = panel
+function BlindboxBehavior.create_content_nodes(self)
+  local scope, ctx, parent = self.scope, self.ctx, self.parent
+  local area_w, area_h = self.area_w, self.area_h
+  local pad, top_y, bottom_pad = self.pad, self.top_offset, self.bottom_pad
+  local content_w = area_w - pad * 2
 
-  local content_w = PANEL_W - PAD * 2
-  local pity_card = Modal.surface(scope, ctx, panel, "BlindboxPityCard",
-    Layout.from_top_left(PANEL_H, PAD, 84, content_w, 64), { z_order = 1 })
+  local pity_card = Modal.surface(scope, ctx, parent, "BlindboxPityCard",
+    Layout.from_top_left(area_h, pad, top_y, content_w, 64), { z_order = 1 })
   self.pity = Primitives.label(scope, ctx, {
     name = "LabelBlindboxPity", parent = pity_card, rect = Layout.from_top_left(64, 20, 8, content_w - 40, 48),
     text = "", font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_GOLD_DARK,
     align_x = 1, align_y = 1, z_order = 2,
   })
 
+  local btn_y = top_y + 80
+  local btn_w = Layout.snap4(math.min(296, math.floor((content_w - 48) / 2)), 200)
+  local gap = 48
+  local start_x = Layout.snap4((area_w - (btn_w * 2 + gap)) / 2)
   self.single = Controls.button(scope, ctx, {
-    name = "BtnBlindboxSingle", parent = panel, rect = Layout.from_top_left(PANEL_H, 144, 168, 296, 64),
+    name = "BtnBlindboxSingle", parent = parent, rect = Layout.from_top_left(area_h, start_x, btn_y, btn_w, 64),
     text = string.format("单抽（%d金豆）", GameCfg.Platform.Goods.blindboxSingle.beans),
     variant = "blue", font_size = Tokens.FONT_SIZE.BUTTON, z_order = 2,
     on_click = function() self:draw(1) end,
   })
   self.ten = Controls.button(scope, ctx, {
-    name = "BtnBlindboxTen", parent = panel, rect = Layout.from_top_left(PANEL_H, 488, 168, 296, 64),
+    name = "BtnBlindboxTen", parent = parent, rect = Layout.from_top_left(area_h, start_x + btn_w + gap, btn_y, btn_w, 64),
     text = string.format("十连（%d金豆）", GameCfg.Platform.Goods.blindboxTen.beans),
     variant = "gold", font_size = Tokens.FONT_SIZE.BUTTON, z_order = 2,
     on_click = function() self:draw(10) end,
   })
 
-  local result_card = Modal.surface(scope, ctx, panel, "BlindboxResultCard",
-    Layout.from_top_left(PANEL_H, PAD, 252, content_w, 356), { z_order = 1 })
+  local result_top = btn_y + 80
+  local result_h = Layout.snap4(math.max(120, area_h - result_top - bottom_pad), 120)
+  local result_card = Modal.surface(scope, ctx, parent, "BlindboxResultCard",
+    Layout.from_top_left(area_h, pad, result_top, content_w, result_h), { z_order = 1 })
   self.result_label = Primitives.label(scope, ctx, {
-    name = "LabelBlindboxResult", parent = result_card, rect = Layout.from_top_left(356, 24, 20, content_w - 48, 316),
+    name = "LabelBlindboxResult", parent = result_card,
+    rect = Layout.from_top_left(result_h, 24, 20, content_w - 48, result_h - 40),
     text = "", font_size = Tokens.FONT_SIZE.BODY, color = Tokens.COLOR.TEXT_DARK,
     align_x = 1, align_y = 0, z_order = 2,
   })
@@ -238,18 +243,41 @@ function BlindboxBehavior.on_frame(self, frame)
   end
 end
 
-local function mount(scope, ctx)
+--- 挂载盲盒内容区（供统一菜单商城页与独立弹窗复用）。
+---@param scope table
+---@param ctx table
+---@param parent any
+---@param opts table|nil { width?, height?, pad?, top_offset?, bottom_pad? }
+---@return BlindboxPanelHandle
+function BlindboxView.mount_content(scope, ctx, parent, opts)
+  opts = opts or {}
   ---@type BlindboxPanelHandle
   local self = ViewUtil.merge_methods({
     scope = scope, ctx = ctx, services = ctx.services or {},
+    parent = parent,
+    area_w = opts.width or PANEL_W,
+    area_h = opts.height or PANEL_H,
+    pad = opts.pad ~= nil and opts.pad or PAD,
+    top_offset = opts.top_offset ~= nil and opts.top_offset or 8,
+    bottom_pad = opts.bottom_pad ~= nil and opts.bottom_pad or 16,
     session = get_session(ctx.store),
     awaiting = false, awaiting_elapsed = 0, pity_count = 0,
   }, BlindboxBehavior)
-  self:create_nodes()
+  self:create_content_nodes()
   scope:effect("BlindboxInventoryProjection", function(es) self:on_inventory_projection(es) end)
   scope:effect("BlindboxResultProjection", function(es) self:on_result_projection(es) end)
   scope:subscribe(ctx.clock.on_frame, function(frame) self:on_frame(frame) end)
   self:refresh_buttons()
+  return self
+end
+
+local function mount(scope, ctx)
+  local panel = Modal.panel(scope, ctx, "ScreenBlindbox", GameCfg.Blindbox.HintText, {
+    width = PANEL_W, height = PANEL_H, close_name = "BtnBlindboxClose", modal_id = "blindbox",
+  })
+  BlindboxView.mount_content(scope, ctx, panel, {
+    width = PANEL_W, height = PANEL_H, pad = PAD, top_offset = 84, bottom_pad = PAD,
+  })
 end
 
 function BlindboxView.entry_spec()

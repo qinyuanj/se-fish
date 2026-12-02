@@ -3,6 +3,7 @@ local RootView = require("client.views.root_view")
 local LotteryView = require("client.views.lottery_view")
 local BlindboxView = require("client.views.blindbox_view")
 local PlatformShopView = require("client.views.platform_shop_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
 local LotteryInteraction = require("client.views.lottery_interaction")
 local Eui = require("tests.support.eui_double")
 
@@ -20,6 +21,8 @@ function M.new(options)
     services = {
       open_modal = function(id, payload) env.writer:open_modal(id, payload) end,
       close_modal = function(id) env.writer:close_modal(id) end,
+      set_menu_tab = function(tab) env.writer:set_menu_tab(tab) end,
+      clear_red_dot = function(key) env.writer:clear_red_dot(key) end,
       send_lottery = function(payload) table.insert(env.sent.lottery, payload) end,
       send_blindbox = function(payload) table.insert(env.sent.blindbox, payload) end,
       send_platform = function(payload) table.insert(env.sent.platform, payload) end,
@@ -37,6 +40,7 @@ function M.new(options)
     hud = { BlindboxView.entry_spec(), PlatformShopView.entry_spec() },
     overlays = options.interaction and { LotteryInteraction.spec() } or {},
     modals = {
+      menu = UnifiedMenuView.modal_spec(),
       lottery = LotteryView.modal_spec(),
       blindbox = BlindboxView.modal_spec(),
       platform = PlatformShopView.modal_spec(),

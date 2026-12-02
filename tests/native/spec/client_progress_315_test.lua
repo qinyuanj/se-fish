@@ -2,6 +2,7 @@ local GameCfg = require("common.game_cfg")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local CompendiumView = require("client.views.compendium_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
 local GuideView = require("client.views.guide_view")
 local MessageView = require("client.views.message_view")
 local StoryView = require("client.views.story_view")
@@ -24,6 +25,8 @@ describe("客户端图鉴纪录与剩余模态宿主入口（#315）", function(
         get_device_resolution = function() return { x = 1920, y = 1080 } end,
         open_modal = function(id, payload) writer:open_modal(id, payload) end,
         close_modal = function(id) writer:close_modal(id) end,
+        set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
+        clear_red_dot = function(key) writer:clear_red_dot(key) end,
         request_compendium = function() sent.compendium = sent.compendium + 1 end,
         request_records = function(fishId) sent.records[#sent.records + 1] = fishId end,
         send_story = function(payload) sent.story[#sent.story + 1] = payload end,
@@ -31,6 +34,7 @@ describe("客户端图鉴纪录与剩余模态宿主入口（#315）", function(
       },
       hud = { CompendiumView.entry_spec(), GuideView.spec(), MessageView.spec() },
       modals = {
+        menu = UnifiedMenuView.modal_spec(),
         compendium = CompendiumView.modal_spec(),
         story = StoryView.modal_spec(),
         gm = GMView.modal_spec(),
@@ -56,9 +60,11 @@ describe("客户端图鉴纪录与剩余模态宿主入口（#315）", function(
   it("图鉴七页九十八项展示个人最大重量与真实全服纪录", function()
     Eui.click(child(root, "BtnCompendiumEntry"))
     assert.same(1, sent.compendium)
-    assert.is_not_nil(child(root, "ScreenCompendium"))
+    assert.is_not_nil(child(root, "PanelUnifiedMenu"))
+    local scroll = child(root, "CompendiumScrollList")
+    assert.is_not_nil(scroll)
     local count = 0
-    for _, node in pairs(child(root, "ScreenCompendium").children) do
+    for _, node in pairs(scroll.children) do
       if tostring(node.Name):match("^CompendiumRow_") then count = count + 1 end
     end
     assert.same(98, count)
@@ -101,6 +107,7 @@ describe("客户端图鉴纪录与剩余模态宿主入口（#315）", function(
     assert.is_true(story_title.Position.y > story_body.Position.y)
     assert.is_true(story_body.Position.y > child(root, "BtnStoryConfirm").Position.y)
     Eui.click(child(root, "BtnStoryConfirm"))
+    Eui.click(child(root, "BtnStoryConfirm"))
     assert.same({ action = "read", read_key = "opening" }, sent.story[1])
     writer:ingest_event("StoryState", { read = true, read_key = "opening" })
     assert.is_nil(child(root, "ScreenStory"))
@@ -113,7 +120,7 @@ describe("客户端图鉴纪录与剩余模态宿主入口（#315）", function(
 
   it("切窗、关闭与根 UI 销毁都释放节点和事件连接", function()
     writer:open_modal("compendium")
-    local compendium = child(root, "ScreenCompendium")
+    local compendium = child(root, "PanelUnifiedMenu")
     writer:open_modal("gm")
     assert.is_true(compendium.Destroyed)
     local gm = child(root, "ScreenGM")

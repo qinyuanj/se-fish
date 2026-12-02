@@ -151,14 +151,15 @@ describe("客户端商店弹窗与场景气泡（#311）", function()
     assert.same({ target = "fisherman", action = "Feed", seq = 81 }, sent[#sent])
     assert.is_true(Eui.click(talk))
     local dialog = child(root, "PanelFisherman")
-    local dialog_close = child(root, "BtnFishermanClose")
+    local dialog_skip = child(root, "BtnDialogueSkip")
     assert.is_not_nil(dialog)
+    assert.is_not_nil(dialog_skip)
     writer:open_modal("confirm", {
       msg = "确认交付信物？",
       call_back = function(yes) confirmed = yes end,
     })
     assert.is_true(dialog.Destroyed)
-    assert.equals(0, dialog_close.OnClicked:Count())
+    assert.equals(0, dialog_skip.OnClicked:Count())
     assert.is_not_nil(child(root, "PanelConfirm"))
     assert.is_nil(child(root, "DialogNoticeConfirm"))
     assert.is_true(Eui.click(child(root, "BtnYes")))

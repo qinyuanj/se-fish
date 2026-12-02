@@ -350,7 +350,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
               modal_clicks.shop = (modal_clicks.shop or 0) + 1
             end)
           end,
-          compendium = function(s, ctx)
+          menu = function(s, ctx)
             local btn = ctx.create_node(s, "EUIButton", { Name = "CompendiumTabBtn", TouchEnabled = true })
             local close_btn = ctx.create_node(s, "EUIButton", { Name = "CompendiumCloseBtn", TouchEnabled = true })
             modal_nodes.compendium = btn

@@ -10,7 +10,7 @@ local ViewUtil = require("client.views.view_util")
 local CompendiumView = {}
 
 local PANEL_W, PANEL_H, PAD = 1040, 680, Tokens.SPACE.PANEL_PAD
-local ROW_W, ROW_H, ROW_GAP_X, ROW_GAP_Y = 272, 56, 16, 16
+local ROW_H, ROW_GAP_X, ROW_GAP_Y = 52, 12, 12
 
 local GRADES = { normal = "普通", rare = "极品", elite = "精英", boss = "首领" }
 local GRADE_ORDER = {
@@ -113,14 +113,16 @@ function CompendiumBehavior.refresh(self)
 
   ---@type number
   local visible_index = 0
+  local list_h = self.scroll_h
+  local row_w = self.row_w
   for _, row in ipairs(self.views) do
     local is_unlocked = bag.unlocked and bag.unlocked[row.id] == true
     local is_visible = (row.zone == self.page) and (row.fish.Grade == self.grade)
     row.node.Visible = is_visible
     if is_visible then
       visible_index = visible_index + 1
-      Layout.apply(row.node, Layout.grid_cell(PANEL_H, PAD, 228, 2, visible_index, ROW_W, ROW_H, ROW_GAP_X, ROW_GAP_Y))
-      Layout.apply(row.button, Layout.center_in(ROW_W, ROW_H, ROW_W, ROW_H))
+      Layout.apply(row.node, Layout.grid_cell(list_h, 0, 0, 2, visible_index, row_w, ROW_H, ROW_GAP_X, ROW_GAP_Y))
+      Layout.apply(row.button, Layout.center_in(row_w, ROW_H, row_w, ROW_H))
     end
     Controls.set_button_text(row.button, is_unlocked and row.fish.Name or "？？？")
     if row.id == self.selected then
@@ -144,52 +146,89 @@ end
 CompendiumBehavior.select_page = ViewUtil.refresh_setter("page")
 CompendiumBehavior.select_grade = ViewUtil.refresh_setter("grade")
 
---- 建面板节点：浅奶白底板 + 顶部页签/品级筛选 + 左侧纯容器列表 + 右侧详情栏 + 底部翻页条。
+--- 建内容区节点：顶部页签/品级筛选 + 左侧可滚动列表（EUIListView） + 右侧详情栏 + 底部翻页条。
 ---@param self CompendiumPanelHandle
-function CompendiumBehavior.create_nodes(self)
-  local scope, ctx = self.scope, self.ctx
-  local panel = Modal.panel(scope, ctx, "ScreenCompendium", "图鉴与全服纪录", {
-    width = PANEL_W, height = PANEL_H, close_name = "BtnCompendiumClose", modal_id = "compendium",
-  })
-  self.panel = panel
+function CompendiumBehavior.create_content_nodes(self)
+  local scope, ctx, parent = self.scope, self.ctx, self.parent
+  local area_w, area_h = self.area_w, self.area_h
+  local pad = self.pad
+  local top_y = self.top_offset
+  local content_w = area_w - pad * 2
 
+  local zone_count = math.max(1, #GameCfg.Zones)
+  local zone_gap = 8
+  local zone_w = Layout.snap4(math.min(132, math.floor((content_w - zone_gap * (zone_count - 1)) / zone_count)), 88)
   for index, zone in ipairs(GameCfg.Zones) do
     self.page_buttons[index] = Controls.button(scope, ctx, {
-      name = "BtnCompendiumPage_" .. tostring(index), parent = panel,
-      rect = Layout.from_top_left(PANEL_H, PAD + (index - 1) * 140, 84, 132, 40),
+      name = "BtnCompendiumPage_" .. tostring(index), parent = parent,
+      rect = Layout.from_top_left(area_h, pad + (index - 1) * (zone_w + zone_gap), top_y, zone_w, 40),
       text = zone.Name, variant = "tab", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
       on_click = function() self:select_page(index) end,
     })
   end
 
+  local grade_top = top_y + 48
   for index, item in ipairs(GRADE_ORDER) do
     self.grade_buttons[item.id] = Controls.button(scope, ctx, {
-      name = "BtnCompendiumGrade_" .. item.id, parent = panel,
-      rect = Layout.from_top_left(PANEL_H, PAD + (index - 1) * 116, 136, 104, 36),
+      name = "BtnCompendiumGrade_" .. item.id, parent = parent,
+      rect = Layout.from_top_left(area_h, pad + (index - 1) * 116, grade_top, 104, 36),
       text = item.label, variant = "tab", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
       on_click = function() self:select_grade(item.id) end,
     })
   end
 
+  local summary_top = grade_top + 44
+  local half_w = Layout.snap4(math.floor((content_w - 16) / 2), 160)
   self.summary = Primitives.label(scope, ctx, {
-    name = "LabelCompendiumSummary", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD, 184, 480, 32),
+    name = "LabelCompendiumSummary", parent = parent,
+    rect = Layout.from_top_left(area_h, pad, summary_top, half_w, 32),
     text = "图鉴加载中", font_size = Tokens.FONT_SIZE.CAPTION, color = Tokens.COLOR.TEXT_DARK,
     align_x = 0, align_y = 1, z_order = 2,
   })
   self.achievement = Primitives.label(scope, ctx, {
-    name = "LabelCompendiumAchievement", parent = panel, rect = Layout.from_top_left(PANEL_H, 528, 184, 480, 32),
+    name = "LabelCompendiumAchievement", parent = parent,
+    rect = Layout.from_top_left(area_h, pad + half_w + 16, summary_top, content_w - half_w - 16, 32),
     text = "通关成就：数据暂不可用", font_size = Tokens.FONT_SIZE.CAPTION, bold = true,
     color = Tokens.COLOR.TEXT_GOLD_DARK, align_x = 2, align_y = 1, z_order = 2,
   })
 
+  local body_top = summary_top + 40
+  local footer_h = 48
+  local footer_top = area_h - self.bottom_pad - footer_h
+  local scroll_h = Layout.snap4(math.max(120, footer_top - body_top - 12), 120)
+  local list_w = Layout.snap4(math.min(560, math.floor((content_w - 20) * 0.58)), 280)
+  local detail_w = Layout.snap4(content_w - list_w - 20, 200)
+  local detail_h = Layout.snap4(area_h - body_top - self.bottom_pad, 160)
+  local row_w = Layout.snap4(math.floor((list_w - ROW_GAP_X) / 2), 120)
+  self.scroll_h = scroll_h
+  self.row_w = row_w
+
+  local scroll_rect = Layout.from_top_left(area_h, pad, body_top, list_w, scroll_h)
+  local scroll_list = ctx.create_node(scope, "EUIListView", {
+    Name = "CompendiumScrollList",
+    Parent = parent,
+    Position = Tokens.vec2(scroll_rect.x, scroll_rect.y),
+    Size = Tokens.vec2(scroll_rect.w, scroll_rect.h),
+    BackgroundImage = Tokens.ASSET.BLOCK,
+    BackgroundOpacity = 0,
+    Visible = true,
+    TouchEnabled = true,
+    SwallowTouchEnabled = false,
+    LocalZOrder = 2,
+  })
+  Primitives.safe_write(scroll_list, "Direction", 1)
+  Primitives.safe_write(scroll_list, "BackgroundImage", Tokens.ASSET.BLOCK)
+  Primitives.safe_write(scroll_list, "BackgroundOpacity", 0)
+  self.scroll_list = scroll_list
+
   for index, item in ipairs(CompendiumView.catalog_spec()) do
     local node = Primitives.container(scope, ctx, {
-      name = "CompendiumRow_" .. tostring(index), parent = panel,
-      rect = Layout.from_top_left(PANEL_H, PAD, 228, ROW_W, ROW_H), visible = false, z_order = 2,
+      name = "CompendiumRow_" .. tostring(index), parent = scroll_list,
+      rect = Layout.from_top_left(scroll_h, 0, 0, row_w, ROW_H), visible = false, z_order = 2,
     })
     local button = Controls.button(scope, ctx, {
       name = "BtnCompendiumFish_" .. item.id, parent = node,
-      rect = Layout.center_in(ROW_W, ROW_H, ROW_W, ROW_H),
+      rect = Layout.center_in(row_w, ROW_H, row_w, ROW_H),
       text = item.fish.Name, variant = "card", font_size = Tokens.FONT_SIZE.BODY, z_order = 1,
       on_click = function() self:select_fish(item.id) end,
     })
@@ -198,26 +237,32 @@ function CompendiumBehavior.create_nodes(self)
     }
   end
 
+  local nav_btn_w = 128
+  local info_w = Layout.snap4(math.max(120, list_w - nav_btn_w * 2 - 24), 120)
   self.prev_btn = Controls.button(scope, ctx, {
-    name = "BtnCompendiumPrevPage", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD, 600, 136, 48),
+    name = "BtnCompendiumPrevPage", parent = parent,
+    rect = Layout.from_top_left(area_h, pad, footer_top, nav_btn_w, footer_h),
     text = "上一区", variant = "blue", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
     on_click = function() if self.page > 1 then self:select_page(self.page - 1) end end,
   })
   self.page_info = Primitives.label(scope, ctx, {
-    name = "LabelCompendiumPageInfo", parent = panel, rect = Layout.from_top_left(PANEL_H, 180, 600, 264, 48),
+    name = "LabelCompendiumPageInfo", parent = parent,
+    rect = Layout.from_top_left(area_h, pad + nav_btn_w + 12, footer_top, info_w, footer_h),
     text = "", font_size = Tokens.FONT_SIZE.CAPTION, bold = true, color = Tokens.COLOR.TEXT_MUTED,
     align_x = 1, align_y = 1, z_order = 2,
   })
   self.next_btn = Controls.button(scope, ctx, {
-    name = "BtnCompendiumNextPage", parent = panel, rect = Layout.from_top_left(PANEL_H, 456, 600, 136, 48),
+    name = "BtnCompendiumNextPage", parent = parent,
+    rect = Layout.from_top_left(area_h, pad + list_w - nav_btn_w, footer_top, nav_btn_w, footer_h),
     text = "下一区", variant = "blue", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
     on_click = function() if self.page < #GameCfg.Zones then self:select_page(self.page + 1) end end,
   })
 
-  local detail_card = Modal.surface(scope, ctx, panel, "CompendiumDetailCard",
-    Layout.from_top_left(PANEL_H, 616, 228, 392, 420), { z_order = 1 })
+  local detail_card = Modal.surface(scope, ctx, parent, "CompendiumDetailCard",
+    Layout.from_top_left(area_h, pad + list_w + 20, body_top, detail_w, detail_h), { z_order = 1 })
   self.detail = Primitives.label(scope, ctx, {
-    name = "LabelCompendiumDetail", parent = detail_card, rect = Layout.from_top_left(420, 20, 20, 352, 380),
+    name = "LabelCompendiumDetail", parent = detail_card,
+    rect = Layout.from_top_left(detail_h, 20, 20, detail_w - 40, detail_h - 40),
     text = "选择一条鱼查看纪录", font_size = Tokens.FONT_SIZE.BODY, color = Tokens.COLOR.TEXT_DARK,
     align_x = 0, align_y = 0, z_order = 2,
   })
@@ -238,17 +283,40 @@ function CompendiumBehavior.on_records_projection(self, es)
   self:refresh()
 end
 
-local function mount(scope, ctx)
+--- 挂载图鉴内容区（供统一菜单内嵌与独立弹窗复用）。
+---@param scope table
+---@param ctx table
+---@param parent any
+---@param opts table|nil { width?, height?, pad?, top_offset?, bottom_pad? }
+---@return CompendiumPanelHandle
+function CompendiumView.mount_content(scope, ctx, parent, opts)
+  opts = opts or {}
   ---@type CompendiumPanelHandle
   local self = ViewUtil.merge_methods({
     scope = scope, ctx = ctx, services = ctx.services or {},
+    parent = parent,
+    area_w = opts.width or PANEL_W,
+    area_h = opts.height or PANEL_H,
+    pad = opts.pad ~= nil and opts.pad or PAD,
+    top_offset = opts.top_offset ~= nil and opts.top_offset or 8,
+    bottom_pad = opts.bottom_pad ~= nil and opts.bottom_pad or 12,
     page = 1, grade = "normal", selected = "bass",
     views = {}, page_buttons = {}, grade_buttons = {},
   }, CompendiumBehavior)
-  self:create_nodes()
+  self:create_content_nodes()
   scope:effect("CompendiumProjection", function(es) self:on_compendium_projection(es) end)
   scope:effect("RecordsProjection", function(es) self:on_records_projection(es) end)
   self:refresh()
+  return self
+end
+
+local function mount(scope, ctx)
+  local panel = Modal.panel(scope, ctx, "ScreenCompendium", "图鉴与全服纪录", {
+    width = PANEL_W, height = PANEL_H, close_name = "BtnCompendiumClose", modal_id = "compendium",
+  })
+  CompendiumView.mount_content(scope, ctx, panel, {
+    width = PANEL_W, height = PANEL_H, pad = PAD, top_offset = 84, bottom_pad = PAD,
+  })
 end
 
 function CompendiumView.entry_spec()
