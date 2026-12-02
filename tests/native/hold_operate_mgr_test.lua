@@ -216,6 +216,63 @@ describe("持有操作的服务端分发", function()
         assert.same(GameCfg.Items.PotionLimits.item167, ctx.data:potion_count('item167'))
     end)
 
+    -- 真实玩家路径：先经 SelectSlot 选中食物/药水格，再两步 Operate（手持 → 吃掉）；
+    -- 防止 transform 内部误调 toggle 语义的 select_slot 将已选中格反选为 nil，导致 eat_slot 失败返回 empty。
+    it("test_operate_eat_succeeds_after_selecting_slot_first", function()
+        local entries = {
+            { name = 'direct', persistent = false },
+            { name = 'persistent', persistent = true },
+        }
+        for _, entry in ipairs(entries) do
+            if entry.persistent then
+                local seq = 0
+                Mgr.Save = {
+                    resolve_request = function(_, _, _, kind)
+                        seq = seq + 1
+                        return { id = '34010:' .. tostring(seq), sequence = seq, kind = kind, request_key = 'sel' .. tostring(seq) }, 'new'
+                    end,
+                    execute = function(_, _, data, _, transform, done)
+                        local result, reason = transform(data)
+                        if result == nil then done(false, reason) return false end
+                        done(true, result)
+                        return true
+                    end,
+                }
+            end
+            local eaten_before = #ctx.eaten
+            assert.is_true(ctx.data:add_item('carp', 1.2))
+            ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player, { action = 'SelectSlot', value = 1 })
+            assert.same(1, ctx.data:get_item_bar_snapshot().selectedSlot)
+
+            local first = operate({ action = 'Operate', op = 'eat', slot = 1 })
+            assert.same({ ok = true, op = 'eat', held = true }, first)
+            assert.same(1, ctx.data:get_item_bar_snapshot().selectedSlot)
+            assert.same({ kind = 'slot', id = 'carp', slot = 1 }, ctx.data:get_item_bar_snapshot().held)
+
+            local second = operate({ action = 'Operate', op = 'eat', slot = 1 })
+            assert.same({ ok = true, op = 'eat', held = false, itemId = 'carp' }, second)
+            assert.same(eaten_before + 1, #ctx.eaten)
+            assert.same('carp', ctx.eaten[#ctx.eaten].itemId)
+            local after = ctx.data:get_item_bar_snapshot()
+            assert.is_nil(after.slots[1])
+            assert.is_nil(after.selectedSlot)
+            assert.is_nil(after.held.kind)
+            Mgr.Save = nil
+        end
+
+        -- 药水经同样先选中再两步使用路径后，槽位、选中态与手持态应一并清干净
+        assert.is_true(ctx.data:add_item('item167', 1.0))
+        ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player, { action = 'SelectSlot', value = 1 })
+        assert.same(1, ctx.data:get_item_bar_snapshot().selectedSlot)
+        assert.same({ ok = true, op = 'eat', held = true }, operate({ action = 'Operate', op = 'eat', slot = 1 }))
+        assert.same({ ok = true, op = 'eat', held = false, itemId = 'item167', action = 'potion' },
+            operate({ action = 'Operate', op = 'eat', slot = 1 }))
+        local after_potion = ctx.data:get_item_bar_snapshot()
+        assert.is_nil(after_potion.slots[1])
+        assert.is_nil(after_potion.selectedSlot)
+        assert.is_nil(after_potion.held.kind)
+    end)
+
     -- 换一个槽目标是先切手持：旧手持取消，新槽手持，仍不消费。
     it("test_operate_switch_target_resets_hold", function()
         assert.is_true(ctx.data:add_item('carp', 1.37))
