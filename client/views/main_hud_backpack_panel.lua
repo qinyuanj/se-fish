@@ -25,7 +25,6 @@ local MOVE_BTN_W, MOVE_BTN_H, MOVE_BTN_BOTTOM = 320, 64, 32
 local COLORS = {
   WHITE = Tokens.COLOR.WHITE,
   TEXT_DARK = Tokens.COLOR.TEXT_DARK,
-  TEXT_MUTED = Tokens.COLOR.TEXT_MUTED,
   NORMAL = Tokens.COLOR.HUD_SLOT,
   PRESS = Tokens.COLOR.HUD_SLOT_PRESS,
   SELECTED = Tokens.COLOR.SELECTED,
@@ -246,9 +245,7 @@ local function render_slot(btn, lbl, rs, item_state)
     data.selected and COLORS.SELECTED or data.has_item and COLORS.SLOT_ITEM or COLORS.SLOT_NORMAL
   )
   lbl.Visible, lbl.Text = true, data.text
-  lbl.TextColor = make_color(
-    data.selected and COLORS.WHITE or data.has_item and COLORS.TEXT_DARK or COLORS.TEXT_MUTED
-  )
+  lbl.TextColor = make_color((data.selected or data.has_item) and COLORS.WHITE or COLORS.DISABLED)
 end
 
 ---@param self MainHudBackpackPanelHandle
@@ -267,8 +264,8 @@ function PanelBehavior.mount_slot_node(self, cs, dock_key, item_state)
   local lbl = HudWidgets.label(ctx, cs, {
     name = "BackpackLabel" .. tostring(init.index),
     x = init.x, y = init.y, w = SLOT_W - SLOT_LABEL_PAD * 2, h = SLOT_H - SLOT_LABEL_PAD * 2,
-    text = init.text, font_size = Tokens.FONT_SIZE.CAPTION, bold = false, outline = false,
-    text_color = make_color(COLORS.TEXT_DARK), z_order = Tokens.Z.BACKPACK_LABEL,
+    text = init.text, font_size = Tokens.FONT_SIZE.CAPTION,
+    text_color = make_color(COLORS.WHITE), z_order = Tokens.Z.BACKPACK_LABEL,
   })
   if btn.OnTouchBegan ~= nil and btn.OnTouchEnded ~= nil then
     ctx.connect(cs, btn.OnTouchBegan, function(touch) self:on_slot_touch_began(touch, item_state) end)
