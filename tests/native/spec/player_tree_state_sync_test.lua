@@ -402,4 +402,94 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
 
     pt:dispose()
   end)
+
+  it("mark_started 补放 ready_queue 建树后主动推送 1 次初始 ItemBarState（无 player_data.send_item_bar 兜底直推）", function()
+    local ServerRuntime = require("server.server_runtime")
+    local pushes = {}
+    local rt = ServerRuntime.new({
+      initial_now = 600,
+      logger = { error = function() end },
+      on_item_bar_state = function(target_player, snapshot)
+        pushes[#pushes + 1] = { player = target_player, snapshot = snapshot }
+      end,
+    })
+
+    local player = make_player(9106, make_character(7))
+    local data = make_ready_data(player, {
+      coin = 321,
+      selected_slot = 1,
+    })
+    rt:on_player_added(player)
+    assert.is_nil(rt:on_save_ready(player, data))
+    assert.is_nil(rt:get_player_tree(9106))
+    assert.equals(0, #pushes)
+
+    rt:mark_started()
+
+    local pt = rt:get_player_tree(9106)
+    assert.is_not_nil(pt)
+    assert.equals(1, #pushes)
+    assert.equals(player, pushes[1].player)
+    assert.equals(321, pushes[1].snapshot.coin)
+    assert.equals(2, pushes[1].snapshot.slotCount)
+    assert.equals(1, pushes[1].snapshot.selectedSlot)
+
+    rt:shutdown()
+  end)
+
+  it("mark_started 补放 ready_queue 时优先经 player_data:send_item_bar(player, true) 补推且仅推 1 次", function()
+    local ServerRuntime = require("server.server_runtime")
+    local pushes = {}
+    local send_calls = {}
+    local rt
+    local data_by_uid = {}
+    local player_data = {
+      get_data_inst = function(_, target_player)
+        return data_by_uid[target_player.UserId]
+      end,
+      send_item_bar = function(_, target_player, force_push)
+        send_calls[#send_calls + 1] = { player = target_player, force_push = force_push }
+        local tree = rt:get_player_tree(target_player.UserId)
+        local data = data_by_uid[target_player.UserId]
+        if tree and data then
+          return tree:sync_from_data(data, force_push and { force_push = true } or nil)
+        end
+        return false
+      end,
+    }
+
+    rt = ServerRuntime.new({
+      initial_now = 610,
+      logger = { error = function() end },
+      player_data = player_data,
+      on_item_bar_state = function(target_player, snapshot)
+        pushes[#pushes + 1] = { player = target_player, snapshot = snapshot }
+      end,
+    })
+
+    local player = make_player(9107, make_character(7))
+    local data = make_ready_data(player, {
+      coin = 456,
+      selected_slot = 1,
+    })
+    data_by_uid[9107] = data
+
+    rt:on_player_added(player)
+    assert.is_nil(rt:on_save_ready(player, data))
+    -- 模拟 SaveStore 早于 mark_started 调用 send_item_bar 失败（缺少 PlayerTree）
+    assert.is_false(player_data:send_item_bar(player, true))
+    assert.equals(0, #pushes)
+
+    rt:mark_started()
+
+    assert.is_not_nil(rt:get_player_tree(9107))
+    assert.equals(2, #send_calls)
+    assert.equals(player, send_calls[2].player)
+    assert.is_true(send_calls[2].force_push)
+    assert.equals(1, #pushes)
+    assert.equals(456, pushes[1].snapshot.coin)
+    assert.equals(2, pushes[1].snapshot.slotCount)
+
+    rt:shutdown()
+  end)
 end)

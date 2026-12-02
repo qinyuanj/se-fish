@@ -194,6 +194,7 @@ function LifeBehavior.wire_spoke(s3, tree)
     es:d(states.is_weak)
     es:d(states.is_frost)
     es:d(states.is_paralyzed)
+    if states.is_fishing then es:d(states.is_fishing) end
     if states.gm_locks then es:d(states.gm_locks) end
     LifeVitals.apply_walk(tree)
   end)

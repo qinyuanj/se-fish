@@ -15,6 +15,28 @@ local selected_rod = FishingPhaseRead.selected_rod
 local cast_landing = FishingPhaseRead.cast_landing
 local hook_position = FishingPhaseRead.hook_position
 local copy_holding = FishingPhaseRead.copy_holding
+local line_start_pos = FishingPhaseRead.line_start_pos
+local attach_line_start = FishingPhaseRead.attach_line_start
+local play_fishing_animation = FishingPhaseRead.play_fishing_animation
+local stop_animation = FishingPhaseRead.stop_animation
+local play_landed_animation = FishingPhaseRead.play_landed_animation
+
+function FishingBehavior.set_fishing_state(self, active)
+  local tree = self.fishing_env.tree
+  local sig = tree and tree.states and tree.states.is_fishing
+  if sig and sig:now() ~= active then sig:set(active) end
+end
+
+function FishingBehavior.stop_fishing_anim(self)
+  local track = self.fishing_track
+  self.fishing_track = nil
+  if track then stop_animation(self.fishing_env.player, track) end
+end
+
+function FishingBehavior.start_fishing_anim(self, character)
+  self:stop_fishing_anim()
+  self.fishing_track = play_fishing_animation(self.fishing_env.player, character)
+end
 
 function FishingBehavior.create_line(self, cast_id, landing)
   local env = self.fishing_env
@@ -26,10 +48,15 @@ function FishingBehavior.create_line(self, cast_id, landing)
   local ok, unit = pcall(maker, "LinkEffectUnit", {
     Name = "CastLine_" .. tostring(cast_id),
     EffectId = GameCfg.Casting.LineEffect,
-    Position = Vector3.New(landing.x, landing.y, landing.z),
+    Position = line_start_pos(env.tree, landing),
+    EndPosition = Vector3.New(landing.x, landing.y, landing.z),
   })
-  if ok and unit then self.line_unit = unit
-  else print("[FishingPhase] 创建钓线失败", env.player.UserId, tostring(unit)) end
+  if ok and unit then
+    self.line_unit = unit
+    attach_line_start(env.player, unit, env.tree)
+  else
+    print("[FishingPhase] 创建钓线失败", env.player.UserId, tostring(unit))
+  end
 end
 
 function FishingBehavior.destroy_line(self)
@@ -83,6 +110,8 @@ function FishingBehavior.clear_session(self, reason, notify)
   self.active_reel = nil
   self.active_frame:set(false)
   self:destroy_line()
+  self:stop_fishing_anim()
+  self:set_fishing_state(false)
   if notify ~= false then self:publish(reason) end
 end
 
@@ -155,7 +184,9 @@ function FishingBehavior.begin_cast(self, payload)
     hookAt = now_of(tree) + GameCfg.Casting.HookDelaySec,
   }
   self.active_frame:set(true)
+  self:set_fishing_state(true)
   self:create_line(self.session.castId, landing)
+  self:start_fishing_anim(character)
   self:publish()
   if env.quest and type(env.quest.notify) == "function" then
     env.quest:notify("CastWater", env.player, {
@@ -205,6 +236,8 @@ function FishingBehavior.finish_reel(self, outcome, notify)
     current.phase = "landed"
     current.idleAt = now_of(tree) + GameCfg.Casting.LandedHoldSec
     self:destroy_line()
+    self:stop_fishing_anim()
+    self:set_fishing_state(false)
     self:land_fish(current)
     if notify ~= false then
       self:publish()
@@ -218,19 +251,6 @@ function FishingBehavior.finish_reel(self, outcome, notify)
     self:fire_reel({ action = outcome or "unhooked", session = current_reel.id, progress = current_reel.progress.Progress })
   end
   self:clear_session()
-end
-
----播一次上岸动作；角色或动画器不可用时静默降级，不阻塞上岸结算。
-local function play_landed_animation(player, character)
-  local anim = GameCfg.Casting.LandedAnimation
-  if not (player and character and type(anim) == "string" and anim ~= "") then return false end
-  local ok_read, animator = pcall(function() return character.Animator end)
-  if not (ok_read and animator) then return false end
-  local ok, err = pcall(function()
-    animator:LoadAnimation(anim):Play()
-  end)
-  if not ok then print("[FishingPhase] 上岸动作播放失败", player.UserId, tostring(err)) end
-  return ok
 end
 
 function FishingBehavior.land_fish(self, current)
@@ -372,10 +392,22 @@ end
 
 function FishingBehavior.on_life_phase(self)
   local phase_name = self.fishing_env.tree.states.life_phase:now()
-  if phase_name ~= "alive" and self.session and (self.session.phase == "hooked" or self.session.phase == "cast") then
-    if self.active_reel then self:finish_reel("unhooked", true)
-    else self.session.phase = "unhooked"; self:publish() end
+  if phase_name == "alive" then return end
+  if self.session and (self.session.phase == "hooked" or self.session.phase == "cast") then
+    if self.active_reel then
+      self:finish_reel("unhooked", true)
+    else
+      self.session.phase = "unhooked"
+      self:destroy_line()
+      self:stop_fishing_anim()
+      self:set_fishing_state(false)
+      self:publish()
+    end
+    return
   end
+  self:destroy_line()
+  self:stop_fishing_anim()
+  self:set_fishing_state(false)
 end
 
 function FishingBehavior.cleanup(self)
@@ -384,6 +416,8 @@ function FishingBehavior.cleanup(self)
   self.session, self.next_fish = nil, nil
   self.active_frame:set(false)
   self:destroy_line()
+  self:stop_fishing_anim()
+  self:set_fishing_state(false)
   if had then self:publish() end
   self.cleaned = true
 end
@@ -426,7 +460,7 @@ function FishingPhase.mount(scope, tree, opts)
   opts = type(opts) == "table" and opts or {}
   ---@type table<string, any>
   local handle = {
-    line_unit = nil, session = nil, active_reel = nil, next_cast_id = 0, next_reel_id = 0,
+    line_unit = nil, fishing_track = nil, session = nil, active_reel = nil, next_cast_id = 0, next_reel_id = 0,
     next_fish = nil, next_fish_serial = 0, cleaned = false,
     active_frame = State.new("FishingPhase.active_frame", false),
   }

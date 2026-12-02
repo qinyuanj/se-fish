@@ -84,7 +84,19 @@ function RuntimeBehavior.mark_started(self)
   end)
   for _, item in ipairs(queued) do
     env.ready_queue[item.user_id] = nil
-    self:on_save_ready(item.entry[1], item.entry[2])
+    local player = item.entry[1]
+    local tree = self:on_save_ready(player, item.entry[2])
+    if tree ~= nil then
+      if HostWiring.has_method(env.player_data, "send_item_bar") then
+        HostWiring.safe_call(env.opts.logger, "mark_started_send_item_bar", function()
+          env.player_data:send_item_bar(player, true)
+        end)
+      elseif type(tree.push_item_bar_state) == "function" then
+        HostWiring.safe_call(env.opts.logger, "mark_started_push_item_bar", function()
+          tree:push_item_bar_state()
+        end)
+      end
+    end
   end
 end
 

@@ -207,4 +207,142 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     assert.is_true(mount.Destroyed)
     assert.is_true(model.Destroyed)
   end)
+
+  it('test_continuous_switch_rod_weapon_fish_and_special_items_without_stale_held', function()
+    local FishCustomAssets = require('common.cfg.fish_custom_assets')
+    local data = Mgr:get_data_inst(env.player)
+    local tree = env.runtime:get_player_tree(env.player.UserId)
+    assert.is_not_nil(data)
+    assert.is_not_nil(tree)
+
+    -- 扩展道具栏并放入：1=新手鱼竿, 2=自定义鱼(tilapia), 3=占位极品鱼(eelHead), 4=风神之翼(item169), 5=哥斯拉(item170)
+    assert.is_true(data:apply_gm_patch({
+      upgrade_level = 3,
+      slots = {
+        { container = 'itemBar', index = 1, itemId = GameCfg.Items.Id.StarterRod, count = 1 },
+        { container = 'itemBar', index = 2, itemId = 'tilapia', count = 1 },
+        { container = 'itemBar', index = 3, itemId = 'eelHead', count = 1 },
+        { container = 'itemBar', index = 4, itemId = 'item169', count = 1 },
+        { container = 'itemBar', index = 5, itemId = 'item170', count = 1 },
+      },
+    }))
+    assert.is_true(data:grant_weapon('item134', 1))
+    assert.is_true(data:grant_weapon('item137', 1))
+    Mgr:sync_player_tree(env.player)
+
+    local function operate_weapon(weapon_id, seq)
+      env.events.ItemBarAction.OnServerEvent:Fire(env.player, {
+        action = 'Operate', op = 'attack', weapon = weapon_id, seq = seq,
+      })
+    end
+
+    local function held_units()
+      local out = {}
+      for _, unit in ipairs(env.created) do
+        if type(unit.Name) == 'string' and unit.Name:find('^HeldRod') then
+          out[#out + 1] = unit
+        end
+      end
+      return out
+    end
+
+    -- 1. 鱼竿（槽 1）
+    select(1)
+    local units = held_units()
+    assert.same(2, #units)
+    local rod_mount1, rod_model1 = units[1], units[2]
+    assert.same('l_weapon', rod_mount1.SocketName)
+    assert.same('official://mesh/50450', rod_model1.RenderMeshId)
+    assert.are.equal(rod_model1, tree.held_visual_model)
+    assert.are.equal(rod_model1, tree.held_rod_model)
+
+    -- 2. 鱼竿 -> 近战武器（item134）
+    operate_weapon('item134', 1)
+    assert.is_true(rod_model1.Destroyed)
+    assert.is_true(rod_mount1.Destroyed)
+    units = held_units()
+    assert.same(4, #units)
+    local w1_mount, w1_model = units[3], units[4]
+    assert.same('r_weapon', w1_mount.SocketName)
+    assert.same('official://mesh/57363', w1_model.RenderMeshId)
+    assert.are.equal(w1_model, tree.held_visual_model)
+    assert.is_nil(tree.held_rod_model)
+
+    -- 3. 武器 -> 直接点击槽 1 切回鱼竿（不被残留 held.kind == 'weapon' 屏蔽）
+    select(1)
+    assert.is_true(w1_model.Destroyed)
+    assert.is_true(w1_mount.Destroyed)
+    units = held_units()
+    assert.same(6, #units)
+    local rod_mount2, rod_model2 = units[5], units[6]
+    assert.same('l_weapon', rod_mount2.SocketName)
+    assert.same('official://mesh/50450', rod_model2.RenderMeshId)
+    assert.are.equal(rod_model2, tree.held_visual_model)
+    assert.are.equal(rod_model2, tree.held_rod_model)
+    assert.is_nil(data.extra.inventory.selection.held.kind)
+
+    -- 4. 鱼竿 -> 自定义鱼获（槽 2 tilapia）：custom:// 网格且不写 ModelColor1
+    select(2)
+    assert.is_true(rod_model2.Destroyed)
+    assert.is_true(rod_mount2.Destroyed)
+    units = held_units()
+    assert.same(8, #units)
+    local fish_mount, fish_model = units[7], units[8]
+    assert.same('r_weapon', fish_mount.SocketName)
+    assert.same(FishCustomAssets.get_species_asset('tilapia').Mesh, fish_model.RenderMeshId)
+    assert.is_nil(fish_model.ModelColor1)
+    assert.are.equal(fish_model, tree.held_visual_model)
+    assert.is_nil(tree.held_rod_model)
+
+    -- 5. 右侧按钮 hold_slot(3) 持占位极品鱼（eelHead），再选槽 1 鱼竿不被残留 held.kind == 'slot' 屏蔽
+    assert.is_true(data:hold_slot(3))
+    Mgr:sync_player_tree(env.player)
+    assert.is_true(fish_model.Destroyed)
+    assert.is_true(fish_mount.Destroyed)
+    units = held_units()
+    assert.same(10, #units)
+    local rare_mount, rare_model = units[9], units[10]
+    assert.same('r_weapon', rare_mount.SocketName)
+    assert.same('official://mesh/7000557', rare_model.RenderMeshId)
+    assert.is_table(rare_model.ModelColor1)
+
+    select(1)
+    assert.is_true(rare_model.Destroyed)
+    assert.is_true(rare_mount.Destroyed)
+    units = held_units()
+    assert.same(12, #units)
+    assert.are.equal(units[12], tree.held_rod_model)
+
+    -- 6. 切到特殊道具（槽 4 风神之翼、槽 5 哥斯拉）：销毁旧鱼竿，仅由 SpecialItemPhase 独占渲染，HeldRodLeaf 不重复建点
+    select(4)
+    assert.is_true(units[12].Destroyed)
+    assert.is_true(units[11].Destroyed)
+    assert.same(12, #held_units())
+    assert.is_nil(tree.held_visual_model)
+    assert.is_nil(tree.held_rod_model)
+
+    select(5)
+    assert.same(12, #held_units())
+    assert.is_nil(tree.held_visual_model)
+    assert.is_nil(tree.held_rod_model)
+
+    -- 7. 取消选中槽 5 后通过 selected_weapon 回退渲染远程武器（item137）
+    select(5)
+    assert.is_true(data:select_weapon('item137'))
+    Mgr:sync_player_tree(env.player)
+    units = held_units()
+    assert.same(14, #units)
+    assert.same('r_weapon', units[13].SocketName)
+    assert.same('official://mesh/50450', units[14].RenderMeshId)
+    assert.are.equal(units[14], tree.held_visual_model)
+    assert.is_nil(tree.held_rod_model)
+
+    -- 8. 取消选中武器：彻底销毁零残留
+    assert.is_true(data:select_weapon(nil))
+    Mgr:sync_player_tree(env.player)
+    assert.is_true(units[14].Destroyed)
+    assert.is_true(units[13].Destroyed)
+    assert.is_nil(tree.held_visual_model)
+    assert.is_nil(tree.held_rod_model)
+  end)
 end)

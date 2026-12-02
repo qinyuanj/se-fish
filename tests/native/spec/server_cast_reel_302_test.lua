@@ -26,10 +26,14 @@ local function signal()
 end
 
 local function make_player(id)
+  local state_enabled = { EggyRoll = true, EggyRush = true }
   local controller = {
     Health = GameCfg.Vitals.MaxHealth,
     MaxHealth = GameCfg.Vitals.MaxHealth,
     WalkSpeed = 16,
+    JumpPower = 23,
+    state_enabled = state_enabled,
+    SetStateEnabled = function(_, state, enabled) state_enabled[state] = enabled end,
     HealthChanged = signal(),
     Died = signal(),
     OnReborn = signal(),
@@ -39,16 +43,31 @@ local function make_player(id)
     self.HealthChanged:Fire(self.Health)
     if self.Health <= 0 then self.Died:Fire() end
   end
-  local played_anims = {}
+  local played_anims, played_tracks, anim_events = {}, {}, {}
   local character = {
     Controller = controller,
     Position = { x = -11.75, y = 2, z = -20 },
     Rotation = { GetForward = function() return { x = 0, y = 0, z = 1 } end },
     played_anims = played_anims,
+    played_tracks = played_tracks,
+    anim_events = anim_events,
     Animator = {
       LoadAnimation = function(_, anim)
         played_anims[#played_anims + 1] = anim
-        return { Play = function() end }
+        local track = {
+          anim = anim, Looped = false, Priority = nil, played = 0, stopped = 0, stop_fade = nil,
+          Play = function(self)
+            self.played = self.played + 1
+            anim_events[#anim_events + 1] = { op = "play", anim = anim, looped = self.Looped, track = self }
+          end,
+          Stop = function(self, fade)
+            self.stopped = self.stopped + 1
+            self.stop_fade = fade
+            anim_events[#anim_events + 1] = { op = "stop", anim = anim, fade = fade, track = self }
+          end,
+        }
+        played_tracks[#played_tracks + 1] = track
+        return track
       end,
     },
   }
@@ -66,12 +85,16 @@ end
 
 describe("抛竿上钩收线举鱼宿主入口（#302）", function()
   local runtime, events, player, data, units, rolls, compendium, quests
-  local saved_vector, saved_color
+  local saved_vector, saved_color, saved_enums
 
   before_each(function()
-    saved_vector, saved_color = rawget(_G, "Vector3"), rawget(_G, "Color")
+    saved_vector, saved_color, saved_enums = rawget(_G, "Vector3"), rawget(_G, "Color"), rawget(_G, "Enums")
     _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
     _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
+    _G.Enums = {
+      AnimationPriority = { Action = 2 },
+      ControllerStateType = { EggyRoll = "EggyRoll", EggyRush = "EggyRush" },
+    }
   end)
 
   local function channel(name)
@@ -162,6 +185,10 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
             Kind = kind,
             props = props,
             destroyed = false,
+            attaches = {},
+            StartposAttach = function(self, target, socket, offset)
+              self.attaches[#self.attaches + 1] = { target = target, socket = socket, offset = offset }
+            end,
             Destroy = function(self) self.destroyed = true end,
           }
           units[#units + 1] = unit
@@ -174,6 +201,10 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
           Kind = kind,
           props = props,
           destroyed = false,
+          attaches = {},
+          StartposAttach = function(self, target, socket, offset)
+            self.attaches[#self.attaches + 1] = { target = target, socket = socket, offset = offset }
+          end,
           Destroy = function(self) self.destroyed = true end,
         }
         units[#units + 1] = unit
@@ -244,7 +275,7 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
   after_each(function()
     if runtime then runtime:shutdown() end
     runtime = nil
-    _G.Vector3, _G.Color = saved_vector, saved_color
+    _G.Vector3, _G.Color, _G.Enums = saved_vector, saved_color, saved_enums
   end)
 
   local function cast()
@@ -328,7 +359,11 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     assert.are.equal(2.5, fish.Position.y)
     assert.are.equal(-18, fish.Position.z)
     assert.are.equal(1, #compendium)
-    assert.are.same({ GameCfg.Casting.LandedAnimation }, player.Character.played_anims)
+    assert.are.same({ GameCfg.Casting.FishingAnimation, GameCfg.Casting.LandedAnimation }, player.Character.played_anims)
+    assert.is_true(player.Character.played_tracks[1].Looped)
+    assert.are.equal(1, player.Character.played_tracks[1].stopped)
+    assert.is_false(player.Character.played_tracks[2].Looped)
+    assert.are.equal(1, player.Character.played_tracks[2].played)
     local land = 0
     for _, fact in ipairs(quests) do if fact.kind == "Land" then land = land + 1 end end
     assert.are.equal(1, land)
@@ -377,7 +412,15 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     click(session, 10, 1)
     assert.are.equal("idle", last_cast().phase)
     assert.are.equal(0, alive_units("CastLine_"))
-    assert.are.equal(0, #player.Character.played_anims)
+    local landed_tracks = 0
+    for _, track in ipairs(player.Character.played_tracks) do
+      if track.Looped then
+        assert.are.equal(1, track.stopped)
+      else
+        landed_tracks = landed_tracks + 1
+      end
+    end
+    assert.are.equal(0, landed_tracks)
   end)
 
   it("麻痹只挡住收线点击且不立刻脱钩，濒死死亡与离场逆序拆掉钓线", function()
@@ -428,5 +471,167 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     assert.are.equal("idle", last_cast().phase)
     assert.are.equal(before, data:item_count(WORM))
     assert.are.equal("invalidLanding", last_cast().result.reason)
+  end)
+
+  local function last_line()
+    for i = #units, 1, -1 do
+      if units[i].Kind == "LinkEffectUnit" then return units[i] end
+    end
+    return nil
+  end
+
+  it("鱼线设置 EndPosition 为落点并绑定起点：优先手持鱼竿模型，缺位回退角色左手骨骼", function()
+    boot({ bait_count = 5 })
+    local tree = runtime:get_player_tree(player.UserId)
+    local tip = GameCfg.Casting.LineTipOffset
+
+    -- 1. tree.held_rod_model 存在时优先绑定到鱼竿模型
+    local rod_model = { Name = "HeldRod_1", Position = { x = -11.5, y = 2.5, z = -19.5 } }
+    tree.held_rod_model = rod_model
+    cast()
+    local waiting = last_cast()
+    local line1 = last_line()
+    assert.is_not_nil(line1)
+    assert.are.same(waiting.landing, line1.props.EndPosition)
+    assert.are.same({ x = rod_model.Position.x + tip.x, y = rod_model.Position.y + tip.y, z = rod_model.Position.z + tip.z }, line1.props.Position)
+    assert.are.equal(1, #line1.attaches)
+    assert.are.equal(rod_model, line1.attaches[1].target)
+    assert.are.equal("", line1.attaches[1].socket)
+    assert.are.same(tip, line1.attaches[1].offset)
+    channel("CastAction").OnServerEvent:Fire(player, { action = "Reel" })
+    assert.is_true(line1.destroyed)
+
+    -- 2. tree.held_rod_model 缺失时回退到角色左手骨骼 socket_weapon_l
+    tree.held_rod_model = nil
+    cast()
+    local waiting2 = last_cast()
+    local line2 = last_line()
+    assert.is_not_nil(line2)
+    assert.are.same(waiting2.landing, line2.props.EndPosition)
+    assert.are.same({
+      x = player.Character.Position.x + tip.x,
+      y = player.Character.Position.y + tip.y,
+      z = player.Character.Position.z + tip.z,
+    }, line2.props.Position)
+    assert.are.equal(1, #line2.attaches)
+    assert.are.equal(player.Character, line2.attaches[1].target)
+    assert.are.equal("socket_weapon_l", line2.attaches[1].socket)
+    assert.are.same(tip, line2.attaches[1].offset)
+    channel("CastAction").OnServerEvent:Fire(player, { action = "Reel" })
+    assert.is_true(line2.destroyed)
+  end)
+
+  it("钓鱼期间锁移速跳跃与翻滚前扑并循环播钓鱼动画，主动取消/脱钩/上岸后停动画并恢复移动", function()
+    boot({ bait_count = 5, roll = 1, multiplier_roll = 100 })
+    local tree = runtime:get_player_tree(player.UserId)
+    local ctrl = player.Character.Controller
+    assert.is_false(tree.states.is_fishing:now())
+    assert.are.equal(16, ctrl.WalkSpeed)
+    assert.are.equal(23, ctrl.JumpPower)
+    assert.is_true(ctrl.state_enabled.EggyRoll)
+    assert.is_true(ctrl.state_enabled.EggyRush)
+
+    -- 1. 抛竿进入钓鱼态并主动取消
+    cast()
+    assert.is_true(tree.states.is_fishing:now())
+    assert.are.equal(0, ctrl.WalkSpeed)
+    assert.are.equal(0, ctrl.JumpPower)
+    assert.is_false(ctrl.state_enabled.EggyRoll)
+    assert.is_false(ctrl.state_enabled.EggyRush)
+    local t1 = player.Character.played_tracks[#player.Character.played_tracks]
+    assert.are.equal(GameCfg.Casting.FishingAnimation, t1.anim)
+    assert.is_true(t1.Looped)
+    assert.are.equal(Enums.AnimationPriority.Action, t1.Priority)
+    assert.are.equal(1, t1.played)
+    assert.are.equal(0, t1.stopped)
+    channel("CastAction").OnServerEvent:Fire(player, { action = "Reel" })
+    assert.is_false(tree.states.is_fishing:now())
+    assert.are.equal(1, t1.stopped)
+    assert.are.equal(16, ctrl.WalkSpeed)
+    assert.are.equal(23, ctrl.JumpPower)
+    assert.is_true(ctrl.state_enabled.EggyRoll)
+    assert.is_true(ctrl.state_enabled.EggyRush)
+
+    -- 2. 上钩宽限超时脱钩：停动画、恢复移动与滚动
+    cast()
+    hook()
+    local t2 = player.Character.played_tracks[#player.Character.played_tracks]
+    assert.is_true(tree.states.is_fishing:now())
+    assert.are.equal(0, ctrl.WalkSpeed)
+    assert.are.equal(0, ctrl.JumpPower)
+    assert.is_false(ctrl.state_enabled.EggyRoll)
+    assert.is_false(ctrl.state_enabled.EggyRush)
+    runtime.clock:advance(10.2)
+    assert.are.equal("idle", last_cast().phase)
+    assert.is_false(tree.states.is_fishing:now())
+    assert.are.equal(1, t2.stopped)
+    assert.are.equal(0, alive_units("CastLine_"))
+    assert.are.equal(16, ctrl.WalkSpeed)
+    assert.are.equal(23, ctrl.JumpPower)
+    assert.is_true(ctrl.state_enabled.EggyRoll)
+    assert.is_true(ctrl.state_enabled.EggyRush)
+
+    -- 3. 上岸：先停循环钓鱼动画再播上岸动画，同时解除移动与翻滚锁
+    cast()
+    hook()
+    local t3 = player.Character.played_tracks[#player.Character.played_tracks]
+    local session = last_cast().reelSession
+    local before_events = #player.Character.anim_events
+    click(session, 8, 1)
+    runtime.clock:advance(1)
+    click(session, 4, 2)
+    assert.are.equal("landed", last_cast().phase)
+    assert.is_false(tree.states.is_fishing:now())
+    assert.are.equal(1, t3.stopped)
+    assert.are.equal(0, alive_units("CastLine_"))
+    assert.are.equal(16, ctrl.WalkSpeed)
+    assert.are.equal(23, ctrl.JumpPower)
+    assert.is_true(ctrl.state_enabled.EggyRoll)
+    assert.is_true(ctrl.state_enabled.EggyRush)
+    assert.are.equal("stop", player.Character.anim_events[before_events + 1].op)
+    assert.are.equal(t3, player.Character.anim_events[before_events + 1].track)
+    assert.are.equal("play", player.Character.anim_events[before_events + 2].op)
+    assert.are.equal(GameCfg.Casting.LandedAnimation, player.Character.anim_events[before_events + 2].anim)
+    assert.is_false(player.Character.anim_events[before_events + 2].looped)
+  end)
+
+  it("钓鱼中濒死立即停动画清鱼线并释放 is_fishing，但保持濒死锁速；离场同样停动画清状态", function()
+    boot({ bait_count = 5 })
+    local tree = runtime:get_player_tree(player.UserId)
+    local ctrl = player.Character.Controller
+
+    -- 1. 未上钩 cast 阶段受致命伤害进濒死：清鱼线、停动画、is_fishing=false，且 WalkSpeed/JumpPower 保持 0
+    cast()
+    local t_cast = player.Character.played_tracks[#player.Character.played_tracks]
+    assert.is_true(tree.states.is_fishing:now())
+    assert.are.equal(1, alive_units("CastLine_"))
+    runtime.life:apply_damage(player, GameCfg.Vitals.MaxHealth)
+    assert.are.equal("downed", tree.states.life_phase:now())
+    assert.is_false(tree.states.is_fishing:now())
+    assert.are.equal(1, t_cast.stopped)
+    assert.are.equal(0, alive_units("CastLine_"))
+    assert.are.equal(0, ctrl.WalkSpeed)
+    assert.are.equal(0, ctrl.JumpPower)
+    assert.is_false(ctrl.state_enabled.EggyRoll)
+    assert.is_false(ctrl.state_enabled.EggyRush)
+
+    -- 2. 重登后钓鱼期间离场：停动画、清鱼线、is_fishing=false
+    ctrl.Health = GameCfg.Vitals.MaxHealth
+    runtime:on_player_removing(player)
+    data.extra.survival.health = GameCfg.Vitals.MaxHealth
+    data.extra.survival.dying = false
+    data.extra.survival.dead = false
+    data.extra.survival.dyingRemaining = 0
+    data.extra.survival.deadRemaining = 0
+    runtime:on_player_added(player)
+    runtime:on_save_ready(player, data)
+    local tree2 = runtime:get_player_tree(player.UserId)
+    cast()
+    local t_leave = player.Character.played_tracks[#player.Character.played_tracks]
+    assert.is_true(tree2.states.is_fishing:now())
+    runtime:on_player_removing(player)
+    assert.are.equal(1, t_leave.stopped)
+    assert.are.equal(0, alive_units("CastLine_"))
+    assert.is_false(tree2.states.is_fishing:now())
   end)
 end)

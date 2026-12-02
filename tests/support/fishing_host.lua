@@ -23,8 +23,11 @@ local function signal()
 end
 
 local function make_player(id, opts)
+  local state_enabled = { EggyRoll = true, EggyRush = true }
   local controller = {
-    Health = GameCfg.Vitals.MaxHealth, MaxHealth = GameCfg.Vitals.MaxHealth, WalkSpeed = 16,
+    Health = GameCfg.Vitals.MaxHealth, MaxHealth = GameCfg.Vitals.MaxHealth, WalkSpeed = 16, JumpPower = 23,
+    state_enabled = state_enabled,
+    SetStateEnabled = function(_, state, enabled) state_enabled[state] = enabled end,
     HealthChanged = signal(), Died = signal(), OnReborn = signal(),
   }
   function controller:TakeDamage(amount)
@@ -32,11 +35,23 @@ local function make_player(id, opts)
     self.HealthChanged:Fire(self.Health)
     if self.Health <= 0 then self.Died:Fire() end
   end
+  local played_tracks = {}
   local character = {
     Controller = controller,
     Position = opts.position or { x = -11.75, y = 2, z = -20 },
     Rotation = { GetForward = function() return opts.forward or { x = 0, y = 0, z = 1 } end },
-    Animator = { LoadAnimation = function() return { Play = function() end } end },
+    played_tracks = played_tracks,
+    Animator = {
+      LoadAnimation = function(_, anim)
+        local track = {
+          anim = anim, Looped = false, Priority = nil, played = 0, stopped = 0,
+          Play = function(self) self.played = self.played + 1 end,
+          Stop = function(self, fade) self.stopped = self.stopped + 1; self.stop_fade = fade end,
+        }
+        played_tracks[#played_tracks + 1] = track
+        return track
+      end,
+    },
   }
   return {
     UserId = id, Name = "p" .. tostring(id), attrs = {}, Character = character,
@@ -87,7 +102,10 @@ function Host.new(opts)
   local seq = 0
   local function create_unit(kind, props)
     local unit = {
-      Name = props and props.Name, Kind = kind, props = props, destroyed = false,
+      Name = props and props.Name, Kind = kind, props = props, destroyed = false, attaches = {},
+      StartposAttach = function(self, target, socket, offset)
+        self.attaches[#self.attaches + 1] = { target = target, socket = socket, offset = offset }
+      end,
       Destroy = function(self) self.destroyed = true end,
     }
     env.units[#env.units + 1] = unit

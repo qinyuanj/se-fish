@@ -344,6 +344,8 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
     assert.equals("WorldUnit", created[2].Type)
     assert.equals("HeldRod_8801", created[2].Props.Name)
     assert.equals(created[1], created[2].Props.Parent)
+    assert.equals(created[2], fake_tree.held_visual_model)
+    assert.equals(created[2], fake_tree.held_rod_model)
     assert.same({}, destroyed)
 
     -- 角色重建：逆序销毁旧模型与旧挂点，再为新角色创建新实例
@@ -351,11 +353,15 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
     assert.same({ "HeldRod_8801", "HeldRodMount_8801" }, destroyed)
     assert.equals(4, #created)
     assert.equals(char2, created[3].Props.Parent)
+    assert.equals(created[4], fake_tree.held_visual_model)
+    assert.equals(created[4], fake_tree.held_rod_model)
 
     -- 卸下手持：销毁当前模型与挂点，不新建
     item_state:set(nil)
     assert.equals(4, #destroyed)
     assert.equals(4, #created)
+    assert.is_nil(fake_tree.held_visual_model)
+    assert.is_nil(fake_tree.held_rod_model)
 
     -- 模型创建失败时自动回滚已建挂点并上报错误
     fail_model = true
@@ -364,24 +370,153 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
     assert.equals(5, #destroyed)
     assert.equals("HeldRodMount_8801", destroyed[5])
     assert.equals(1, #errors)
+    assert.is_nil(fake_tree.held_visual_model)
+    assert.is_nil(fake_tree.held_rod_model)
 
     -- 恢复正常后重新持竿，并在 tree:dispose() 时彻底销毁零残留
     fail_model = false
     item_state:set(nil)
     item_state:set(GameCfg.Items.Id.StarterRod)
     assert.equals(7, #created)
+    assert.equals(created[7], fake_tree.held_visual_model)
+    assert.equals(created[7], fake_tree.held_rod_model)
     local before_dispose = #destroyed
     tree:dispose()
     assert.equals(before_dispose + 2, #destroyed)
     assert.equals("HeldRod_8801", destroyed[#destroyed - 1])
     assert.equals("HeldRodMount_8801", destroyed[#destroyed])
+    assert.is_nil(fake_tree.held_visual_model)
+    assert.is_nil(fake_tree.held_rod_model)
   end)
 
-  it("resolve_visual_item_id 优先鱼竿，其次带 Visual.Socket 的手持武器", function()
+  it("resolve_visual_item_id 覆盖鱼竿/鱼获/武器优先级与 selected_weapon 回退，并屏蔽特殊道具", function()
     local rod_id = GameCfg.Items.Id.StarterRod
-    local bar = { [1] = { itemId = rod_id, count = 1 } }
+    local bar = {
+      [1] = { itemId = rod_id, count = 1 },
+      [2] = { itemId = "tilapia", count = 1 },
+      [3] = { itemId = "eelHead", count = 1 },
+      [4] = { itemId = "item169", count = 1 },
+      [5] = { itemId = "item170", count = 1 },
+    }
+    -- 既有契约：held.kind == "slot" 指向空槽时不回退到 selected_slot 或 selected_weapon
     assert.equals(rod_id, HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 1, bar))
     assert.equals(rod_id, HeldRodLeaf.resolve_visual_item_id({ kind = "slot", slot = 1 }, nil, bar))
-    assert.is_nil(HeldRodLeaf.resolve_visual_item_id({ kind = "slot", slot = 2 }, 1, bar))
+    assert.is_nil(HeldRodLeaf.resolve_visual_item_id({ kind = "slot", slot = 6 }, 1, bar, "item134"))
+
+    -- 鱼获（自定义鱼与占位极品鱼）均开放手部挂点解析
+    assert.equals("tilapia", HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 2, bar))
+    assert.equals("eelHead", HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 3, bar))
+    assert.equals("tilapia", HeldRodLeaf.resolve_visual_item_id({ kind = "slot", slot = 2 }, 1, bar))
+
+    -- held.kind == "weapon" 优先于 selected_slot 与 selected_weapon
+    assert.equals("item134", HeldRodLeaf.resolve_visual_item_id({ kind = "weapon", id = "item134" }, 1, bar, "item137"))
+    assert.equals("item137", HeldRodLeaf.resolve_visual_item_id({ kind = "weapon", id = "item137" }, 2, bar))
+
+    -- 未选中有效槽位时回退到 selected_weapon
+    assert.equals("item134", HeldRodLeaf.resolve_visual_item_id({ kind = nil }, nil, bar, "item134"))
+    assert.equals("item137", HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 6, bar, "item137"))
+
+    -- 特殊道具（风神之翼/哥斯拉）不配 Socket，且选中时不回退到 selected_weapon
+    assert.is_nil(HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 4, bar, "item134"))
+    assert.is_nil(HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 5, bar, "item137"))
+    assert.is_nil(HeldRodLeaf.resolve_visual_item_id({ kind = "slot", slot = 4 }, 1, bar, "item134"))
+  end)
+
+  it("鱼竿/武器/自定义鱼/占位鱼切换正确选择挂点、网格与着色，且仅鱼竿写 held_rod_model", function()
+    local FishCustomAssets = require("common.cfg.fish_custom_assets")
+    local created = {}
+    local destroyed = {}
+
+    local function create_unit(unit_type, props)
+      local unit = {
+        Type = unit_type,
+        Props = props,
+        Destroy = function(self)
+          destroyed[#destroyed + 1] = self.Props.Name
+        end,
+      }
+      created[#created + 1] = unit
+      return unit
+    end
+
+    local char = { Name = "Hero" }
+    local character_state = State.new("character", char)
+    local item_state = State.new("held_visual_item_id", GameCfg.Items.Id.StarterRod)
+    local fake_tree = {
+      user_id = 8802,
+      states = { character = character_state },
+      memos = { held_visual_item_id = item_state },
+    }
+
+    local root = Effect.new("HeldSwitchRoot", function(s)
+      HeldRodLeaf.mount(s, fake_tree, { create_unit = create_unit })
+    end)
+    local tree = SpokeTree.spawn("HeldSwitchTree", root)
+
+    -- 1. 鱼竿：左手挂点，设 ModelColor1，held_rod_model 非空，不传 SocketRotation
+    assert.equals(2, #created)
+    assert.equals("l_weapon", created[1].Props.SocketName)
+    assert.is_nil(created[1].Props.SocketRotation)
+    assert.equals("official://mesh/50450", created[2].Props.RenderMeshId)
+    assert.is_table(created[2].Props.ModelColor1)
+    assert.equals(created[2], fake_tree.held_visual_model)
+    assert.equals(created[2], fake_tree.held_rod_model)
+
+    -- 2. 近战武器（item134）：先逆序销毁鱼竿，再建右手挂点，held_rod_model 置 nil
+    item_state:set("item134")
+    assert.same({ "HeldRod_8802", "HeldRodMount_8802" }, destroyed)
+    assert.equals(4, #created)
+    assert.equals("r_weapon", created[3].Props.SocketName)
+    assert.equals("official://mesh/57363", created[4].Props.RenderMeshId)
+    assert.is_table(created[4].Props.ModelColor1)
+    assert.equals(created[4], fake_tree.held_visual_model)
+    assert.is_nil(fake_tree.held_rod_model)
+
+    -- 3. 远程武器（item137）：右手挂点，held_rod_model 保持 nil
+    item_state:set("item137")
+    assert.equals(4, #destroyed)
+    assert.equals(6, #created)
+    assert.equals("r_weapon", created[5].Props.SocketName)
+    assert.equals("official://mesh/50450", created[6].Props.RenderMeshId)
+    assert.equals(created[6], fake_tree.held_visual_model)
+    assert.is_nil(fake_tree.held_rod_model)
+
+    -- 4. 自定义鱼（tilapia）：右手挂点、custom:// 网格、不设 ModelColor1、缩放落在 [0.35, 0.65]
+    item_state:set("tilapia")
+    assert.equals(6, #destroyed)
+    assert.equals(8, #created)
+    assert.equals("r_weapon", created[7].Props.SocketName)
+    assert.equals(FishCustomAssets.get_species_asset("tilapia").Mesh, created[8].Props.RenderMeshId)
+    assert.is_nil(created[8].Props.ModelColor1)
+    assert.is_true(created[8].Props.Scale.x >= 0.35 and created[8].Props.Scale.x <= 0.65)
+    assert.equals(created[8], fake_tree.held_visual_model)
+    assert.is_nil(fake_tree.held_rod_model)
+
+    -- 5. 占位极品食物（eelHead，非自定义网格）：右手挂点、占位网格、设 ModelColor1
+    item_state:set("eelHead")
+    assert.equals(8, #destroyed)
+    assert.equals(10, #created)
+    assert.equals("r_weapon", created[9].Props.SocketName)
+    assert.equals("official://mesh/7000557", created[10].Props.RenderMeshId)
+    assert.is_table(created[10].Props.ModelColor1)
+    assert.equals(created[10], fake_tree.held_visual_model)
+    assert.is_nil(fake_tree.held_rod_model)
+
+    -- 6. 特殊道具直接调 create_visual 返回 no-visual 且不建点
+    local m, u, err = HeldRodLeaf.create_visual(create_unit, 8802, char, "item169")
+    assert.is_nil(m)
+    assert.is_nil(u)
+    assert.equals("no-visual", err)
+    assert.equals(10, #created)
+
+    -- 7. 切回鱼竿恢复 held_rod_model，最后 dispose 置 nil
+    item_state:set(GameCfg.Items.Id.StarterRod)
+    assert.equals(12, #created)
+    assert.equals(created[12], fake_tree.held_visual_model)
+    assert.equals(created[12], fake_tree.held_rod_model)
+    tree:dispose()
+    assert.is_nil(fake_tree.held_visual_model)
+    assert.is_nil(fake_tree.held_rod_model)
+    assert.equals(12, #destroyed)
   end)
 end)
