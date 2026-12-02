@@ -142,48 +142,6 @@ function Mgr:chase(fish, target, speed, distance, range)
     return self:command(fish, 'chase', target, nil, speed, distance, range)
 end
 
--- AI 被停机或暂停时一律不下发新指令。
-local function cast_halted(self, state)
-    if self.Stopped or state.paused then return true end
-    return false
-end
-
--- 施法记录是否可发：必须存在、已就绪且未被取消。
-local function record_ready(record)
-    return record and record.ready and not record.cancelled
-end
-
--- 取技能信号容器；脚本、处理器或 CastStart 缺失时返回 nil。
-local function cast_signals(api, record)
-    local script = api.GetAbility(record.receiver, record.entry.Index)
-    local handler = script and api.GetAbilityByScript(script)
-    local signals = handler and handler.getSignals and handler.getSignals()
-    if not signals or not signals.CastStart then return nil end
-    return signals
-end
-
--- BasicCommand 不返回施法结果；只认可既有槽位在本次调用内同步发出的 CastStart。
--- 零蓄力避免 vendor 创建不受 StopAI 管理的延迟施法任务。
-function Mgr:cast_fish(fish)
-    local state = leaf(fish)
-    local record = fish.ability_record
-    if cast_halted(self, state) or not record_ready(record) or fish.carrier.dead then return false end
-    local api = self.AbilityAPI or require('server.packages.ability_system.api')
-    local connection, started = nil, false
-    local ok, err = pcall(function()
-        local signals = cast_signals(api, record)
-        if not signals then return end
-        connection = signals.CastStart:Connect(function() started = true end)
-        self.ai_api.Funcs.BasicCommand(record.receiver, self.ai_api.Configs.CMD_ABILITY, record.entry.Index)
-    end)
-    if connection then connection:Disconnect() end
-    if not ok then
-        print('[FishAi] operation=CastFish', 'fish=' .. tostring(fish.Id), tostring(err))
-        return false
-    end
-    return started
-end
-
 function Mgr.attach(_self, fish)
     local carrier = fish and fish.carrier
     if not carrier or not carrier.receiver or not carrier.receiver.Controller then

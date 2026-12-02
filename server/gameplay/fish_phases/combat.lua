@@ -1,4 +1,5 @@
 local GameCfg = require('common.game_cfg')
+local AiTargetPolicy = require('common.ai_target_policy')
 local GarBiteNotice = require('common.gar_bite_notice')
 local BossMoves = require('common.cfg.boss_moves')
 local FishBehaviors = require('server.fish_behaviors')
@@ -49,7 +50,7 @@ function CombatBehavior.set_target_override(self, fish, player)
     return true
 end
 
---- 收集本轮可命中目标与在场玩家集；候选带威胁值与平距，供 AiTarget 排序。
+--- 收集本轮可命中目标与在场玩家集；候选带威胁值与平距，供 AiTargetPolicy 排序。
 local function collect_candidates(self, fish, pos, params)
     local distanceSq = self.combat_env.distanceSq
     local candidates, present = {}, {}
@@ -75,19 +76,15 @@ local function prune_threats(self, fish, pos, params, present)
 end
 
 function CombatBehavior.choose_target(self, fish, pos, params)
-    local adapter = self.AiTarget
     local override = fish.target_override
     if override then
         local valid, cp = self:is_target_valid(override, pos, params)
-        if valid then
-            adapter:set_focus(fish, override)
-            return override, cp
-        end
+        if valid then return override, cp end
         fish.target_override = nil
     end
     local candidates, present = collect_candidates(self, fish, pos, params)
     prune_threats(self, fish, pos, params, present)
-    local ranked = adapter:select(fish, candidates)
+    local ranked = AiTargetPolicy.order(candidates)
     local top = ranked[1]
     return top and top.player or nil, top and top.pos or nil
 end

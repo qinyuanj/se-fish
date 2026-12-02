@@ -128,8 +128,6 @@ describe('TestFishAbilitySeams', function()
         package.loaded['server.gameplay.fish_phases.boss'] = nil
         package.loaded['server.gameplay.fish_tree'] = nil
         ctx.mgr = assert(loadfile('server/gameplay/fish_tree.lua'))()
-        -- 目标裁决适配层按生产接线（server/main.lua）注入
-        ctx.mgr.AiTarget = require('server.gameplay.fish_ai_target')
         ctx.mgr.World = _G.game:GetService('World')
         ctx.mgr.Vitals = {
             can_take_damage = function() return true end,

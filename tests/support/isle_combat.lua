@@ -96,8 +96,6 @@ function M.new(zoneIndex)
         now = function() return env.now end,
         on_frame = Spoke.Trigger.new('TestIsleCombatFrame'),
     }
-    -- 目标裁决适配层按生产接线（server/main.lua）由入口注入，MgrFishUnit 自身不再 require 它。
-    env.mgr.AiTarget = require('server.gameplay.fish_ai_target')
     local LifeHost = require('tests.support.life_host')
     env.lifeHost = LifeHost.start({ now = 0, fish_carrier = env.carrier })
     env.vitals = env.lifeHost.runtime.life

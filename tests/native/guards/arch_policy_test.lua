@@ -228,6 +228,73 @@ describe('架构分层门禁', function()
     assert.is_true(by_rule['client_not_server:client.test.e2e_client'])
   end)
 
+  it('禁止业务模块 require 四个官方包的非 api 内部模块，仅放行 api、包内互访与 server.ability_api 豁免', function()
+    local allowed = Arch.check(Arch.policy, {
+      modules = {
+        'server.host.fish_ai',
+        'server.host.modifier_leaf',
+        'server.host.attr_leaf',
+        'server.ability_api',
+        'client.main',
+        'server.packages.official_ai_feature.api',
+        'server.packages.official_ai_feature.official_ai_feature',
+        'server.packages.official_ai_feature.behavior_runtime',
+        'server.packages.modifier_system.api',
+        'server.packages.attr_rule.api',
+        'server.packages.ability_system.api',
+        'server.packages.ability_system.anchor_logic',
+        'client.packages.ability_system.api',
+      },
+      edges = {
+        { from = 'server.host.fish_ai', to = 'server.packages.official_ai_feature.api' },
+        { from = 'server.host.modifier_leaf', to = 'server.packages.modifier_system.api' },
+        { from = 'server.host.attr_leaf', to = 'server.packages.attr_rule.api' },
+        { from = 'server.ability_api', to = 'server.packages.ability_system.api' },
+        { from = 'server.ability_api', to = 'server.packages.ability_system.anchor_logic' },
+        { from = 'client.main', to = 'client.packages.ability_system.api' },
+        { from = 'server.packages.official_ai_feature.official_ai_feature',
+          to = 'server.packages.official_ai_feature.behavior_runtime' },
+      },
+    })
+    assert.is_true(allowed.ok, allowed.message)
+
+    local rejected = Arch.check(Arch.policy, {
+      modules = {
+        'server.gameplay.fish_phases.combat',
+        'server.host.fish_ai',
+        'server.host.modifier_leaf',
+        'server.host.attr_leaf',
+        'client.main',
+        'server.packages.official_ai_feature.behavior_runtime',
+        'common.packages.modifier_system.config',
+        'server.packages.attr_rule.AttrUnit',
+        'server.packages.ability_system.sub_ability',
+        'client.packages.ability_system.ui.UIManager',
+      },
+      edges = {
+        { from = 'server.gameplay.fish_phases.combat', to = 'server.packages.official_ai_feature.behavior_runtime' },
+        { from = 'server.host.fish_ai', to = 'server.packages.ability_system.sub_ability' },
+        { from = 'server.host.modifier_leaf', to = 'common.packages.modifier_system.config' },
+        { from = 'server.host.attr_leaf', to = 'server.packages.attr_rule.AttrUnit' },
+        { from = 'client.main', to = 'client.packages.ability_system.ui.UIManager' },
+        { from = 'tools.cli', to = 'server.packages.official_ai_feature.behavior_runtime' },
+      },
+    })
+    assert.is_false(rejected.ok)
+    local by_edge = {}
+    for _, item in ipairs(rejected.violations) do
+      if item.kind == 'forbidden_dependency' and item.rule == 'no_official_package_internals' then
+        by_edge[item.from .. ' -> ' .. item.to] = true
+      end
+    end
+    assert.is_true(by_edge['server.gameplay.fish_phases.combat -> server.packages.official_ai_feature.behavior_runtime'])
+    assert.is_true(by_edge['server.host.fish_ai -> server.packages.ability_system.sub_ability'])
+    assert.is_true(by_edge['server.host.modifier_leaf -> common.packages.modifier_system.config'])
+    assert.is_true(by_edge['server.host.attr_leaf -> server.packages.attr_rule.AttrUnit'])
+    assert.is_true(by_edge['client.main -> client.packages.ability_system.ui.UIManager'])
+    assert.is_true(by_edge['tools.cli -> server.packages.official_ai_feature.behavior_runtime'])
+  end)
+
   it('源码图 levels 与门禁声明一致且 packages 最底', function()
     local handle = assert(io.open('policy.edn', 'rb'))
     local text = handle:read('*a')
