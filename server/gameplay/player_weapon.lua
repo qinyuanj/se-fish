@@ -9,7 +9,23 @@ local WeaponThrow = require("server.gameplay.player_weapon_throw")
 
 local PlayerWeapon = {}
 
-local THROW_VISUAL_MESH = 57450
+local DEFAULT_THROW_VISUAL_MESH = "official://mesh/400814"
+
+---@param item_id string|nil
+---@return string
+local function resolve_throw_mesh(item_id)
+  local def = type(item_id) == "string" and GameCfg.Items.Definitions[item_id] or nil
+  ---@cast def table<string, any>?
+  local mesh = def and def.Visual and def.Visual.Mesh
+  if type(mesh) ~= "string" or mesh == "" then
+    local cat = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Categories and GameCfg.PlaceholderAssets.Categories["爆炸物"]
+    mesh = cat and cat.Mesh or nil
+  end
+  if type(mesh) == "string" and mesh ~= "" then
+    return mesh
+  end
+  return DEFAULT_THROW_VISUAL_MESH
+end
 
 ---@param item_id string|nil
 ---@return number, number, number
@@ -28,7 +44,7 @@ local function resolve_throw_scale(item_id)
       and vs.x > 0 and vs.y > 0 and vs.z > 0 then
     return vs.x, vs.y, vs.z
   end
-  return 0.2, 0.2, 0.2
+  return 0.25, 0.25, 0.25
 end
 
 ---@param opts table<string, any>
@@ -44,9 +60,19 @@ local function create_throw_visual(opts, player, seq, pos, item_id)
     local sx, sy, sz = resolve_throw_scale(item_id)
     local scale_vec = WeaponShared.vec(sx, sy, sz, "PlayerWeapon.create_visual.scale")
     if pos_vec and scale_vec then
-      local ok, visual = pcall(world.CreateUnit, world, "TriggerUnit", {
+      local ok, visual = pcall(world.CreateUnit, world, "WorldUnit", {
         Name = "ThrowProjectile_" .. tostring(player.UserId) .. "_" .. tostring(seq),
-        PhysicsMeshId = THROW_VISUAL_MESH, Position = pos_vec, Scale = scale_vec,
+        RenderMeshId = resolve_throw_mesh(item_id),
+        Position = pos_vec,
+        Scale = scale_vec,
+        PhysicsActive = false,
+        GravityEnabled = false,
+        CanCollide = false,
+        CanTouch = false,
+        CanTrigger = false,
+        CanQuery = false,
+        Liftable = false,
+        ModelVisible = true,
       })
       if ok and visual then return visual end
       print("[PlayerWeapon] 投掷物视觉创建失败（不影响结算）", tostring(visual))

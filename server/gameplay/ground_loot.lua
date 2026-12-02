@@ -7,16 +7,25 @@ local GroundLootInventory = require("server.gameplay.ground_loot_inventory")
 
 local GroundLoot = {}
 
+local function has_explicit_bait_visual(item_id, species, item_def)
+  if FishCustomAssets.get_species_asset(species or item_id) ~= nil then return true end
+  local visual = type(item_def) == "table" and item_def.Visual or nil
+  if type(visual) ~= "table" or type(visual.Mesh) ~= "string" or visual.Mesh == "" then return false end
+  local bait_cat = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Categories
+    and GameCfg.PlaceholderAssets.Categories["鱼饵"]
+  return visual ~= bait_cat
+end
+
 local function build_loot_unit_props(env, row)
+  local species = GameCfg.Fish[row.itemId]
+  local item_def = GameCfg.Items.Definitions[row.itemId]
+  local visual = FishCustomAssets.resolve_context_visual(row.itemId, species, item_def, "ground", row.mult)
   local mesh, scale_vec, color, rot
-  if row.kind == "bait" then
+  if row.kind == "bait" and not has_explicit_bait_visual(row.itemId, species, item_def) then
     local s = env.spots_cfg.Scale or GameCfg.BaitSpots.Scale
-    mesh = env.spots_cfg.Mesh
+    mesh = env.spots_cfg.Mesh or GameCfg.BaitSpots.Mesh or visual.mesh
     scale_vec = Vector3.New(s, s, s)
   else
-    local species = GameCfg.Fish[row.itemId]
-    local item_def = GameCfg.Items.Definitions[row.itemId]
-    local visual = FishCustomAssets.resolve_context_visual(row.itemId, species, item_def, "ground", row.mult)
     mesh = visual.mesh
     scale_vec = Vector3.New(visual.sx, visual.sy, visual.sz)
     rot = EngineRead.make_yaw_rotation(visual.yaw_offset)

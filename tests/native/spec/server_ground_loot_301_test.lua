@@ -555,4 +555,57 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
     _G.Color = saved_color
     if not ok_run then error(err_run, 0) end
   end)
+
+  it("鱼饵点按 itemId 解析正式视觉与缩放，无显式视觉且 spots_cfg.Mesh 为 nil 时安全兜底 BaitSpots.Mesh", function()
+    local FishCustomAssets = require("common.cfg.fish_custom_assets")
+    local saved_color = rawget(_G, "Color")
+    _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
+    local ok_run, err_run = pcall(function()
+      local env = host({
+        bait_spots = {
+          RespawnSec = 15,
+          -- 故意省略 Mesh 与 Scale，验证回退到 GameCfg.BaitSpots 兜底不出现 nil
+          Spots = {
+            { Id = "s_worm", ItemId = "worm", Count = 1, Position = { x = 1, y = 0, z = 1 }, ZoneId = ZONE_ID },
+            { Id = "s_turtle", ItemId = "item118", Count = 1, Position = { x = 2, y = 0, z = 1 }, ZoneId = ZONE_ID },
+            { Id = "s_duck", ItemId = "duck", Count = 1, Position = { x = 3, y = 0, z = 1 }, ZoneId = ZONE_ID },
+            { Id = "s_pearl", ItemId = "item121", Count = 1, Position = { x = 4, y = 0, z = 1 }, ZoneId = ZONE_ID },
+            { Id = "s_bill", ItemId = "item122", Count = 1, Position = { x = 5, y = 0, z = 1 }, ZoneId = ZONE_ID },
+            { Id = "s_barrel", ItemId = "item126", Count = 1, Position = { x = 6, y = 0, z = 1 }, ZoneId = ZONE_ID },
+          },
+        },
+      })
+      assert.equals(6, #env.created)
+      -- 1. worm 无显式鱼饵视觉，且 spots_cfg.Mesh 为 nil -> 安全兜底 GameCfg.BaitSpots.Mesh 与 Scale
+      assert.equals(GameCfg.BaitSpots.Mesh, env.created[1].RenderMeshId)
+      assert.near(GameCfg.BaitSpots.Scale, env.created[1].Scale.x, 1e-5)
+
+      -- 2. 5 种具备正式官方模型的鱼饵按 itemId 渲染各自正式模型与缩放
+      assert.equals("official://mesh/7000550", env.created[2].RenderMeshId)
+      assert.near(0.35, env.created[2].Scale.x, 1e-5)
+      assert.equals("official://mesh/9000164", env.created[3].RenderMeshId)
+      assert.near(0.35, env.created[3].Scale.x, 1e-5)
+      assert.equals("official://mesh/55127", env.created[4].RenderMeshId)
+      assert.near(0.3, env.created[4].Scale.x, 1e-5)
+      assert.equals("official://mesh/7000528", env.created[5].RenderMeshId)
+      assert.near(0.3, env.created[5].Scale.x, 1e-5)
+      assert.equals("official://mesh/40095", env.created[6].RenderMeshId)
+      assert.near(0.25, env.created[6].Scale.x, 1e-5)
+
+      -- 3. 迷你哥斯拉地面掉落走自定义模型且不写 ModelColor1
+      local world = env.runtime:get_world()
+      assert.is_true(world:place_ground_item(ZONE_ID, {
+        kind = "item", itemId = "item170", count = 1, x = 7, y = 0, z = 1,
+      }))
+      local godzilla_unit = env.created[#env.created]
+      assert.equals(FishCustomAssets.GodzillaMini, godzilla_unit.RenderMeshId)
+      assert.is_nil(godzilla_unit.ModelColor1)
+      assert.near(0.25, godzilla_unit.Scale.x, 1e-5)
+
+      env:shutdown()
+      assert.equals(0, env:alive_units())
+    end)
+    _G.Color = saved_color
+    if not ok_run then error(err_run, 0) end
+  end)
 end)
