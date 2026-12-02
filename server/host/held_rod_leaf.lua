@@ -1,6 +1,10 @@
+local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.game_cfg")
 
 local HeldRodLeaf = {}
+
+local HELD_CUSTOM_MIN_SCALE = 0.35
+local HELD_CUSTOM_MAX_SCALE = 0.65
 
 ---@param item table|nil
 ---@return boolean
@@ -8,32 +12,60 @@ local function has_socket(item)
   return item ~= nil and item.Visual ~= nil and item.Visual.Socket ~= nil
 end
 
---- 解析当前应投影到左手的视觉物品 ID（鱼竿优先，其次手持带 Visual.Socket 的武器）。
+---@param value number
+---@return number
+local function clamp_held_scale(value)
+  if value < HELD_CUSTOM_MIN_SCALE then return HELD_CUSTOM_MIN_SCALE end
+  if value > HELD_CUSTOM_MAX_SCALE then return HELD_CUSTOM_MAX_SCALE end
+  return value
+end
+
+---@param item_bar table|nil
+---@param slot number|nil
+---@return string|nil
+local function slot_item_id(item_bar, slot)
+  local entry = (slot ~= nil and type(item_bar) == "table") and item_bar[slot] or nil
+  return (type(entry) == "table" and (entry.count or 0) > 0) and entry.itemId or nil
+end
+
+---@param item_id string|nil
+---@return string|nil
+local function socketed_item_id(item_id)
+  if type(item_id) ~= "string" then return nil end
+  ---@type table<string, any>?
+  local item = GameCfg.Items.Definitions[item_id]
+  return has_socket(item) and item_id or nil
+end
+
+--- 解析当前应投影到手部挂点的视觉物品 ID（覆盖鱼竿、食物/极品食物、近战/远程武器等带 Visual.Socket 的物品）。
 ---@param held table|nil
 ---@param selected_slot number|nil
 ---@param item_bar table|nil
+---@param selected_weapon string|nil
 ---@return string|nil
-function HeldRodLeaf.resolve_visual_item_id(held, selected_slot, item_bar)
-  local slot = selected_slot
+function HeldRodLeaf.resolve_visual_item_id(held, selected_slot, item_bar, selected_weapon)
   if type(held) == "table" and held.kind ~= nil then
-    slot = held.kind == "slot" and held.slot or nil
+    if held.kind == "weapon" then
+      return socketed_item_id(held.id)
+    end
+    if held.kind == "slot" then
+      return socketed_item_id(slot_item_id(item_bar, held.slot))
+    end
   end
-  local entry = (slot ~= nil and type(item_bar) == "table") and item_bar[slot] or nil
-  local item_id = (type(entry) == "table" and (entry.count or 0) > 0) and entry.itemId or nil
-  ---@type table<string, any>?
-  local item = item_id and GameCfg.Items.Definitions[item_id] or nil
-  if not item or item.Type ~= "鱼竿" then
-    item_id = (type(held) == "table" and held.kind == "weapon") and held.id or nil
-    item = item_id and GameCfg.Items.Definitions[item_id] or nil
+
+  local selected_id = slot_item_id(item_bar, selected_slot)
+  if selected_id ~= nil then
+    return socketed_item_id(selected_id)
   end
-  return has_socket(item) and item_id or nil
+
+  return socketed_item_id(selected_weapon)
 end
 
 local function destroy_quietly(unit)
   if unit then pcall(function() unit:Destroy() end) end
 end
 
---- 单向创建左手挂点与视觉模型；失败时自动清理半成品并返回 nil, nil, err。
+--- 单向创建手部挂点与视觉模型；失败时自动清理半成品并返回 nil, nil, err。
 ---@param create_unit fun(unit_type: string, props: table): any
 ---@param user_id any
 ---@param character any
@@ -51,26 +83,59 @@ function HeldRodLeaf.create_visual(create_unit, user_id, character, item_id)
   local cfg = item.Type == "鱼竿" and GameCfg.Items.RodVisual or item.Visual
   local uid = tostring(user_id)
 
-  local ok_m, mount = pcall(create_unit, "SkeletalSocketMount", {
+  local mount_props = {
     Name = "HeldRodMount_" .. uid,
     Parent = character,
     SocketName = cfg.Socket,
-  })
+  }
+  if type(cfg.SocketOffset) == "table" then
+    mount_props.SocketOffset = Vector3.New(
+      cfg.SocketOffset.x or 0,
+      cfg.SocketOffset.y or 0,
+      cfg.SocketOffset.z or 0
+    )
+  end
+
+  local ok_m, mount = pcall(create_unit, "SkeletalSocketMount", mount_props)
   if not ok_m or not mount then return nil, nil, "mount-failed:" .. tostring(mount) end
 
-  local ok_u, model = pcall(create_unit, "WorldUnit", {
+  local custom = FishCustomAssets.get_species_asset(item_id)
+  local mesh, scale, is_custom
+  if custom then
+    mesh = custom.Mesh
+    local sx, sy, sz = FishCustomAssets.resolve_display_scale(
+      custom,
+      GameCfg.Fish[item_id],
+      nil,
+      "GroundScale",
+      FishCustomAssets.Scale.GroundScale,
+      FishCustomAssets.Scale.GroundMaxScale
+    )
+    scale = Vector3.New(clamp_held_scale(sx), clamp_held_scale(sy), clamp_held_scale(sz))
+    is_custom = true
+  else
+    mesh = cfg.Mesh
+    scale = Vector3.New(cfg.Scale.x, cfg.Scale.y, cfg.Scale.z)
+    is_custom = FishCustomAssets.is_custom_mesh(mesh)
+  end
+
+  local model_props = {
     Name = "HeldRod_" .. uid,
     Parent = mount,
-    RenderMeshId = cfg.Mesh,
-    Scale = Vector3.New(cfg.Scale.x, cfg.Scale.y, cfg.Scale.z),
+    RenderMeshId = mesh,
+    Scale = scale,
     PhysicsActive = false,
     CanCollide = false,
     CanTouch = false,
     CanTrigger = false,
     CanQuery = false,
     ModelVisible = true,
-    ModelColor1 = Color.New(item.IconColor[1], item.IconColor[2], item.IconColor[3], item.IconColor[4]),
-  })
+  }
+  if not is_custom and type(item.IconColor) == "table" then
+    model_props.ModelColor1 = Color.New(item.IconColor[1], item.IconColor[2], item.IconColor[3], item.IconColor[4])
+  end
+
+  local ok_u, model = pcall(create_unit, "WorldUnit", model_props)
   if ok_u and model then return mount, model, nil end
 
   destroy_quietly(mount)
@@ -93,6 +158,8 @@ function HeldRodLeaf.mount(s, player_tree, opts)
     local character = es:d(character_sig)
     local item_id = es:d(item_sig)
     player_tree._held_rod_failed = false
+    player_tree.held_visual_model = nil
+    player_tree.held_rod_model = nil
     if character == nil or type(item_id) ~= "string" or type(opts.create_unit) ~= "function" then return end
 
     local mount, model, err = HeldRodLeaf.create_visual(opts.create_unit, player_tree.user_id, character, item_id)
@@ -100,15 +167,26 @@ function HeldRodLeaf.mount(s, player_tree, opts)
       if err ~= nil and err ~= "no-visual" and err ~= "invalid-args" then
         player_tree._held_rod_failed = true
         if type(opts.on_error) == "function" then
-          opts.on_error("[HeldRodLeaf] 左手持竿投影失败: " .. tostring(err))
+          opts.on_error("[HeldRodLeaf] 手持道具投影失败: " .. tostring(err))
         else
-          print("[HeldRodLeaf] 左手持竿投影失败", player_tree.user_id, tostring(err))
+          print("[HeldRodLeaf] 手持道具投影失败", player_tree.user_id, tostring(err))
         end
       end
       return
     end
 
+    ---@type table<string, any>?
+    local item = GameCfg.Items.Definitions[item_id]
+    player_tree.held_visual_model = model
+    player_tree.held_rod_model = (item ~= nil and item.Type == "鱼竿") and model or nil
+
     es:on_cleanup(function()
+      if player_tree.held_visual_model == model then
+        player_tree.held_visual_model = nil
+      end
+      if player_tree.held_rod_model == model then
+        player_tree.held_rod_model = nil
+      end
       destroy_quietly(model)
       destroy_quietly(mount)
     end)

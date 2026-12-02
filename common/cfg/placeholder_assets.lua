@@ -8,8 +8,8 @@ local Assets = {
         boss = { 240, 80, 80, 255 },
     },
     Categories = {
-        ['食物'] = { Icon = 'official://image/13008', Mesh = 'official://mesh/7000557', Scale = { x = 0.3, y = 0.3, z = 0.3 } },
-        ['极品食物'] = { Icon = 'official://image/11164', Mesh = 'official://mesh/7000557', Scale = { x = 0.3, y = 0.3, z = 0.3 } },
+        ['食物'] = { Icon = 'official://image/13008', Mesh = 'official://mesh/7000557', Scale = { x = 0.3, y = 0.3, z = 0.3 }, Socket = 'r_weapon' },
+        ['极品食物'] = { Icon = 'official://image/11164', Mesh = 'official://mesh/7000557', Scale = { x = 0.3, y = 0.3, z = 0.3 }, Socket = 'r_weapon' },
         ['鱼饵'] = { Icon = 'official://image/14066', Mesh = 'official://mesh/7000571', Scale = { x = 0.3, y = 0.3, z = 0.3 } },
         ['鱼竿'] = { Icon = 'official://image/12024', Mesh = 'official://mesh/50450', Scale = { x = 0.2, y = 0.25, z = 0.2 }, Socket = 'l_weapon' },
         ['近战武器'] = { Icon = 'official://image/12024', Mesh = 'official://mesh/57363', Scale = { x = 0.1, y = 0.1, z = 0.1 }, Socket = 'r_weapon' },

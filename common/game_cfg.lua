@@ -595,6 +595,7 @@ GameCfg.Casting = {
     HookDelaySec = 3,
     ActionCooldownSec = 0.12,
     LandedHoldSec = 1.2,
+    FishingAnimation = 'official://animation/24450',
     LandedAnimation = 'official://animation/24450',
     -- 活鱼落在玩家正前方的水平距离与离地高度（米），要在原生抓举的命中范围内（#27 接口契约）；
     -- 取 M0 抓举夹具实测能抓中的角色局部 (0, 0.5, 2)（issue #25 台账 §6.5，tmp/qa25/lift-unforced.lua）
@@ -602,6 +603,7 @@ GameCfg.Casting = {
     LandingHeight = 0.5,
     AirSourceHeight = 12,
     LineEffect = 'official://effect/5379',
+    LineTipOffset = { x = 0, y = 1.0, z = 0 },
     Zones = {
         WaterCircle2 = (function()
             local rows = build_cast_zone('worm', 1, {

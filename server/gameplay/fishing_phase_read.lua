@@ -107,4 +107,103 @@ function FishingPhaseRead.copy_holding(info)
   return info
 end
 
+-- 竿尖偏移配置：缺省回退 (0, 1.0, 0)。
+function FishingPhaseRead.line_tip_offset()
+  local tip = GameCfg.Casting and GameCfg.Casting.LineTipOffset
+  if type(tip) == "table" and finite(tip.x) and finite(tip.y) and finite(tip.z) then
+    return tip
+  end
+  return { x = 0, y = 1.0, z = 0 }
+end
+
+-- 钓线起点绑定目标：优先挂在手持鱼竿模型，缺位时回退角色左手武器骨骼。
+function FishingPhaseRead.line_attach_target(tree)
+  local rod = tree and tree.held_rod_model
+  if rod ~= nil then return rod, "" end
+  local character = FishingPhaseRead.character_of(tree)
+  if character ~= nil then return character, "socket_weapon_l" end
+  return nil, nil
+end
+
+-- 钓线创建初始起点估算坐标（竿尖兜底）：优先读手持竿位置，其次角色位置，均不可读时回退落点避免拉向世界原点。
+function FishingPhaseRead.line_start_pos(tree, landing)
+  local tip = FishingPhaseRead.line_tip_offset()
+  local target = tree and tree.held_rod_model or FishingPhaseRead.character_of(tree)
+  if target ~= nil then
+    local ok, pos = pcall(function() return target.Position end) -- 兼容引擎 userdata 与测试桩
+    if ok and pos and finite(pos.x) and finite(pos.y) and finite(pos.z) then
+      return Vector3.New(pos.x + tip.x, pos.y + tip.y, pos.z + tip.z)
+    end
+  end
+  return Vector3.New(landing.x, landing.y, landing.z)
+end
+
+-- 绑定钓线起点到目标单位/骨骼；引擎或测试桩无 StartposAttach 时静默跳过。
+function FishingPhaseRead.attach_line_start(player, unit, tree)
+  local target, socket = FishingPhaseRead.line_attach_target(tree)
+  if not (unit and target) then return false end
+  local ok_fn, attach_fn = pcall(function() return unit.StartposAttach end) -- 兼容未实现 StartposAttach 的测试桩
+  if not (ok_fn and type(attach_fn) == "function") then return false end
+  local tip = FishingPhaseRead.line_tip_offset()
+  local ok, err = pcall(attach_fn, unit, target, socket, Vector3.New(tip.x, tip.y, tip.z))
+  if not ok then
+    print("[FishingPhase] 绑定钓线起点失败", player and player.UserId, tostring(err))
+    return false
+  end
+  return true
+end
+
+-- 循环播放角色钓鱼动画，返回动画轨句柄供退出时停止；角色或动画器不可用时静默降级。
+function FishingPhaseRead.play_fishing_animation(player, character)
+  local anim = GameCfg.Casting.FishingAnimation
+  if not (player and character and type(anim) == "string" and anim ~= "") then return nil end
+  local ok_read, animator = pcall(function() return character.Animator end) -- 兼容引擎 userdata 角色
+  if not (ok_read and animator) then return nil end
+  local ok, track = pcall(function()
+    local t = animator:LoadAnimation(anim)
+    if not t then return nil end
+    pcall(function() t.Looped = true end) -- 兼容精简/只读动画轨测试桩
+    local ok_p, prio = pcall(function()
+      return Enums and Enums.AnimationPriority and Enums.AnimationPriority.Action
+    end) -- 兼容无 Enums 的单测桩与 SE userdata 枚举
+    if ok_p and prio ~= nil then
+      pcall(function() t.Priority = prio end) -- 兼容不支持 Priority 的动画轨桩
+    end
+    t:Play()
+    return t
+  end)
+  if not ok then
+    print("[FishingPhase] 钓鱼动作播放失败", player.UserId, tostring(track))
+    return nil
+  end
+  return track
+end
+
+-- 幂等停止动画轨：优先带淡出时长 0.1s，不支持时回退无参 Stop()。
+function FishingPhaseRead.stop_animation(player, track)
+  if not track then return end
+  local ok_fn, stop_fn = pcall(function() return track.Stop end) -- 兼容无 Stop 方法的轻量测试桩
+  if not (ok_fn and type(stop_fn) == "function") then return end
+  local ok, err = pcall(stop_fn, track, 0.1)
+  if not ok then
+    local ok2, err2 = pcall(stop_fn, track)
+    if not ok2 then
+      print("[FishingPhase] 停止钓鱼动作失败", player and player.UserId, tostring(err2 or err))
+    end
+  end
+end
+
+-- 播一次上岸动作；角色或动画器不可用时静默降级，不阻塞上岸结算。
+function FishingPhaseRead.play_landed_animation(player, character)
+  local anim = GameCfg.Casting.LandedAnimation
+  if not (player and character and type(anim) == "string" and anim ~= "") then return false end
+  local ok_read, animator = pcall(function() return character.Animator end) -- 兼容引擎 userdata 角色
+  if not (ok_read and animator) then return false end
+  local ok, err = pcall(function()
+    animator:LoadAnimation(anim):Play()
+  end)
+  if not ok then print("[FishingPhase] 上岸动作播放失败", player.UserId, tostring(err)) end
+  return ok
+end
+
 return FishingPhaseRead

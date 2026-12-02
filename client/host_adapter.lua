@@ -143,6 +143,7 @@ function ClientHostAdapter.new(opts)
       fire_re(state, "RecordsRequest", { fishId = fish_id, seq = state.records_seq })
     end,
     request_initial_sync = function()
+      fire_re(state, "RequestItemBar")
       fire_re(state, "RequestLoot")
       fire_re(state, "RequestQuest")
       fire_re(state, "RequestStory")

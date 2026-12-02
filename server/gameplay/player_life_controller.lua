@@ -172,8 +172,10 @@ function PlayerLifeController.apply_walk(self, base_override)
   -- 跳跃是引擎侧独立输入，锁移速管不住它；先抓一次基础跳跃力，锁定时才压得回 0。
   PlayerLifeController.capture_base_jump(self)
 
-  -- 濒死、急救与死亡期间不可移动：直接写 0，且不回退读取控制器旧移速。
-  local locked = states.life_phase:now() ~= "alive" or states.is_paralyzed:now() == true
+  -- 濒死、急救、死亡、麻痹与钓鱼期间不可移动：直接写 0，且不回退读取控制器旧移速。
+  local locked = states.life_phase:now() ~= "alive"
+    or states.is_paralyzed:now() == true
+    or (states.is_fishing ~= nil and states.is_fishing:now() == true)
   local speed
   if locked then
     speed = 0
@@ -212,6 +214,19 @@ function PlayerLifeController.apply_walk(self, base_override)
         failed_err = failed_err or reason_wj or "jump_write_error"
         print("[PlayerLife] apply_walk 写入跳跃力失败", player and player.UserId, "jump=" .. tostring(target_jump), tostring(reason_wj))
       end
+    end
+  end
+  -- 同一把锁管翻滚与前扑：锁定期间禁用蛋仔滚动与前扑，解锁后还原；无此接口的单测桩静默跳过。
+  local ok_enum, roll_type, rush_type = pcall(function()
+    local types = Enums and Enums.ControllerStateType
+    return types and types.EggyRoll, types and types.EggyRush
+  end) -- 兼容未注入 Enums 的单测桩与 SE userdata 枚举
+  if ok_enum and (roll_type ~= nil or rush_type ~= nil) then
+    local ok_fn, set_enabled = pcall(function() return controller.SetStateEnabled end) -- 兼容未实现 SetStateEnabled 的单测桩
+    if ok_fn and type(set_enabled) == "function" then
+      local allowed = not locked
+      if roll_type ~= nil then pcall(set_enabled, controller, roll_type, allowed) end -- 引擎状态开关不支持时静默降级
+      if rush_type ~= nil then pcall(set_enabled, controller, rush_type, allowed) end -- 引擎状态开关不支持时静默降级
     end
   end
   if failed_err then return false, failed_err end

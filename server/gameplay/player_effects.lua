@@ -365,6 +365,7 @@ function EffectsBehavior.wire(s2, tree)
     local phase = ms:d(states.life_phase)
     if phase ~= nil and phase ~= "alive" then return 0 end
     if ms:d(states.is_paralyzed) then return 0 end
+    if states.is_fishing and ms:d(states.is_fishing) then return 0 end
     local mult = ms:d(states.is_weak) and GameCfg.Survival.WeakSpeedScale or 1
     if ms:d(states.is_frost) then
       local cfg = GameCfg.Ability.StatusEffects and GameCfg.Ability.StatusEffects.frost

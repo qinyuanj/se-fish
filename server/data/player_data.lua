@@ -494,7 +494,13 @@ end
 function PlayerData:select_slot(index)
     if not valid_slot(self, index, self:item_bar_capacity()) then return false end
     local entry = self.data.containers[GameCfg.Items.ContainerId.ItemBar][index]
-    self.data.selected_slot = self.data.selected_slot ~= index and entry and entry.count > 0 and index or nil
+    local held = self.extra.inventory.selection.held
+    local held_conflict = held.kind == 'weapon' or (held.kind == 'slot' and held.slot ~= index)
+    local should_select = (held_conflict or self.data.selected_slot ~= index) and entry and entry.count > 0
+    self.data.selected_slot = should_select and index or nil
+    if held.kind == 'weapon' or (held.kind == 'slot' and held.slot ~= self.data.selected_slot) then
+        held.kind, held.id, held.slot = nil, nil, nil
+    end
     return true
 end
 

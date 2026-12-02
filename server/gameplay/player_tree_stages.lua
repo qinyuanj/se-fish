@@ -176,7 +176,8 @@ function TreeStages.stage1(env, s1)
     return HeldRodLeaf.resolve_visual_item_id(
       ms:d(states.held),
       ms:d(states.selected_slot),
-      ms:d(states.item_bar)
+      ms:d(states.item_bar),
+      ms:d(states.selected_weapon)
     )
   end)
 

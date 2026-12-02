@@ -881,4 +881,40 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     assert.is_true(reborned, "血量读数为正时也必须凭 GetState 识别引擎死亡态")
     assert.equals(1, dead_controller.reborns)
   end)
+
+  it("is_fishing 锁移速跳跃并兼容有无 SetStateEnabled 控制器，濒死态释放 is_fishing 不误解锁", function()
+    boot()
+    local tree = runtime:get_player_tree(player.UserId)
+    local controller = player.Character.Controller
+
+    -- 1. 默认控制器不含 SetStateEnabled 且无全局 Enums：锁/解锁静默兼容不报错
+    tree.states.is_fishing:set(true)
+    assert.equals(0, controller.WalkSpeed)
+    assert.equals(0, controller.JumpPower)
+    tree.states.is_fishing:set(false)
+    assert.equals(16, controller.WalkSpeed)
+    assert.equals(23, controller.JumpPower)
+
+    -- 2. 注入 Enums 与 SetStateEnabled：同步切换 EggyRoll/EggyRush，濒死下释放 is_fishing 保持锁定
+    local saved_enums = rawget(_G, "Enums")
+    local states_map = { EggyRoll = true, EggyRush = true }
+    controller.SetStateEnabled = function(_, state, enabled) states_map[state] = enabled end
+    _G.Enums = { ControllerStateType = { EggyRoll = "EggyRoll", EggyRush = "EggyRush" } }
+    local ok, err = pcall(function()
+      tree.states.is_fishing:set(true)
+      assert.equals(0, controller.WalkSpeed)
+      assert.equals(0, controller.JumpPower)
+      assert.is_false(states_map.EggyRoll)
+      assert.is_false(states_map.EggyRush)
+      assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 9999))
+      assert.equals("downed", tree.states.life_phase:now())
+      tree.states.is_fishing:set(false)
+      assert.equals(0, controller.WalkSpeed)
+      assert.equals(0, controller.JumpPower)
+      assert.is_false(states_map.EggyRoll)
+      assert.is_false(states_map.EggyRush)
+    end)
+    _G.Enums = saved_enums
+    if not ok then error(err, 0) end
+  end)
 end)
