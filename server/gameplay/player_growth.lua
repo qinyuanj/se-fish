@@ -1,8 +1,9 @@
 -- 玩家药水成长同步（归属 L2 server.gameplay）：
--- 读取 PlayerTree 当前体型、血量上限与移速快照，单向调用 L4 AttrLeaf 投影至角色控制器，并在血量超上限时经 life 钳制。
+-- 读取 PlayerTree 当前体型、血量上限与移速快照，体型表现交 L4 BodyLeaf 投影，
+-- 血量上限与移速统一经 PlayerLifeController 暴露在 PlayerTree 上的入口写入，并在血量超上限时经 life 钳制。
 
 local Number = require("common.number")
-local AttrLeaf = require("server.host.attr_leaf")
+local BodyLeaf = require("server.host.body_leaf")
 
 local PlayerGrowth = {}
 
@@ -13,7 +14,7 @@ local PlayerGrowth = {}
 local function body_applied(character, tree)
   local scale = tree.memos.body_scale:now()
   local capped = tree.memos.body_scale_capped:now()
-  local ok, derived_or_err = AttrLeaf.apply_body_presentation(character, scale, capped)
+  local ok, derived_or_err = BodyLeaf.apply_body_presentation(character, scale, capped)
   local derived = derived_or_err
   if not ok then
     derived = tree.memos.body_derived:now()
@@ -47,24 +48,26 @@ local function clamp_health(life, player, tree, cap)
   life:set_health(player, cap)
 end
 
---- 血量上限投影：非法上限直接判失败，合法上限向下取整后写控制器。
----@param character any
+--- 血量上限投影：非法上限直接判失败，合法上限向下取整后统一经 PlayerTree 控制器入口写入。
 ---@param tree table
 ---@param life table?
 ---@param player any
 ---@return boolean ok, string|nil err
-local function apply_health(character, tree, life, player)
+local function apply_health(tree, life, player)
   local cap = tree.memos.max_health:now()
   if not Number.is_finite_number(cap) or cap < 1 then
     return false, "bad-max"
   end
   cap = math.floor(cap)
-  local ok, err = AttrLeaf.apply_max_health(character, cap)
+  if type(tree.sync_controller_max_health) ~= "function" then
+    return false, "no-sync-max-health"
+  end
+  local ok, err = tree:sync_controller_max_health(cap)
   if not ok then
-    return ok, err
+    return false, err
   end
   clamp_health(life, player, tree, cap)
-  return ok, err
+  return true, nil
 end
 
 --- 汇总三段投影的失败原因，并回写 Ok 与拼接后的 Error。
@@ -105,8 +108,14 @@ function PlayerGrowth.apply_growth(tree, life, player)
   else
     applied = body_applied(character, tree)
   end
-  local ok_health, health_err = apply_health(character, tree, life, player)
-  local ok_speed, speed_err = AttrLeaf.apply_walk_speed(character, tree.memos.walk_speed:now())
+  local ok_health, health_err = apply_health(tree, life, player)
+  local ok_speed = false
+  local speed_err = "no-apply-walk"
+  if type(tree.apply_walk) == "function" then
+    local ok_w, err_w = tree:apply_walk()
+    ok_speed = ok_w == true
+    speed_err = err_w
+  end
   return finalize(applied, ok_health, health_err, ok_speed, speed_err)
 end
 

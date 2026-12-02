@@ -106,43 +106,6 @@ function SpecPlayerFixture.make_player(uid, x, z, opts)
   return player
 end
 
---- 在最小 World.CreateAsset 沙盒中加载真实 attr_rule 官方包，使 AttrLeaf 真实投影 SetScale 与 WalkSpeed。
----@param unit_pool table[]
----@return table attr_api
-function SpecPlayerFixture.load_real_attr_api(unit_pool)
-  local cache = {}
-  local world = {}
-  function world:CreateAsset()
-    local u = { Parent = world, attrs = {} }
-    function u:GetAttribute(k) return self.attrs[k] end
-    function u:SetAttribute(k, v) self.attrs[k] = v end
-    function u:IsA(kind) return kind == "Script" end
-    function u:GetChildren() return {} end
-    function u:FindFirstChildOfClass(kind)
-      if kind == "PresetLink" then
-        return { GetAttribute = function() return "AttrUnit" end }
-      end
-      return nil
-    end
-    function u:Destroy()
-      self.Parent = nil
-      self.destroyed = true
-    end
-    unit_pool[#unit_pool + 1] = u
-    return { u }
-  end
-  local sandbox = setmetatable({
-    game = { GetService = function() return world end },
-    Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end },
-  }, { __index = _G })
-  sandbox.require = function(name)
-    if cache[name] then return cache[name] end
-    cache[name] = assert(loadfile(name:gsub("%.", "/") .. ".lua", "t", sandbox))()
-    return cache[name]
-  end
-  return sandbox.require("server.packages.attr_rule.api")
-end
-
 --- 构造内存 RemoteEvent 总线，记录下行与广播载荷。
 function SpecPlayerFixture.make_remote_bus()
   local events = {}

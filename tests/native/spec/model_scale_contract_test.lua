@@ -114,15 +114,8 @@ describe("模型展示缩放单一真源（FishCustomAssets）", function()
 end)
 
 describe("BodyScale 挂点工具与武器配置真源", function()
-  it("scale_of 四级安全回退与钳位，scale_offset 保留负号，scale_vec 等比缩放", function()
+  it("scale_of 三级安全回退与钳位，scale_offset 保留负号，scale_vec 等比缩放", function()
     assert.equals(1, BodyScale.scale_of(nil))
-    assert.near(2.4, BodyScale.scale_of({
-      GetAttribute = function(_, k)
-        if k == "PlayerBodyScale" then return 2.4 end
-        if k == "InteractRange" then return 6 end
-      end,
-      Scale = { x = 3 },
-    }), 1e-6)
     assert.near(2.0, BodyScale.scale_of({
       GetAttribute = function(_, k)
         if k == "InteractRange" then return 4 end
@@ -396,7 +389,7 @@ describe("melee_hit：武器挂点随 BodyScale 缩放且 MeleeHitBox 绝不改�
       Position = vec(0, 1, 0),
       Rotation = { GetForward = function() return vec(0, 0, 1) end },
       GetAttribute = function(_, k)
-        if k == "PlayerBodyScale" then return 3 end
+        if k == "InteractRange" then return GameCfg.Ability.BodyScale.InteractRange * 3 end
       end,
     }
     local player = { UserId = 6001, Character = owner }

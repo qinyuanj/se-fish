@@ -173,6 +173,7 @@ local TREE_METHODS = {
   begin_rescue = LifeActions.begin_rescue,
   cancel_rescue = LifeActions.cancel_rescue,
   handle_survival_action = LifeActions.handle_survival_action,
+  sync_controller_max_health = LifeVitals.sync_controller_max_health,
   apply_walk = LifeVitals.apply_walk,
   reapply_growth = LifeVitals.reapply_growth,
 }

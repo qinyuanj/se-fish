@@ -109,7 +109,6 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
     local dummy_api = setmetatable({
       Funcs = setmetatable({}, { __index = function() return function() end end }),
     }, { __index = function() return function() end end })
-    package.loaded["server.packages.attr_rule.api"] = dummy_api
     package.loaded["server.packages.modifier_system.api"] = dummy_api
     package.loaded["server.packages.ability_system.api"] = dummy_api
 
