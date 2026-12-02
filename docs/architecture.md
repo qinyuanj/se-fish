@@ -1,13 +1,14 @@
 # 架构分层与依赖门禁
 
-本图采用七层单向架构，保留 `client/`、`server/`、`common/` 三个运行端目录。运行端不是高低层，层归属落实到真实模块或命名空间；不新增 `Domain`、`Engine`、`Adapters` 根包。
+本图采用八层单向架构（七层正式业务架构 + L0 Studio 运行时测试层），保留 `client/`、`server/`、`common/` 三个运行端目录。运行端不是高低层，层归属落实到真实模块或命名空间；不新增 `Domain`、`Engine`、`Adapters` 根包。
 
 ## 层级
 
-下表由外到内排列（对应 `tools/arch_policy.lua` 中由内而外的 `rank 6 -> rank 0`）。依赖只能指向同层或更内层，允许跨层向下调用。
+下表由外到内排列（对应 `tools/arch_policy.lua` 中由内而外的 `rank 7 -> rank 0`）。依赖只能指向同层或更内层，允许跨层向下调用。
 
 | 层 | 真实命名空间 | 职责 |
 |---|---|---|
+| L0 Studio 运行时测试层 | `client.test`、`common.test`、`server.test` | 物理同树、门禁隔离的 SE Studio 运行时测试框架（仅 `INTEGRATION` 与 `E2E`，单向依赖正式层；[ADR-0047](adr/0047-adopt-studio-runtime-test-framework.md)） |
 | L1 组合根与运行时编排 | `client.main`、`server.main`、`server.server_runtime`、`server.runtime` | 唯一组合根与服务端运行时编排器：启动、宿主适配器与玩法树装配、离场三步协议、引擎事件翻译与依赖注入 |
 | L2 Spoke 树与视图层 | `server.gameplay`；`client.views` | 服务端 Spoke 世界/玩家/活鱼树与相位状态机；客户端 Spoke 视图树与输入、交互流程 |
 | L3 响应式状态与物种行为 | `client.store`；`server.fish_behaviors` | 客户端只读响应式状态仓库；按 `Combat` 键注册的全部物种战斗行为，经战斗原语回调上层 |
@@ -30,6 +31,7 @@
 - 武器持续效果由 `server/host/modifier_leaf.lua`（经 `PlayerTree`/`PlayerEffects` 与 `entity_modifiers`）实现，近战行为与枪击不经过 `FishAbility` 转发。
 - 三端脚本目录与文件名不得与 SE 内置服务名同名（`World`、`MapData`、`Game`、`Camps`、`*Service` 一类）：编辑器按服务名索引脚本树，同名目录在同步时被整棵跳过并报 warn「不会生效」（2026-11-24 实测 `server/World/`）。原避让目录 `server/world_host` 已按真实职责拆解正名为 `server/gameplay`（L2 领域 Spoke 树与相位）、`server/host`（L4 宿主适配器与叶子投影）与 `server/server_runtime.lua`（L1 运行时编排器）（[ADR-0033](adr/0033-script-names-must-not-shadow-se-services.md)）；新增顶层目录或脚本文件前仍须按保留名核对。
 - Spoke 原生架构边界（[ADR-0032](adr/0032-spoke-native-lifecycle-architecture.md)）：`common.spoke_clock` 归 L5、`client.store` 归 L3、`server.gameplay` 与 `client.views` 归 L2、`server.server_runtime` 与 `server.runtime` 归 L1；`server.gameplay`、`server.server_runtime` 与 `server.runtime` 严禁直接 `require` `server.ability_api` / `server.ability_behaviors`（经 `FishAbility` 单向装配）。`OwnedUnits`、`MgrMap`、旧客户端双轨 UI 已在 #316 删除，由命名、入口与无句柄 `:Connect(` 守卫阻止恢复。
+- L0 Studio 运行时测试层隔离（[ADR-0047](adr/0047-adopt-studio-runtime-test-framework.md)）：`client.test`、`common.test`、`server.test` 位于最外层（`rank 7`），允许单向依赖同端或 `common` 正式层；`tools/arch_policy.lua` 的 `no_studio_test_imports` 规则严禁任何正式业务模块（`client.*`、`common.*`、`server.*` 除各自 `*.test` 外）与 `tools.*` 反向 `require` 测试层。测试层同样遵守跨运行端禁令（`common_independent`、`client_not_server`、`server_not_client`）。
 
 ## 可执行门禁
 

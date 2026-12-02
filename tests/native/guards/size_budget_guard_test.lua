@@ -216,6 +216,7 @@ describe("token 预算门禁", function()
     local ok, run_err = pcall(function()
       fs.write_file(dir .. "/tools/size_baseline.txt", "-- empty\n")
       fs.write_file(dir .. "/tools/repo_budget_baseline.txt", table.concat({
+        "dev-studio-tests:dev:10000:*",
         "product:product:10:*",
         "zero-design-bin:zero:0:0",
         "zero-metrics:zero:0:0",

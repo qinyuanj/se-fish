@@ -8,8 +8,8 @@ M.policy = {
   roots = { 'client', 'common', 'server' },
   -- 只扫描 require 边、不进分层名单的源码根：forbidden 规则对它们同样生效。
   guarded_roots = { 'tools' },
-  -- 内层优先（rank 0 -> rank 6，对应 L7 -> L1）：
-  -- L7 包、L6 配置内容、L5 纯领域规则与状态模型、L4 宿主适配层、L3 响应式状态与物种行为、L2 Spoke 树与视图层、L1 组合根与运行时编排。
+  -- 内层优先（rank 0 -> rank 7，对应 L7 -> L0）：
+  -- L7 包、L6 配置内容、L5 纯领域规则与状态模型、L4 宿主适配层、L3 响应式状态与物种行为、L2 Spoke 树与视图层、L1 组合根与运行时编排、L0 Studio 运行时测试层。
   levels = {
     -- Rank 0（L7 包）
     { ids = { 'client.packages', 'server.packages', 'common.packages' } },
@@ -46,6 +46,8 @@ M.policy = {
     { ids = { 'client.views', 'server.gameplay' } },
     -- Rank 6（L1 组合根与运行时编排）
     { ids = { 'server.runtime' }, modules = { 'client.main', 'server.main', 'server.server_runtime' } },
+    -- Rank 7（L0 Studio 运行时测试层，物理同树、单向依赖正式层，ADR-0047）
+    { ids = { 'client.test', 'common.test', 'server.test' } },
   },
   cycle_exempt = { '^client%.packages%.', '^server%.packages%.', '^common%.packages%.' },
   forbidden = {
@@ -55,6 +57,21 @@ M.policy = {
     -- 正式代码引用测试夹具会把假数据带进产物（曾生成 108 条假锚点）。
     { name = 'no_test_imports', from = { '^client%.', '^common%.', '^server%.', '^tools%.' },
       to = { '^tests%.' } },
+    -- ADR-0047 物理同树、门禁隔离：正式业务代码与 tools 严禁反向引用三端 Studio 测试层。
+    {
+      name = 'no_studio_test_imports',
+      from = { '^client%.', '^common%.', '^server%.', '^tools%.' },
+      exclude_from = {
+        '^client%.test$', '^client%.test%.',
+        '^common%.test$', '^common%.test%.',
+        '^server%.test$', '^server%.test%.',
+      },
+      to = {
+        '^client%.test$', '^client%.test%.',
+        '^common%.test$', '^common%.test%.',
+        '^server%.test$', '^server%.test%.',
+      },
+    },
     -- ADR-0032 单向边界：服务端 Spoke 编排与玩法树禁止反向 require 能力宿主叶子模块。
     {
       name = 'spoke_no_legacy_reverse_dep',
@@ -185,7 +202,8 @@ function M.check(policy, graph)
   local edges = {}
   for _, edge in ipairs(graph.edges) do
     for _, rule in ipairs(policy.forbidden or {}) do
-      if matches(edge.from, rule.from) and matches(edge.to, rule.to) then
+      local excluded = rule.exclude_from and matches(edge.from, rule.exclude_from)
+      if not excluded and matches(edge.from, rule.from) and matches(edge.to, rule.to) then
         add({ kind = 'forbidden_dependency', rule = rule.name, from = edge.from, to = edge.to })
       end
     end

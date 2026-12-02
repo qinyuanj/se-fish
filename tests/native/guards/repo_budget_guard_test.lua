@@ -8,6 +8,18 @@ describe("三级仓库体积预算守卫", function()
     assert.are.equal("product", b)
     assert.are.equal("product", t)
 
+    b, t = repo_budget.classify("common/test/framework.lua")
+    assert.are.equal("dev-studio-tests", b)
+    assert.are.equal("dev", t)
+
+    b, t = repo_budget.classify("server/test/e2e_test.lua")
+    assert.are.equal("dev-studio-tests", b)
+    assert.are.equal("dev", t)
+
+    b, t = repo_budget.classify("client/test/e2e_client.lua")
+    assert.are.equal("dev-studio-tests", b)
+    assert.are.equal("dev", t)
+
     b, t = repo_budget.classify("docs/design/渔力全开--钓鱼表.xlsx")
     assert.are.equal("zero-design-bin", b)
     assert.are.equal("zero", t)
@@ -47,6 +59,7 @@ describe("三级仓库体积预算守卫", function()
 
   it("test_product_wildcard_files_allows_legal_splits_and_rejects_cap_overflow", function()
     local baseline = assert(repo_budget.parse_baseline(table.concat({
+      "dev-studio-tests:dev:1000:*",
       "product:product:100:*",
       "dev-tests:dev:1000:*",
       "dev-tools:dev:1000:*",
@@ -85,6 +98,7 @@ describe("三级仓库体积预算守卫", function()
 
   it("test_check_rejects_product_cap_dev_cap_zero_growth_and_unclassified", function()
     local baseline = assert(repo_budget.parse_baseline(table.concat({
+      "dev-studio-tests:dev:1000:*",
       "product:product:100:*",
       "dev-tests:dev:1000:*",
       "dev-tools:dev:1000:*",
@@ -125,6 +139,7 @@ describe("三级仓库体积预算守卫", function()
 
   it("test_format_baseline_preserves_product_and_dev_caps_and_ratchets_zero_tier_down", function()
     local prev = assert(repo_budget.parse_baseline(table.concat({
+      "dev-studio-tests:dev:5000:*",
       "product:product:3145728:*",
       "dev-tests:dev:5000:*",
       "dev-tools:dev:5000:*",

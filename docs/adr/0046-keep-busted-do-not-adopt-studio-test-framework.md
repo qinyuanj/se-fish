@@ -1,6 +1,6 @@
 # 0046 保留 busted 离线测试体系，不接入官方 Studio 运行时测试框架
 
-**Status**: accepted（2026-11-29）
+**Status**: superseded（2026-12-02，由 [ADR-0047](0047-adopt-studio-runtime-test-framework.md) 取代；原 accepted 2026-11-29）
 
 本仓保留 `busted` 离线测试车道与 `tests/probes/` 加 `verify-se-fish` 的验证分工。我们既不从 `busted` 迁移，也不并行接入 `.dsh/skills/eggy-se-lua-test-automation/references/test-framework.md` 给出的 SE Studio 运行时测试框架。现有离线测试、CI 门禁与验收缺口均不需要第二套测试框架，强行接入反而会破坏三端出货树隔离与四项现有门禁。
 

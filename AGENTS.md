@@ -13,7 +13,7 @@
 - **命名与改名**：批量改名（codemod）与旧名字符串键检查走 `lua tools/cli.lua naming [--recon|--apply|--check]`（#337），改名前先跑 `--recon` 看清单。
 - **开发工作流**：修改代码、运行测试、同步宿主或操作编辑器前，以及整理过程产物时，读 `docs/agents/workflow.md`；选测试先看[「按改动选测试」](docs/agents/workflow.md#按改动选测试)。
 - **截图**：取证统一走 `lua tools/cli.lua screenshot`，细节见 `docs/agents/editor-cli.md`「截图」条。
-- **出货集与开发区**：仓库采用同仓三区划分，出货集真源在 `tools/deploy_plan.lua`（`M.REALMS` 与 `M.MANIFEST`，三端 60 个一级条目，由 `ship_manifest_guard_test` 锁定）；共享开发区与本地保留开发期区的读点账本、三级体积预算与导航见 `docs/agents/dev-zone.md`。
+- **出货集与开发区**：仓库采用同仓三区划分，出货集真源在 `tools/deploy_plan.lua`（`M.REALMS` 与 `M.MANIFEST`，三端 64 个一级条目，由 `ship_manifest_guard_test` 锁定）；共享开发区与本地保留开发期区的读点账本、三级体积预算与导航见 `docs/agents/dev-zone.md`。
 - **架构分层**：新增模块、调整模块职责或依赖方向前，读 `docs/architecture.md`；分层与依赖门禁唯一真源在三端源码与 `tools/arch_policy.lua`（`docs/uml/` 仅本地生成，不入门禁）。
 - **spoke 运行时**：写或评审调用 `common.packages.spoke.*` 或 `common.packages.spoke_eggy.*` 的代码前，读 `.dsh/skills/spoke/`（库与技能都是上游 spoke 仓库的整包拷贝，两边都不就地修改）；宿主包独立成包、依赖单向，见 [ADR-0022](docs/adr/0022-introduce-spoke-runtime.md)。技能 `references/eggy-integration.md` 允许消费方自选 submodule 或纯拷贝：本仓取纯拷贝，SHA 记账在 [packages 参考](docs/packages-reference.md)。
 - **Spoke 调研**：改 Spoke 运行时、评估上游做法或写架构方案前，读 `docs/research/SPOKE_ARCHITECTURE_REPORT.md`（本仓现状快照）与 `docs/research/SPOKE_BASE_DEFENCE_RESEARCH.md`（上游 05_BaseDefence 固定提交调研）。

@@ -51,6 +51,12 @@
 
 并行执行加 `--jobs N`（1 到 8，12 逻辑核下 8 路后收益饱和）。`tests/native/slow/` 写固定路径，并行模式下仍自动串行。开启 `--jobs` 时，`--` 之后只传 busted 选项，不传 ROOT 路径。
 
+**Studio 运行时测试（双轨互补，[ADR-0047](../adr/0047-adopt-studio-runtime-test-framework.md)）。** 离线 `busted` 继续承担全部 `UNIT`、守卫、离线多连接与条款黑盒断言；真实 SE 试玩 VM 内的 `INTEGRATION`（`server/test/integration_test.lua`、`client/test/integration_test.lua`）与跨端 `E2E`（`server/test/e2e_test.lua`、`client/test/e2e_client.lua`）由三端 `*/test/` 承接（不建 Studio `UNIT` 业务入口，双层 `RunService:IsStudio()` 守卫与 QA 存档槽前提）。宿主机统一通过 `.agents/skills/verify-se-fish/scripts/playtest_ctl.lua` 触发并按 `play_session` 轮询解析 `[TEST][...]` 结构化日志：
+
+```sh
+lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test <framework|framework-server|framework-client|server-int|client-int|e2e|e2e-start|e2e-stop|e2e-diag> [suite] [--timeout <sec>]
+```
+
 ### 试玩存档隔离
 
 试玩验收一律使用 QA 存档槽，不写入正式存档。
@@ -83,7 +89,7 @@
 
 **不按模块维护自动选测表的原因。** #395 实测 192 个测试文件、1653 个用例（8 路并行下 `full` 13.56 s、`fast` 6.38 s、`guards` 3.50 s）。基于依赖闭包的选测原型对拍召回 85.2%，但选出用例耗时 13.57 s，与 `full` 持平。省时间只在纯文档（3.5 s）与本地迭代（6.4 s）成立。
 
-判定式只决定当下跑哪条车道，不改变 [完成判据](#完成判据) 对 `full` 的要求。
+判定式只决定当下跑哪条离线 `busted` 车道，不改变 [完成判据](#完成判据) 对 `full` 的要求。当改动触及真实引擎运行时、双端协议（`RemoteEvent` / `ClientStore` / `SaveHost` / `PlayerShop`）或三端 `*/test/` 本身时，在完成离线车道与 `lua tools/cli.lua deploy` 后，应在隔离 QA 存档槽试玩态补跑对应的 `playtest_ctl.lua studio-test`（`framework` / `server-int` / `client-int` / `e2e`）；视觉/手感/贴地类改动仍须配合 `verify-se-fish` 真实输入与 `lua tools/cli.lua screenshot` 截图取证。
 
 ### full 通过不能证明什么
 
@@ -155,7 +161,8 @@
 | **Host directory / 宿主目录** | 编辑器 `code init` 绑定的本地 Lua 工程目录，根有 `eggy.json` | 部署端、本机、deploy target |
 | **部署树** | 镜像进宿主目录的仓库根 `client/`、`common/`、`server/` | 源码树（指仓库全部时） |
 | **Seam / 接缝** | 不改调用处源码即可切换行为的位置，声明时须配对启用点（`Enabling Point`）且至少有两个适配器；本仓工具链唯一实例为 `tools/seam.lua`（[ADR-0017](../adr/0017-windows-native-only.md)） | 勿把无外部依赖的被测入口、`ACL`、`Fake`、`Spy`、`Fixture`、`Harness`、`Probe` 统称为接缝 |
-| **Test lane / 测试车道** | `.busted` 定义的四条测试任务（`fast` / `full` / `guards` / `spec`） | 验收车道、代码收尾门、lane（单独用）、test suite、test group |
+| **Test lane / 测试车道** | `.busted` 定义的四条离线测试任务（`fast` / `full` / `guards` / `spec`） | 验收车道、代码收尾门、lane（单独用）、test suite、test group |
+| **Studio runtime test / Studio 运行时测试** | 物理位于三端 `client/test/`、`common/test/`、`server/test/`、在 SE 编辑器试玩 VM 内执行的 `INTEGRATION` 与跨端 `E2E` 测试（[ADR-0047](../adr/0047-adopt-studio-runtime-test-framework.md)），由 `playtest_ctl.lua studio-test` 调度 | 勿与离线 `busted` 测试车道混称，亦不替代真实视觉截图取证 |
 | **Ratchet / 棘轮** | 单向只收紧或只抬升的门禁基线（如验收已取证数、EmmyLua 诊断、文件 token 预算） | 阈值、配额、budget、上限 |
 | **Production save / 正式存档** | 线上玩家存档，QA 试玩不得写入 | 主存档、线上档、main save |
 | **QA save slot / QA 存档槽** | `qa-slot` 生成的隔离试玩槽位 | 验收存档槽、acceptance-slot、沙盒存档、sandbox save、test save |

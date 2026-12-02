@@ -395,7 +395,8 @@ describe("三端源码守卫", function()
       if old then
         bad[#bad + 1] = path .. ":" .. line_of(code, old) .. " 使用未公开 game:CreateRemoteEvent"
       end
-      if path ~= "common/re_util.lua" then
+      -- 官方零改动共享测试底座（common/test/framework.lua）负责创建 QATestCommand/QATestReport（ADR-0047）。
+      if path ~= "common/re_util.lua" and path ~= "common/test/framework.lua" then
         local direct = code:find("RemoteEvent%s*%.%s*New%s*%(")
         if direct then
           bad[#bad + 1] = path .. ":" .. line_of(code, direct) .. " 绕过 REUtil 直接调用 RemoteEvent.New"

@@ -126,6 +126,16 @@ end)
 local BASELINE = "tests/native/guards/data/legacy_pascal_names_baseline.txt"
 local INTERFACE_METHODS = { Attach = true }
 
+-- 官方共享测试底座（common/test/，原样零改动拷贝）整体豁免 L3；
+-- 本仓自写运行时测试（server/test/、client/test/）仅放行官方入口契约 *ForTest 后缀，其余非契约 PascalCase 方法仍拦截（ADR-0047）。
+local function is_studio_test_method_exempt(rel, tail)
+  if rel:match("^common/test/") then return true end
+  if (rel:match("^server/test/") or rel:match("^client/test/")) and tail:match("ForTest$") then
+    return true
+  end
+  return false
+end
+
 -- 方法名取最后一个 . 或 : 之后的尾段；表路径（GameCfg.Shop.list_for_page 里的 Shop）不参与判定。
 local function pascal_method_tail(name)
   local _, tail = name:match("^(.-)([%.:]%u[%w_]*)$")
@@ -133,19 +143,20 @@ local function pascal_method_tail(name)
 end
 
 local function collect_pascal_names(item, src, found)
+  if item.rel:match("^common/test/") then return end
   local line_no = 0
   for line in (src .. "\n"):gmatch("([^\n]*)\n") do
     line_no = line_no + 1
     local where = item.rel .. ":" .. line_no
     for name in line:gmatch("function%s+([%w_%.:]+)") do
       local tail = pascal_method_tail(name)
-      if tail and not INTERFACE_METHODS[tail] then
+      if tail and not INTERFACE_METHODS[tail] and not is_studio_test_method_exempt(item.rel, tail) then
         found[#found + 1] = { key = "method " .. tail, where = where }
       end
     end
     for name in line:gmatch("([%w_%.:]+)%s*=%s*function%s*%(") do
       local tail = pascal_method_tail(name)
-      if tail and not INTERFACE_METHODS[tail] then
+      if tail and not INTERFACE_METHODS[tail] and not is_studio_test_method_exempt(item.rel, tail) then
         found[#found + 1] = { key = "method " .. tail, where = where }
       end
     end
@@ -182,6 +193,11 @@ describe("方法与配置段命名", function()
     assert.is_nil(pascal_method_tail("player_data:serialize"))
     assert.is_nil(pascal_method_tail("GameCfg.Shop.list_for_page"))
     assert.is_nil(pascal_method_tail("foo"))
+    assert.is_true(is_studio_test_method_exempt("common/test/framework.lua", "RunSuite"))
+    assert.is_true(is_studio_test_method_exempt("server/test/integration_test.lua", "RunForTest"))
+    assert.is_true(is_studio_test_method_exempt("client/test/e2e_client.lua", "StartForTest"))
+    assert.is_false(is_studio_test_method_exempt("server/test/integration_test.lua", "BadHelper"))
+    assert.is_false(is_studio_test_method_exempt("server/gameplay/player_shop.lua", "RunForTest"))
   end)
 
   it("test_no_new_pascal_method_or_cfg_section", function()

@@ -8,7 +8,7 @@
 
 仓库按是否出货与是否入 Git 分为三区，全部由门禁强制锁定。
 
-1. **产品出货集（Git 受管，分级上限 3 MiB）**。唯一真源在 [tools/deploy_plan.lua](../../tools/deploy_plan.lua) 的 `M.REALMS` 与 `M.MANIFEST`，覆盖 `client/`、`common/`、`server/` 共 60 个一级条目。目录结构由 [ship_manifest_guard_test.lua](../../tests/native/guards/ship_manifest_guard_test.lua) 守卫（三端出现未登记一级路径或非 `.lua` 文件立即红灯），单文件体量由 [tools/size_budget.lua](../../tools/size_budget.lua) 的 5500 token 门禁守卫；[tools/repo_budget.lua](../../tools/repo_budget.lua) 的 `product` 桶采用分级字节上限（3 MiB = `3145728` B，文件数 `*` 不锁死），在兜住出货集总量的同时与按 5500 token 拆分新文件解耦。
+1. **产品出货集（Git 受管，分级上限 3 MiB）**。唯一真源在 [tools/deploy_plan.lua](../../tools/deploy_plan.lua) 的 `M.REALMS` 与 `M.MANIFEST`，覆盖 `client/`、`common/`、`server/` 共 64 个一级条目（`client` 11、`common` 38、`server` 15；其中包含以「物理同树、门禁隔离」策略接入的 3 个 Studio 运行时测试目录 `client/test`、`common/test`、`server/test`，见 [ADR-0047](../adr/0047-adopt-studio-runtime-test-framework.md)）。目录结构由 [ship_manifest_guard_test.lua](../../tests/native/guards/ship_manifest_guard_test.lua) 守卫（三端出现未登记一级路径或非 `.lua` 文件立即红灯），单文件体量由 [tools/size_budget.lua](../../tools/size_budget.lua) 的 5500 token 门禁守卫；[tools/repo_budget.lua](../../tools/repo_budget.lua) 在 `product` 桶之前前置拦截 `dev-studio-tests`（`dev` 分级，上限 `256 KiB` = `262144` B，文件数 `*`），使 `product` 桶（3 MiB = `3145728` B，文件数 `*` 不锁死）仍只计量正式业务与包代码，在兜住出货集总量的同时与按 5500 token 拆分新文件解耦。
 2. **共享开发区（Git 受管，分级上限）**。所有 CI 与协作者冷 clone 必须读取的测试、工具、知识文档、受管技能与 CI 离线只读引擎真源（`EggyAPI.lua` 与 `data/`）。由 `repo_budget.lua` 的 `dev-*` 分级上限约束，不进入地图部署。
 3. **本地保留开发期区（`.gitignore` 忽略，不入 Git，磁盘本地保留）**。仅用于本地开发期查阅、缓存或试玩复盘的大二进制与派生文件，已通过 `git rm --cached` 移出版本库并在 `.gitignore` 登记，同时由 `repo_budget.lua` 的 5 个 `zero-*` 桶锁死 `0 B / 0 文件`，防止 `git add -f` 回流。
 
@@ -33,9 +33,10 @@
 
 | 目标路径 | 预算桶（上限） | 读取点 | 读者 | 失效条件 |
 |---|---|---|---|---|
+| `client/test/`、`common/test/`、`server/test/` | `dev-studio-tests`（256 KiB） | test / accept | SE 编辑器试玩 VM 与 `playtest_ctl.lua studio-test`（物理同树、门禁隔离，不计入 `product` 桶；[ADR-0047](../adr/0047-adopt-studio-runtime-test-framework.md)） | 对应 Studio 运行时测试套件废弃或框架退场时清理 |
 | `tests/native/`、`tests/support/`、`tests/probes/` | `dev-tests`（3 MiB） | test / accept | `busted`（`fast`、`full`、`guards`、`spec`）、`tools/acceptance.lua` 与 CI | 对应业务模块或条款删除时同步清理 |
 | `tools/` | `dev-tools`（600 KiB） | write / test / deploy / accept | `lua tools/cli.lua`、CI 与 pre-commit | 工具对应子命令废弃时删除 |
-| `types/` | `dev-tools`（600 KiB） | write / test | EmmyLua（`.emmyrc.json`）与 `package_types_guard_test.lua` | 对应 `packages/` 模块删除时同步删除 |
+| `types/` | `dev-tools`（600 KiB） | write / test | EmmyLua（`.emmyrc.json`）、`package_types_guard_test.lua` 与 `types/studio_test/`（Studio 运行时测试契约） | 对应 `packages/` 或 Studio 测试底座删除时同步删除 |
 | `.github/`、`.vscode/`、根工程配置（7 文件） | `dev-tools`（600 KiB） | write / test / deploy | GitHub Actions、VS Code、`busted`、EmmyLua、Git、`eggy_json_guard` | 对应工具退出工作流时清理 |
 | `docs/acceptance/`、`docs/adr/`、`docs/agents/`、`docs/research/`、`docs/GameSpec.md`、`docs/` 其余根文档、根知识文档（4 文件） | `dev-docs`（600 KiB） | write / test / accept / archive | 开发者、agent、`tools/acceptance.lua` 与文档守卫 | 结论完全落地并归档或规范改版时更新 |
 | `.agents/`、`.dsh/` | `dev-skills`（256 KiB） | write / accept | `verify-se-fish` 与上游同版本 `spoke` 技能（ADR-0022） | 试玩流程变更或升级 `spoke` 时替换 |

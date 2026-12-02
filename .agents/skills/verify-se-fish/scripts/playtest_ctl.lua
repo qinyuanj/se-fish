@@ -13,10 +13,15 @@
 --   exec <server|client> <lua|@file> [marker]  提交 Lua 脚本并等待 marker 日志行返回
 --   errors [session_id]              检查试玩会话中的 error 级日志数量与摘要
 --   shot <out.png> [--verify-fresh]  调用 tools/screenshot.lua 抓图，并报告是否新鲜帧
+--   studio-test <mode> [suite] [--timeout <sec>]
+--                                    一键触发 SE Studio 运行时测试框架（framework|framework-server|
+--                                    framework-client|server-int|client-int|e2e|e2e-start|e2e-stop|e2e-diag）
+--                                    并按会话与父子 run 关系有界轮询解析 [TEST][...] 结构化结果
 
-package.path = './?.lua;./?/init.lua;' .. package.path
+package.path = './?.lua;./?/init.lua;.agents/skills/verify-se-fish/scripts/?.lua;' .. package.path
 
 local Seam = require('tools.seam')
+local StudioTestLog = require('studio_test_log')
 
 local IS_WIN = package.config:sub(1, 1) == '\\'
 
@@ -359,6 +364,184 @@ local function cmd_shot(instance, out_path, verify_fresh)
   if code ~= 0 then os.exit(code) end
 end
 
+local function fetch_test_logs(pid, sess, wait_sec)
+  local sess_part = sess and (' --play-session ' .. quote_arg(sess)) or ''
+  local wait_part = (wait_sec and wait_sec > 0) and (' --wait ' .. tostring(wait_sec)) or ''
+  local cmd = 'log grep "\\[TEST\\]\\[" --context 0 --max-matches 200' .. wait_part .. sess_part
+  return run_ecli(pid, cmd)
+end
+
+local function snapshot_known_runs(pid, sess)
+  local logs = fetch_test_logs(pid, sess, 0)
+  local parsed = StudioTestLog.parse_logs(logs)
+  local known = {}
+  for _, id in ipairs(parsed.run_order) do known[id] = true end
+  return known
+end
+
+local function submit_lua(pid, platform, code)
+  math.randomseed(os.time() + math.floor(os.clock() * 1000))
+  local tmp = write_temp_lua(code)
+  local out, code_ret = run_ecli(pid, string.format('exec -p %s --file %s --json', platform, quote_arg(tmp)))
+  os.remove(tmp)
+  if code_ret ~= 0 then die('exec 提交失败 (' .. platform .. '): ' .. out, code_ret) end
+  return out
+end
+
+local function wait_studio_test_run(pid, sess, known_runs, filter, timeout_sec)
+  local deadline = os.time() + (timeout_sec or 20)
+  local last_parsed = nil
+  local target_run_id = nil
+  while true do
+    local logs = fetch_test_logs(pid, sess, 1)
+    local parsed = StudioTestLog.parse_logs(logs)
+    last_parsed = parsed
+    local rec = target_run_id and parsed.runs[target_run_id] or StudioTestLog.latest_run(parsed, filter, known_runs)
+    if rec then
+      target_run_id = rec.run
+      if rec.complete then
+        return StudioTestLog.evaluate_run(parsed, rec.run), parsed
+      end
+    end
+    if os.time() >= deadline then
+      if target_run_id then
+        return StudioTestLog.evaluate_run(last_parsed, target_run_id), last_parsed
+      end
+      return {
+        ok = false,
+        complete = false,
+        verdict = 'INCOMPLETE',
+        reason = 'NO_TEST_LOG_RECEIVED',
+        run = '-',
+        children = {},
+      }, last_parsed
+    end
+  end
+end
+
+local function format_eval(label, eval)
+  local line = string.format(
+    '[studio-test] %s run=%s realm=%s kind=%s verdict=%s cases=%s/%s cleanup=%s restore=%s reason=%s',
+    tostring(label), tostring(eval.run), tostring(eval.realm or '-'), tostring(eval.kind or '-'),
+    tostring(eval.verdict), tostring(eval.cases_passed or 0), tostring(eval.cases_total or 0),
+    tostring(eval.cleanup or '-'), tostring(eval.restore or '-'), tostring(eval.reason or '-')
+  )
+  print(line)
+  for _, child in ipairs(eval.children or {}) do
+    print(string.format(
+      '  [child] run=%s parent=%s realm=%s status=%s cases=%s/%s cleanup=%s restore=%s',
+      tostring(child.run), tostring(child.parent), tostring(child.realm),
+      tostring(child.status), tostring(child.cases_passed or 0), tostring(child.cases_total or 0),
+      tostring(child.cleanup or '-'), tostring(child.restore or '-')
+    ))
+  end
+end
+
+local function run_framework_self_test(pid, sess, realm, timeout_sec)
+  local known = snapshot_known_runs(pid, sess)
+  local platform = realm == 'SERVER' and 'server' or 'client'
+  submit_lua(pid, platform, "local FT = require('common.test.framework_test'); FT.RunForTest()\n")
+  local eval = wait_studio_test_run(pid, sess, known, { kind = 'UNIT', realm = realm, root_only = true }, timeout_sec)
+  format_eval('framework:' .. platform, eval)
+  return eval.ok
+end
+
+local function cmd_studio_test(instance, mode, arg_list)
+  if not mode or mode == '' then
+    die('用法: studio-test <framework|framework-server|framework-client|server-int|client-int|e2e|e2e-start|e2e-stop|e2e-diag> [suite] [--timeout <sec>]')
+  end
+  local suite = nil
+  local timeout_sec = 25
+  local idx = 1
+  while idx <= #arg_list do
+    local tok = arg_list[idx]
+    if tok == '--timeout' and arg_list[idx + 1] then
+      timeout_sec = tonumber(arg_list[idx + 1]) or timeout_sec
+      idx = idx + 2
+    elseif not suite then
+      suite = tok
+      idx = idx + 1
+    else
+      idx = idx + 1
+    end
+  end
+
+  local pid = resolve_instance(instance)
+  if not pid then die('未找到已运行的编辑器实例') end
+  local sess = current_session(pid)
+  local suite_literal = suite and string.format('%q', suite) or 'nil'
+
+  if mode == 'framework-server' then
+    if not run_framework_self_test(pid, sess, 'SERVER', timeout_sec) then os.exit(1) end
+  elseif mode == 'framework-client' then
+    if not run_framework_self_test(pid, sess, 'CLIENT', timeout_sec) then os.exit(1) end
+  elseif mode == 'framework' then
+    local ok_s = run_framework_self_test(pid, sess, 'SERVER', timeout_sec)
+    local ok_c = run_framework_self_test(pid, sess, 'CLIENT', timeout_sec)
+    if not (ok_s and ok_c) then os.exit(1) end
+  elseif mode == 'server-int' then
+    local known = snapshot_known_runs(pid, sess)
+    local code = string.format(
+      "local T = require('server.test.integration_test')\nlocal p = game:GetService('Players'):GetPlayers()[1]\nT.RunForTest(p, {}, %s)\n",
+      suite_literal
+    )
+    submit_lua(pid, 'server', code)
+    local eval = wait_studio_test_run(pid, sess, known, { kind = 'INTEGRATION', realm = 'SERVER', root_only = true }, timeout_sec)
+    format_eval('server-int', eval)
+    if not eval.ok then os.exit(1) end
+  elseif mode == 'client-int' then
+    local known = snapshot_known_runs(pid, sess)
+    local code = string.format(
+      "local T = require('client.test.integration_test')\nT.RunForTest({}, %s)\n",
+      suite_literal
+    )
+    submit_lua(pid, 'client', code)
+    local eval = wait_studio_test_run(pid, sess, known, { kind = 'INTEGRATION', realm = 'CLIENT', root_only = true }, timeout_sec)
+    format_eval('client-int', eval)
+    if not eval.ok then os.exit(1) end
+  elseif mode == 'e2e-start' then
+    local tag = 'STUDIO_E2E_START_' .. tostring(os.time() % 100000)
+    local code = string.format(
+      "local C = require('client.test.e2e_client')\nlocal r = C.StartForTest()\nprint('[%s] started=' .. tostring(r.started) .. ' reused=' .. tostring(r.reused) .. ' epoch=' .. tostring(r.epoch) .. ' listeners=' .. tostring(r.listener_count))\n",
+      tag
+    )
+    print(exec_and_grep(pid, 'client', code, tag, 4))
+  elseif mode == 'e2e-stop' then
+    local tag = 'STUDIO_E2E_STOP_' .. tostring(os.time() % 100000)
+    local code = string.format(
+      "local C = require('client.test.e2e_client')\nlocal r = C.StopForTest()\nprint('[%s] stopped=' .. tostring(r.stopped) .. ' has_conn=' .. tostring(r.has_connection) .. ' epoch=' .. tostring(r.epoch))\n",
+      tag
+    )
+    print(exec_and_grep(pid, 'client', code, tag, 4))
+  elseif mode == 'e2e-diag' then
+    local tag = 'STUDIO_E2E_DIAG_' .. tostring(os.time() % 100000)
+    local code = string.format(
+      "local C = require('client.test.e2e_client')\nlocal d = C.GetDiagnosticsForTest()\nprint('[%s] started=' .. tostring(d.started) .. ' conn=' .. tostring(d.has_connection) .. ' epoch=' .. tostring(d.epoch) .. ' listeners=' .. tostring(d.listener_count) .. ' errs=' .. tostring(d.error_count))\n",
+      tag
+    )
+    print(exec_and_grep(pid, 'client', code, tag, 4))
+  elseif mode == 'e2e' then
+    -- 先确保客户端 E2E 监听已启动（重复 Start 幂等，不叠加连接）。
+    local start_tag = 'STUDIO_E2E_READY_' .. tostring(os.time() % 100000)
+    local start_code = string.format(
+      "local C = require('client.test.e2e_client')\nlocal r = C.StartForTest()\nprint('[%s] started=' .. tostring(r.started) .. ' listeners=' .. tostring(r.listener_count))\n",
+      start_tag
+    )
+    print(exec_and_grep(pid, 'client', start_code, start_tag, 4))
+    local known = snapshot_known_runs(pid, sess)
+    local code = string.format(
+      "local E = require('server.test.e2e_test')\nlocal p = game:GetService('Players'):GetPlayers()[1]\nE.RunForTest(p, {}, %s)\n",
+      suite_literal
+    )
+    submit_lua(pid, 'server', code)
+    local eval = wait_studio_test_run(pid, sess, known, { kind = 'E2E', realm = 'SERVER', root_only = true }, timeout_sec)
+    format_eval('e2e', eval)
+    if not eval.ok then os.exit(1) end
+  else
+    die('未知 studio-test 模式: ' .. tostring(mode))
+  end
+end
+
 local function main(argv)
   local instance, i = nil, 1
   while i <= #argv do
@@ -371,7 +554,7 @@ local function main(argv)
   end
   local sub = argv[i]
   if not sub or sub == '-h' or sub == '--help' then
-    print('用法: lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua [--instance PID] <resolve|state|inv|walk|ui-probe|ui-click|exec|errors|shot> [args]')
+    print('用法: lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua [--instance PID] <resolve|state|inv|walk|ui-probe|ui-click|exec|errors|shot|studio-test> [args]')
     return
   end
   if sub == 'resolve' then
@@ -396,6 +579,10 @@ local function main(argv)
     local vf = false
     for j = i + 2, #argv do if argv[j] == '--verify-fresh' then vf = true end end
     cmd_shot(instance, argv[i + 1], vf)
+  elseif sub == 'studio-test' then
+    local rest = {}
+    for j = i + 2, #argv do rest[#rest + 1] = argv[j] end
+    cmd_studio_test(instance, argv[i + 1], rest)
   else
     die('未知子命令: ' .. tostring(sub))
   end
