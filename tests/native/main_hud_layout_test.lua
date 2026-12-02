@@ -41,7 +41,7 @@ local CASES = {
 -- 安全边距的独立口径：所有常驻控件离屏幕边至少这么远
 local EDGE = 10
 
-local REGION_NAMES = { 'StatusTopLeft', 'EntriesTopRight', 'QuestLeft', 'HintTop',
+local REGION_NAMES = { 'StatusTopLeft', 'EntriesTopRight', 'QuestLeft', 'LootFeedLeft', 'HintTop',
     'EquipBottom', 'ActionRight', 'CenterClear' }
 
 local function edges(r)
@@ -252,6 +252,8 @@ describe('主界面布局模块', function()
             if layout.rects.quest_panel.h < 3 * 24 then
                 fail('%s 任务面板高 %.0f 放不下三行', case, layout.rects.quest_panel.h)
             end
+            assert.is_not_nil(layout.rects.loot_feed, case .. ' 缺少 loot_feed')
+            assert.is_true(layout.rects.loot_feed.w >= 240 and layout.rects.loot_feed.h >= 48, case .. ' loot_feed 尺寸过小')
         end)
     end)
 

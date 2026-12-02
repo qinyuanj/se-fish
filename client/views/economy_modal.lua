@@ -31,7 +31,7 @@ function EconomyModal.shell(scope, ctx, opts)
     close_name = opts.close_name,
     show_close = opts.show_close,
     on_close = on_close,
-    backdrop_dismiss = opts.backdrop_dismiss,
+    backdrop_dismiss = opts.backdrop_dismiss ~= false,
     theme = opts.theme,
     z_mask = opts.z_mask,
     z_panel = opts.z_panel,

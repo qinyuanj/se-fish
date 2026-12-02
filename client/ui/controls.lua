@@ -17,7 +17,8 @@ Controls.BUTTON_LABEL_NAME = BUTTON_LABEL_NAME
 local MODAL_DEFAULT_RES = { x = 1920, y = 1080 }
 local MODAL_DARK_BG = { 44, 56, 76, 255 }
 local MODAL_DARK_OPACITY = 0.96
-local MODAL_CLOSE_W, MODAL_CLOSE_H = 60, 48
+local MODAL_CLOSE_W, MODAL_CLOSE_H = 68, 64
+local MODAL_CLOSE_RIGHT, MODAL_CLOSE_TOP = 20, 8
 
 ---@type table<string, table<string, any>>
 local BUTTON_VARIANTS
@@ -261,11 +262,12 @@ function Controls.modal_shell(scope, ctx, opts)
   local res = Primitives.resolution(ctx, opts) or MODAL_DEFAULT_RES
   local panel_w, panel_h = Layout.snap4(opts.width or 928, 320), Layout.snap4(opts.height or 640, 240)
   local pad = Tokens.SPACE.PANEL_PAD
+  local allow_backdrop_dismiss = opts.backdrop_dismiss ~= false
   local backdrop = Primitives.modal_backdrop(scope, ctx, {
     name = (opts.name or "modal") .. "_backdrop",
     width = res.x, height = res.y,
     z_order = opts.z_mask or Tokens.Z.MODAL_MASK,
-    on_dismiss = opts.backdrop_dismiss == true and opts.on_close or nil,
+    on_dismiss = allow_backdrop_dismiss and opts.on_close or nil,
     animate = opts.animate,
   })
   local dark = opts.theme == "dark"
@@ -288,13 +290,13 @@ function Controls.modal_shell(scope, ctx, opts)
     close_btn = Controls.button(scope, ctx, {
       name = opts.close_name or "btn_close",
       parent = panel,
-      rect = Layout.from_top_right(panel_w, panel_h, pad, 16, MODAL_CLOSE_W, MODAL_CLOSE_H),
+      rect = Layout.from_top_right(panel_w, panel_h, MODAL_CLOSE_RIGHT, MODAL_CLOSE_TOP, MODAL_CLOSE_W, MODAL_CLOSE_H),
       variant = "close",
       z_order = 3,
       on_click = opts.on_close,
     })
   end
-  local title_w = panel_w - pad * 2 - (close_btn ~= nil and (MODAL_CLOSE_W + Tokens.SPACE.LG) or 0)
+  local title_w = panel_w - pad - (close_btn ~= nil and (MODAL_CLOSE_RIGHT + MODAL_CLOSE_W + Tokens.SPACE.LG) or pad)
   local title_label = Primitives.label(scope, ctx, {
     name = opts.title_name or "label_title",
     parent = panel,
