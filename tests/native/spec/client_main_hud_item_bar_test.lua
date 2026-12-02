@@ -142,8 +142,9 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     assert.is_true(env.nodes.ItemBarAmount1.LocalZOrder > env.nodes.ItemBarIcon1.LocalZOrder)
 
     local layout2 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 2 })
-    assert_at(slot1, layout2.ItemBarSlots[1], "ItemBarSlot1(2)")
-    assert_at(slot2, layout2.ItemBarSlots[2], "ItemBarSlot2(2)")
+    local cells2 = MainHudItemBarView.compute_slot_rects(layout2, 2)
+    assert_at(slot1, cells2[1], "ItemBarSlot1(2)")
+    assert_at(slot2, cells2[2], "ItemBarSlot2(2)")
 
     -- 扩容到 5 格：复用前 2 格节点并重排，新增 3..5 格
     env.writer:ingest_event("ItemBarState", {
@@ -151,10 +152,11 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       slots = {},
     })
     local layout5 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 5 })
+    local cells5 = MainHudItemBarView.compute_slot_rects(layout5, 5)
     assert.equals(slot1, env.nodes.ItemBarSlot1)
     assert.equals(slot2, env.nodes.ItemBarSlot2)
-    assert_at(slot1, layout5.ItemBarSlots[1], "ItemBarSlot1(5)")
-    assert_at(env.nodes.ItemBarSlot5, layout5.ItemBarSlots[5], "ItemBarSlot5(5)")
+    assert_at(slot1, cells5[1], "ItemBarSlot1(5)")
+    assert_at(env.nodes.ItemBarSlot5, cells5[5], "ItemBarSlot5(5)")
     assert.is_nil(env.nodes.ItemBarSlot6)
 
     -- 扩容到上限 8 格（超上限值钳制到 8）
@@ -163,7 +165,8 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       slots = {},
     })
     local layout8 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 8 })
-    assert_at(env.nodes.ItemBarSlot8, layout8.ItemBarSlots[8], "ItemBarSlot8(8)")
+    local cells8 = MainHudItemBarView.compute_slot_rects(layout8, 8)
+    assert_at(env.nodes.ItemBarSlot8, cells8[8], "ItemBarSlot8(8)")
     assert.is_nil(env.nodes.ItemBarSlot9)
 
     -- 缩容回 3 格：4..8 格节点销毁且信号连接归零
@@ -207,17 +210,19 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       },
     })
 
-    -- 第 1 格：烤熟鱼
+    -- 第 1 格：烤熟鱼（count > 1 显示 ×3 角标）
     assert.is_true(env.nodes.ItemBarIcon1.Visible)
     assert.equals(fish_def.Icon, env.nodes.ItemBarIcon1.Image)
     assert.equals(GameCfg.Grill.CookedPrefix .. fish_def.Name, env.nodes.ItemBarLabel1.Text)
-    assert.equals("3", env.nodes.ItemBarAmount1.Text)
+    assert.is_true(env.nodes.ItemBarAmount1.Visible)
+    assert.equals("×3", env.nodes.ItemBarAmount1.Text)
     assert.same(Tokens.COLOR.HUD_SLOT, env.nodes.ItemBarSlot1.ButtonNormalColor)
 
-    -- 第 2 格：选中高亮
+    -- 第 2 格：选中高亮（单件不显示数量角标）
     assert.is_true(env.nodes.ItemBarIcon2.Visible)
     assert.equals(rod_def.Name, env.nodes.ItemBarLabel2.Text)
-    assert.equals("1", env.nodes.ItemBarAmount2.Text)
+    assert.is_false(env.nodes.ItemBarAmount2.Visible)
+    assert.equals("", env.nodes.ItemBarAmount2.Text)
     assert.same(Tokens.COLOR.SELECTED, env.nodes.ItemBarSlot2.ButtonNormalColor)
 
     -- 第 3 格：空槽隐藏图标与文案
@@ -250,7 +255,8 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     })
 
     local layout = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 4 })
-    local c1, c3 = layout.ItemBarSlots[1], layout.ItemBarSlots[3]
+    local cells = MainHudItemBarView.compute_slot_rects(layout, 4)
+    local c1, c3 = cells[1], cells[3]
 
     -- 短距微动（< 10px）：不触发 MoveSlot
     env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
@@ -608,7 +614,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     end
     assert.is_true(env.nodes.ItemBarIcon1.Visible)
     assert.is_true(env.nodes.ItemBarLabel1.Visible)
-    assert.is_true(env.nodes.ItemBarAmount1.Visible)
+    assert.is_false(env.nodes.ItemBarAmount1.Visible)
     assert.is_false(env.nodes.ItemBarIcon2.Visible)
 
     -- 关屏（hud_visible=false）：底部道具栏全部隐藏并禁点
@@ -628,7 +634,7 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     assert.is_true(env.nodes.ItemBarSlot1.TouchEnabled)
     assert.is_true(env.nodes.ItemBarIcon1.Visible)
     assert.is_true(env.nodes.ItemBarLabel1.Visible)
-    assert.is_true(env.nodes.ItemBarAmount1.Visible)
+    assert.is_false(env.nodes.ItemBarAmount1.Visible)
     assert.is_true(env.nodes.ItemBarSlot2.Visible)
     assert.is_false(env.nodes.ItemBarIcon2.Visible)
 

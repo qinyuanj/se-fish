@@ -83,18 +83,19 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
       return { x = 1920, y = opts.height or 1080 }
     end
 
+    local backpack_open = opts.backpack_open or State.new("Test.mount_backpack_open", false)
     local hud_specs = {}
     if opts.with_equip_popups then
       hud_specs[#hud_specs + 1] = MainHudEquipPopups.spec({
         get_resolution = resolution_fn,
         open_popup = opts.open_popup,
-        backpack_open = opts.backpack_open,
+        backpack_open = backpack_open,
       })
     end
     hud_specs[#hud_specs + 1] = MainHudBackpackView.spec({
       get_resolution = resolution_fn,
       send_action = opts.send_action,
-      backpack_open = opts.backpack_open,
+      backpack_open = backpack_open,
       open_popup = opts.open_popup,
       on_open_changed = opts.on_open_changed,
     })
@@ -112,16 +113,15 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
       view = view,
       nodes = nodes,
       created = created,
+      backpack_open = backpack_open,
     }
   end
 
-  it("常驻入口显示「背包 N 格」，随道具栏与背包升级扩容实时重排并增量增删格位", function()
+  it("底部快捷栏已下线 BtnBackpack，通过 backpack_open 展开并随扩容增量增删格位", function()
     local env = mount_hud({ height = 1080 })
 
-    -- 初始无快照：显示「背包」，按钮不写 Color，标签在更高层级
-    assert.equals("背包", env.nodes.LabelBackpack.Text)
-    assert.is_nil(env.nodes.BtnBackpack.Color)
-    assert.is_true(env.nodes.LabelBackpack.LocalZOrder > env.nodes.BtnBackpack.LocalZOrder)
+    assert.is_nil(env.nodes.BtnBackpack)
+    assert.is_nil(env.nodes.LabelBackpack)
     assert.is_nil(env.nodes.BackpackPanel)
 
     -- 初始 2 格道具栏 + 5 格背包
@@ -131,13 +131,9 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
       backpackCount = 5,
       backpack = {},
     })
-    local layout2 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 2 })
-    assert_at(env.nodes.BtnBackpack, layout2.rects.backpack_button, "BtnBackpack(2)")
-    assert_at(env.nodes.LabelBackpack, Layout.inset(layout2.rects.backpack_button, 12, 8, 2), "LabelBackpack(2)")
-    assert.equals("背包 5 格", env.nodes.LabelBackpack.Text)
 
     -- 展开背包：挂载 BackpackSlot1..5
-    assert.is_true(Eui.click(env.nodes.BtnBackpack))
+    env.backpack_open:set(true)
     local slot1 = env.nodes.BackpackSlot1
     local slot5 = env.nodes.BackpackSlot5
     assert.is_not_nil(slot1)
@@ -146,16 +142,13 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
     assert.is_nil(slot1.Color)
     assert.is_true(env.nodes.BackpackLabel1.LocalZOrder > slot1.LocalZOrder)
 
-    -- 升级扩容到 5 格道具栏 + 10 格背包：按钮重排、文案更新、原有 1..5 格复用、新增 6..10 格
+    -- 升级扩容到 5 格道具栏 + 10 格背包：原有 1..5 格复用、新增 6..10 格
     env.writer:ingest_event("ItemBarState", {
       slotCount = 5,
       slots = {},
       backpackCount = 10,
       backpack = {},
     })
-    local layout5 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 5 })
-    assert_at(env.nodes.BtnBackpack, layout5.rects.backpack_button, "BtnBackpack(5)")
-    assert.equals("背包 10 格", env.nodes.LabelBackpack.Text)
     assert.equals(slot1, env.nodes.BackpackSlot1)
     assert.is_not_nil(env.nodes.BackpackSlot10)
     assert.is_nil(env.nodes.BackpackSlot11)
@@ -168,7 +161,6 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
       backpackCount = 5,
       backpack = {},
     })
-    assert.equals("背包 5 格", env.nodes.LabelBackpack.Text)
     assert.is_true(slot10.Destroyed)
     assert.equals(0, slot10.OnClicked:Count())
 
@@ -190,8 +182,8 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
       },
     })
 
-    -- 点击入口展开面板
-    assert.is_true(Eui.click(env.nodes.BtnBackpack))
+    -- 展开面板
+    env.backpack_open:set(true)
     local panel = env.nodes.BackpackPanel
     local btn_close = env.nodes.BtnBackpackClose
     local slot1 = env.nodes.BackpackSlot1
@@ -228,12 +220,12 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
     local title_node = env.nodes.BackpackTitle
     local title_r = Layout.rect(title_node.Position.x, title_node.Position.y, title_node.Size.x, title_node.Size.y)
     local close_r = Layout.rect(btn_close.Position.x, btn_close.Position.y, btn_close.Size.x, btn_close.Size.y)
-    local panel_r = Layout.rect(panel.Position.x, panel.Position.y, panel.Size.x, panel.Size.y)
+    local panel_local = Layout.rect(panel.Size.x / 2, panel.Size.y / 2, panel.Size.x, panel.Size.y)
     assert.is_false(Layout.overlaps(title_r, close_r), "BackpackTitle 与 BtnBackpackClose 不得重叠")
-    assert.is_true(Layout.inside(title_r, panel_r))
-    assert.is_true(Layout.inside(close_r, panel_r))
+    assert.is_true(Layout.inside(title_r, panel_local))
+    assert.is_true(Layout.inside(close_r, panel_local))
 
-    -- 点击第 1 格：高亮切换并显示「转入道具栏」按钮
+    -- 点击第 1 格：高亮切换并显示右栏「放进快捷栏」按钮
     local normal_color = slot2.ButtonNormalColor
     assert.is_true(Eui.click(slot1))
     assert.same(Tokens.COLOR.SELECTED, slot1.ButtonNormalColor)
@@ -242,7 +234,7 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
     assert.same(Tokens.COLOR.WHITE, env.nodes.BackpackLabel2.TextColor)
     assert.is_true(env.nodes.BtnMoveToItemBar.Visible)
     assert.is_true(env.nodes.BtnMoveToItemBar.TouchEnabled)
-    assert.equals("转入道具栏", env.nodes.LabelMoveToItemBar.Text)
+    assert.equals("放进快捷栏", env.nodes.LabelMoveToItemBar.Text)
 
     -- 点击面板关闭按钮：Phase 卸载，遮罩/面板/关闭键/全部格位均销毁且连接归零
     assert.is_true(Eui.click(btn_close))
@@ -255,17 +247,17 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
     assert.equals(0, slot1.OnClicked:Count())
 
     -- 再次展开后点遮罩也可收起
-    assert.is_true(Eui.click(env.nodes.BtnBackpack))
+    env.backpack_open:set(true)
     local backdrop_dismiss = env.nodes.BackpackBackdrop
     assert.is_true(Eui.click(backdrop_dismiss))
     assert.is_true(backdrop_dismiss.Destroyed)
 
-    -- 再次展开时选格状态已复位，点 BtnBackpack 自身也可收起
-    assert.is_true(Eui.click(env.nodes.BtnBackpack))
+    -- 再次展开时选格状态已复位
+    env.backpack_open:set(true)
     local panel2 = env.nodes.BackpackPanel
     assert.is_nil(panel2.Destroyed)
     assert.is_false(env.nodes.BtnMoveToItemBar.Visible)
-    assert.is_true(Eui.click(env.nodes.BtnBackpack))
+    env.backpack_open:set(false)
     assert.is_true(panel2.Destroyed)
 
     env.view:dispose()
@@ -299,14 +291,14 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
         },
       })
 
-      assert.is_true(Eui.click(env.nodes.BtnBackpack))
+      env.backpack_open:set(true)
       assert.is_true(Eui.click(env.nodes.BackpackSlot2))
       assert.is_true(Eui.click(env.nodes.BtnMoveToItemBar))
       assert.equals(1, #sent)
       assert.equals("ItemBarAction", sent[1].name)
-      assert.same({ action = "MoveToItemBar", value = 2 }, sent[1].payload)
+      assert.same({ action = "MoveToItemBar", value = 2, swap_if_full = true }, sent[1].payload)
 
-      -- 道具栏已满：提示「道具栏已满」且禁用点击，不再发送 RE
+      -- 道具栏已满：仍可点击，文案切为「互换到快捷栏」，点击发送满栏互换
       env.writer:ingest_event("ItemBarState", {
         slotCount = 2,
         slots = {
@@ -319,10 +311,11 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
         },
       })
       assert.is_true(env.nodes.BtnMoveToItemBar.Visible)
-      assert.is_false(env.nodes.BtnMoveToItemBar.TouchEnabled)
-      assert.equals("道具栏已满", env.nodes.LabelMoveToItemBar.Text)
-      assert.is_false(Eui.click(env.nodes.BtnMoveToItemBar))
-      assert.equals(1, #sent)
+      assert.is_true(env.nodes.BtnMoveToItemBar.TouchEnabled)
+      assert.equals("互换到快捷栏", env.nodes.LabelMoveToItemBar.Text)
+      assert.is_true(Eui.click(env.nodes.BtnMoveToItemBar))
+      assert.equals(2, #sent)
+      assert.same({ action = "MoveToItemBar", value = 2, swap_if_full = true }, sent[2].payload)
 
       -- 当选中格物品被移出后，自动清空选中并隐藏转入按钮
       env.writer:ingest_event("ItemBarState", {
@@ -372,8 +365,8 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
     assert.is_true(env.nodes.WeaponBar.Visible)
     assert.is_true(env.nodes.BaitBar.Visible)
 
-    -- 点击背包入口：装备浮层立即销毁，武器栏/鱼饵栏隐藏且不可点，外部遮挡回调收到 true
-    assert.is_true(Eui.click(env.nodes.BtnBackpack))
+    -- 展开背包：装备浮层立即销毁，武器栏/鱼饵栏隐藏且不可点，外部遮挡回调收到 true
+    backpack_open:set(true)
     assert.is_true(backpack_open:now())
     assert.is_nil(open_popup:now())
     assert.is_true(dismiss.Destroyed)
@@ -411,7 +404,7 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
       },
     })
 
-    assert.is_true(Eui.click(env.nodes.BtnBackpack))
+    backpack_open:set(true)
     assert.is_true(Eui.click(env.nodes.BackpackSlot1))
     assert.is_true(backpack_open:now())
 
@@ -421,15 +414,13 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
     end
     assert.is_true(#first_batch >= 10)
 
-    -- 1. 重连重置：上一轮全部节点销毁且连接归零，共享 backpack_open 复位为 false，新一轮以收起态重建
+    -- 1. 重连重置：上一轮全部节点销毁且连接归零，共享 backpack_open 复位为 false
     env.writer:reset_session("reconnect")
     for _, node in ipairs(first_batch) do
       assert.is_true(node.Destroyed, "重连后旧节点必须销毁: " .. tostring(node.Name))
       assert.equals(0, node.OnClicked:Count(), "重连后旧按钮连接必须归零: " .. tostring(node.Name))
     end
     assert.is_false(backpack_open:now())
-    assert.is_nil(env.nodes.BtnBackpack.Destroyed)
-    assert.equals(1, env.nodes.BtnBackpack.OnClicked:Count())
 
     -- 重连后重新下发数据并展开背包
     env.writer:ingest_event("ItemBarState", {
@@ -440,7 +431,7 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
         [1] = { itemId = ITEM_ROD, count = 1 },
       },
     })
-    assert.is_true(Eui.click(env.nodes.BtnBackpack))
+    backpack_open:set(true)
     assert.is_nil(env.nodes.BackpackPanel.Destroyed)
 
     -- 2. 宿主根 UI 销毁：全部节点销毁，全部 OnClicked 连接归零，外部状态复位
@@ -533,12 +524,24 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
     })
 
     -- 展开背包：底部道具栏保持可见
-    assert.is_true(Eui.click(nodes.BtnBackpack))
+    backpack_open:set(true)
     assert.is_true(nodes.ItemBarSlot1.Visible)
     assert.is_true(nodes.BackpackSlot1.Visible)
 
-    local bp1 = nodes.BackpackSlot1.Position
-    local bp3 = nodes.BackpackSlot3.Position
+    local function to_screen(node)
+      local x, y = node.Position.x, node.Position.y
+      local cur = node.Parent
+      while cur ~= nil and cur ~= root_node do
+        if cur.Position ~= nil and cur.Size ~= nil then
+          x = x + (cur.Position.x - cur.Size.x / 2)
+          y = y + (cur.Position.y - cur.Size.y / 2)
+        end
+        cur = cur.Parent
+      end
+      return { x = x, y = y }
+    end
+    local bp1 = to_screen(nodes.BackpackSlot1)
+    local bp3 = to_screen(nodes.BackpackSlot3)
     local ib1 = nodes.ItemBarSlot1.Position
     local ib2 = nodes.ItemBarSlot2.Position
 
@@ -660,7 +663,7 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
     })
 
     -- 打开背包面板后执行关屏
-    assert.is_true(Eui.click(nodes.BtnBackpack))
+    backpack_open:set(true)
     local panel = nodes.BackpackPanel
     assert.is_not_nil(panel)
 
@@ -675,12 +678,10 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
       "FlashTop", "FlashBottom", "FlashLeft", "FlashRight",
       "WeaponBar", "WeaponBarLabel", "BaitBar", "BaitBarLabel",
       "ItemBarSlot1", "ItemBarIcon1", "ItemBarLabel1", "ItemBarAmount1",
-      "ItemDiscard", "BtnDiscardLabel", "ItemAction2", "BtnItemActionLabel",
-      "BtnBackpack", "LabelBackpack",
+      "ItemAction2", "BtnItemActionLabel",
     }) do
       assert.is_false(nodes[name].Visible, "关屏后节点不得残留可见: " .. name)
     end
-    assert.is_false(nodes.BtnBackpack.TouchEnabled)
     assert.is_false(nodes.ItemBarSlot1.TouchEnabled)
 
     -- 收起背包并重新开屏：常驻 HUD 节点全部恢复可见
@@ -692,8 +693,7 @@ describe("Spoke 主 HUD 背包入口与背包面板视图（#297-B3c）", functi
       "HungerBar_bg", "HungerBar", "HungerBar_label",
       "WeaponBar", "BaitBar",
       "ItemBarSlot1", "ItemBarIcon1",
-      "ItemDiscard", "ItemAction2",
-      "BtnBackpack", "LabelBackpack",
+      "ItemAction2",
     }) do
       assert.is_true(nodes[name].Visible, "重新开屏后节点应恢复可见: " .. name)
     end
