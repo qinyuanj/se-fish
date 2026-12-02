@@ -477,7 +477,7 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       _G.REUtil = saved_re
     end)
 
-    it("条款 2-10 与 2-11：背包面板仅提供转入道具栏入口，主动作键提示药水达上限后由丢弃键从道具栏丢出", function()
+    it("条款 2-10 与 2-11：背包面板支持转入道具栏与丢弃，主动作键直达使用并在药水达上限后提示可丢弃", function()
       local ClientHostAdapter = require("client.host_adapter")
       local sent = {}
       local notices = {}
@@ -533,8 +533,10 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         },
       })
       assert.is_nil(view.root.fault)
+      assert.is_nil(nodes.BtnBackpack)
+      assert.is_nil(nodes.ItemDiscard)
 
-      -- 初始背包槽位 1 有多余变大药水，道具栏有空位：展开背包先转入道具栏，面板不存在直丢按钮
+      -- 初始背包槽位 1 有多余变大药水，道具栏有空位：展开背包转入道具栏
       writer:ingest_event("ItemBarState", {
         slotCount = 2,
         slots = {
@@ -546,33 +548,17 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         },
       })
 
-      assert.is_true(Eui.click(nodes.BtnBackpack))
-      assert.equals("选择背包物品，再转入道具栏", nodes.BackpackTitle.Text)
-      assert.is_nil(nodes.BtnBackpackDrop)
+      backpack_open:set(true)
       assert.is_true(Eui.click(nodes.BackpackSlot1))
       assert.is_true(nodes.BtnMoveToItemBar.TouchEnabled)
       assert.is_true(Eui.click(nodes.BtnMoveToItemBar))
       assert.same({
         name = "ItemBarAction",
-        payload = { action = "MoveToItemBar", value = 1 },
+        payload = { action = "MoveToItemBar", value = 1, swap_if_full = true },
       }, sent[1])
       assert.is_true(Eui.click(nodes.BtnBackpackClose))
 
-      -- 转入道具栏槽位 1 并选中：主动作键显示「手持变大药水」-> 手持后显示「使用变大药水」与「确认丢弃」
-      writer:ingest_event("ItemBarState", {
-        slotCount = 2,
-        selectedSlot = 1,
-        slots = {
-          [1] = { itemId = POTION_BIG, count = 1 },
-          [2] = { itemId = GameCfg.Items.Id.StarterRod, count = 1 },
-        },
-        backpackCount = 5,
-        backpack = {},
-      })
-      assert.is_true(nodes.ItemAction2.Visible)
-      assert.equals("手持变大药水", nodes.BtnItemActionLabel.Text)
-      assert.equals("丢弃选中物", nodes.BtnDiscardLabel.Text)
-
+      -- 转入道具栏槽位 1 并手持：主动作键一步直达「使用变大药水」
       writer:ingest_event("ItemBarState", {
         slotCount = 2,
         selectedSlot = 1,
@@ -584,8 +570,8 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         backpackCount = 5,
         backpack = {},
       })
+      assert.is_true(nodes.ItemAction2.Visible)
       assert.equals("使用变大药水", nodes.BtnItemActionLabel.Text)
-      assert.equals("确认丢弃", nodes.BtnDiscardLabel.Text)
 
       assert.is_true(Eui.click(nodes.ItemAction2))
       assert.equals("ItemBarAction", sent[2].name)
@@ -593,14 +579,22 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       assert.equals("eat", sent[2].payload.op)
       assert.equals(1, sent[2].payload.slot)
 
-      -- 收到 potion-capped 回执后弹出上限提示，玩家点击右侧确认丢弃按钮从道具栏丢出药水
+      -- 收到 potion-capped 回执后弹出上限提示，玩家可在背包详情栏丢出药水赠予他人
       writer:ingest_event("ItemBarResult", { ok = false, reason = "potion-capped" })
       assert.same({ "该药水已达使用上限，可丢弃给其他玩家" }, notices)
 
-      assert.is_true(Eui.click(nodes.ItemDiscard))
+      writer:ingest_event("ItemBarState", {
+        slotCount = 2,
+        slots = { [2] = { itemId = GameCfg.Items.Id.StarterRod, count = 1 } },
+        backpackCount = 5,
+        backpack = { [1] = { itemId = POTION_BIG, count = 1 } },
+      })
+      backpack_open:set(true)
+      assert.is_true(Eui.click(nodes.BackpackSlot1))
+      assert.is_true(Eui.click(nodes.BtnBackpackDrop))
       assert.equals("ItemBarAction", sent[3].name)
-      assert.equals("Operate", sent[3].payload.action)
-      assert.equals("discard", sent[3].payload.op)
+      assert.equals("Drop", sent[3].payload.action)
+      assert.equals("backpack", sent[3].payload.container)
       assert.equals(1, sent[3].payload.slot)
 
       view:dispose()
