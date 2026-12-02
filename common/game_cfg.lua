@@ -767,7 +767,6 @@ GameCfg.Ability = {
         item160 = { Damage = 60, IntervalSec = 1.0, Range = 4, Anim = AttackAnim.Axe },
         item161 = { Damage = 68, IntervalSec = 1.0, Range = 4, Anim = AttackAnim.Axe },
     },
-    AiTarget = { PriorityMode = 1 },
     GunShared = { ReloadSec = 2, Range = 30, ActionCooldownSec = 0.1 },
     Guns = {
         item137 = { Damage = 10, IntervalSec = 1.0, Magazine = 10, Anim = AttackAnim.Pistol },

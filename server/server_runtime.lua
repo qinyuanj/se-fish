@@ -6,7 +6,6 @@ local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local PlayerGrowth = require("server.gameplay.player_growth")
 local FishTree = require("server.gameplay.fish_tree")
-local FishAiTarget = require("server.gameplay.fish_ai_target")
 local PkDamageFilter = require("server.gameplay.pk_damage_filter")
 local PlayerGM = require("server.gameplay.player_gm")
 local LifeFacade = require("server.gameplay.life_facade")
@@ -46,7 +45,6 @@ local function build_fish_host(env)
   fish_host.World = opts.world_service
   fish_host.cast = opts.cast
   fish_host.ai = opts.fish_ai
-  fish_host.AiTarget = opts.fish_ai_target or FishAiTarget
   fish_host.ability_api = opts.ability_api
   fish_host.Ability = opts.fish_ability
   fish_host.Modifier = env.modifier_service

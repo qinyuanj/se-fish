@@ -189,7 +189,6 @@ function Loader.load_ai()
     Env.__stub_ability_api = nil
     local ai = loadOne('server.packages.official_ai_feature.api')
     return ai, {
-        behavior = loaded['server.packages.official_ai_feature.behavior_runtime'],
         time = time, task = taskService, players = players, world = world,
         vector = vector, vecLen = vecLen, vecNorm = vecNorm, newUnit = newUnit,
         registry = loaded['common.packages.ability_system.registry'],

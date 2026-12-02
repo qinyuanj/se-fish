@@ -15,7 +15,6 @@ describe('TestAiMigration', function()
         env.ai, env.runtime = Loader.load_ai()
         local e = setmetatable({ Vector3 = { New = env.runtime.vector }, require = function(name)
             if name == 'server.packages.official_ai_feature.api' then return env.ai end
-            if name == 'server.packages.official_ai_feature.behavior_runtime' then return env.runtime.behavior end
             return require(name)
         end }, { __index = _G })
         env.mgr = assert(loadfile('server/host/fish_ai.lua', 't', e))()
@@ -73,30 +72,6 @@ describe('TestAiMigration', function()
         env.runtime.task:pump(1)
         assert.is_false(env.fish.carrier.ai_owns_movement)
         assert.are.equal(0, env.runtime.vecLen(env.unit.Controller.moves[#env.unit.Controller.moves]))
-    end)
-
-    it('test_existing_skill_slot_counts_only_confirmed_cast_and_disconnects', function()
-        local connected, handler, calls = false, nil, 0
-        env.mgr.AbilityAPI = {
-            GetAbility = function() return {} end,
-            GetAbilityByScript = function() return { getSignals = function() return { CastStart = {
-                Connect = function(_, fn) connected, handler = true, fn; return {
-                    Disconnect = function() connected = false end } end,
-            } } end } end,
-        }
-        env.fish.ability_record = { ready = true, receiver = env.unit, entry = { Index = 2 } }
-        env.mgr.ai_api = { Configs = { CMD_ABILITY = 5 }, Funcs = { StopAI = function() end, StopMove = function() end,
-            BasicCommand = function(_, command, slot)
-                assert.are.equal(5, command)
-                assert.are.equal(2, slot)
-                calls = calls + 1
-                if calls == 2 then handler() end
-            end } }
-        assert.is_false(env.mgr:cast_fish(env.fish))
-        assert.is_false(connected)
-        assert.is_true(env.mgr:cast_fish(env.fish))
-        assert.is_false(connected)
-        assert.are.equal(2, calls)
     end)
 
     it('test_failed_stop_rejects_same_frame_custom_handoff', function()

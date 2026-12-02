@@ -96,8 +96,6 @@ function FishAirEscape:set_up()
         now = function() return env.now end,
         on_frame = Spoke.Trigger.new('TestFishAirEscapeFrame'),
     }
-    -- 目标裁决适配层按生产接线（server/main.lua）由入口注入
-    self.mgr.AiTarget = require('server.gameplay.fish_ai_target')
     self.mgr:start()
     local ServerRuntime = require('server.server_runtime')
     local SpokeClock = require('common.spoke_clock')
