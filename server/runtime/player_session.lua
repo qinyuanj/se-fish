@@ -2,7 +2,7 @@
 
 local EngineRead = require("common.engine_read")
 local PlayerTree = require("server.gameplay.player_tree")
-local AttrLeaf = require("server.host.attr_leaf")
+local BodyLeaf = require("server.host.body_leaf")
 local ModifierLeaf = require("server.host.modifier_leaf")
 local AbilityLeaf = require("server.host.ability_leaf")
 local SwingRegistry = require("server.swing_registry")
@@ -65,10 +65,9 @@ function PlayerSession.build_mounts(opts)
   if base then
     for k, v in pairs(base) do mounts[k] = v end
   end
-  if not (opts.attr_leaf or opts.ability_leaf) then return mounts end
   local base_leaves = base and base.leaves
   mounts.leaves = function(s, pt)
-    if opts.attr_leaf then AttrLeaf.mount(s, pt, type(opts.attr_leaf) == "table" and opts.attr_leaf or nil) end
+    BodyLeaf.mount(s, pt, type(opts.body_leaf) == "table" and opts.body_leaf or nil)
     if opts.ability_leaf then AbilityLeaf.mount(s, pt, type(opts.ability_leaf) == "table" and opts.ability_leaf or nil) end
     if type(base_leaves) == "function" then base_leaves(s, pt) end
   end
@@ -138,7 +137,7 @@ function PlayerSession.spawn_player_tree(self, player, data, world, effects_opts
   local opts = env.opts
   local user_id = player.UserId
   local growth_writer = opts.growth_writer
-  if not growth_writer and opts.attr_leaf then
+  if growth_writer == nil then
     growth_writer = function(target_player) return self:apply_player_growth(target_player) end
   end
   local player_tree = PlayerTree.spawn({

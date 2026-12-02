@@ -104,14 +104,12 @@ local function read_scale_x(character)
     return nil
 end
 
---- 安全读取角色当前体型倍率，按 PlayerBodyScale -> InteractRange -> Scale.x -> Base 回退并钳位 [1, 3]。
+--- 安全读取角色当前体型倍率，按 InteractRange -> Scale.x -> Base 回退并钳位 [1, 3]。
 ---@param character any
 ---@return number
 function M.scale_of(character)
     local c = cfg()
     if character == nil then return c.Base end
-    local attr_scale = read_attr(character, 'PlayerBodyScale')
-    if attr_scale then return M.sanitize(attr_scale) end
     local interact = read_attr(character, 'InteractRange')
     if interact and c.InteractRange > 0 then
         return M.sanitize(interact / c.InteractRange)

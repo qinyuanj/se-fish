@@ -191,3 +191,91 @@ describe('TestAttrMigration', function()
         assert.same(21, values.WalkSpeed)
     end)
 end)
+
+describe('BodyLeaf 与单一 Controller 写入防回归', function()
+    local saved_vec3
+
+    before_each(function()
+        saved_vec3 = rawget(_G, 'Vector3')
+        _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
+    end)
+
+    after_each(function()
+        _G.Vector3 = saved_vec3
+        saved_vec3 = nil
+    end)
+
+    it('hunger 变化不触发 BodyLeaf 重投影，喝药仅经 PlayerLifeController 写控制器且不重复多轮写入', function()
+        local ServerRuntime = require('server.server_runtime')
+        local PlayerData = require('server.data.player_data')
+        local Spoke = require('common.packages.spoke.api')
+        local _ = Spoke
+
+        local body_projections = 0
+        local ctrl_writes = { MaxHealth = 0, WalkSpeed = 0 }
+        local ctrl_backing = { WalkSpeed = 10, MaxHealth = 300, Health = 300, JumpPower = 12 }
+        local controller = setmetatable({}, {
+            __index = ctrl_backing,
+            __newindex = function(_, k, v)
+                if ctrl_writes[k] ~= nil then
+                    ctrl_writes[k] = ctrl_writes[k] + 1
+                end
+                ctrl_backing[k] = v
+            end,
+        })
+        local character = {
+            Controller = controller,
+            attrs = {},
+            SetScale = function(self, v) self.scale = v.x end,
+            SetAttribute = function(self, k, v) self.attrs[k] = v end,
+            GetAttribute = function(self, k) return self.attrs[k] end,
+        }
+        local player = {
+            UserId = 8081,
+            Character = character,
+            attrs = {},
+            SetAttribute = function(self, k, v) self.attrs[k] = v end,
+            GetAttribute = function(self, k) return self.attrs[k] end,
+        }
+        local data = PlayerData.new(player)
+        data:init()
+
+        local rt = ServerRuntime.new({
+            initial_now = 100,
+            bait_spots = { Enabled = false },
+            body_leaf = {
+                on_projected = function() body_projections = body_projections + 1 end,
+            },
+        })
+        rt:start()
+        rt:mark_started()
+        rt:on_player_added(player)
+        local pt = rt:on_save_ready(player, data)
+        assert.is_not_nil(pt)
+        assert.equals(1, body_projections)
+
+        -- 连续变更 hunger 10 次，BodyLeaf 不得重投影，也不得触碰 Controller
+        ctrl_writes.MaxHealth, ctrl_writes.WalkSpeed = 0, 0
+        for h = 290, 200, -10 do
+            pt.states.hunger:set(h)
+        end
+        assert.equals(1, body_projections)
+        assert.equals(0, ctrl_writes.MaxHealth)
+        assert.equals(0, ctrl_writes.WalkSpeed)
+
+        -- 喝一瓶变大药水并同步成长：体型投影 +1，MaxHealth 仅写入 1 次（sync_growth 幂等跳过重复写）
+        pt.states.potion_big_count:set(1)
+        assert.equals(2, body_projections)
+        assert.near(1.2, character.scale, 1e-9)
+
+        ctrl_writes.MaxHealth, ctrl_writes.WalkSpeed = 0, 0
+        local applied = rt:apply_player_growth(player)
+        assert.is_true(applied.Ok)
+        assert.is_true(rt.life:sync_growth(player))
+        assert.equals(360, ctrl_backing.MaxHealth)
+        assert.equals(1, ctrl_writes.MaxHealth)
+
+        rt:on_player_removing(player)
+        rt:shutdown()
+    end)
+end)

@@ -1,7 +1,7 @@
--- #297-A2 契约测试：服务端官方包单向输出叶子投影层（AttrLeaf / ModifierLeaf / AbilityLeaf）。
+-- #297-A2 契约测试：服务端单向输出叶子投影层（BodyLeaf / ModifierLeaf / AbilityLeaf）。
 -- 失败方式先列：
---   1. AttrLeaf 未拒绝地图 Min/Max 钳制配置，或销毁了外部已有 AttrUnit，或角色重建/树销毁泄漏新建 AttrUnit；
---   2. AttrLeaf 未同步写入 7 个属性键四分量，或未投影 SetScale / CameraDistance / InteractRange / BodyScaleCapped / WalkSpeed；
+--   1. BodyLeaf 未投影 SetScale / CameraDistance / InteractRange / BodyScaleCapped，或误订阅 hunger 造成无效重投影；
+--   2. BodyLeaf 无法兼容运行时自定义 EggyUnit 或未拒绝普通标量；
 --   3. ModifierLeaf 未强制传 removeMode = 0，或依赖包内事件驱动业务计时，或槽位退出/角色重建/树销毁未对称 RemoveModifier；
 --   4. ModifierLeaf 活鱼辅助接口在目标死亡/来源离场/到期后未清理官方包实体或未正确返回减速/麻痹状态；
 --   5. AbilityLeaf 在角色更换/树销毁时未停止技能并销毁管理器，或延迟就绪重试在角色销毁后仍泄漏执行；
@@ -13,7 +13,7 @@ local SpokeClock = require("common.spoke_clock")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local PlayerTree = require("server.gameplay.player_tree")
 local PlayerEffects = require("server.gameplay.player_effects")
-local AttrLeaf = require("server.host.attr_leaf")
+local BodyLeaf = require("server.host.body_leaf")
 local ModifierLeaf = require("server.host.modifier_leaf")
 local AbilityLeaf = require("server.host.ability_leaf")
 
@@ -222,7 +222,7 @@ local function make_userdata_proxy(backing)
   })
 end
 
-describe("AttrLeaf：attr_rule 官方包单向叶子投影", function()
+describe("BodyLeaf：角色体型表现单向叶子投影", function()
   local saved_vec3
 
   before_each(function()
@@ -235,152 +235,84 @@ describe("AttrLeaf：attr_rule 官方包单向叶子投影", function()
     saved_vec3 = nil
   end)
 
-  it("单向写入七个属性键四分量与角色表现，并在角色重建与树销毁时仅销毁新建 AttrUnit", function()
-    local attr_api, make_unit, world = make_real_attr_sandbox()
+  it("单向投影体型与派生属性，仅订阅 character/body_scale/body_scale_capped，不因 hunger 变化重投影", function()
+    local _, make_unit, world = make_real_attr_sandbox()
     local clock = SpokeClock.new(100)
     local char1 = make_unit("Character", world)
-    char1.Controller.WalkSpeed = 8
     local player = { UserId = 9101, Character = char1 }
     local errors = {}
+    local projected_count = 0
 
     local pt = PlayerTree.spawn({
       player = player,
       data = make_ready_data(player, {
         body_potions = 2,
-        speed_potions = 3,
-        upgrades = { melee = 2, ranged = 1, explosive = 3 },
         hunger = 210,
       }),
       clock = clock,
       mounts = {
-        attributes = function(s2, tree)
-          PlayerEffects.mount(s2, tree)
-          AttrLeaf.mount(s2, tree, {
-            attr_api = attr_api,
+        leaves = function(s, tree)
+          BodyLeaf.mount(s, tree, {
             on_error = function(msg) errors[#errors + 1] = msg end,
+            on_projected = function() projected_count = projected_count + 1 end,
           })
         end,
       },
     })
 
     assert.same({}, errors)
-    local unit1 = attr_api.Funcs.GetAttrUnit(char1)
-    assert.is_not_nil(unit1)
-    assert.near(1.4, attr_api.Funcs.GetAttr(char1, "PlayerBodyScale"), 1e-9)
-    assert.equals(420, attr_api.Funcs.GetAttr(char1, "PlayerMaxHealth"))
-    assert.near(8 * 1.3, attr_api.Funcs.GetAttr(char1, "PlayerWalkSpeed"), 1e-9)
-    assert.equals(210, attr_api.Funcs.GetAttr(char1, "PlayerHunger"))
-    assert.near(GameCfg.Shop.damage_scale("melee", 2), attr_api.Funcs.GetAttr(char1, "PlayerWeaponDamage_melee"), 1e-9)
-    assert.near(GameCfg.Shop.damage_scale("ranged", 1), attr_api.Funcs.GetAttr(char1, "PlayerWeaponDamage_ranged"), 1e-9)
-    assert.near(GameCfg.Shop.damage_scale("explosive", 3), attr_api.Funcs.GetAttr(char1, "PlayerWeaponDamage_explosive"), 1e-9)
-
+    assert.equals(1, projected_count)
     assert.near(1.4, char1.scale, 1e-9)
     assert.near(BodyScale.derive(1.4).CameraDistance, char1.attrs.CameraDistance, 1e-9)
     assert.near(BodyScale.derive(1.4).InteractRange, char1.attrs.InteractRange, 1e-9)
     assert.is_false(char1.attrs.BodyScaleCapped)
-    assert.near(8 * 1.3, char1.Controller.WalkSpeed, 1e-9)
 
-    -- 施加麻痹后移速实时投影归零；药水变化不重复销毁 AttrUnit
-    pt:apply_modifier("paralyze")
-    assert.equals(0, char1.Controller.WalkSpeed)
-    assert.is_nil(unit1.destroyed)
+    -- hunger 与速度药水变化不触发 BodyLeaf 重投影
+    pt.states.hunger:set(180)
+    pt.states.hunger:set(120)
+    pt.states.potion_speed_count:set(5)
+    assert.equals(1, projected_count)
 
-    -- 角色重建为已有外部 AttrUnit 的 char2：销毁本方新建的 unit1，但保留外部 existing_unit
+    -- 变大药水变化与角色重建触发单向投影
+    pt.states.potion_big_count:set(10)
+    assert.equals(2, projected_count)
+    assert.near(3.0, char1.scale, 1e-9)
+    assert.is_true(char1.attrs.BodyScaleCapped)
+
     local char2 = make_unit("Character", world)
-    char2.Controller.WalkSpeed = 10
-    local external_unit = attr_api.Funcs.EnsureAttrUnit(char2)
     pt.states.character:set(char2)
-    assert.is_true(unit1.destroyed)
-    assert.equals(external_unit, attr_api.Funcs.GetAttrUnit(char2))
-    assert.near(10 * 1.3, char2.Controller.WalkSpeed, 1e-9)
+    assert.equals(3, projected_count)
+    assert.near(3.0, char2.scale, 1e-9)
+    assert.is_true(char2.attrs.BodyScaleCapped)
 
-    -- 树销毁：不销毁外部预置的 external_unit
     pt:dispose()
-    assert.is_nil(external_unit.destroyed)
-
-    -- 再次验证本方新建的 AttrUnit 在树销毁时被对称销毁
-    local char3 = make_unit("Character", world)
-    local player3 = { UserId = 9102, Character = char3 }
-    local pt3 = PlayerTree.spawn({
-      player = player3,
-      data = make_ready_data(player3),
-      clock = clock,
-      mounts = {
-        attributes = function(s2, tree)
-          PlayerEffects.mount(s2, tree)
-          AttrLeaf.mount(s2, tree, { attr_api = attr_api })
-        end,
-      },
-    })
-    local owned_unit = attr_api.Funcs.GetAttrUnit(char3)
-    assert.is_not_nil(owned_unit)
-    pt3:dispose()
-    assert.is_true(owned_unit.destroyed)
   end)
 
-  it("运行时自定义 EggyUnit 类型仍投影移速且普通标量仍被拒绝（#392）", function()
+  it("运行时自定义 EggyUnit 类型仍投影体型表现且普通标量仍被拒绝（#392）", function()
     local native_type = _G.type
-    local character = { Controller = { WalkSpeed = 8 } }
+    local attrs = {}
+    local scale_set
+    local character = {
+      SetScale = function(_, v) scale_set = v.x end,
+      SetAttribute = function(_, k, v) attrs[k] = v end,
+    }
     _G.type = function(value)
       if value == character then return "EggyUnit" end
       return native_type(value)
     end
-    local ok, applied, err, scalar_ok, scalar_err = pcall(function()
-      local applied_value, applied_err = AttrLeaf.apply_walk_speed(character, 12)
-      local rejected_value, rejected_err = AttrLeaf.apply_walk_speed(42, 12)
-      return applied_value, applied_err, rejected_value, rejected_err
+    local ok, applied, derived, scalar_ok, scalar_err = pcall(function()
+      local applied_value, derived_value = BodyLeaf.apply_body_presentation(character, 1.6, false)
+      local rejected_value, rejected_err = BodyLeaf.apply_body_presentation(42, 1.6, false)
+      return applied_value, derived_value, rejected_value, rejected_err
     end)
     _G.type = native_type
 
     assert.is_true(ok)
     assert.is_true(applied)
-    assert.is_nil(err)
-    assert.equals(12, character.Controller.WalkSpeed)
+    assert.near(1.6, scale_set, 1e-9)
+    assert.near(derived.InteractRange, attrs.InteractRange, 1e-9)
     assert.is_false(scalar_ok)
     assert.equals("no-character", scalar_err)
-  end)
-
-  it("校验 GetAttrConfig 拒绝地图 Min/Max 钳制配置并上报错误", function()
-    local attr_api, make_unit, world = make_real_attr_sandbox()
-    local clamped_api = setmetatable({
-      Funcs = setmetatable({
-        GetAttrConfig = function(key)
-          if key == "PlayerWalkSpeed" then
-            return { Min = 0, Max = 10 }
-          end
-          return nil
-        end,
-      }, { __index = attr_api.Funcs }),
-    }, { __index = attr_api })
-
-    local clock = SpokeClock.new(100)
-    local char1 = make_unit("Character", world)
-    char1.Controller.WalkSpeed = 7
-    local player = { UserId = 9103, Character = char1 }
-    local errors = {}
-
-    local pt = PlayerTree.spawn({
-      player = player,
-      data = make_ready_data(player, { speed_potions = 5 }),
-      clock = clock,
-      mounts = {
-        attributes = function(s2, tree)
-          PlayerEffects.mount(s2, tree)
-          AttrLeaf.mount(s2, tree, {
-            attr_api = clamped_api,
-            on_error = function(msg) errors[#errors + 1] = msg end,
-          })
-        end,
-      },
-    })
-
-    assert.is_true(#errors >= 1)
-    assert.matches("业务属性键不允许地图钳制配置", errors[1], nil, true)
-    -- 被拒绝的移速不被改写，其余合法属性（体型/血量）仍正常投影
-    assert.equals(7, char1.Controller.WalkSpeed)
-    assert.equals(300, attr_api.Funcs.GetAttr(char1, "PlayerMaxHealth"))
-
-    pt:dispose()
   end)
 end)
 

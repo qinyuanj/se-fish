@@ -21,11 +21,8 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
 
     before_each(function()
       local bus = SpecFixture.make_remote_bus()
-      local unit_pool = {}
-      local attr_api = SpecFixture.load_real_attr_api(unit_pool)
       env = {
         bus = bus,
-        unit_pool = unit_pool,
         store_data = {},
         players = {},
         seq_by_uid = {},
@@ -100,7 +97,6 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         remote = _G.REUtil,
         player_data = env.player_data_host,
         save = env.save_host,
-        attr_leaf = { attr_api = attr_api },
         bait_spots = { Enabled = false },
         bind_item_bar_action = false,
         create_unit = function(mesh, props)
@@ -119,7 +115,7 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       env.runtime:mark_started()
 
       function env:new_player(uid, x, z)
-        return SpecFixture.make_player(uid, x, z, { unit_pool = self.unit_pool })
+        return SpecFixture.make_player(uid, x, z)
       end
 
       function env:join(player)

@@ -139,12 +139,11 @@ end
 function LifeBehavior.sync_growth(self, player)
   local tree = tree_of(self.life_env, player)
   if not tree then return false end
-  if type(tree.apply_walk) == "function" then tree:apply_walk() end
   local max_hp = self:max_health_of(player)
-  local ok_ctrl, ctrl = EngineRead.read_controller(player, "LifeFacade.sync_growth")
-  if ok_ctrl and ctrl then
-    EngineRead.write_field(ctrl, "MaxHealth", max_hp, "LifeFacade.sync_growth")
+  if type(tree.sync_controller_max_health) == "function" then
+    tree:sync_controller_max_health(max_hp)
   end
+  if type(tree.apply_walk) == "function" then tree:apply_walk() end
   EngineRead.write_attribute(player, "MaxHealth", max_hp, "LifeFacade.sync_growth")
   return true
 end

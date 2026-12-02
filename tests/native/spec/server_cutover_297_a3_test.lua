@@ -113,37 +113,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     saved_vec3, saved_color = nil, nil
   end)
 
-  it("统一装配 AttrLeaf / ModifierLeaf / AbilityLeaf / HeldRodLeaf 与 entity_modifiers，离场后全量零残留", function()
-    local attr_units, attr_values = {}, {}
-    local attr_api = {
-      Enums = { AttrComponentType = { Base = 1, BaseExtra = 2, Ratio = 3, Bonus = 4 } },
-      Funcs = {
-        GetAttrConfig = function() return nil end,
-        GetAttrUnit = function(ch) return attr_units[ch] end,
-        EnsureAttrUnit = function(ch)
-          if not attr_units[ch] then
-            local u = { destroyed = false }
-            function u:Destroy()
-              self.destroyed = true
-              if attr_units[ch] == self then attr_units[ch] = nil end
-            end
-            attr_units[ch] = u
-          end
-          return attr_units[ch]
-        end,
-        SetAttrComponent = function(ch, key, comp, val)
-          attr_values[ch] = attr_values[ch] or {}
-          attr_values[ch][key] = attr_values[ch][key] or { 0, 0, 0, 0 }
-          attr_values[ch][key][comp] = val
-          return true
-        end,
-        GetAttr = function(ch, key)
-          local c = attr_values[ch] and attr_values[ch][key] or { 0, 0, 0, 0 }
-          return (c[1] + c[2]) * (1 + c[3]) + c[4]
-        end,
-      },
-    }
-
+  it("统一装配 BodyLeaf / ModifierLeaf / AbilityLeaf / HeldRodLeaf 与 entity_modifiers，离场后全量零残留", function()
     local active_mods = {}
     local modifier_api = {
       Enums = { CreateResult = { Added = "Added", Reobtained = "Reobtained" } },
@@ -192,7 +162,6 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
           dot_hits[#dot_hits + 1] = { target = pt.player, kind = kind, damage = damage, source = source }
         end,
       },
-      attr_leaf = { attr_api = attr_api },
       modifier_leaf = {
         modifier_api = modifier_api,
         presets = { poison = "p:poison", burn = "p:burn", frost = "p:frost", paralyze = "p:paralyze", weak = "p:weak" },
@@ -232,10 +201,10 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     assert.equals(1, #p1.CharacterAdded.handlers)
     assert.equals(1, #p1.CharacterRemoving.handlers)
 
-    -- AttrLeaf 投影：体型 1.4、血量上限 420、移速 8 * 1.5 = 12
+    -- BodyLeaf + PlayerLifeController 投影：体型 1.4、血量上限 420、移速 8 * 1.5 = 12
     assert.near(1.4, ch1.scale, 1e-9)
+    assert.equals(420, ch1.Controller.MaxHealth)
     assert.near(12, ch1.Controller.WalkSpeed, 1e-9)
-    assert.is_not_nil(attr_units[ch1])
 
     -- HeldRodLeaf 投影：选中鱼竿格创建挂点 + 模型
     assert.equals(2, #created_units)
@@ -296,7 +265,6 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     assert.is_true(created_managers[1].destroyed)
     assert.equals(1, #stopped_abilities)
     assert.is_nil(next(registered_guards))
-    assert.is_nil(attr_units[ch1])
     assert.equals(0, em:get_remaining(fish, "poison"))
 
     -- 离场后继续推进时间不再产生 DoT
