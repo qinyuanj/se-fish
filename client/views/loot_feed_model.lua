@@ -1,0 +1,291 @@
+-- 获得提示流纯数据模型与服务端事件归一化（归属 L2 client.views，由 loot_feed_view 复用）：
+-- 负责 2 秒内同种物品合并、最多显示 3 条裁剪、2.5 秒获得淡出与 5 秒丢弃撤销倒计时、
+-- 已被拾取/已撤销状态切换、ItemBarState 增量差量统计与服务端下行事件解析。
+
+local GameCfg = require("common.game_cfg")
+local Tokens = require("client.ui.tokens")
+
+local LootFeedModel = {}
+
+LootFeedModel.MAX_VISIBLE = 3
+LootFeedModel.MERGE_WINDOW_SEC = 2.0
+LootFeedModel.GAIN_DURATION_SEC = 2.5
+LootFeedModel.DISCARD_DURATION_SEC = 5.0
+LootFeedModel.FADE_OUT_SEC = 0.35
+
+--- 解析物品显示名称：优先显式名称 → GameCfg.Items.Definitions → GameCfg.Fish → 原始 ID。
+---@param item_id any
+---@param fallback_name any
+---@return string
+function LootFeedModel.resolve_item_name(item_id, fallback_name)
+  if type(fallback_name) == "string" and fallback_name ~= "" then return fallback_name end
+  if type(item_id) == "string" and item_id ~= "" then
+    if item_id == "coin" then return "金币" end
+    local defs = GameCfg.Items and GameCfg.Items.Definitions
+    local def = defs and defs[item_id] or nil
+    if type(def) == "table" and type(def.Name) == "string" and def.Name ~= "" then return def.Name end
+    local fish = GameCfg.Fish and GameCfg.Fish[item_id] or nil
+    if type(fish) == "table" and type(fish.Name) == "string" and fish.Name ~= "" then return fish.Name end
+    return item_id
+  end
+  return "物品"
+end
+
+--- 解析图标资产与染色（仅使用 Tokens.ASSET_META 已登记官方资产）。
+---@param item_id any
+---@param kind string
+---@return string, table
+function LootFeedModel.resolve_icon(item_id, kind)
+  if kind == "discard" then return Tokens.ASSET.CIRCLE, Tokens.COLOR.DANGER end
+  if item_id == "coin" then return Tokens.ASSET.COIN, Tokens.COLOR.TINT_WHITE end
+  local defs = GameCfg.Items and GameCfg.Items.Definitions
+  local def = type(item_id) == "string" and defs and defs[item_id] or nil
+  if type(def) == "table" then
+    if def.Type == "鱼饵" then return Tokens.ASSET.CIRCLE, Tokens.COLOR.FRIENDLY_CYAN end
+    if def.Type == "鱼" or def.Type == "鱼获" then return Tokens.ASSET.CIRCLE, Tokens.COLOR.GOLD end
+  end
+  return Tokens.ASSET.CIRCLE, Tokens.COLOR.TEXT_GOLD
+end
+
+--- 创建纯内存提示流状态。
+---@param options table|nil
+---@return table
+function LootFeedModel.new_state(options)
+  options = options or {}
+  return {
+    entries = {},
+    seq = 0,
+    max_visible = type(options.max_visible) == "number" and math.max(1, math.floor(options.max_visible)) or LootFeedModel.MAX_VISIBLE,
+    merge_window = type(options.merge_window) == "number" and options.merge_window or LootFeedModel.MERGE_WINDOW_SEC,
+    gain_duration = type(options.gain_duration) == "number" and options.gain_duration or LootFeedModel.GAIN_DURATION_SEC,
+    discard_duration = type(options.discard_duration) == "number" and options.discard_duration or LootFeedModel.DISCARD_DURATION_SEC,
+  }
+end
+
+local function trim_to_limit(state)
+  while #state.entries > state.max_visible do
+    local drop_idx = 1
+    for i = 1, #state.entries do
+      if state.entries[i].kind == "gain" then drop_idx = i; break end
+    end
+    table.remove(state.entries, drop_idx)
+  end
+end
+
+--- 清理已过期或已撤销的条目。
+---@param state table
+---@param now number
+---@return boolean changed
+function LootFeedModel.prune(state, now)
+  if type(state) ~= "table" or type(now) ~= "number" then return false end
+  local changed = false
+  for i = #state.entries, 1, -1 do
+    local row = state.entries[i]
+    if row.undone == true or now >= row.expires_at then
+      table.remove(state.entries, i)
+      changed = true
+    end
+  end
+  return changed
+end
+
+--- 推入一条获得提示；2 秒内同种物品自动合并数量并刷新 2.5 秒计时。
+---@param state table
+---@param entry table
+---@param now number
+---@return table|nil
+function LootFeedModel.push_gain(state, entry, now)
+  if type(state) ~= "table" or type(entry) ~= "table" then return nil end
+  local ts = type(now) == "number" and now or 0
+  LootFeedModel.prune(state, ts)
+  local item_id = entry.item_id or entry.itemId or entry.fish_id or entry.fishId
+  local name = LootFeedModel.resolve_item_name(item_id, entry.item_name or entry.name)
+  local add_count = math.max(1, math.floor(tonumber(entry.count) or 1))
+  local key = (type(item_id) == "string" and item_id ~= "") and item_id or name
+
+  for i = #state.entries, 1, -1 do
+    local row = state.entries[i]
+    if row.kind == "gain" and row.merge_key == key and (ts - row.updated_at) <= state.merge_window then
+      row.count = row.count + add_count
+      row.updated_at = ts
+      row.expires_at = ts + state.gain_duration
+      state.seq = state.seq + 1
+      row.rev = state.seq
+      return row
+    end
+  end
+
+  local icon, color = LootFeedModel.resolve_icon(item_id, "gain")
+  state.seq = state.seq + 1
+  local row = {
+    id = "gain:" .. tostring(state.seq), kind = "gain", merge_key = key,
+    item_id = item_id, name = name, count = add_count,
+    icon = entry.icon or icon, icon_color = entry.color or color,
+    created_at = ts, updated_at = ts, expires_at = ts + state.gain_duration, rev = state.seq,
+  }
+  state.entries[#state.entries + 1] = row
+  trim_to_limit(state)
+  return row
+end
+
+--- 推入一条丢弃撤销行（带 5 秒倒计时与可点击撤销按钮）。
+---@param state table
+---@param entry table
+---@param now number
+---@return table|nil
+function LootFeedModel.push_discard(state, entry, now)
+  if type(state) ~= "table" or type(entry) ~= "table" then return nil end
+  local ts = type(now) == "number" and now or 0
+  LootFeedModel.prune(state, ts)
+  local item_id = entry.item_id or entry.itemId
+  local loot_id = entry.drop_id or entry.loot_id or entry.lootId
+  local name = LootFeedModel.resolve_item_name(item_id, entry.item_name or entry.name)
+  local count = math.max(1, math.floor(tonumber(entry.count) or 1))
+  local duration = (type(entry.undo_sec) == "number" and entry.undo_sec > 0) and entry.undo_sec or state.discard_duration
+  local icon, color = LootFeedModel.resolve_icon(item_id, "discard")
+
+  state.seq = state.seq + 1
+  local row = {
+    id = "discard:" .. tostring(state.seq), kind = "discard",
+    drop_id = loot_id, loot_id = loot_id, item_id = item_id, name = name, count = count,
+    icon = icon, icon_color = color,
+    created_at = ts, updated_at = ts, expires_at = ts + duration,
+    picked_up = entry.picked_up == true, undone = false, seen_on_ground = false, rev = state.seq,
+  }
+  state.entries[#state.entries + 1] = row
+  trim_to_limit(state)
+  return row
+end
+
+--- 标记对应丢弃行已被拾取。
+---@param state table
+---@param target_id any
+---@return boolean changed
+function LootFeedModel.mark_picked_up(state, target_id)
+  if type(state) ~= "table" or target_id == nil then return false end
+  local changed = false
+  for _, row in ipairs(state.entries) do
+    if row.kind == "discard" and not row.picked_up and (row.loot_id == target_id or row.id == target_id) then
+      row.picked_up = true
+      state.seq = state.seq + 1
+      row.rev = state.seq
+      changed = true
+    end
+  end
+  return changed
+end
+
+--- 标记对应丢弃行已撤销并移除。
+---@param state table
+---@param target_id any
+---@return boolean changed
+function LootFeedModel.mark_undone(state, target_id)
+  if type(state) ~= "table" or target_id == nil then return false end
+  local changed = false
+  for i = #state.entries, 1, -1 do
+    local row = state.entries[i]
+    if row.kind == "discard" and (row.loot_id == target_id or row.id == target_id) then
+      row.undone = true
+      table.remove(state.entries, i)
+      changed = true
+    end
+  end
+  return changed
+end
+
+local function collect_inventory_counts(snapshot)
+  local counts = {}
+  if type(snapshot) ~= "table" then return counts end
+  local function add_list(list)
+    if type(list) ~= "table" then return end
+    for _, slot in pairs(list) do
+      if type(slot) == "table" then
+        local id = slot.itemId or slot.id
+        local cnt = tonumber(slot.count) or 0
+        if type(id) == "string" and id ~= "" and cnt > 0 then
+          counts[id] = (counts[id] or 0) + math.floor(cnt)
+        end
+      end
+    end
+  end
+  local function add_map(map)
+    if type(map) ~= "table" then return end
+    for id, cnt in pairs(map) do
+      if type(id) == "string" and id ~= "" and type(cnt) == "number" and cnt > 0 then
+        counts[id] = (counts[id] or 0) + math.floor(cnt)
+      end
+    end
+  end
+  add_list(snapshot.slots); add_list(snapshot.backpack)
+  add_map(snapshot.baits); add_map(snapshot.weapons)
+  return counts
+end
+
+--- 对比前后 ItemBarState 快照，返回新增物品的确定性列表。
+---@param prev_snapshot table|nil
+---@param next_snapshot table|nil
+---@return { item_id: string, count: number }[]
+function LootFeedModel.diff_inventory(prev_snapshot, next_snapshot)
+  if type(prev_snapshot) ~= "table" or type(next_snapshot) ~= "table" then return {} end
+  local prev_counts = collect_inventory_counts(prev_snapshot)
+  local next_counts = collect_inventory_counts(next_snapshot)
+  local ids = {}
+  for id, cnt in pairs(next_counts) do
+    local delta = cnt - (prev_counts[id] or 0)
+    if delta > 0 then ids[#ids + 1] = { item_id = id, count = delta } end
+  end
+  table.sort(ids, function(a, b) return a.item_id < b.item_id end)
+  return ids
+end
+
+--- 解析服务端下行事件为标准提示流动作列表。
+---@param event any
+---@return table[]|nil
+function LootFeedModel.extract_server_event(event)
+  if type(event) ~= "table" or type(event.payload) ~= "table" then return nil end
+  local ch, p = event.channel, event.payload
+  local lid = p.drop_id or p.lootId or p.loot_id
+  local item_id = p.item_id or p.itemId or p.fish_id or p.fishId
+  local item_name = p.item_name or p.name
+  if ch == "LootFeedEvent" then
+    return { p }
+  elseif ch == "LootResult" then
+    if p.ok == true then
+      if p.action == "Drop" and item_id then
+        return { { kind = "discard", drop_id = lid, loot_id = lid, item_id = item_id, name = item_name, count = p.count or 1, undo_sec = p.undo_sec } }
+      elseif p.action == "UndoDiscard" and lid ~= nil then
+        return { { kind = "undone", loot_id = lid } }
+      elseif item_id then
+        return { { kind = "gain", item_id = item_id, name = item_name, count = p.count or 1 } }
+      end
+    elseif (p.action == "UndoDiscard" and p.reason == "already_picked_up" or p.picked_up == true) and lid ~= nil then
+      return { { kind = "picked_up", loot_id = lid } }
+    end
+  elseif ch == "ItemBarResult" and p.ok == true then
+    if (p.action == "Discard" or p.action == "Drop" or p.op == "discard") and item_id then
+      return { { kind = "discard", drop_id = lid, loot_id = lid, item_id = item_id, name = item_name, count = p.count or 1, undo_sec = p.undo_sec } }
+    elseif p.action == "Pickup" and item_id then
+      return { { kind = "gain", item_id = item_id, name = item_name, count = p.count or 1 } }
+    elseif p.action == "UndoDiscard" and lid ~= nil then
+      return { { kind = "undone", loot_id = lid } }
+    end
+  elseif ch == "ShopResult" and p.ok == true and p.action ~= "Sell" and item_id then
+    return { { kind = "gain", item_id = item_id, name = item_name, count = p.count or 1 } }
+  elseif ch == "BlindboxResult" and p.ok == true then
+    local out = {}
+    if type(p.rewards) == "table" then
+      for _, rw in ipairs(p.rewards) do
+        local rid = type(rw) == "table" and (rw.item_id or rw.itemId) or nil
+        if rid then out[#out + 1] = { kind = "gain", item_id = rid, name = rw.item_name or rw.name, count = rw.count or 1 } end
+      end
+    elseif item_id then
+      out[1] = { kind = "gain", item_id = item_id, name = item_name, count = p.count or 1 }
+    end
+    return #out > 0 and out or nil
+  elseif (ch == "CastState" and p.phase == "caught" or (ch == "FishCatch" or ch == "CatchResult") and p.ok ~= false) and item_id then
+    return { { kind = "gain", item_id = item_id, name = item_name, count = p.count or 1 } }
+  end
+  return nil
+end
+
+return LootFeedModel
