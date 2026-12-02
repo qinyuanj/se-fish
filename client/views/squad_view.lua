@@ -4,6 +4,7 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local RescueView = require("client.views.rescue_view")
 
 local SquadView = {}
@@ -11,6 +12,7 @@ local SquadView = {}
 local SAFE_ZONE_ID = GameCfg.Zones[1].Id
 local EXCLUDED_INVITE_PHASES = { downed = true, rescuing = true, dead = true }
 local INVITE_BUBBLE_HEIGHT = 2.0
+local INVITE_ARBITER_SOURCE = "squad_invite"
 
 local NOTICE_TEXT = {
   disbanded = "DisbandText", left = "LeftText", restored = "RestoredText",
@@ -362,6 +364,16 @@ function SquadView.invite_driver_spec(shared)
           shared, ctx.store.party:now(), ctx.store.position:now(), ctx.store.hud_visible:now()
         )
         shared.rows:set(list)
+        local candidates = {}
+        for _, row in ipairs(list) do
+          candidates[#candidates + 1] = {
+            id = tostring(row.userId),
+            position = row.position,
+            radius = GameCfg.Party.InviteRange,
+            kind = "squad_invite",
+          }
+        end
+        InteractPromptArbiter.set_source(INVITE_ARBITER_SOURCE, candidates)
         sync_invite_node_positions(shared, list)
         if watch_active:now() ~= has_candidates then watch_active:set(has_candidates) end
       end
@@ -373,13 +385,28 @@ function SquadView.invite_driver_spec(shared)
       scope:phase("SquadInviteDriverWatchPhase", watch_active, function(ps)
         ps:subscribe(ctx.clock.on_frame, refresh)
       end)
+      scope:on_cleanup(function()
+        InteractPromptArbiter.clear_source(INVITE_ARBITER_SOURCE)
+      end)
     end,
   }
 end
 
 function SquadView.invite_bubble_spec(shared)
   return {
-    items = function(es) return es:d(shared.rows) end,
+    items = function(es, store)
+      InteractPromptArbiter.watch(es)
+      local rows = es:d(shared.rows)
+      local position, character = es:d(store.position), es:d(store.local_character)
+      if position == nil or type(rows) ~= "table" or #rows == 0 then return {} end
+      local winners = {}
+      for _, row in ipairs(rows) do
+        if InteractPromptArbiter.is_winner(INVITE_ARBITER_SOURCE, tostring(row.userId), position, character) then
+          winners[#winners + 1] = row
+        end
+      end
+      return winners
+    end,
     key_of = function(row) return "party_invite:" .. tostring(row.userId) end,
     mount = function(scope, ctx, item_signal)
       local row = item_signal:now()

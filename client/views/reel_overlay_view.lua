@@ -11,6 +11,10 @@ local ViewUtil = require("client.views.view_util")
 local State = Spoke.State
 local ReelOverlayView = {}
 
+local active_mounts = 0
+local active_state = State.new("ReelOverlayView.active", false)
+local last_closed_session = State.new("ReelOverlayView.last_closed", nil)
+
 -- 中下方安全带（y ∈ [176, 272]）：稳避 EquipBottom (<=168) 与两档分辨率下的 CenterClear (>=283.5)。
 local PANEL_MAX_W = 720
 local PANEL_H = 96
@@ -136,7 +140,9 @@ function ReelBehavior.clear(self, id, notify_server)
       services.send_close({ session = self.session })
     end
   end
-  self.closed:set(self.session)
+  local closed_id = self.session
+  last_closed_session:set(closed_id)
+  self.closed:set(closed_id)
   self.session, self.aggregator, self.display = nil, nil, nil
   return true
 end
@@ -321,6 +327,11 @@ function ReelBehavior.release(self)
   self:flush(true)
   self:release_controller()
   self.aggregator, self.display, self.session = nil, nil, nil
+  if self.mount_counted then
+    self.mount_counted = false
+    active_mounts = math.max(0, active_mounts - 1)
+    active_state:set(active_mounts > 0)
+  end
 end
 
 --- 装配浮层：建节点、挂回调、订阅上行与帧更新，全部由 scope 托管。
@@ -329,6 +340,9 @@ end
 ---@param ctx table
 function ReelBehavior.mount_view(self, scope, ctx)
   self.scope, self.ctx = scope, ctx
+  self.mount_counted = true
+  active_mounts = active_mounts + 1
+  active_state:set(true)
   self.clock_now = ViewUtil.resolve_clock(ctx, "ReelOverlayView")
   local cast = ctx.store.cast:now()
   local session = (type(cast) == "table" and valid_session(cast.reelSession)) and cast.reelSession or nil
@@ -365,6 +379,21 @@ function ReelOverlayView.spec(options)
     when = function(ms, store) return view:visible(ms, store) end,
     mount = function(scope, ctx) view:mount_view(scope, ctx) end,
   }
+end
+
+--- 查询当前是否处于收线进行中（供 GrillPanel 等底部面板互斥避让）。
+---@param ms table MemoScope
+---@param store table|nil
+---@return boolean
+function ReelOverlayView.is_reeling(ms, store)
+  if ms:d(active_state) then return true end
+  if type(store) ~= "table" or store.cast == nil then return false end
+  local cast = ms:d(store.cast)
+  local survival = store.survival ~= nil and ms:d(store.survival) or nil
+  local closed_id = ms:d(last_closed_session)
+  local alive = type(survival) ~= "table" or survival.phase == nil or survival.phase == "alive"
+  return alive and type(cast) == "table" and cast.phase == "hooked"
+    and valid_session(cast.reelSession) and cast.reelSession ~= closed_id
 end
 
 return ReelOverlayView

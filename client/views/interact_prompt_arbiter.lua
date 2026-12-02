@@ -1,75 +1,214 @@
--- 跨设施交互气泡互斥仲裁（ADR-0013 / #410）：
--- 在全图 5 类设施（商店/渔民/抽奖/烧烤/摆渡）的只读导出坐标中选出距离当前角色最近的唯一激活锚点，
--- 防止相邻设施或 BodyScale 放大交互半径后出现多个气泡叠字误触。
+-- 跨设施与世界交互气泡统一互斥仲裁（ADR-0013 / #410）：
+-- 在全图 5 类静态设施（商店/渔民/抽奖/烧烤/摆渡）与动态世界交互（抢救/地面掉落物/组队邀请）中
+-- 按「距离优先 + 平距按优先级决胜 + 标识字典序兜底」选出唯一激活气泡，防止叠字误触。
 local BodyScale = require("common.body_scale")
 local GameCfg = require("common.game_cfg")
+local Spoke = require("common.packages.spoke.api")
 local ZoneMarkers = require("common.zone_markers")
 local ViewUtil = require("client.views.view_util")
 
+local State = Spoke.State
 local InteractPromptArbiter = {}
 
----@type { name: string, base_radius: number, rank: integer }[]|nil
+--- 统一仲裁优先级（数值越小平距优先级越高；保持 5 类设施既有相对顺序）。
+InteractPromptArbiter.PRIORITY = {
+  squad_rescue = 0,
+  rescue = 1,
+  shop = 2,
+  fisherman = 3,
+  lottery = 4,
+  grill = 5,
+  ferry = 6,
+  ground_loot = 7,
+  squad_invite = 8,
+}
+
+--- 标准气泡文案预设（格式「名字 · 动词」，供本切片与 Wave 2 统一引用）。
+InteractPromptArbiter.PROMPTS = {
+  fisherman = { name = "钓鱼佬", verb = "交谈" },
+  shop = { name = "商店", verb = "看看" },
+  grill = { name = "烧烤架", verb = "烧烤" },
+  ferry = { name = "渡船", verb = "乘船" },
+  ferry_return = { name = "渡船", verb = "返程" },
+  lottery = { name = "抽奖机", verb = "抽奖" },
+  rescue = { name = "玩家", verb = "抢救" },
+  squad_rescue = { name = "队友", verb = "抢救" },
+  ground_loot = { name = "拾取", verb = "" },
+  squad_invite = { name = "玩家", verb = "邀请组队" },
+}
+
+local PRIORITY = InteractPromptArbiter.PRIORITY
+
+---@type { name: string, base_radius: number, kind: string, rank: integer }[]|nil
 local cached_facilities = nil
 
---- 登记一个候选设施；名称或半径非法时跳过（只读导出表可能缺字段）。
----@param list { name: string, base_radius: number, rank: integer }[]
+---@type table<string, table[]>
+local dynamic_sources = {}
+
+local dynamic_revision = State.new("InteractPromptArbiter.dynamic_revision", 0)
+
+--- 将气泡主体名与动词统一格式化为「名字 · 动词」。
+---@param name string|nil
+---@param verb string|nil
+---@return string
+function InteractPromptArbiter.format_prompt(name, verb)
+  local valid_name = type(name) == "string" and name ~= "" and name or nil
+  local valid_verb = type(verb) == "string" and verb ~= "" and verb or nil
+  if valid_name ~= nil and valid_verb ~= nil then return valid_name .. " · " .. valid_verb end
+  if valid_name ~= nil then return valid_name end
+  if valid_verb ~= nil then return valid_verb end
+  return ""
+end
+
+--- 按设施/交互类型取标准「名字 · 动词」气泡文案，可选覆盖动词。
+---@param kind string
+---@param verb_override string|nil
+---@return string
+function InteractPromptArbiter.facility_prompt(kind, verb_override)
+  local entry = InteractPromptArbiter.PROMPTS[kind]
+  if type(entry) ~= "table" then
+    return InteractPromptArbiter.format_prompt(nil, verb_override)
+  end
+  return InteractPromptArbiter.format_prompt(entry.name, verb_override ~= nil and verb_override or entry.verb)
+end
+
+--- 在 Spoke 响应式作用域中订阅动态气泡候选变更。
+---@param scope table EffectScope / MemoScope
+---@return integer
+function InteractPromptArbiter.watch(scope)
+  if type(scope) == "table" and type(scope.d) == "function" then
+    return scope:d(dynamic_revision)
+  end
+  return dynamic_revision:now()
+end
+
+local function bump_revision()
+  dynamic_revision:set(dynamic_revision:now() + 1)
+end
+
+local function normalize_candidates(candidates)
+  local out = {}
+  if type(candidates) ~= "table" then return out end
+  for _, entry in ipairs(candidates) do
+    if type(entry) == "table" and type(entry.id) == "string" and entry.id ~= ""
+      and entry.position ~= nil and type(entry.radius) == "number" and entry.radius >= 0 then
+      local px, py, pz = ViewUtil.read_vec3(entry.position)
+      if px ~= nil then
+        local kind = type(entry.kind) == "string" and entry.kind or "dynamic"
+        local rank = type(entry.rank) == "number" and entry.rank or (PRIORITY[kind] or 50)
+        out[#out + 1] = {
+          id = entry.id,
+          position = { x = px, y = py, z = pz },
+          radius = entry.radius,
+          kind = kind,
+          rank = rank,
+          use_xyz = entry.use_xyz == true,
+        }
+      end
+    end
+  end
+  return out
+end
+
+local function candidates_equal(a, b)
+  if a == b then return true end
+  if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then return false end
+  for i = 1, #a do
+    local x, y = a[i], b[i]
+    if x.id ~= y.id or x.kind ~= y.kind or x.rank ~= y.rank
+      or x.radius ~= y.radius or x.use_xyz ~= y.use_xyz
+      or x.position.x ~= y.position.x or x.position.y ~= y.position.y or x.position.z ~= y.position.z then
+      return false
+    end
+  end
+  return true
+end
+
+--- 注册或更新一个动态气泡候选源（如 ground_loot / rescue:squad / squad_invite）。
+---@param source_key string
+---@param candidates table[]|nil
+function InteractPromptArbiter.set_source(source_key, candidates)
+  if type(source_key) ~= "string" or source_key == "" then return end
+  local next_list = normalize_candidates(candidates)
+  if #next_list == 0 then
+    if dynamic_sources[source_key] ~= nil then
+      dynamic_sources[source_key] = nil
+      bump_revision()
+    end
+    return
+  end
+  if candidates_equal(dynamic_sources[source_key], next_list) then return end
+  dynamic_sources[source_key] = next_list
+  bump_revision()
+end
+
+--- 注销一个动态气泡候选源。
+---@param source_key string
+function InteractPromptArbiter.clear_source(source_key)
+  if type(source_key) ~= "string" or source_key == "" then return end
+  if dynamic_sources[source_key] ~= nil then
+    dynamic_sources[source_key] = nil
+    bump_revision()
+  end
+end
+
+--- 清空所有动态气泡候选源（重连复位或测试收尾用）。
+function InteractPromptArbiter.reset_dynamic()
+  if next(dynamic_sources) == nil then return end
+  dynamic_sources = {}
+  bump_revision()
+end
+
+--- 登记一个静态候选设施；名称或半径非法时跳过（只读导出表可能缺字段）。
+---@param list table[]
 ---@param name any
 ---@param base_radius any
+---@param kind string
 ---@param rank integer
-local function add_facility(list, name, base_radius, rank)
+local function add_facility(list, name, base_radius, kind, rank)
   if type(name) == "string" and name ~= "" and type(base_radius) == "number" then
-    list[#list + 1] = { name = name, base_radius = base_radius, rank = rank }
+    list[#list + 1] = { name = name, base_radius = base_radius, kind = kind, rank = rank }
   end
 end
 
---- 收集商店锚点（决胜序 1）。
----@param list { name: string, base_radius: number, rank: integer }[]
 local function collect_shop(list)
   for _, stand in ipairs((GameCfg.Shop and GameCfg.Shop.Stands) or {}) do
-    add_facility(list, stand.AnchorName, GameCfg.Shop.Radius, 1)
+    add_facility(list, stand.AnchorName, GameCfg.Shop.Radius, "shop", PRIORITY.shop)
   end
 end
 
---- 收集渔民锚点（决胜序 2，一名 NPC 可有多个锚点）。
----@param list { name: string, base_radius: number, rank: integer }[]
 local function collect_fishermen(list)
   for _, npc in ipairs((GameCfg.Interact and GameCfg.Interact.Fishermen) or {}) do
     for _, name in ipairs(npc.AnchorNames or {}) do
-      add_facility(list, name, GameCfg.Interact.Fisherman.Radius, 2)
+      add_facility(list, name, GameCfg.Interact.Fisherman.Radius, "fisherman", PRIORITY.fisherman)
     end
   end
 end
 
---- 收集抽奖机锚点（决胜序 3，锚点名由配置函数在期构建时产出）。
----@param list { name: string, base_radius: number, rank: integer }[]
 local function collect_lottery(list)
   local machine_anchors = GameCfg.Lottery and GameCfg.Lottery.machine_anchors
   local names = machine_anchors and machine_anchors() or nil
   for _, name in ipairs(names or {}) do
-    add_facility(list, name, GameCfg.Lottery.Radius, 3)
+    add_facility(list, name, GameCfg.Lottery.Radius, "lottery", PRIORITY.lottery)
   end
 end
 
---- 收集烧烤点锚点（决胜序 4）。
----@param list { name: string, base_radius: number, rank: integer }[]
 local function collect_grill(list)
   for _, point in ipairs((GameCfg.Grill and GameCfg.Grill.Points) or {}) do
-    add_facility(list, point.AnchorName, GameCfg.Grill.Radius, 4)
+    add_facility(list, point.AnchorName, GameCfg.Grill.Radius, "grill", PRIORITY.grill)
   end
 end
 
---- 收集摆渡锚点（决胜序 5，往返各一，半径随航线各自配置）。
----@param list { name: string, base_radius: number, rank: integer }[]
 local function collect_ferry(list)
   for _, route in ipairs((GameCfg.Ferry and GameCfg.Ferry.Routes) or {}) do
     local outbound, inbound = route.Outbound, route.Return
-    if outbound then add_facility(list, outbound.AnchorName, outbound.Radius, 5) end
-    if inbound then add_facility(list, inbound.AnchorName, inbound.Radius, 5) end
+    if outbound then add_facility(list, outbound.AnchorName, outbound.Radius, "ferry", PRIORITY.ferry) end
+    if inbound then add_facility(list, inbound.AnchorName, inbound.Radius, "ferry", PRIORITY.ferry) end
   end
 end
 
 --- 构建全图 5 类设施的扁平配置清单并缓存，避免心跳热路径重复遍历配置与分配临时表。
----@return { name: string, base_radius: number, rank: integer }[]
+---@return { name: string, base_radius: number, kind: string, rank: integer }[]
 local function facility_list()
   if cached_facilities then return cached_facilities end
   local list = {}
@@ -82,42 +221,69 @@ local function facility_list()
   return list
 end
 
---- 候选是否优于当前最优：先比平距，平距相同再比设施决胜序，最后比锚点名以保证结果唯一。
----@param candidate { name: string, dist_sq: number, rank: integer }
----@param best { name: string|nil, dist_sq: number, rank: integer }
+--- 候选是否优于当前最优：先比距离平方，平距再比优先级，最后比标识字典序以保证结果唯一。
+---@param candidate { source: string, id: string, dist_sq: number, rank: integer }
+---@param best { source: string|nil, id: string|nil, dist_sq: number, rank: integer }
 ---@return boolean
-local function anchor_better(candidate, best)
+local function candidate_better(candidate, best)
   if candidate.dist_sq < best.dist_sq - 1e-9 then return true end
   if math.abs(candidate.dist_sq - best.dist_sq) > 1e-9 then return false end
   if candidate.rank ~= best.rank then return candidate.rank < best.rank end
-  return candidate.name < tostring(best.name)
+  if candidate.id ~= best.id then return candidate.id < tostring(best.id) end
+  return candidate.source < tostring(best.source)
 end
 
---- 在只读导出坐标表里扫一遍候选设施，返回唯一最近的入圈锚点名；未导出或平距非法的锚点不参与。
+--- 在静态设施与所有已注册动态气泡候选中选出唯一最优候选。
 ---@param position any
----@param positions table
----@param scale_factor number
----@return string|nil
-local function nearest_in_radius(position, positions, scale_factor)
-  local best = { name = nil, dist_sq = math.huge, rank = 99 }
-  for _, entry in ipairs(facility_list()) do
-    local center = positions[entry.name]
-    if center ~= nil then
-      local dist_sq = ViewUtil.distance_sq_xz(position, center)
-      if dist_sq ~= nil then
-        local radius = entry.base_radius * scale_factor
-        local candidate = { name = entry.name, dist_sq = dist_sq, rank = entry.rank }
-        if dist_sq <= radius * radius and anchor_better(candidate, best) then
-          best = candidate
+---@param character any
+---@return { source: string, id: string, kind: string, dist_sq: number, rank: integer }|nil
+function InteractPromptArbiter.nearest_candidate(position, character)
+  if position == nil then return nil end
+  ---@type { source: string|nil, id: string|nil, kind: string|nil, dist_sq: number, rank: integer }
+  local best = { source = nil, id = nil, kind = nil, dist_sq = math.huge, rank = 99 }
+
+  if ZoneMarkers.ready and type(ZoneMarkers.anchor_positions) == "table" then
+    local positions = ZoneMarkers.anchor_positions
+    local scale_factor = BodyScale.interaction_radius(character, 1)
+    for _, entry in ipairs(facility_list()) do
+      local center = positions[entry.name]
+      if center ~= nil then
+        local dist_sq = ViewUtil.distance_sq_xz(position, center)
+        if dist_sq ~= nil then
+          local radius = entry.base_radius * scale_factor
+          if dist_sq <= radius * radius then
+            local cand = { source = "facility", id = entry.name, kind = entry.kind, dist_sq = dist_sq, rank = entry.rank }
+            if candidate_better(cand, best) then best = cand end
+          end
         end
       end
     end
   end
-  return best.name
+
+  for source_key, list in pairs(dynamic_sources) do
+    for _, entry in ipairs(list) do
+      local dist_sq = entry.use_xyz
+        and ViewUtil.distance_sq_xyz(position, entry.position)
+        or ViewUtil.distance_sq_xz(position, entry.position)
+      if dist_sq ~= nil and dist_sq <= entry.radius * entry.radius then
+        local cand = { source = source_key, id = entry.id, kind = entry.kind, dist_sq = dist_sq, rank = entry.rank }
+        if candidate_better(cand, best) then best = cand end
+      end
+    end
+  end
+
+  if best.source == nil or best.id == nil or best.kind == nil then return nil end
+  return {
+    source = best.source,
+    id = best.id,
+    kind = best.kind,
+    dist_sq = best.dist_sq,
+    rank = best.rank,
+  }
 end
 
---- 在全图 5 类交互设施中选出距离当前角色最近的唯一激活锚点名。
---- 按各设施基础半径乘当前角色 BodyScale 交互半径倍率判入圈，平距按 shop < fisherman < lottery < grill < ferry 决胜。
+--- 在全图 5 类交互设施（及已注册动态交互）中选出距离当前角色最近的唯一静态设施锚点名。
+--- 若当前唯一胜者是动态交互（如抢救/掉落物），则返回 nil，让静态设施退让。
 ---@param position any
 ---@param character any
 ---@return string|nil
@@ -125,14 +291,17 @@ function InteractPromptArbiter.nearest_anchor(position, character)
   if position == nil or not ZoneMarkers.ready then
     return nil
   end
-  local positions = ZoneMarkers.anchor_positions
-  if type(positions) ~= "table" then
+  if type(ZoneMarkers.anchor_positions) ~= "table" then
     return nil
   end
-  return nearest_in_radius(position, positions, BodyScale.interaction_radius(character, 1))
+  local winner = InteractPromptArbiter.nearest_candidate(position, character)
+  if winner ~= nil and winner.source == "facility" then
+    return winner.id
+  end
+  return nil
 end
 
---- 判断目标锚点是否拥有当前跨设施互斥提示权；未就绪、名称非法或导出表缺锚点一律拒绝。
+--- 判断目标静态锚点是否拥有当前跨设施互斥提示权；未就绪、名称非法或导出表缺锚点一律拒绝。
 ---@param position any
 ---@param character any
 ---@param anchor_name string|nil
@@ -149,6 +318,20 @@ function InteractPromptArbiter.is_exclusive(position, character, anchor_name)
     return false
   end
   return InteractPromptArbiter.nearest_anchor(position, character) == anchor_name
+end
+
+--- 判断目标动态交互候选是否拥有当前唯一世界交互气泡提示权。
+---@param source_key string
+---@param id string|nil
+---@param position any
+---@param character any
+---@return boolean
+function InteractPromptArbiter.is_winner(source_key, id, position, character)
+  if type(source_key) ~= "string" or source_key == "" or type(id) ~= "string" or id == "" then
+    return false
+  end
+  local winner = InteractPromptArbiter.nearest_candidate(position, character)
+  return winner ~= nil and winner.source == source_key and winner.id == id
 end
 
 return InteractPromptArbiter

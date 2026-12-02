@@ -1,24 +1,33 @@
 local BodyScale = require("common.body_scale")
 local GameCfg = require("common.game_cfg")
 local MainHudLayout = require("client.main_hud_layout")
+local PressGesture = require("client.press_gesture")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 
 local GroundLootView = {}
 
-local TOGGLE_W, TOGGLE_H, BUBBLE_W, BUBBLE_H = 152, 56, 160, 56
+local TOGGLE_W, TOGGLE_H, BUBBLE_W, BUBBLE_H = 152, 56, 192, 56
+local BUBBLE_HEIGHT = 1.2
+local ARBITER_SOURCE = "ground_loot"
+local CLUSTER_KEY = "loot:cluster"
+
+local function row_id(row)
+  return row.id or row.Id
+end
 
 local function rows_of(loot)
   if type(loot) ~= "table" then return {} end
   local source = type(loot.list) == "table" and loot.list or loot
   local list = {}
   for _, row in pairs(source) do
-    if type(row) == "table" and (row.id ~= nil or row.Id ~= nil) then list[#list + 1] = row end
+    if type(row) == "table" and row_id(row) ~= nil then list[#list + 1] = row end
   end
-  table.sort(list, function(a, b) return tostring(a.id or a.Id) < tostring(b.id or b.Id) end)
+  table.sort(list, function(a, b) return tostring(row_id(a)) < tostring(row_id(b)) end)
   return list
 end
 
@@ -26,9 +35,17 @@ local function rows_near(position, loot, radius)
   local list, limit_sq = {}, radius * radius
   for _, row in ipairs(rows_of(loot)) do
     local dist_sq = ViewUtil.distance_sq_xyz(position, row)
-    if dist_sq ~= nil and dist_sq <= limit_sq then list[#list + 1] = row end
+    if dist_sq ~= nil and dist_sq <= limit_sq then
+      list[#list + 1] = { row = row, dist_sq = dist_sq, id = tostring(row_id(row)) }
+    end
   end
-  return list
+  table.sort(list, function(a, b)
+    if math.abs(a.dist_sq - b.dist_sq) > 1e-9 then return a.dist_sq < b.dist_sq end
+    return a.id < b.id
+  end)
+  local ordered = {}
+  for i = 1, #list do ordered[i] = list[i].row end
+  return ordered
 end
 
 local function effective_radius(options, character, base_radius)
@@ -45,19 +62,44 @@ local function set_aim_flag(ctx, active)
   if type(fn) == "function" then fn("aim_pickup", active == true) end
 end
 
+local function item_display_name(row)
+  if type(row) ~= "table" then return nil end
+  local item_id = row.itemId or row.item_id
+  local defs = GameCfg.Items and GameCfg.Items.Definitions or nil
+  local def = item_id ~= nil and defs and defs[item_id] or nil
+  if type(def) == "table" and type(def.Name) == "string" and def.Name ~= "" then
+    return def.Name
+  end
+  return nil
+end
+
+local function cluster_label(cluster)
+  local count = type(cluster) == "table" and tonumber(cluster.count) or 0
+  if count > 1 then
+    return "拾取 (" .. tostring(count) .. ")"
+  end
+  local name = type(cluster) == "table" and item_display_name(cluster.nearest) or nil
+  if name ~= nil then
+    return InteractPromptArbiter.format_prompt("拾取", name)
+  end
+  return "拾取"
+end
+
+local function sync_anchor_position(node, pos)
+  if node == nil or pos == nil or Vector3 == nil or type(Vector3.New) ~= "function" then return end
+  ViewUtil.write_field(
+    node, "Position", Vector3.New(pos.x, pos.y + BUBBLE_HEIGHT, pos.z),
+    "GroundLootView.sync_anchor_position"
+  )
+end
+
 function GroundLootView.pick_nearest(store, radius)
   if type(store) ~= "table" then return nil end
   local position = slice_now(store, "position")
   if position == nil then return nil end
   local effective = BodyScale.interaction_radius(slice_now(store, "local_character"), radius or GameCfg.Loot.PickupRadius)
-  local limit_sq, best_id, best_dist = effective * effective, nil, nil
-  for _, row in ipairs(rows_of(slice_now(store, "loot"))) do
-    local dist_sq = ViewUtil.distance_sq_xyz(position, row)
-    if dist_sq ~= nil and dist_sq <= limit_sq and (best_dist == nil or dist_sq < best_dist) then
-      best_dist, best_id = dist_sq, row.id or row.Id
-    end
-  end
-  return best_id
+  local ordered = rows_near(position, slice_now(store, "loot"), effective)
+  return ordered[1] ~= nil and row_id(ordered[1]) or nil
 end
 
 function GroundLootView.bubble_spec(options)
@@ -65,20 +107,141 @@ function GroundLootView.bubble_spec(options)
   local base_radius = options.radius or GameCfg.Loot.PickupRadius
   return {
     items = function(es, store)
-      return rows_near(es:d(store.position), es:d(store.loot), effective_radius(options, es:d(store.local_character), base_radius))
+      InteractPromptArbiter.watch(es)
+      local position = es:d(store.position)
+      local character = es:d(store.local_character)
+      local loot = es:d(store.loot)
+      if position == nil then
+        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        return {}
+      end
+      local radius = effective_radius(options, character, base_radius)
+      local rows = rows_near(position, loot, radius)
+      if #rows == 0 then
+        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        return {}
+      end
+      local nearest = rows[1]
+      if nearest == nil then
+        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        return {}
+      end
+      local nx, ny, nz = ViewUtil.read_vec3(nearest)
+      if nx == nil then
+        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        return {}
+      end
+      local nearest_pos = { x = nx, y = ny, z = nz }
+      InteractPromptArbiter.set_source(ARBITER_SOURCE, {
+        {
+          id = CLUSTER_KEY,
+          position = nearest_pos,
+          radius = radius,
+          kind = "ground_loot",
+          use_xyz = true,
+        },
+      })
+      if not InteractPromptArbiter.is_winner(ARBITER_SOURCE, CLUSTER_KEY, position, character) then
+        return {}
+      end
+      return {
+        {
+          id = row_id(nearest),
+          count = #rows,
+          nearest = nearest,
+          rows = rows,
+          position = nearest_pos,
+        },
+      }
     end,
-    key_of = function(item) return "loot:" .. tostring(item.id or item.Id) end,
+    key_of = function() return CLUSTER_KEY end,
     mount = function(scope, ctx, item_signal)
-      local row = item_signal:now() or {}
-      local id = row.id or row.Id
-      local res = Primitives.resolution(ctx, options) or { x = 1920, y = 1080 }
-      Controls.button(scope, ctx, {
-        name = "BtnPickup_" .. tostring(id), rect = Layout.bottom_center(res.x, 180, BUBBLE_W, BUBBLE_H),
-        text = "拾取", variant = "gold", font_size = Tokens.FONT_SIZE.BODY, z_order = Tokens.Z.HUD_CONTENT,
+      local initial = item_signal:now() or {}
+      local node = ViewUtil.create_anchor_scene_node(
+        scope, ctx, initial, BUBBLE_HEIGHT, "ground_loot", "SceneNodeGroundLoot"
+      )
+      sync_anchor_position(node, initial.position)
+
+      local gesture = PressGesture.new(options.gesture)
+      local handled_by_touch = false
+      local function now_sec()
+        return ctx.clock and type(ctx.clock.now) == "function" and ctx.clock.now() or 0
+      end
+      local function pickup_nearest()
+        if type(options.send) ~= "function" then return end
+        local current = item_signal:now()
+        local id = type(current) == "table" and current.id or nil
+        if id ~= nil then options.send({ action = "Pickup", value = id }) end
+      end
+      local function pickup_all()
+        if type(options.send) ~= "function" then return end
+        local current = item_signal:now()
+        local rows = type(current) == "table" and current.rows or nil
+        for _, row in ipairs(rows or {}) do
+          local id = row_id(row)
+          if id ~= nil then options.send({ action = "Pickup", value = id }) end
+        end
+      end
+
+      local btn = Controls.button(scope, ctx, {
+        name = "BtnPickupCluster", parent = node,
+        rect = Layout.rect(BUBBLE_W / 2, BUBBLE_H / 2, BUBBLE_W, BUBBLE_H),
+        text = cluster_label(initial), variant = "gold",
+        font_size = Tokens.FONT_SIZE.BODY, z_order = Tokens.Z.HUD_CONTENT,
         on_click = function()
-          if type(options.send) == "function" then options.send({ action = "Pickup", value = id }) end
+          if handled_by_touch then
+            handled_by_touch = false
+            return
+          end
+          pickup_nearest()
         end,
       })
+
+      if btn.OnTouchBegan ~= nil then
+        ctx.connect(scope, btn.OnTouchBegan, function(touch_info)
+          handled_by_touch = false
+          gesture:begin(now_sec(), ViewUtil.read_touch_xy(touch_info, "BeganPosition"))
+        end)
+      end
+      if btn.OnTouchMoved ~= nil then
+        ctx.connect(scope, btn.OnTouchMoved, function(touch_info)
+          gesture:move(ViewUtil.read_touch_xy(touch_info, "MovedPosition"))
+        end)
+      end
+      if btn.OnTouchEnded ~= nil then
+        ctx.connect(scope, btn.OnTouchEnded, function(touch_info)
+          local already_long = gesture.long_fired == true
+          local result = gesture:finish(now_sec(), ViewUtil.read_touch_xy(touch_info, "EndedPosition"))
+          if result == "long" and not already_long then
+            handled_by_touch = true
+            pickup_all()
+          elseif result == "tap" then
+            handled_by_touch = true
+            pickup_nearest()
+          end
+        end)
+      end
+      if ctx.clock ~= nil and ctx.clock.on_frame ~= nil then
+        scope:subscribe(ctx.clock.on_frame, function()
+          if gesture.active and gesture:update(now_sec()) then
+            handled_by_touch = true
+            pickup_all()
+          end
+        end)
+      end
+
+      scope:effect("GroundLootClusterSync", function(es)
+        local current = es:d(item_signal) or {}
+        Controls.set_button_text(btn, cluster_label(current))
+        sync_anchor_position(node, current.position)
+      end)
+
+      scope:on_cleanup(function()
+        gesture:cancel()
+        if ctx.is_alive ~= nil and not ctx.is_alive:now() then
+          InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        end
+      end)
     end,
   }
 end

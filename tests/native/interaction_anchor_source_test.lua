@@ -7,6 +7,9 @@ local InteractPromptArbiter = require('client.views.interact_prompt_arbiter')
 local ClientStore = require('client.store.client_store')
 local RootView = require('client.views.root_view')
 local ShopView = require('client.views.shop_view')
+local GrillView = require('client.views.grill_view')
+local GroundLootView = require('client.views.ground_loot_view')
+local SquadView = require('client.views.squad_view')
 local LotteryInteraction = require('client.views.lottery_interaction')
 local Eui = require('tests.support.eui_double')
 
@@ -25,6 +28,7 @@ describe('interaction_anchor_source (#410)', function()
     end)
 
     after_each(function()
+        InteractPromptArbiter.reset_dynamic()
         ZoneMarkers.anchor_positions = saved_positions
         ZoneMarkers.ready = saved_ready
         _G.Vector3 = saved_vec3
@@ -133,5 +137,152 @@ describe('interaction_anchor_source (#410)', function()
         assert.is_true(lottery_nodes.Z1_Lottery.Visible)
 
         view.dispose()
+    end)
+
+    it('test_format_prompt_and_facility_prompt_helpers', function()
+        assert.same('钓鱼佬 · 交谈', InteractPromptArbiter.facility_prompt('fisherman'))
+        assert.same('商店 · 看看', InteractPromptArbiter.facility_prompt('shop'))
+        assert.same('烧烤架 · 烧烤', InteractPromptArbiter.facility_prompt('grill'))
+        assert.same('渡船 · 乘船', InteractPromptArbiter.facility_prompt('ferry'))
+        assert.same('渡船 · 返程', InteractPromptArbiter.facility_prompt('ferry_return'))
+        assert.same('抽奖机 · 抽奖', InteractPromptArbiter.facility_prompt('lottery'))
+        assert.same('拾取 · 罗非鱼', InteractPromptArbiter.format_prompt('拾取', '罗非鱼'))
+        assert.same('拾取', InteractPromptArbiter.format_prompt('拾取', ''))
+        assert.same('查看', InteractPromptArbiter.format_prompt(nil, '查看'))
+    end)
+
+    it('test_dynamic_world_prompts_arbitrate_with_facilities_by_distance_and_priority', function()
+        ZoneMarkers.anchor_positions = { Z1_Shop = { x = 1.0, y = 0, z = 0 } }
+        local char = { GetAttribute = function() return nil end }
+        local player_pos = { x = 0, y = 0, z = 0 }
+
+        -- 同距（1.0m）下，squad_rescue > shop > ground_loot > squad_invite
+        InteractPromptArbiter.set_source('ground_loot', {
+            { id = 'loot:cluster', position = { x = 1.0, y = 0, z = 0 }, radius = 2, kind = 'ground_loot', use_xyz = true },
+        })
+        InteractPromptArbiter.set_source('squad_invite', {
+            { id = '2', position = { x = 1.0, y = 0, z = 0 }, radius = 2, kind = 'squad_invite' },
+        })
+        assert.is_true(InteractPromptArbiter.is_exclusive(player_pos, char, 'Z1_Shop'))
+        assert.is_false(InteractPromptArbiter.is_winner('ground_loot', 'loot:cluster', player_pos, char))
+        assert.is_false(InteractPromptArbiter.is_winner('squad_invite', '2', player_pos, char))
+
+        -- 掉落物比商店更近（0.5m < 1.0m）时，掉落物胜出且商店退让
+        InteractPromptArbiter.set_source('ground_loot', {
+            { id = 'loot:cluster', position = { x = 0.5, y = 0, z = 0 }, radius = 2, kind = 'ground_loot', use_xyz = true },
+        })
+        assert.is_true(InteractPromptArbiter.is_winner('ground_loot', 'loot:cluster', player_pos, char))
+        assert.is_false(InteractPromptArbiter.is_exclusive(player_pos, char, 'Z1_Shop'))
+
+        -- 同距（0.5m）出现队友抢救，抢救优先级最高，胜出并让掉落物退让
+        InteractPromptArbiter.set_source('rescue:squad', {
+            { id = '3', position = { x = 0.5, y = 0, z = 0 }, radius = 2, kind = 'squad_rescue' },
+        })
+        assert.is_true(InteractPromptArbiter.is_winner('rescue:squad', '3', player_pos, char))
+        assert.is_false(InteractPromptArbiter.is_winner('ground_loot', 'loot:cluster', player_pos, char))
+
+        -- 清理抢救与掉落物后，商店恢复独占
+        InteractPromptArbiter.clear_source('rescue:squad')
+        InteractPromptArbiter.clear_source('ground_loot')
+        assert.is_true(InteractPromptArbiter.is_exclusive(player_pos, char, 'Z1_Shop'))
+    end)
+
+    it('test_root_view_shows_single_world_bubble_across_grill_loot_rescue_and_invite', function()
+        local saved_vec2 = rawget(_G, 'Vector2')
+        local saved_color = rawget(_G, 'Color')
+        _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
+        _G.Color = { New = function(...) return { ... } end }
+        local ok, err = pcall(function()
+            local grill_name = GameCfg.Grill.Points[1].AnchorName
+            ZoneMarkers.anchor_positions = { [grill_name] = { x = 1.5, y = 0, z = 0 } }
+            local store, writer = ClientStore.new({ initial_now = 1000 })
+            local root = Eui.node({ Name = 'UIRoot' })
+            local me = { UserId = 1, Character = { Position = { x = 0, y = 0, z = 0 } }, GetAttribute = function() return 'alive' end }
+            local downed = { UserId = 2, Character = { Position = { x = 0.6, y = 0, z = 0 } }, GetAttribute = function() return 'downed' end }
+            local stranger = { UserId = 3, Character = { Position = { x = 1.2, y = 0, z = 0 } }, GetAttribute = function() return 'alive' end }
+            local players = { me, downed, stranger }
+            local rescue_state = SquadView.rescue_state({
+                get_players = function() return players end,
+                get_local_player = function() return me end,
+            })
+            local invite_state = SquadView.invite_state({
+                get_players = function() return players end,
+                get_local_player = function() return me end,
+            })
+            local grill_shared = GrillView.new_shared()
+            local view = RootView.mount(root, store, {
+                hud = {
+                    SquadView.rescue_driver_spec(rescue_state),
+                    SquadView.invite_driver_spec(invite_state),
+                },
+                docks = {
+                    grill = GrillView.bubble_spec({
+                        shared = grill_shared,
+                        anchors = { { index = 1, name = grill_name, position = { x = 1.5, y = 0, z = 0 } } },
+                    }),
+                    ground_loot = GroundLootView.bubble_spec({ send = function() end, radius = 2 }),
+                    squad_rescue = SquadView.rescue_bubble_spec(rescue_state),
+                    squad_invite = SquadView.invite_bubble_spec(invite_state),
+                },
+                create_node = function(kind, props)
+                    return Eui.node({
+                        Kind = kind, Name = props and props.Name, Parent = props and props.Parent,
+                        Visible = props and props.Visible ~= false,
+                        Text = props and (props.Text or props.ButtonText) or '',
+                        TouchEnabled = kind == 'EUIButton',
+                    })
+                end,
+            })
+            local function active_count()
+                local n = 0
+                for _, name in ipairs({ 'BtnGrill1', 'BtnPickupCluster', 'BtnSquadRescue2', 'BtnPartyInvite3' }) do
+                    if root:FindFirstChild(name, true) ~= nil then n = n + 1 end
+                end
+                return n
+            end
+
+            writer:ingest_event('PartyState', {
+                state = 'party', partyId = 1,
+                members = {
+                    { userId = 1, name = '自己', health = 300, max_health = 300, phase = 'alive', self = true },
+                    { userId = 2, name = '队友', health = 1, max_health = 300, phase = 'downed', self = false },
+                },
+            })
+            writer:ingest_event('LootState', { list = { { id = 'l1', itemId = 'tilapia', x = 0.9, y = 0, z = 0 } } })
+            writer:update_spatial({ x = 0, y = 0, z = 0 }, me.Character)
+            writer:advance_clock(0.05)
+
+            -- 倒地队友最近（0.6m）：仅显示抢救气泡
+            assert.equals(1, active_count())
+            assert.is_not_nil(root:FindFirstChild('BtnSquadRescue2', true))
+
+            -- 队友恢复后，掉落物最近（0.9m）：仅显示拾取主气泡
+            writer:ingest_event('PartyState', {
+                state = 'party', partyId = 1,
+                members = {
+                    { userId = 1, name = '自己', health = 300, max_health = 300, phase = 'alive', self = true },
+                    { userId = 2, name = '队友', health = 100, max_health = 300, phase = 'alive', self = false },
+                },
+            })
+            writer:advance_clock(0.05)
+            assert.equals(1, active_count())
+            assert.is_not_nil(root:FindFirstChild('BtnPickupCluster', true))
+
+            -- 拾光掉落物后，陌生人最近（1.2m）：仅显示邀请气泡
+            writer:ingest_event('LootState', { list = {} })
+            assert.equals(1, active_count())
+            assert.is_not_nil(root:FindFirstChild('BtnPartyInvite3', true))
+
+            -- 陌生人走远后，仅剩烧烤架（1.5m）：仅显示烧烤气泡
+            stranger.Character.Position.x = 10
+            writer:advance_clock(0.05)
+            assert.equals(1, active_count())
+            assert.is_not_nil(root:FindFirstChild('BtnGrill1', true))
+
+            view:dispose()
+        end)
+        _G.Vector2 = saved_vec2
+        _G.Color = saved_color
+        if not ok then error(err, 0) end
     end)
 end)
