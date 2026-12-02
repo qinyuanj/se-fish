@@ -19,41 +19,20 @@
 ---@field Anims? FishAnimClips
 ---@field PoseProfile? 'elite_crab'
 ---@field SpeciesIds string[]
+---@field HeldScale? number
 ---@field GroundScale? number
 ---@field GrillScale? number
+---@field PreviewScale? number
 ---@field Calibration? FishCalibration
 
+local FishDisplayScale = require('common.cfg.fish_display_scale')
+
 local M = {}
-
-local function is_positive_finite(value)
-    return type(value) == 'number' and value == value
-        and value ~= math.huge and value ~= -math.huge and value > 0
-end
-
-local function clamp_scale(value, max_scale)
-    if not is_positive_finite(value) then return max_scale end
-    if value > max_scale then return max_scale end
-    return value
-end
-
-local function species_body_factor(species)
-    local weight = species and species.BaseWeight
-    if not is_positive_finite(weight) or weight <= 10 then return 1 end
-    return 1 + math.log(weight / 10, 10) * 0.5
-end
 
 M.GroupAAnims = {
     idle = 'Swim_1',
     move = 'Swim_2',
     attack = 'Attack_Bite',
-}
-
--- 地面掉落物与烧烤架缩略默认系数及上限（供 #440 消费；物种条目可按需覆盖）
-M.Scale = {
-    GroundScale = 0.35,
-    GroundMaxScale = 1.0,
-    GrillScale = 0.4,
-    GrillMaxScale = 1.2,
 }
 
 M.Ferry = {
@@ -248,49 +227,16 @@ function M.should_attach_prime_vfx(species_or_id, fish_table)
     return M.get_species_asset(species) ~= nil
 end
 
---- 计算地面掉落物 / 烧烤架等展示静态体的三轴缩放（纯数学，返回三个纯数字 sx, sy, sz）。
----@param entry FishCustomAssetEntry?
----@param species table?
----@param mult number?
----@param scale_field 'GroundScale'|'GrillScale'
----@param default_scale number
----@param max_scale number
----@return number, number, number
-function M.resolve_display_scale(entry, species, mult, scale_field, default_scale, max_scale)
-    local raw_base = entry and entry[scale_field] or nil
-    local base = is_positive_finite(raw_base) and raw_base or default_scale
-    local m = is_positive_finite(mult) and mult or 1
-    local factor = base * m * species_body_factor(species)
-    local cal = entry and entry.Calibration and entry.Calibration.Scale
-    if type(cal) == 'table' then
-        local cx = is_positive_finite(cal.x) and cal.x or 1
-        local cy = is_positive_finite(cal.y) and cal.y or 1
-        local cz = is_positive_finite(cal.z) and cal.z or 1
-        return clamp_scale(factor * cx, max_scale),
-            clamp_scale(factor * cy, max_scale),
-            clamp_scale(factor * cz, max_scale)
-    end
-    local cal_n = is_positive_finite(cal) and cal or 1
-    local s = clamp_scale(factor * cal_n, max_scale)
-    return s, s, s
-end
-
---- 构造极品金色 EffectUnit 的纯数据参数表（不设 Parent，且零引擎全局依赖；调用方负责把 Scale 包装为 Vector3）。
----@param name string
----@param position any
----@param scale? number
----@return { Name: string, Position: any, EffectId: string, Duration: number, ForceLoop: boolean, Scale: { x: number, y: number, z: number } }
-function M.build_prime_vfx_props(name, position, scale)
-    local s = is_positive_finite(scale) and scale or M.PrimeVfx.LiveScale
-    return {
-        Name = name,
-        Position = position,
-        EffectId = M.PrimeVfx.EffectId,
-        Duration = M.PrimeVfx.Duration,
-        ForceLoop = M.PrimeVfx.ForceLoop,
-        Scale = { x = s, y = s, z = s },
-    }
-end
+local display_scale = FishDisplayScale.bind(M)
+M.Scale = FishDisplayScale.Scale
+M.OfficialFishScale = FishDisplayScale.OfficialFishScale
+M.apply_calibration_scale = FishDisplayScale.apply_calibration_scale
+M.calibration_yaw = FishDisplayScale.calibration_yaw
+M.official_mesh_scale = display_scale.official_mesh_scale
+M.resolve_display_scale = display_scale.resolve_display_scale
+M.resolve_context_visual = display_scale.resolve_context_visual
+M.resolve_prime_vfx_scale = display_scale.resolve_prime_vfx_scale
+M.build_prime_vfx_props = display_scale.build_prime_vfx_props
 
 --- 将 47 种已导入自定义鱼的模型 URI 写入 cfg.Fish（仅改 Model 显示字段，不改任何判定数值）。
 ---@param cfg table

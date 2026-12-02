@@ -482,19 +482,24 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
       assert.is_true(rare_unit.Scale.x > tilapia_unit.Scale.x and rare_unit.Scale.x <= max_scale)
       assert.equals("EffectUnit", rare_vfx.UnitType)
       assert.equals(FishCustomAssets.PrimeVfx.EffectId, rare_vfx.EffectId)
+      assert.near(
+        FishCustomAssets.resolve_prime_vfx_scale("ground", rare_unit.Scale.x, rare_unit.Scale.y, rare_unit.Scale.z),
+        rare_vfx.Scale.x,
+        1e-4
+      )
+      assert.is_true(rare_vfx.Scale.x > FishCustomAssets.PrimeVfx.GroundScale)
 
-      -- 3. 巨型已导入整鱼（鱼龙 item100、哥斯拉 fish56Boss）：按 GroundMaxScale 截断，防止遮挡屏幕
+      -- 3. 巨型已导入整鱼（鱼龙 item100、哥斯拉 fish56Boss）：对数平滑增长并在超限时按 GroundMaxScale 截断
       assert.is_true(world:place_ground_item(ZONE_ID, {
         kind = "item", itemId = "item100", count = 1, mult = 2.0, x = 3, y = 0, z = 1,
       }))
       local giant_unit = env.created[#env.created]
       assert.equals(FishCustomAssets.get_species_asset("item100").Mesh, giant_unit.RenderMeshId)
       assert.is_nil(giant_unit.ModelColor1)
-      assert.is_true(giant_unit.Scale.x > 0 and giant_unit.Scale.x <= max_scale)
-      assert.near(max_scale, giant_unit.Scale.x, 1e-4)
+      assert.is_true(giant_unit.Scale.x > rare_unit.Scale.x and giant_unit.Scale.x <= max_scale)
 
       assert.is_true(world:place_ground_item(ZONE_ID, {
-        kind = "item", itemId = "fish56Boss", count = 1, mult = 1.0, x = 4, y = 0, z = 1,
+        kind = "item", itemId = "fish56Boss", count = 1, mult = 2.0, x = 4, y = 0, z = 1,
       }))
       local boss_unit = env.created[#env.created]
       assert.equals(FishCustomAssets.get_species_asset("fish56Boss").Mesh, boss_unit.RenderMeshId)
@@ -502,35 +507,39 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
       assert.is_true(boss_unit.Scale.x > 0 and boss_unit.Scale.x <= max_scale)
       assert.near(max_scale, boss_unit.Scale.x, 1e-4)
 
-      -- 4. 未导入官方整鱼（巨脉蜻蜓 item81 / 极品巨脉蜻蜓 item87）：保留官方网格与原 VisualColor 染色
+      -- 4. 未导入官方整鱼（极品巨脉蜻蜓 item87）：保留官方网格与原 VisualColor 染色，且乘官方网格归一基线（7000546 -> 0.30）
       assert.is_true(world:place_ground_item(ZONE_ID, {
         kind = "item", itemId = "item87", count = 1, mult = 1.2, x = 5, y = 0, z = 1,
       }))
       local official_unit = env.created[#env.created]
       local official_species = GameCfg.Fish["item87"]
+      local expected_official_visual = FishCustomAssets.resolve_context_visual("item87", official_species, GameCfg.Items.Definitions["item87"], "ground", 1.2)
       assert.equals(FishCustomAssets.resolve_mesh(official_species), official_unit.RenderMeshId)
       assert.is_not_nil(official_unit.ModelColor1)
       assert.equals(official_species.VisualColor[1], official_unit.ModelColor1.r)
       assert.equals(official_species.VisualColor[2], official_unit.ModelColor1.g)
       assert.equals(official_species.VisualColor[3], official_unit.ModelColor1.b)
-      assert.equals(GameCfg.Loot.ItemScale, official_unit.Scale.x)
+      assert.near(expected_official_visual.sx, official_unit.Scale.x, 1e-4)
+      assert.is_true(official_unit.Scale.x < 0.2, "7000546 地面整鱼应乘 0.30 归一避免 5.19m 膨胀")
 
-      -- 5. 非整鱼掉落部件（电鳗肉 eelMeat）与信物（电鳗头 eelHead）：保持既有占位模型与缩放，不设 ModelColor1
+      -- 5. 非整鱼掉落部件（电鳗肉 eelMeat）与信物（电鳗头 eelHead）：按 item_def.Visual 渲染网格、缩放与着色
       assert.is_true(world:place_ground_item(ZONE_ID, {
         kind = "item", itemId = "eelMeat", count = 1, x = 6, y = 0, z = 1,
       }))
       local part_unit = env.created[#env.created]
-      assert.equals(GameCfg.Loot.ItemMesh, part_unit.RenderMeshId)
-      assert.equals(GameCfg.Loot.ItemScale, part_unit.Scale.x)
-      assert.is_nil(part_unit.ModelColor1)
+      local meat_def = GameCfg.Items.Definitions["eelMeat"]
+      assert.equals(meat_def.Visual.Mesh, part_unit.RenderMeshId)
+      assert.near(meat_def.Visual.Scale.x, part_unit.Scale.x, 1e-4)
+      assert.is_not_nil(part_unit.ModelColor1)
 
       assert.is_true(world:place_ground_item(ZONE_ID, {
         kind = "item", itemId = "eelHead", count = 1, x = 7, y = 0, z = 1,
       }))
       local token_unit = env.created[#env.created]
-      assert.equals(GameCfg.Loot.ItemMesh, token_unit.RenderMeshId)
-      assert.equals(GameCfg.Loot.ItemScale, token_unit.Scale.x)
-      assert.is_nil(token_unit.ModelColor1)
+      local head_def = GameCfg.Items.Definitions["eelHead"]
+      assert.equals(head_def.Visual.Mesh, token_unit.RenderMeshId)
+      assert.near(head_def.Visual.Scale.x, token_unit.Scale.x, 1e-4)
+      assert.is_not_nil(token_unit.ModelColor1)
 
       -- 6. 拾取自定义整鱼后显式销毁对应 WorldUnit
       local player = make_player(440, 1, 1)

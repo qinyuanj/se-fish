@@ -6,6 +6,7 @@ local ContentLottery = require('common.cfg.lottery')
 local ContentBlindbox = require('common.cfg.blindbox')
 local BossMoves = require('common.cfg.boss_moves')
 local FishCatch = require('common.fish_catch')
+local PlaceholderAssets = require('common.cfg.placeholder_assets')
 
 GameCfg.Zones = {
     { Id = 'fishPond', Name = '鱼塘', WaterId = 'fishPond.water', BaitItemId = 'worm', source = '钓鱼表!R2' },
@@ -70,11 +71,7 @@ GameCfg.Items = {
         ShrimpRod = 'shrimpRod', CrabRod = 'crabRod', NormalRod = 'normalRod', ProRod = 'proRod', AirforceRod = 'airforceRod', UnscientificRod = 'unscientificRod' },
     ActionCooldownSec = 0.12,
     PotionLimits = { item167 = 20, item168 = 10 },
-    RodVisual = {
-        Mesh = 'official://mesh/50450',
-        Socket = 'l_weapon',
-        Scale = { x = 0.2, y = 0.25, z = 0.2 },
-    },
+    RodVisual = PlaceholderAssets.Categories['鱼竿'],
     Definitions = ContentItems.Definitions,
     SourceIdMap = ContentItems.SourceIdMap,
     LegacyIdMap = ContentItems.LegacyIdMap,
@@ -1039,7 +1036,7 @@ GameCfg.FishCombatLabel = {
 }
 
 require('common.cfg.fish_custom_assets').apply(GameCfg)
-GameCfg.PlaceholderAssets = require('common.cfg.placeholder_assets')
+GameCfg.PlaceholderAssets = PlaceholderAssets
 GameCfg.PlaceholderAssets.apply(GameCfg)
 
 return GameCfg

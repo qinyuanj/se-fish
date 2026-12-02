@@ -100,13 +100,20 @@ function CastSourceBehavior.sync(self, state)
   self:clear()
   self.current = key
   local p = state.hookPosition
-  local mesh = FishCustomAssets.resolve_mesh(fish)
+  local item_def = state.fishId and GameCfg.Items.Definitions[state.fishId] or nil
+  local visual = FishCustomAssets.resolve_context_visual(state.fishId, fish, item_def, "preview", state.mult)
   local unit_props = {
     Name = "CastSource_" .. tostring(state.castId), Position = vector(p),
-    RenderMeshId = mesh, PhysicsActive = false, CanQuery = false,
+    RenderMeshId = visual.mesh,
+    Scale = Vector3.New(visual.sx, visual.sy, visual.sz),
+    PhysicsActive = false, CanQuery = false,
   }
-  if not FishCustomAssets.is_custom_mesh(mesh) then
-    unit_props.ModelColor1 = ViewUtil.color(fish.VisualColor)
+  local rot = EngineRead.make_yaw_rotation(visual.yaw_offset)
+  if rot ~= nil then
+    unit_props.Rotation = rot
+  end
+  if not visual.is_custom then
+    unit_props.ModelColor1 = ViewUtil.color(visual.color)
   end
   local ok, created = pcall(create_world, ctx, "WorldUnit", unit_props)
   if not ok or not created then

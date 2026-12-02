@@ -41,6 +41,8 @@ SpecialItemShared.ANIM_READY_DELAY_SEC = 0.5
 ---@field appearance any
 ---@field placeholder_mount any
 ---@field placeholder_model any
+---@field placeholder_desired string|nil
+---@field placeholder_visual table<string, any>|nil
 ---@field placeholder_ready_at number|nil
 ---@field pending_breath_anim boolean
 ---@field breath SpecialItemBreathState|nil

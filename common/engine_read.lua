@@ -12,6 +12,8 @@ local EngineReadCore = require("common.engine_read_core")
 local EngineRead = {}
 
 EngineRead.is_object = EngineReadCore.is_object
+EngineRead.make_color = EngineReadCore.make_color
+EngineRead.make_yaw_rotation = EngineReadCore.make_yaw_rotation
 
 local log_error = EngineReadCore.log_error
 local is_destroyed_error = EngineReadCore.is_destroyed_error

@@ -1,3 +1,5 @@
+local BodyScale = require('common.body_scale')
+local EngineRead = require('common.engine_read')
 local GameCfg = require('common.game_cfg')
 
 local LiftedPhase = {}
@@ -33,9 +35,10 @@ local function lift_pending(self, fish)
 end
 
 ---在当前抓举者身上建顶鱼挂点；失败返回 nil 与错误（pcall 失败时是原始错误对象）
-local function create_mount(self, fish, character)
+local function create_mount(self, fish, character, holder_tree)
     local cfg, create_unit = self.lifted_env.cfg, self.lifted_env.createUnit
-    local offset = cfg().LiftSocketOffset
+    local scale_factor = BodyScale.read_memo_or_character(holder_tree and holder_tree.memos, character)
+    local offset = BodyScale.scale_offset(cfg().LiftSocketOffset, scale_factor)
     local ok, mount = pcall(create_unit, self, 'SkeletalSocketMount', {
         Name = 'FishMount_' .. tostring(fish.Id),
         Parent = character,
@@ -47,11 +50,11 @@ local function create_mount(self, fish, character)
 end
 
 ---挂点成功后落状态与持有关系，并通知客户端与 cast 状态机
-local function attach_lifted(self, fish, holder, mount)
+local function attach_lifted(self, fish, holder, mount, holder_tree)
     fish.mount = mount
     fish.holder = holder
     self:set_state(fish, self.State.held)
-    fish.holder_tree = self.get_player_tree and self:get_player_tree(holder) or nil
+    fish.holder_tree = holder_tree or (self.get_player_tree and self:get_player_tree(holder) or nil)
     if fish.holder_tree_state then fish.holder_tree_state:set(fish.holder_tree) end
     self.held[holder.UserId] = fish
     pcall(function() fish.carrier.body.Parent = mount end)
@@ -67,12 +70,13 @@ function LiftedBehavior.on_lifted(self, fish, liftunit)
         print('[FishTree] 抓举回调找不到空手的抓举者', fish.Id)
         return
     end
-    local mount, err = create_mount(self, fish, character)
+    local holder_tree = self.get_player_tree and self:get_player_tree(holder) or nil
+    local mount, err = create_mount(self, fish, character, holder_tree)
     if not mount then
         print('[FishTree] 顶鱼挂点创建失败', fish.Id, tostring(err))
         return
     end
-    attach_lifted(self, fish, holder, mount)
+    attach_lifted(self, fish, holder, mount, holder_tree)
 end
 
 function LiftedBehavior.get_held(self, player)
@@ -171,6 +175,19 @@ local function on_holder_alive(es, host, fish)
     host:release_await_lift(fish, reason)
 end
 
+---抓举者体型倍率变化时实时同步顶鱼挂点偏移（不修改活鱼物理与碰撞尺寸）
+local function on_holder_body_scale(es, host, fish)
+    if fish.state_signal then es:d(fish.state_signal) end
+    local holder_tree = es:d(fish.holder_tree_state)
+    if not holder_tree or fish.State ~= host.State.held or not fish.mount then return end
+    local sig = holder_tree.memos and holder_tree.memos.body_scale
+    if not sig then return end
+    local scale_factor = BodyScale.sanitize(es:d(sig))
+    local cfg = host.lifted_env and host.lifted_env.cfg and host.lifted_env.cfg() or GameCfg.FishUnit
+    local offset = BodyScale.scale_offset(cfg.LiftSocketOffset, scale_factor)
+    EngineRead.write_field(fish.mount, 'SocketOffset', Vector3.New(offset.x, offset.y, offset.z), 'LiftedPhase.body_scale:' .. tostring(fish.Id))
+end
+
 ---收尾：先销毁挂点再清字段（沿用拆分前的顺序）
 local function destroy_mount(fish)
     local mount = fish.mount
@@ -180,6 +197,7 @@ end
 
 function LiftedPhase.mount(host, fish, ps)
     ps:effect('HolderAlive', function(es) on_holder_alive(es, host, fish) end)
+    ps:effect('HolderBodyScale', function(es) on_holder_body_scale(es, host, fish) end)
     ps:subscribe(host:frame_clock().on_frame, function(frame)
         local now = host:begin_phase_frame(fish, frame and frame.now)
         if now then LiftedPhase.update(host, fish, now) end

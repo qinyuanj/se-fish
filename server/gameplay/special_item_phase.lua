@@ -1,4 +1,7 @@
 -- 特殊道具相位入口（L2 server.gameplay）：协调选中道具、占位兜底与 Spoke 相位生命周期。
+local BodyScale = require("common.body_scale")
+local EngineRead = require("common.engine_read")
+local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.game_cfg")
 local SpecialItem = require("common.special_item")
 local SpecialItemGodzilla = require("server.gameplay.special_item_godzilla")
@@ -18,16 +21,45 @@ local publish = SpecialItemShared.publish
 local rate_limited = SpecialItemShared.rate_limited
 local reset_flight_state = SpecialItemShared.reset_flight_state
 
+local function resolve_placeholder_transform(desired, visual, scale_factor)
+  local entry = desired == "godzilla" and FishCustomAssets.Entries.fish_056 or nil
+  local off = BodyScale.scale_offset(visual.Offset, scale_factor)
+  local sx, sy, sz = visual.Scale.x, visual.Scale.y, visual.Scale.z
+  if entry then
+    sx, sy, sz = FishCustomAssets.apply_calibration_scale(entry, sx, sy, sz)
+  end
+  local sc = BodyScale.scale_vec({ x = sx, y = sy, z = sz }, scale_factor)
+  local yaw = entry and FishCustomAssets.calibration_yaw(entry) or 0
+  return off, sc, yaw
+end
+
+local function sync_placeholder_transform(env, scale_factor)
+  local visual = env.placeholder_visual
+  if not visual then return end
+  local off, sc = resolve_placeholder_transform(env.placeholder_desired, visual, scale_factor)
+  local ctx = "SpecialItemPhase.body_scale:" .. tostring(env.placeholder_desired)
+  if env.placeholder_mount then
+    EngineRead.write_field(env.placeholder_mount, "SocketOffset", Vector3.New(off.x, off.y, off.z), ctx)
+  end
+  if env.placeholder_model then
+    local ok, err = pcall(function() env.placeholder_model.Scale = Vector3.New(sc.x, sc.y, sc.z) end) -- 销毁态安全写入
+    if not ok then
+      print("[SpecialItemPhase] operation=sync_scale item=" .. tostring(env.placeholder_desired) .. " error=" .. tostring(err))
+    end
+  end
+end
+
 ---@param desired string
 ---@param mount any
 ---@param visual table<string, any>
+---@param scale_vec { x: number, y: number, z: number }
 ---@return table<string, any>
-local function build_placeholder_props(desired, mount, visual)
+local function build_placeholder_props(desired, mount, visual, scale_vec)
   return {
     Name = "SpecialPlaceholder_" .. desired,
     Parent = mount,
     RenderMeshId = visual.Mesh,
-    Scale = Vector3.New(visual.Scale.x, visual.Scale.y, visual.Scale.z),
+    Scale = Vector3.New(scale_vec.x, scale_vec.y, scale_vec.z),
     PhysicsActive = false, CanCollide = false, CanTouch = false, CanTrigger = false, CanQuery = false,
   }
 end
@@ -36,19 +68,20 @@ end
 ---@param mount any
 ---@param desired string
 ---@param visual table<string, any>
+---@param scale_vec { x: number, y: number, z: number }
 ---@return boolean ok
 ---@return any|nil model
 ---@return boolean is_animated
-local function create_placeholder_model(env, mount, desired, visual)
+local function create_placeholder_model(env, mount, desired, visual, scale_vec)
   if visual.UnitType == "AnimatedUnit" then
-    local anim_ok, anim_model = pcall(env.create_unit, "AnimatedUnit", build_placeholder_props(desired, mount, visual))
+    local anim_ok, anim_model = pcall(env.create_unit, "AnimatedUnit", build_placeholder_props(desired, mount, visual, scale_vec))
     if anim_ok and anim_model then
       return true, anim_model, true
     end
     print("[SpecialItemPhase] AnimatedUnit 创建失败，降级为 WorldUnit", tostring(desired), tostring(anim_model))
   end
   local ok, model = engine_call(env, "placeholderModel", mount, function()
-    return env.create_unit("WorldUnit", build_placeholder_props(desired, mount, visual))
+    return env.create_unit("WorldUnit", build_placeholder_props(desired, mount, visual, scale_vec))
   end)
   return ok, model, false
 end
@@ -60,19 +93,26 @@ end
 local function apply_placeholder(env, character, desired)
   local visual = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Special and GameCfg.PlaceholderAssets.Special[desired]
   if not visual or type(env.create_unit) ~= "function" then return true end
+  local scale_factor = BodyScale.read_memo_or_character(env.memos, character)
+  local off, sc, yaw = resolve_placeholder_transform(desired, visual, scale_factor)
+  local mount_props = {
+    Name = "SpecialPlaceholderMount_" .. tostring(env.player.UserId),
+    Parent = character,
+    SocketName = visual.Socket,
+    SocketOffset = Vector3.New(off.x, off.y, off.z),
+  }
+  local rot = EngineRead.make_yaw_rotation(yaw)
+  if rot ~= nil then mount_props.SocketRotation = rot end
   local m_ok, mount = engine_call(env, "placeholderMount", character, function()
-    return env.create_unit("SkeletalSocketMount", {
-      Name = "SpecialPlaceholderMount_" .. tostring(env.player.UserId),
-      Parent = character,
-      SocketName = visual.Socket,
-      SocketOffset = Vector3.New(visual.Offset.x, visual.Offset.y, visual.Offset.z),
-    })
+    return env.create_unit("SkeletalSocketMount", mount_props)
   end)
   if not (m_ok and mount) then return false end
-  local u_ok, model, is_animated = create_placeholder_model(env, mount, desired, visual)
+  local u_ok, model, is_animated = create_placeholder_model(env, mount, desired, visual, sc)
   if u_ok and model then
     env.placeholder_mount = mount
     env.placeholder_model = model
+    env.placeholder_desired = desired
+    env.placeholder_visual = visual
     env.placeholder_ready_at = is_animated and (env.clock.now() + SpecialItemShared.ANIM_READY_DELAY_SEC) or nil
     env.pending_breath_anim = false
     return true
@@ -96,6 +136,10 @@ local function restore(env)
   end
   if env.placeholder_mount and not env.placeholder_model and destroy_unit(env, "placeholderUnmount", env.placeholder_mount) then
     env.placeholder_mount = nil
+  end
+  if not env.placeholder_mount and not env.placeholder_model then
+    env.placeholder_desired = nil
+    env.placeholder_visual = nil
   end
   SpecialItemWings.unbind_appearance(env, appearance)
   SpecialItemGodzilla.reset_skin(env, appearance)
@@ -218,6 +262,7 @@ local function make_env(player_tree, opts)
     effect = nil, holding = false, airborne = false, flight_y = nil, flight_ground_y = nil,
     gravity_off = false, gravity_character = nil, wing_bind_id = nil, skin_applied = false,
     appearance = nil, placeholder_mount = nil, placeholder_model = nil,
+    placeholder_desired = nil, placeholder_visual = nil,
     placeholder_ready_at = nil, pending_breath_anim = false, breath = nil,
     breath_notice_id = nil, suspended = false, suspended_item = nil, seen_zone = nil,
     published_breath = nil, failures = {}, restoring = false,
@@ -271,6 +316,11 @@ function SpecialItemPhase.mount(ps, player_tree, opts)
 
   local clock = env.clock
   ps:on_cleanup(function() env.mounted = false end)
+  if env.memos and env.memos.body_scale then
+    ps:effect("SpecialItemBodyScale", function(es)
+      sync_placeholder_transform(env, BodyScale.sanitize(es:d(env.memos.body_scale)))
+    end)
+  end
   ps:effect("SpecialItemDrive", function(es)
     es:d(env.states.item_bar); es:d(env.states.selected_slot); es:d(env.states.character)
     local zone_id = es:d(env.states.zone_id)
