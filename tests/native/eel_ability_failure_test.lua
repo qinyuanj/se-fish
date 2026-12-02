@@ -144,4 +144,34 @@ describe('TestEelAbilityFailure', function()
         ctx.mgr:update(0.1)
         assert.same(1, ctx.destroyed)
     end)
+
+    -- 问题 #9 & #8：电鳗装配写入 StartTime = 0（非 start_time），cast_fish 直调 AbilityAPI.cast_ability 不绕道 self.ai
+    it('test_eel_equip_sets_StartTime_and_cast_fish_calls_ability_api_directly', function()
+        local anchor_attrs = {}
+        local anchor = {
+            SetAttribute = function(_, k, v) anchor_attrs[k] = v end,
+            Destroy = function() end,
+        }
+        local cast_calls = {}
+        local ai_calls = 0
+        ctx.vendor.AddAbility = function() return { SetAttribute = function() end } end
+        ctx.api.attach_anchor = function() return true end
+        ctx.api.cast_ability = function(receiver, index)
+            cast_calls[#cast_calls + 1] = { receiver = receiver, index = index }
+            return true
+        end
+        ctx.mgr.ai = { cast_fish = function() ai_calls = ai_calls + 1; return true end }
+
+        ctx.mgr:equip_fish(ctx.fish)
+        ctx.world.CreateAsset = function() return { anchor } end
+        ctx.mgr:update(0.1)
+
+        assert.same(0, anchor_attrs.StartTime)
+        assert.is_nil(anchor_attrs.start_time)
+        assert.same(0, anchor_attrs.Duration)
+        assert.is_true(ctx.mgr:cast_fish(ctx.fish))
+        assert.same(0, ai_calls)
+        assert.same(1, #cast_calls)
+        assert.same(ctx.fish.carrier.receiver, cast_calls[1].receiver)
+    end)
 end)

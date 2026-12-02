@@ -1,8 +1,7 @@
 
-local World = game:GetService("World") ---@cast World World?
-
 local GameCfg = require("common.game_cfg")
 local AbilityAPI = require("server.ability_api")
+local AbilityAssembler = require("server.host.ability_assembler")
 local AbilityPackageAPI = require("server.packages.ability_system.api")
 
 ---@class FishAbilityHost
@@ -17,57 +16,8 @@ local FishAbility = { SpokeHost = true, pending_fish_cleanup = {}, pending_fish_
 local EQUIP_RETRY_INTERVAL = 0.1
 local EQUIP_RETRY_COUNT = 50
 
-local function create_manager(character, preset_key)
-	local assets = World and World:CreateAsset(preset_key)
-	local manager = assets and assets[1]
-	if not manager then
-		print("[FishAbility] 技能管理器预设创建失败: " .. tostring(preset_key))
-		return nil
-	end
-	manager.Parent = character
-	return manager
-end
-
--- 锚点实例属性覆盖：预设里「已声明的属性」改不动默认值（issue #7 坑 2），
--- 关键值在挂接前直接 SetAttribute 到实例；{x,y,z} 表转成 Vector3（GameCfg 要保持纯数据可单测）。
-local function set_anchor_attribute(anchor, key, value, preset_key)
-	if type(value) == "table" then
-		value = Vector3.New(value.x or 0, value.y or 0, value.z or 0)
-	end
-	local ok, err = pcall(anchor.SetAttribute, anchor, key, value)
-	if ok then return true end
-	print("[FishAbility] 锚点属性覆盖失败: " .. tostring(preset_key) .. " " .. tostring(key) .. " " .. tostring(err))
-	return false
-end
-
-local function apply_anchor_attributes(anchor, attrs, preset_key)
-	if not attrs then return end
-	for key, value in pairs(attrs) do
-		if not set_anchor_attribute(anchor, key, value, preset_key) then return false end
-	end
-	return true
-end
-
-local function create_anchor(ability_script, entry)
-	local assets = World and World:CreateAsset(entry.Anchor)
-	local anchor = assets and assets[1]
-	if not anchor then
-		print("[FishAbility] 锚点预设创建失败: " .. tostring(entry.Anchor))
-		return nil
-	end
-	anchor.Parent = ability_script
-	if apply_anchor_attributes(anchor, entry.AnchorAttributes, entry.Anchor) == false then
-        anchor:Destroy()
-        return nil
-    end
-	local ok, err = pcall(AbilityAPI.attach_anchor, anchor, entry.AnchorBehavior)
-	if not ok or err ~= true then
-		print("[FishAbility] 锚点挂接失败: " .. tostring(err))
-        local removed, remove_error = pcall(function() anchor:Destroy() end)
-        if not removed then print('[FishAbility] 回收失败锚点', tostring(remove_error)) end
-        return nil
-	end
-	return anchor
+local function log_error(msg)
+    print("[FishAbility] " .. msg)
 end
 
 function FishAbility:remove_fish(fish)
@@ -116,26 +66,33 @@ local function equip_cooling(record, delta_time)
     return record.cooldown > 0
 end
 
--- 造技能锚点：属性表由技能条目与鱼种拼出，伤害缺省用鱼种攻击。
-local function build_anchor(ability, record)
-    local entry = record.entry
-    return create_anchor(ability, {
-        Anchor = entry.Anchor,
-        AnchorBehavior = entry.AnchorBehavior,
-        AnchorAttributes = { Duration = 0, start_time = 0, DischargeRadius = entry.Radius,
-            DischargeDamage = entry.Damage or record.species.Attack },
-    })
-end
-
--- 单次装配尝试：返回 'ready'（已就绪）、'failed'（锚点没建出来）或 nil（管理器还没好，等下次）。
+-- 单次装配尝试：返回 'ready'（已就绪）、'failed'（装配或锚点失败）或 nil（管理器还没好，等下次）。
 local function equip_attempt(self, fish, record)
     record.attempts = record.attempts + 1
-    local ability = AbilityPackageAPI.AddAbility(record.receiver, record.entry.AssetId, record.entry.Index)
-    if not ability then return nil end
-    ability:SetAttribute('CastTime', record.entry.CastSec)
-    ability:SetAttribute('CdTime', 0)
-    local anchor = build_anchor(ability, record)
-    if not anchor then return 'failed' end
+    local entry = record.entry
+    local ok_eq, reason = AbilityAssembler.equip_entry(AbilityPackageAPI, record.receiver, {
+        AssetId = entry.AssetId,
+        Index = entry.Index,
+        CastSec = entry.CastSec,
+        CdSec = 0,
+        Anchor = entry.Anchor,
+        AnchorBehavior = entry.AnchorBehavior,
+        AnchorAttributes = {
+            Duration = 0,
+            StartTime = 0,
+            DischargeRadius = entry.Radius,
+            DischargeDamage = entry.Damage or record.species.Attack,
+        },
+    }, {
+        attach_anchor = AbilityAPI.attach_anchor,
+        destroy_tag = "FishAbility.equip_entry",
+        strict_attributes = true,
+        on_error = log_error,
+    })
+    if not ok_eq then
+        if reason == "not-ready" then return nil end
+        return "failed"
+    end
     record.ready = true
     self.pending_fish_equip[fish] = nil
     print('[FishAbility] 电鳗技能就绪', fish.Id)
@@ -177,7 +134,10 @@ function FishAbility:equip_fish(fish)
     local entry = GameCfg.Ability.FishAbilities[species.Combat]
     local receiver = fish.carrier.receiver
     if not entry or not receiver then return false end
-    local manager = create_manager(receiver, GameCfg.Ability.ManagerPreset)
+    local manager = AbilityAssembler.mount_manager(receiver, GameCfg.Ability.ManagerPreset, {
+        destroy_tag = "FishAbility.mount_manager",
+        on_error = log_error,
+    })
     if not manager then return false end
     local record = {
         manager = manager,
@@ -192,10 +152,9 @@ function FishAbility:equip_fish(fish)
     return true
 end
 
-function FishAbility:cast_fish(fish)
+function FishAbility.cast_fish(_, fish)
     local record = fish.ability_record
     if not record or not record.ready or record.cancelled or fish.carrier.dead then return false end
-    if self.ai then return self.ai:cast_fish(fish) end
     return AbilityAPI.cast_ability(record.receiver, record.entry.Index)
 end
 
