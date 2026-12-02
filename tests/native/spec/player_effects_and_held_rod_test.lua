@@ -467,7 +467,7 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
     assert.same({ "HeldRod_8802", "HeldRodMount_8802" }, destroyed)
     assert.equals(4, #created)
     assert.equals("r_weapon", created[3].Props.SocketName)
-    assert.equals("official://mesh/57363", created[4].Props.RenderMeshId)
+    assert.equals("official://mesh/400803", created[4].Props.RenderMeshId)
     assert.is_table(created[4].Props.ModelColor1)
     assert.equals(created[4], fake_tree.held_visual_model)
     assert.is_nil(fake_tree.held_rod_model)
@@ -477,7 +477,7 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
     assert.equals(4, #destroyed)
     assert.equals(6, #created)
     assert.equals("r_weapon", created[5].Props.SocketName)
-    assert.equals("official://mesh/50450", created[6].Props.RenderMeshId)
+    assert.equals("official://mesh/40595", created[6].Props.RenderMeshId)
     assert.equals(created[6], fake_tree.held_visual_model)
     assert.is_nil(fake_tree.held_rod_model)
 

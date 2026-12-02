@@ -54,8 +54,10 @@ describe("模型展示缩放单一真源（FishCustomAssets）", function()
 
     assert.near(0.30, FishCustomAssets.official_mesh_scale("official://mesh/7000546"), 1e-6)
     assert.near(0.55, FishCustomAssets.official_mesh_scale("official://mesh/7000552"), 1e-6)
+    assert.near(0.20, FishCustomAssets.official_mesh_scale("official://mesh/50227"), 1e-6)
     assert.near(0.30, FishCustomAssets.official_mesh_scale(GameCfg.Fish.item87), 1e-6)
     assert.near(0.55, FishCustomAssets.official_mesh_scale(GameCfg.Fish.fish16Boss), 1e-6)
+    assert.near(0.20, FishCustomAssets.official_mesh_scale(GameCfg.Fish.fish48Boss), 1e-6)
     assert.near(1, FishCustomAssets.official_mesh_scale("official://mesh/7000544"), 1e-6)
     assert.near(1, FishCustomAssets.official_mesh_scale(GameCfg.Fish.tilapia), 1e-6)
 
@@ -72,11 +74,17 @@ describe("模型展示缩放单一真源（FishCustomAssets）", function()
     local m2 = FishCustomAssets.resolve_context_visual("tilapia", GameCfg.Fish.tilapia, nil, "ground", 2.0)
     assert.near(0.45 * 1.4, m2.sx, 1e-4)
 
-    -- 官方 7000546 在四上下文均自动乘 0.30 归一
+    -- 官方 50227（风神翼龙过渡）按 0.20 归一，7000546（白头鹰等）按 0.30 归一
     local off_grill = FishCustomAssets.resolve_context_visual("fish48Boss", GameCfg.Fish.fish48Boss, nil, "grill", 1)
-    assert.near(0.45 * 1.22 * 0.30, off_grill.sx, 1e-4)
+    assert.equals("official://mesh/50227", off_grill.mesh)
+    assert.near(0.45 * 1.22 * 0.20, off_grill.sx, 1e-4)
     assert.is_false(off_grill.is_custom)
     assert.same(GameCfg.Fish.fish48Boss.VisualColor, off_grill.color)
+
+    local shark_grill = FishCustomAssets.resolve_context_visual("fish47Elite", GameCfg.Fish.fish47Elite, nil, "grill", 1)
+    local eagle_weight_factor = 1 + math.log(30 / 10, 10) * 0.22
+    assert.equals("official://mesh/7000546", shark_grill.mesh)
+    assert.near(0.45 * eagle_weight_factor * 0.30, shark_grill.sx, 1e-4)
   end)
 
   it("apply_calibration_scale、calibration_yaw 与 resolve_prime_vfx_scale 正确计算与钳位", function()
@@ -138,13 +146,43 @@ describe("BodyScale 挂点工具与武器配置真源", function()
     assert.same({ x = 1.5, y = 1.5, z = 1.5 }, sc)
   end)
 
-  it("近战/远程武器比例已修正且 GameCfg.Items.RodVisual 与 PlaceholderAssets 同源", function()
-    assert.same({ x = 0.2, y = 0.16, z = 0.16 }, PlaceholderAssets.Categories["近战武器"].Scale)
-    assert.same({ x = 0.2, y = 0.14, z = 0.2 }, PlaceholderAssets.Categories["远程武器"].Scale)
+  it("正式资产配置与 RodVisual 同源，且全部官方 Mesh/Icon 均在 OfficialAsset.lua 真实存在", function()
+    assert.same({ x = 0.25, y = 0.25, z = 0.25 }, PlaceholderAssets.Categories["近战武器"].Scale)
+    assert.same({ x = 0.3, y = 0.3, z = 0.3 }, PlaceholderAssets.Categories["远程武器"].Scale)
     local rod = PlaceholderAssets.Categories["鱼竿"]
     assert.equals(rod.Mesh, GameCfg.Items.RodVisual.Mesh)
     assert.equals(rod.Socket, GameCfg.Items.RodVisual.Socket)
     assert.equals(rod.Scale, GameCfg.Items.RodVisual.Scale)
+
+    local oa = dofile("data/OfficialAsset.lua")
+    local oa_raw = assert(io.open("data/OfficialAsset.lua", "rb")):read("a")
+    local valid_models, valid_icons = {}, {}
+    for _, uri in pairs(oa.model) do valid_models[uri] = true end
+    for _, uri in pairs(oa.icon) do valid_icons[uri] = true end
+
+    local function check_active_uri(label, uri, set)
+      if type(uri) ~= "string" or uri:sub(1, 11) ~= "official://" then return end
+      assert.is_true(set[uri] == true, label .. " 引用了 OfficialAsset.lua 不存在的活跃官方资产: " .. uri)
+    end
+    local function check_raw_uri(label, uri)
+      if type(uri) ~= "string" or uri:sub(1, 11) ~= "official://" then return end
+      assert.is_truthy(oa_raw:find('"' .. uri .. '"', 1, true), label .. " 引用了 OfficialAsset.lua 不存在的官方资产: " .. uri)
+    end
+    for cat_name, entry in pairs(PlaceholderAssets.Categories) do
+      check_active_uri("Categories." .. cat_name .. ".Mesh", entry.Mesh, valid_models)
+      check_raw_uri("Categories." .. cat_name .. ".Icon", entry.Icon)
+    end
+    for item_id, entry in pairs(PlaceholderAssets.ItemVisuals) do
+      assert.is_not_nil(GameCfg.Items.Definitions[item_id], "ItemVisuals 引用了未知物品: " .. item_id)
+      check_active_uri("ItemVisuals." .. item_id .. ".Mesh", entry.Mesh, valid_models)
+      check_active_uri("ItemVisuals." .. item_id .. ".Icon", entry.Icon, valid_icons)
+    end
+    check_active_uri("Special.wings.Mesh", PlaceholderAssets.Special.wings.Mesh, valid_models)
+    check_active_uri("Flight.ThrowMesh", GameCfg.Ability.Flight.ThrowMesh, valid_models)
+    assert.equals("official://mesh/9000228", GameCfg.Ability.Flight.ThrowMesh)
+    assert.equals(FishCustomAssets.GodzillaMini, GameCfg.Items.Definitions.item170.Visual.Mesh)
+    assert.equals("official://image/14047", GameCfg.Items.Definitions.item170.Icon)
+    assert.is_nil(GameCfg.Items.Definitions.item170.Visual.Socket)
   end)
 end)
 
@@ -449,7 +487,7 @@ describe("PlayerWeaponThrow：投掷物视觉按爆炸物 Visual.Scale 缩放", 
     ctx:tear_down()
   end)
 
-  it("投掷 item143 时视觉 TriggerUnit 使用 0.2 缩放且不改飞行与爆炸结算", function()
+  it("投掷爆炸物创建无碰撞 WorldUnit 并按物品 Visual.Mesh 与 Scale 渲染，缺视觉时安全兜底手榴弹且不改爆炸结算", function()
     local created_props = {}
     ctx.create_unit = function(unit_type, values)
       local unit = { destroyCount = 0, Position = values and values.Position or { x = 0, y = 0, z = 0 } }
@@ -457,18 +495,60 @@ describe("PlayerWeaponThrow：投掷物视觉按爆炸物 Visual.Scale 缩放", 
       created_props[#created_props + 1] = { unitType = unit_type, values = values, unit = unit }
       return unit
     end
-    local slot = ctx:give_explosive(ctx.player, "item143", 1)
+    local slot143 = ctx:give_explosive(ctx.player, "item143", 1)
     ctx.other.Character.Position = { x = 0, y = 2, z = 8 }
-    assert.is_true(ctx:throw(ctx.player, slot, { x = 0, y = 2, z = 10 }).ok)
+    assert.is_true(ctx:throw(ctx.player, slot143, { x = 0, y = 2, z = 10 }).ok)
     assert.equals(1, #created_props)
-    local scale = created_props[1].values.Scale
-    assert.near(0.2, scale.x, 1e-5)
-    assert.near(0.2, scale.y, 1e-5)
-    assert.near(0.2, scale.z, 1e-5)
+    local p143 = created_props[1]
+    assert.equals("WorldUnit", p143.unitType)
+    assert.equals("official://mesh/7000524", p143.values.RenderMeshId)
+    assert.is_nil(p143.values.PhysicsMeshId)
+    assert.is_false(p143.values.PhysicsActive)
+    assert.is_false(p143.values.GravityEnabled)
+    assert.is_false(p143.values.CanCollide)
+    assert.is_false(p143.values.CanTouch)
+    assert.is_false(p143.values.CanTrigger)
+    assert.is_false(p143.values.CanQuery)
+    assert.is_false(p143.values.Liftable)
+    assert.is_true(p143.values.ModelVisible)
+    assert.near(0.25, p143.values.Scale.x, 1e-5)
+    assert.near(0.25, p143.values.Scale.y, 1e-5)
+    assert.near(0.25, p143.values.Scale.z, 1e-5)
+
+    local slot144 = ctx:give_explosive(ctx.player, "item144", 1)
+    assert.is_true(ctx:throw(ctx.player, slot144, { x = 0, y = 2, z = 10 }).ok)
+    assert.equals("WorldUnit", created_props[2].unitType)
+    assert.equals("official://mesh/400814", created_props[2].values.RenderMeshId)
+
+    local slot145 = ctx:give_explosive(ctx.player, "item145", 1)
+    assert.is_true(ctx:throw(ctx.player, slot145, { x = 0, y = 2, z = 10 }).ok)
+    assert.equals("WorldUnit", created_props[3].unitType)
+    assert.equals("official://mesh/400810", created_props[3].values.RenderMeshId)
+
+    -- 物品与分类均缺 Mesh 时，安全兜底官方手榴弹 official://mesh/400814
+    local def145 = GameCfg.Items.Definitions.item145
+    local cat_exp = PlaceholderAssets.Categories["爆炸物"]
+    local saved_v, saved_cat_mesh = def145.Visual, cat_exp.Mesh
+    def145.Visual = nil
+    cat_exp.Mesh = nil
+    local ok_fallback, err_fallback = pcall(function()
+      local slot_fb = ctx:give_explosive(ctx.player, "item145", 1)
+      assert.is_true(ctx:throw(ctx.player, slot_fb, { x = 0, y = 2, z = 10 }).ok)
+      assert.equals("WorldUnit", created_props[4].unitType)
+      assert.equals("official://mesh/400814", created_props[4].values.RenderMeshId)
+    end)
+    def145.Visual, cat_exp.Mesh = saved_v, saved_cat_mesh
+    assert.is_true(ok_fallback, tostring(err_fallback))
 
     ctx:advance(GameCfg.Ability.Throw.FlightSec + 0.01)
-    assert.equals(1, #ctx.applied)
-    assert.equals(50, ctx.applied[1].amount)
+    assert.equals(4, #ctx.applied)
+    -- step_flights 倒序结算 4 发：item145(150), item145(150), item144(100), item143(50)
+    assert.same({ 150, 150, 100, 50 }, {
+      ctx.applied[1].amount,
+      ctx.applied[2].amount,
+      ctx.applied[3].amount,
+      ctx.applied[4].amount,
+    })
   end)
 end)
 

@@ -677,7 +677,7 @@ describe('TestMgrWeaponThrow', function()
         ctx:throw(ctx.player, playerSlot, landing)
         ctx:throw(ctx.other, otherSlot, landing)
         assert.same(2, #ctx.visuals)
-        assert.same('TriggerUnit', ctx.visuals[1].unitType)
+        assert.same('WorldUnit', ctx.visuals[1].unitType)
         assert.is_not.same(ctx.visuals[1].name, ctx.visuals[2].name)
         local firstName, secondName = tostring(ctx.visuals[1].name), tostring(ctx.visuals[2].name)
         if not string.find(firstName, '42', 1, true) then

@@ -50,10 +50,11 @@ M.Scale = {
     PreviewMaxScale = 1.20,
 }
 
--- 实测官方占位鱼网格归一基线（7000546 长轴 5.19m、7000552 长轴 2.60m）
+-- 实测官方占位鱼网格归一基线（7000546 长轴 5.19m、7000552 长轴 2.60m、50227 s9_翼龙翼展偏大）
 M.OfficialFishScale = {
     ['official://mesh/7000546'] = 0.30,
     ['official://mesh/7000552'] = 0.55,
+    ['official://mesh/50227'] = 0.20,
 }
 
 local CONTEXT_SCALE = {

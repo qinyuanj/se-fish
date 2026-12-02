@@ -264,7 +264,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     assert.same(4, #units)
     local w1_mount, w1_model = units[3], units[4]
     assert.same('r_weapon', w1_mount.SocketName)
-    assert.same('official://mesh/57363', w1_model.RenderMeshId)
+    assert.same('official://mesh/400803', w1_model.RenderMeshId)
     assert.are.equal(w1_model, tree.held_visual_model)
     assert.is_nil(tree.held_rod_model)
 
@@ -333,7 +333,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     units = held_units()
     assert.same(14, #units)
     assert.same('r_weapon', units[13].SocketName)
-    assert.same('official://mesh/50450', units[14].RenderMeshId)
+    assert.same('official://mesh/40595', units[14].RenderMeshId)
     assert.are.equal(units[14], tree.held_visual_model)
     assert.is_nil(tree.held_rod_model)
 

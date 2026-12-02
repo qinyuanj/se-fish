@@ -840,7 +840,7 @@ GameCfg.Ability = {
         DiveRadius = 5,
         ReefDiveWarnSec = 1, ReefDiveSec = 0.8,
         ThrowFlightSec = 1.2,
-        ThrowMesh = 'official://mesh/7000546',
+        ThrowMesh = 'official://mesh/9000228',
         Species = {
             fish47Elite = { CruiseHeight = 12, DiveIntervalSec = 20, DiveDamage = 30 },
             fish48Boss = { CruiseHeight = 15, DiveIntervalSec = 20, DiveDamage = 260,

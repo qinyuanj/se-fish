@@ -119,7 +119,7 @@ local M = {
         item117 = { Id = 'item117', SourceId = 117, Name = '椰子', Type = '鱼饵', BasePrice = 5, source = '物品表!R118', EatPercent = 5, Container = 'bait' },
         item118 = { Id = 'item118', SourceId = 118, Name = '小海龟', Type = '鱼饵', BasePrice = 6, source = '物品表!R119', EatPercent = 5, Container = 'bait' },
         item119 = { Id = 'item119', SourceId = 119, Name = '科技假饵', Type = '鱼饵', BasePrice = 7, source = '物品表!R120', EatPercent = -20, Container = 'bait' },
-        duck = { Id = 'duck', SourceId = 120, Name = '鸭子', Type = '鱼饵', BasePrice = 10, source = '物品表!R121', EatPercent = 10, BossBait = true, Icon = 'official://image/11154' },
+        duck = { Id = 'duck', SourceId = 120, Name = '鸭子', Type = '鱼饵', BasePrice = 10, source = '物品表!R121', EatPercent = 10, BossBait = true, Icon = 'official://image/15934' },
         item121 = { Id = 'item121', SourceId = 121, Name = '夜明珠', Type = '鱼饵', BasePrice = 100, source = '物品表!R122', EatPercent = -20, BossBait = true },
         item122 = { Id = 'item122', SourceId = 122, Name = '绿色钞票', Type = '鱼饵', BasePrice = 100, source = '物品表!R123', EatPercent = -10, BossBait = true },
         item123 = { Id = 'item123', SourceId = 123, Name = '牛腿', Type = '鱼饵', BasePrice = 25, source = '物品表!R124', EatPercent = 40, BossBait = true },
