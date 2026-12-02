@@ -47,7 +47,7 @@ function ShopPanelNodes.create_nodes(self, shop_text)
   end
 
   Primitives.image(scope, ctx, {
-    name = "ImageCurCoin", parent = panel, rect = Layout.from_top_left(PANEL_H, 808, 90, 28, 28),
+    name = "ImageCurCoin", parent = panel, rect = Layout.from_top_left(PANEL_H, 808, 88, 28, 28),
     image = Tokens.ASSET.COIN, z_order = 2,
   })
   self.coin_label = Primitives.label(scope, ctx, {
@@ -203,7 +203,7 @@ function ShopPanelNodes.create_row_handle(self, row_scope, row, index, is_select
     color = is_selected and Tokens.COLOR.MODAL_CARD_ACTIVE or Tokens.COLOR.MODAL_CARD, z_order = 0,
   })
   handle.icon = Primitives.image(row_scope, ctx, {
-    name = "ShopRowIcon" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 6, 4, 28, 28),
+    name = "ShopRowIcon" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 4, 4, 28, 28),
     image = icon_visible and row.icon or Tokens.ASSET.SLOT_WOOD_BG, visible = icon_visible, z_order = 1,
   })
   if icon_visible then handle.icon.Image = row.icon end
@@ -213,22 +213,22 @@ function ShopPanelNodes.create_row_handle(self, row_scope, row, index, is_select
   })
 
   handle.name_lbl = Primitives.label(row_scope, ctx, {
-    name = "ShopRowName" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 38, 6, 122, 24),
+    name = "ShopRowName" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 36, 4, 124, 24),
     text = row.name, font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.TEXT_DARK,
     align_x = 0, align_y = 1, visible = true, z_order = 1,
   })
   handle.price_lbl = Primitives.label(row_scope, ctx, {
-    name = "ShopRowPrice" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 188, 6, 48, 24),
+    name = "ShopRowPrice" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 188, 4, 48, 24),
     text = row.priceText, font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.TEXT_GOLD_DARK,
     align_x = 0, align_y = 1, visible = true, z_order = 1,
   })
   handle.new_lbl = Primitives.label(row_scope, ctx, {
-    name = "ShopRowNew" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 236, 6, 32, 24),
+    name = "ShopRowNew" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 236, 4, 32, 24),
     text = row.newText, font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.DANGER,
     align_x = 2, align_y = 1, visible = row.newText ~= nil and row.newText ~= "", z_order = 1,
   })
   handle.state_lbl = Primitives.label(row_scope, ctx, {
-    name = "ShopRowState" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 272, 6, 48, 24),
+    name = "ShopRowState" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 272, 4, 48, 24),
     text = row.stateText, font_size = Tokens.FONT_SIZE.MICRO, bold = false, color = Tokens.COLOR.TEXT_MUTED,
     align_x = 2, align_y = 1, visible = row.stateText ~= nil and row.stateText ~= "", z_order = 1,
   })

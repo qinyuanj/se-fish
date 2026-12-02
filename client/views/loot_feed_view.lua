@@ -110,14 +110,18 @@ function LootFeedView.mount(scope, ctx, options)
     local slot = slots[slot_index]
     ---@type table|nil
     local entry = slot and slot.bound_entry or nil
-    if entry == nil or entry.kind ~= "discard" or entry.picked_up or entry.undone then return end
+    if entry == nil or entry.kind ~= "discard" or entry.picked_up or entry.undone or entry.undo_pending then return end
     local cb = options.on_undo_discard or (ctx.services and ctx.services.undo_discard)
     local ok_undo = true
     if type(cb) == "function" then
       if cb(entry) == false then ok_undo = false end
     end
     if ok_undo then
-      Model.mark_undone(state, entry.id)
+      if type(ctx.store) == "table" and ctx.store.on_server_event ~= nil then
+        entry.undo_pending = true
+      else
+        Model.mark_undone(state, entry.id)
+      end
       render()
     end
   end
@@ -200,6 +204,9 @@ function LootFeedView.mount(scope, ctx, options)
             if entry.picked_up then
               Controls.set_button_enabled(slot.undo_btn, false)
               Controls.set_button_text(slot.undo_btn, "已被拾取")
+            elseif entry.undo_pending then
+              Controls.set_button_enabled(slot.undo_btn, false)
+              Controls.set_button_text(slot.undo_btn, "撤销中")
             else
               Controls.set_button_enabled(slot.undo_btn, true, "hud_gold")
               Controls.set_button_text(slot.undo_btn, "撤销")

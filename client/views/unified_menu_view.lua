@@ -59,7 +59,7 @@ local function compute_panel_geometry(res)
   local panel_h = Layout.snap4(math.min(MAX_PANEL_H, avail_h), 480)
   local max_y = res.y - 12 - panel_h / 2
   local panel_y = Layout.snap4(math.min(max_y, bottom_safe + panel_h / 2))
-  return panel_w, panel_h, panel_y
+  return panel_w, panel_h, panel_y, bottom_safe
 end
 
 local function mount_mall_tab(scope, ctx, parent, area_w, area_h, initial_sub)
@@ -138,7 +138,7 @@ function UnifiedMenuView.modal_spec(options)
   options = type(options) == "table" and options or {}
   return function(scope, ctx)
     local res = Primitives.resolution(ctx, options) or { x = 1920, y = 1080 }
-    local panel_w, panel_h, panel_y = compute_panel_geometry(res)
+    local panel_w, panel_h, panel_y, bottom_safe = compute_panel_geometry(res)
     local shell = Modal.shell(scope, ctx, {
       name = "PanelUnifiedMenu",
       title = "背包",
@@ -150,6 +150,10 @@ function UnifiedMenuView.modal_spec(options)
       get_resolution = function() return res end,
     })
     Layout.apply(shell.panel, Layout.rect(res.x / 2, panel_y, panel_w, panel_h))
+    if shell.backdrop ~= nil and bottom_safe > 0 and bottom_safe < res.y then
+      local mask_h = Layout.snap4(res.y - bottom_safe, 64)
+      Layout.apply(shell.backdrop, Layout.rect(res.x / 2, bottom_safe + mask_h / 2, res.x, mask_h))
+    end
 
     local tab_gap = 12
     local tab_w = Layout.snap4(math.floor((panel_w - PAD * 2 - tab_gap * (#TABS - 1)) / #TABS), 120)

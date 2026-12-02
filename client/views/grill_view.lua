@@ -168,13 +168,13 @@ function GrillBehavior.mount_panel(self, ps)
 
   local takeout_btn = Controls.button(ps, ctx, {
     name = "GrillTakeout", parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X + CLOSE_W + BTN_GAP, 22, TAKEOUT_W, BTN_H),
+    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X + CLOSE_W + BTN_GAP, 20, TAKEOUT_W, BTN_H),
     text = GameCfg.Grill.TakeoutText, variant = "gold", font_size = Tokens.FONT_SIZE.BODY, z_order = 2,
     on_click = function() send_grill(ctx, shared, "Takeout") end,
   })
   local close_btn = Controls.button(ps, ctx, {
     name = "GrillClose", parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 22, CLOSE_W, BTN_H),
+    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 20, CLOSE_W, BTN_H),
     text = "关闭", variant = "blue", font_size = Tokens.FONT_SIZE.BODY, z_order = 2,
     on_click = function() shared.panel_hidden:set(true) end,
   })
@@ -189,7 +189,7 @@ function GrillBehavior.mount_panel(self, ps)
   })
   local confirm_yes = Controls.button(ps, ctx, {
     name = "GrillTokenConfirmYes", parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X + CONFIRM_BTN_W + BTN_GAP, 22, CONFIRM_BTN_W, BTN_H),
+    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X + CONFIRM_BTN_W + BTN_GAP, 20, CONFIRM_BTN_W, BTN_H),
     text = "烤", variant = "gold", font_size = Tokens.FONT_SIZE.BODY, z_order = 3, visible = false, touch = false,
     on_click = function()
       shared.token_confirm:set(false)
@@ -198,7 +198,7 @@ function GrillBehavior.mount_panel(self, ps)
   })
   local confirm_no = Controls.button(ps, ctx, {
     name = "GrillTokenConfirmNo", parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 22, CONFIRM_BTN_W, BTN_H),
+    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 20, CONFIRM_BTN_W, BTN_H),
     text = "算了", variant = "blue", font_size = Tokens.FONT_SIZE.BODY, z_order = 3, visible = false, touch = false,
     on_click = function() shared.token_confirm:set(false) end,
   })

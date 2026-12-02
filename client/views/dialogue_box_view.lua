@@ -168,12 +168,23 @@ function DialogueBoxView.mount(scope, ctx, opts)
     name = panel_name,
     parent = ctx.root_node,
     rect = Layout.bottom_center(res.x, 24, box_w, box_h),
-    image = Tokens.ASSET.MODAL_SMALL,
+    image = Tokens.ASSET.BLOCK,
     color = Tokens.COLOR.MODAL_BG,
     opacity = Tokens.OPACITY.SOLID,
     z_order = opts.z_panel or Tokens.Z.MODAL_PANEL,
     touch = true,
     swallow = true,
+  })
+  Primitives.image(scope, ctx, {
+    name = panel_name .. "_accent",
+    parent = panel,
+    rect = Layout.from_top_left(box_h, 0, 0, box_w, 8),
+    image = Tokens.ASSET.BLOCK,
+    color = Tokens.COLOR.GOLD,
+    opacity = Tokens.OPACITY.SOLID,
+    z_order = 1,
+    touch = false,
+    swallow = false,
   })
   if opts.animate ~= false then
     Primitives.tween_fade_in(panel, Tokens.OPACITY.SOLID, Tokens.ANIM.FAST)

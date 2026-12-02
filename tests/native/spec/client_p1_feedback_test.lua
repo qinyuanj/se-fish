@@ -141,10 +141,15 @@ describe("P1 反馈系统：消息队列、渡船挪位、获得提示流与模�
     assert.is_false(undo2.TouchEnabled)
     assert.same("已被拾取", undo2:FindFirstChild("LabelButtonText", false).Text)
 
-    -- 点击 drop_1 撤销 -> 触发 ctx.services.undo_discard 并移除该行
+    -- 点击 drop_1 撤销 -> 触发 ctx.services.undo_discard 并进入等待回执状态，待服务端回执后移除
     assert.is_true(Eui.click(undo1))
     assert.same(1, #undone_calls)
     assert.same("drop_1", undone_calls[1].drop_id)
+    assert.is_false(undo1.TouchEnabled)
+    assert.same("撤销中", undo1:FindFirstChild("LabelButtonText", false).Text)
+    writer:ingest_event("LootResult", { ok = true, action = "UndoDiscard", drop_id = "drop_1" })
+    assert.matches("已丢弃 鲤鱼", child(root, "LootFeedLabel_1").Text, 1, true)
+    assert.is_false(child(root, "LootFeedRow_2").Visible)
 
     -- 5 秒后剩余丢弃行自动消失
     writer:advance_clock(5.1)
