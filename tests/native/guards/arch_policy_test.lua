@@ -261,11 +261,14 @@ describe('架构分层门禁', function()
     local rejected = Arch.check(Arch.policy, {
       modules = {
         'server.gameplay.fish_phases.combat',
+        'server.gameplay.entity_effects',
         'server.host.fish_ai',
         'server.host.modifier_leaf',
         'server.host.attr_leaf',
+        'server.ability_api',
         'client.main',
         'server.packages.official_ai_feature.behavior_runtime',
+        'server.packages.modifier_system.api',
         'common.packages.modifier_system.config',
         'server.packages.attr_rule.AttrUnit',
         'server.packages.ability_system.sub_ability',
@@ -276,23 +279,30 @@ describe('架构分层门禁', function()
         { from = 'server.host.fish_ai', to = 'server.packages.ability_system.sub_ability' },
         { from = 'server.host.modifier_leaf', to = 'common.packages.modifier_system.config' },
         { from = 'server.host.attr_leaf', to = 'server.packages.attr_rule.AttrUnit' },
+        { from = 'server.ability_api', to = 'server.packages.ability_system.sub_ability' },
         { from = 'client.main', to = 'client.packages.ability_system.ui.UIManager' },
         { from = 'tools.cli', to = 'server.packages.official_ai_feature.behavior_runtime' },
+        { from = 'server.gameplay.entity_effects', to = 'server.packages.modifier_system.api' },
       },
     })
     assert.is_false(rejected.ok)
     local by_edge = {}
+    local by_gameplay_edge = {}
     for _, item in ipairs(rejected.violations) do
       if item.kind == 'forbidden_dependency' and item.rule == 'no_official_package_internals' then
         by_edge[item.from .. ' -> ' .. item.to] = true
+      elseif item.kind == 'forbidden_dependency' and item.rule == 'no_gameplay_direct_official_packages' then
+        by_gameplay_edge[item.from .. ' -> ' .. item.to] = true
       end
     end
     assert.is_true(by_edge['server.gameplay.fish_phases.combat -> server.packages.official_ai_feature.behavior_runtime'])
     assert.is_true(by_edge['server.host.fish_ai -> server.packages.ability_system.sub_ability'])
     assert.is_true(by_edge['server.host.modifier_leaf -> common.packages.modifier_system.config'])
     assert.is_true(by_edge['server.host.attr_leaf -> server.packages.attr_rule.AttrUnit'])
+    assert.is_true(by_edge['server.ability_api -> server.packages.ability_system.sub_ability'])
     assert.is_true(by_edge['client.main -> client.packages.ability_system.ui.UIManager'])
     assert.is_true(by_edge['tools.cli -> server.packages.official_ai_feature.behavior_runtime'])
+    assert.is_true(by_gameplay_edge['server.gameplay.entity_effects -> server.packages.modifier_system.api'])
   end)
 
   it('源码图 levels 与门禁声明一致且 packages 最底', function()

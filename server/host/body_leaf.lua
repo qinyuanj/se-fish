@@ -31,7 +31,7 @@ end
 --- 在 PlayerTree 树底挂载体型表现纯输出叶子。
 ---@param s table EffectBuilder
 ---@param player_tree table
----@param opts? { on_error?: fun(msg: string), on_projected?: fun(summary: table) }
+---@param opts? { on_error?: fun(msg: string) }
 function BodyLeaf.mount(s, player_tree, opts)
   opts = type(opts) == "table" and opts or {}
   local user_id = player_tree and player_tree.user_id
@@ -49,15 +49,6 @@ function BodyLeaf.mount(s, player_tree, opts)
     local ok, derived_or_err = BodyLeaf.apply_body_presentation(character, sanitized, capped)
     if not ok then
       LeafReport.report_error(opts, "BodyLeaf", user_id, "BodyPresentation: " .. tostring(derived_or_err))
-    end
-    if type(opts.on_projected) == "function" then
-      opts.on_projected({
-        ok = ok,
-        scale = sanitized,
-        capped = capped,
-        derived = ok and derived_or_err or nil,
-        error = (not ok) and tostring(derived_or_err) or nil,
-      })
     end
   end)
 end

@@ -231,14 +231,7 @@ function LifeBehavior.set_health(self, player, value)
   if value < current then
     return self:apply_damage(player, current - value, self:new_hit(nil, "gm"))
   end
-  if not EngineRead.write_health(
-    player, value,
-    { context = "LifeFacade.set_health", logger = self.life_env.opts.logger }
-  ) then
-    return false
-  end
-  tree.states.health:set(value)
-  return true
+  return tree:set_controller_health(value)
 end
 
 function LifeBehavior.set_hunger(_, player, value)

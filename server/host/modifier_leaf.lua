@@ -125,61 +125,72 @@ local function is_add_ok(modifier_api, result)
   return result == "added" or result == "reobtain" or result == true
 end
 
+---@param modifier_api? table
+---@return table
+local function resolve_modifier_api(modifier_api)
+  if type(modifier_api) == "table" then return modifier_api end
+  return require("server.packages.modifier_system.api")
+end
+
 --- 单向移除官方包效果实例。
----@param modifier_api table
+---@param modifier_api? table
 ---@param entity any
 ---@return boolean
 function ModifierLeaf.remove_modifier(modifier_api, entity)
-  if entity == nil or type(modifier_api) ~= "table" or type(modifier_api.RemoveModifier) ~= "function" then
+  if entity == nil then return false end
+  local api = resolve_modifier_api(modifier_api)
+  if type(api) ~= "table" or type(api.RemoveModifier) ~= "function" then
     return false
   end
-  local ok, removed = pcall(modifier_api.RemoveModifier, entity) -- 角色或载体已销毁时官方包实体可能已失效
+  local ok, removed = pcall(api.RemoveModifier, entity) -- 角色或载体已销毁时官方包实体可能已失效
   return ok and removed ~= false
 end
 
+---@param api_fn any
+---@param missing_err string
+---@param owner any
+---@param kind string
+---@param entity? any
+---@param opts? table
+---@return boolean, string?
+local function toggle_pause(api_fn, missing_err, owner, kind, entity, opts)
+  if not EngineRead.is_object(owner) then return false, "no-owner" end
+  if type(api_fn) ~= "function" then return false, missing_err end
+  local preset, preset_err = resolve_preset(kind, opts)
+  if not preset then return false, preset_err end
+  local unit_id = read_unit_id(entity)
+  local ok, result = pcall(api_fn, owner, preset, unit_id)
+  if not ok or result == false then return false, tostring(result) end
+  return true, nil
+end
+
 --- 单向暂停官方包效果实例（调用 modifier_api.Pause）。
----@param modifier_api table
+---@param modifier_api? table
 ---@param owner any
 ---@param kind string
 ---@param entity? any
 ---@param opts? table
 ---@return boolean, string?
 function ModifierLeaf.pause_modifier(modifier_api, owner, kind, entity, opts)
-  if not EngineRead.is_object(owner) then return false, "no-owner" end
-  if type(modifier_api) ~= "table" or type(modifier_api.Pause) ~= "function" then
-    return false, "pause-api-missing"
-  end
-  local preset, preset_err = resolve_preset(kind, opts)
-  if not preset then return false, preset_err end
-  local unit_id = read_unit_id(entity)
-  local ok, paused = pcall(modifier_api.Pause, owner, preset, unit_id)
-  if not ok or paused == false then return false, tostring(paused) end
-  return true, nil
+  local api = resolve_modifier_api(modifier_api)
+  return toggle_pause(type(api) == "table" and api.Pause or nil, "pause-api-missing", owner, kind, entity, opts)
 end
 
 --- 单向恢复官方包效果实例（调用 modifier_api.Resume）。
----@param modifier_api table
+---@param modifier_api? table
 ---@param owner any
 ---@param kind string
 ---@param entity? any
 ---@param opts? table
 ---@return boolean, string?
 function ModifierLeaf.resume_modifier(modifier_api, owner, kind, entity, opts)
-  if not EngineRead.is_object(owner) then return false, "no-owner" end
-  if type(modifier_api) ~= "table" or type(modifier_api.Resume) ~= "function" then
-    return false, "resume-api-missing"
-  end
-  local preset, preset_err = resolve_preset(kind, opts)
-  if not preset then return false, preset_err end
-  local unit_id = read_unit_id(entity)
-  local ok, resumed = pcall(modifier_api.Resume, owner, preset, unit_id)
-  if not ok or resumed == false then return false, tostring(resumed) end
-  return true, nil
+  local api = resolve_modifier_api(modifier_api)
+  return toggle_pause(type(api) == "table" and api.Resume or nil, "resume-api-missing", owner, kind, entity, opts)
 end
 
 --- 单向施加一次效果，返回官方包实体（entity, err）。
 --- duration 缺省为 0（由 Spoke 独占计时主权，官方包不启内部定时器）；允许 duration >= 0。
----@param modifier_api table
+---@param modifier_api? table
 ---@param owner any
 ---@param kind string
 ---@param duration? number
@@ -188,6 +199,7 @@ end
 ---@return any, string?
 function ModifierLeaf.push_modifier(modifier_api, owner, kind, duration, source, opts)
   if not EngineRead.is_object(owner) then return nil, "no-owner" end
+  local api = resolve_modifier_api(modifier_api)
   local preset, preset_err = resolve_preset(kind, opts)
   if not preset then return nil, preset_err end
   local resolved_duration = duration == nil and 0 or duration
@@ -195,11 +207,11 @@ function ModifierLeaf.push_modifier(modifier_api, owner, kind, duration, source,
     return nil, "invalid-duration"
   end
   local add_cfg = ModifierLeaf.build_add_config(kind, resolved_duration, source)
-  local ok_add, result = pcall(modifier_api.AddModifier, owner, preset, add_cfg)
-  if not ok_add or not is_add_ok(modifier_api, result) then
+  local ok_add, result = pcall(api.AddModifier, owner, preset, add_cfg)
+  if not ok_add or not is_add_ok(api, result) then
     return nil, tostring(result)
   end
-  local ok_get, list = pcall(modifier_api.GetUnitModifiers, owner, preset)
+  local ok_get, list = pcall(api.GetUnitModifiers, owner, preset)
   local preferred = type(opts) == "table" and opts.preferred_entity or nil
   local entity = ok_get and pick_modifier_entity(list, preferred) or nil
   if not entity then return nil, "modifier-instance-missing" end
@@ -239,7 +251,8 @@ function ModifierLeaf.mount_slot(es, player_tree, kind, _entry, opts)
   local mod_sig = player_tree.modifier_signals and player_tree.modifier_signals[kind]
   if not char_sig or not mod_sig then return end
   local norm = type(opts) == "table" and opts or {}
-  local modifier_api = norm.modifier_api or require("server.packages.modifier_system.api")
+  local modifier_api = resolve_modifier_api(norm.modifier_api)
+  local user_id = player_tree.user_id
 
   -- 活跃判定不含 snap.paused：暂停态保留官方包实例并走 Pause/Resume，仅在结束或角色切换时移除。
   local active_memo = es:memo("ModifierLeafActive:" .. kind, function(ms)
@@ -252,7 +265,7 @@ function ModifierLeaf.mount_slot(es, player_tree, kind, _entry, opts)
     if not EngineRead.is_object(character) or not ls:d(active_memo) then return end
     local snap = mod_sig:now()
     if type(snap) ~= "table" then return end
-    local entity = push_snapshot(modifier_api, character, kind, snap, norm, "AddModifier")
+    local entity = push_snapshot(modifier_api, character, kind, snap, norm, "AddModifier(user=" .. tostring(user_id) .. ")")
     if not entity then return end
 
     local state = {
@@ -261,11 +274,21 @@ function ModifierLeaf.mount_slot(es, player_tree, kind, _entry, opts)
       paused = false,
       entity = entity,
     }
-    if snap.paused == true then
-      local ok_pause, pause_err = ModifierLeaf.pause_modifier(modifier_api, character, kind, state.entity, norm)
-      if not ok_pause then report_error(norm, "PauseModifier(" .. kind .. ")", pause_err) end
-      state.paused = true
+    local function sync_pause(want_paused)
+      if want_paused then
+        local ok_pause, pause_err = ModifierLeaf.pause_modifier(modifier_api, character, kind, state.entity, norm)
+        if not ok_pause then
+          report_error(norm, "PauseModifier(user=" .. tostring(user_id) .. "," .. kind .. ")", pause_err)
+        end
+      else
+        local ok_resume, resume_err = ModifierLeaf.resume_modifier(modifier_api, character, kind, state.entity, norm)
+        if not ok_resume then
+          report_error(norm, "ResumeModifier(user=" .. tostring(user_id) .. "," .. kind .. ")", resume_err)
+        end
+      end
+      state.paused = want_paused
     end
+    if snap.paused == true then sync_pause(true) end
 
     ls:on_cleanup(function()
       ModifierLeaf.remove_modifier(modifier_api, state.entity)
@@ -278,16 +301,7 @@ function ModifierLeaf.mount_slot(es, player_tree, kind, _entry, opts)
       if type(next_snap) ~= "table" then return end
       local next_paused = next_snap.paused == true
       local pause_changed = next_paused ~= state.paused
-      if pause_changed then
-        if next_paused then
-          local ok_pause, pause_err = ModifierLeaf.pause_modifier(modifier_api, character, kind, state.entity, norm)
-          if not ok_pause then report_error(norm, "PauseModifier(" .. kind .. ")", pause_err) end
-        else
-          local ok_resume, resume_err = ModifierLeaf.resume_modifier(modifier_api, character, kind, state.entity, norm)
-          if not ok_resume then report_error(norm, "ResumeModifier(" .. kind .. ")", resume_err) end
-        end
-        state.paused = next_paused
-      end
+      if pause_changed then sync_pause(next_paused) end
       if next_snap.revision == state.revision then return end
       local stacks_changed = next_snap.stacks ~= state.stacks
       state.revision = next_snap.revision

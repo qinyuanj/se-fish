@@ -74,7 +74,10 @@ local function make_real_attr_sandbox()
       end
     end
     function u:Destroy() self.Parent = nil; self.destroyed = true end
-    function u:SetScale(v) self.scale = v.x end
+    function u:SetScale(v)
+      self.scale = v.x
+      self.scale_calls = (self.scale_calls or 0) + 1
+    end
     all[#all + 1] = u
     return u
   end
@@ -256,7 +259,6 @@ describe("BodyLeaf：角色体型表现单向叶子投影", function()
     local char1 = make_unit("Character", world)
     local player = { UserId = 9101, Character = char1 }
     local errors = {}
-    local projected_count = 0
 
     local pt = PlayerTree.spawn({
       player = player,
@@ -269,14 +271,13 @@ describe("BodyLeaf：角色体型表现单向叶子投影", function()
         leaves = function(s, tree)
           BodyLeaf.mount(s, tree, {
             on_error = function(msg) errors[#errors + 1] = msg end,
-            on_projected = function() projected_count = projected_count + 1 end,
           })
         end,
       },
     })
 
     assert.same({}, errors)
-    assert.equals(1, projected_count)
+    assert.equals(1, char1.scale_calls)
     assert.near(1.4, char1.scale, 1e-9)
     assert.near(BodyScale.derive(1.4).CameraDistance, char1.attrs.CameraDistance, 1e-9)
     assert.near(BodyScale.derive(1.4).InteractRange, char1.attrs.InteractRange, 1e-9)
@@ -286,17 +287,17 @@ describe("BodyLeaf：角色体型表现单向叶子投影", function()
     pt.states.hunger:set(180)
     pt.states.hunger:set(120)
     pt.states.potion_speed_count:set(5)
-    assert.equals(1, projected_count)
+    assert.equals(1, char1.scale_calls)
 
     -- 变大药水变化与角色重建触发单向投影
     pt.states.potion_big_count:set(10)
-    assert.equals(2, projected_count)
+    assert.equals(2, char1.scale_calls)
     assert.near(3.0, char1.scale, 1e-9)
     assert.is_true(char1.attrs.BodyScaleCapped)
 
     local char2 = make_unit("Character", world)
     pt.states.character:set(char2)
-    assert.equals(3, projected_count)
+    assert.equals(1, char2.scale_calls)
     assert.near(3.0, char2.scale, 1e-9)
     assert.is_true(char2.attrs.BodyScaleCapped)
 
@@ -616,6 +617,57 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
     assert.equals(0, #raw_api.GetUnitModifiers(receiver))
     assert.is_false(store:is_controlled(fish))
     assert.equals(1, store:get_move_multiplier(fish))
+
+    -- 永久效果（duration = 0）：推进很长时间仍持续生效且持续触发 DoT，直到显式清理
+    local receiver2 = env.unit("fish_perm")
+    local fish2 = { Id = "fish_perm", carrier = { receiver = receiver2, dead = false } }
+    assert.is_true(store:apply(attacker, fish2, "poison", 0))
+    assert.equals(math.huge, store:get_remaining(fish2, "poison"))
+    now = 210
+    store:step(now)
+    assert.equals(math.huge, store:get_remaining(fish2, "poison"))
+    assert.equals(1, #raw_api.GetUnitModifiers(receiver2))
+    assert.is_true(store:clear(fish2, "poison"))
+    assert.equals(0, store:get_remaining(fish2, "poison"))
+    assert.equals(0, #raw_api.GetUnitModifiers(receiver2))
+  end)
+
+  it("L2 PlayerEffects 支持 duration = 0 永久效果并持续投影到官方包", function()
+    local mod_api, raw_api, env = make_real_modifier_sandbox()
+    local clock = SpokeClock.new(100)
+    local char1 = env.unit("char_perm")
+    local player = { UserId = 9299, Character = char1 }
+    local presets = {
+      poison = "test:poison",
+      burn = "test:burn",
+      frost = "test:frost",
+      paralyze = "test:paralyze",
+      weak = "test:weak",
+    }
+    local pt = PlayerTree.spawn({
+      player = player,
+      data = make_ready_data(player),
+      clock = clock,
+      mounts = {
+        attributes = function(s2, tree)
+          PlayerEffects.mount(s2, tree, {
+            on_mount_modifier_leaf = ModifierLeaf.make_slot_mounter({
+              modifier_api = mod_api,
+              presets = presets,
+            }),
+          })
+        end,
+      },
+    })
+    assert.is_true(pt:apply_modifier("frost", { duration = 0 }))
+    assert.equals(math.huge, pt:get_modifier_remaining("frost"))
+    assert.equals(1, #raw_api.GetUnitModifiers(char1, presets.frost))
+    clock:advance(60)
+    assert.equals(math.huge, pt:get_modifier_remaining("frost"))
+    assert.equals(1, #raw_api.GetUnitModifiers(char1, presets.frost))
+    assert.is_true(pt:clear_modifier("frost"))
+    assert.equals(0, #raw_api.GetUnitModifiers(char1, presets.frost))
+    pt:dispose()
   end)
 end)
 

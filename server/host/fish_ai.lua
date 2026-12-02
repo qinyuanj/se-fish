@@ -160,6 +160,12 @@ function Mgr:remove(fish)
     return ok
 end
 
+function Mgr:can_cast(fish)
+    if self.Stopped then return false end
+    local state = fish and fish.ai_leaf
+    return not (state and state.paused)
+end
+
 function Mgr:start()
     self.Stopped = false
 end

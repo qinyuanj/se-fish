@@ -226,7 +226,10 @@ describe('BodyLeaf 与单一 Controller 写入防回归', function()
         local character = {
             Controller = controller,
             attrs = {},
-            SetScale = function(self, v) self.scale = v.x end,
+            SetScale = function(self, v)
+                self.scale = v.x
+                body_projections = body_projections + 1
+            end,
             SetAttribute = function(self, k, v) self.attrs[k] = v end,
             GetAttribute = function(self, k) return self.attrs[k] end,
         }
@@ -243,9 +246,6 @@ describe('BodyLeaf 与单一 Controller 写入防回归', function()
         local rt = ServerRuntime.new({
             initial_now = 100,
             bait_spots = { Enabled = false },
-            body_leaf = {
-                on_projected = function() body_projections = body_projections + 1 end,
-            },
         })
         rt:start()
         rt:mark_started()

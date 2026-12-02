@@ -152,9 +152,10 @@ function FishAbility:equip_fish(fish)
     return true
 end
 
-function FishAbility.cast_fish(_, fish)
+function FishAbility:cast_fish(fish)
     local record = fish.ability_record
     if not record or not record.ready or record.cancelled or fish.carrier.dead then return false end
+    if self.ai and type(self.ai.can_cast) == "function" and not self.ai:can_cast(fish) then return false end
     return AbilityAPI.cast_ability(record.receiver, record.entry.Index)
 end
 

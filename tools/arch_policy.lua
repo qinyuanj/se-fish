@@ -86,14 +86,16 @@ M.policy = {
     -- 客户端视图层禁止直连 common.re_util，所有出站发包统一经 ctx.services（ClientHostAdapter）。
     { name = 'views_no_direct_re_util', from = { '^client%.views$', '^client%.views%.' }, to = { '^common%.re_util$' } },
     -- 官方包单向依赖边界：非 *.packages.* 的业务模块只能 require 四个官方包的公开 api 入口，
-    -- 严禁直接依赖内部实现模块。server.ability_api 对 server.packages.ability_system.anchor_logic
-    -- 及 anchors/* 的显式豁免待编辑器预设直挂自研锚点后移除。
+    -- 严禁直接依赖内部实现模块。仅对 server.ability_api -> server.packages.ability_system.anchor_logic
+    -- 保留精确边豁免（待编辑器预设直挂自研锚点后移除）。
     {
       name = 'no_official_package_internals',
       from = { '^client%.', '^common%.', '^server%.', '^tools%.' },
       exclude_from = {
         '^client%.packages%.', '^common%.packages%.', '^server%.packages%.',
-        '^server%.ability_api$',
+      },
+      exclude_edges = {
+        { from = '^server%.ability_api$', to = '^server%.packages%.ability_system%.anchor_logic$' },
       },
       to = {
         '^client%.packages%.official_ai_feature%.', '^common%.packages%.official_ai_feature%.',
@@ -114,6 +116,17 @@ M.policy = {
         '^server%.packages%.attr_rule%.api$',
         '^client%.packages%.ability_system%.api$', '^common%.packages%.ability_system%.api$',
         '^server%.packages%.ability_system%.api$',
+      },
+    },
+    -- L2 玩法状态与规则层不得跳过 L4 宿主适配层直接 require 四个官方包。
+    {
+      name = 'no_gameplay_direct_official_packages',
+      from = { '^server%.gameplay$', '^server%.gameplay%.' },
+      to = {
+        '^server%.packages%.official_ai_feature%.', '^common%.packages%.official_ai_feature%.',
+        '^server%.packages%.modifier_system%.', '^common%.packages%.modifier_system%.',
+        '^server%.packages%.attr_rule%.', '^common%.packages%.attr_rule%.',
+        '^server%.packages%.ability_system%.', '^common%.packages%.ability_system%.',
       },
     },
   },
@@ -235,6 +248,14 @@ function M.check(policy, graph)
     for _, rule in ipairs(policy.forbidden or {}) do
       local excluded = (rule.exclude_from and matches(edge.from, rule.exclude_from))
         or (rule.exclude_to and matches(edge.to, rule.exclude_to))
+      if not excluded and rule.exclude_edges then
+        for _, pair in ipairs(rule.exclude_edges) do
+          if edge.from:match(pair.from) and edge.to:match(pair.to) then
+            excluded = true
+            break
+          end
+        end
+      end
       if not excluded and matches(edge.from, rule.from) and matches(edge.to, rule.to) then
         add({ kind = 'forbidden_dependency', rule = rule.name, from = edge.from, to = edge.to })
       end

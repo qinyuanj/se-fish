@@ -84,7 +84,8 @@ end
 local function drain_entry_dot(env, record, kind, st, now)
   local cfg = dot_cfg_for(kind)
   if not cfg then return end
-  while st.next_tick_at ~= nil and st.next_tick_at <= now and st.next_tick_at <= st.expires_at + 1e-9 do
+  while st.next_tick_at ~= nil and st.next_tick_at <= now
+    and (st.expires_at == nil or st.next_tick_at <= st.expires_at + 1e-9) do
     if (record.carrier and record.carrier.dead) or env.records[record.key] ~= record or record.effects[kind] ~= st then
       return
     end
@@ -115,7 +116,7 @@ function EntityEffectsBehavior.apply(self, source, target, kind, duration_overri
   local key, owner, carrier = resolve_entity_owner(target)
   if not key or not EngineRead.is_object(owner) then return false, "no-effect-owner" end
   local duration = duration_override ~= nil and duration_override or GameCfg.status_duration(kind)
-  if not Number.is_finite_number(duration) or duration <= 0 then return false, "invalid-duration" end
+  if not Number.is_finite_number(duration) or duration < 0 then return false, "invalid-duration" end
 
   local record = env.records[key]
   if record and record.owner ~= owner then
@@ -129,7 +130,7 @@ function EntityEffectsBehavior.apply(self, source, target, kind, duration_overri
 
   local now = env.get_now()
   local existing = record.effects[kind]
-  if existing and now >= existing.expires_at - 1e-9 then
+  if existing and existing.expires_at ~= nil and now >= existing.expires_at - 1e-9 then
     drain_entry_dot(env, record, kind, existing, now)
     remove_entry_kind(env, record, kind)
     if env.records[record.key] == nil then env.records[record.key] = record end
@@ -143,23 +144,25 @@ function EntityEffectsBehavior.apply(self, source, target, kind, duration_overri
   local entity, err = env.push_modifier(env.modifier_api, record.owner, kind, 0, source, push_opts)
   if not entity then
     if next(record.effects) == nil then env.records[record.key] = nil end
-    report_error(env.opts, "EntityAddModifier(" .. kind .. ")", err)
+    report_error(env.opts, "EntityAddModifier(target=" .. tostring(record.key) .. "," .. kind .. ")", err)
     return false, err
   end
 
+  local expires_at
+  if duration > 0 then expires_at = now + duration end
   local max_stacks = max_stacks_for(kind)
   if existing then
     existing.entity = entity
     existing.source = source
     existing.stacks = max_stacks > 1 and math.min(max_stacks, existing.stacks + 1) or 1
-    existing.expires_at = now + duration
+    existing.expires_at = expires_at
   else
     local dot_cfg = dot_cfg_for(kind)
     record.effects[kind] = {
       entity = entity,
       source = source,
       stacks = 1,
-      expires_at = now + duration,
+      expires_at = expires_at,
       next_tick_at = dot_cfg and (now + dot_cfg.TickSec) or nil,
     }
   end
@@ -189,7 +192,8 @@ function EntityEffectsBehavior.step(self, now_override)
           local st = record.effects[kind]
           if st then
             drain_entry_dot(env, record, kind, st, now)
-            if env.records[record.key] == record and record.effects[kind] == st and now >= st.expires_at - 1e-9 then
+            if env.records[record.key] == record and record.effects[kind] == st
+              and st.expires_at ~= nil and now >= st.expires_at - 1e-9 then
               remove_entry_kind(env, record, kind)
             end
           end
@@ -208,7 +212,9 @@ function EntityEffectsBehavior.get_remaining(self, target, kind)
   local key = resolve_entity_owner(target)
   local record = key and env.records[key]
   local st = record and record.effects[kind]
-  return st and math.max(0, st.expires_at - env.get_now()) or 0
+  if not st then return 0 end
+  if st.expires_at == nil then return math.huge end
+  return math.max(0, st.expires_at - env.get_now())
 end
 
 ---@param self table
@@ -299,11 +305,9 @@ function EntityEffects.create(opts)
   end
   local push_modifier = type(opts.push_modifier) == "function" and opts.push_modifier or ModifierLeaf.push_modifier
   local remove_modifier = type(opts.remove_modifier) == "function" and opts.remove_modifier or ModifierLeaf.remove_modifier
+  -- L2 不直接 require 官方包 api：opts.modifier_api 缺省时交由 L4 ModifierLeaf 兜底解析。
   ---@type any
   local modifier_api = opts.modifier_api
-  if modifier_api == nil and (push_modifier == ModifierLeaf.push_modifier or remove_modifier == ModifierLeaf.remove_modifier) then
-    modifier_api = require("server.packages.modifier_system.api")
-  end
   ---@type table<string, any>
   local store = {
     store_env = {
