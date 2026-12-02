@@ -129,22 +129,15 @@ local function read_positive(obj, key)
 	return 1
 end
 
-local function apply_calibration_scale(base_scale, cal_scale)
-	local sx, sy, sz
-	if type(cal_scale) == 'table' then
-		sx = isPositiveNumber(cal_scale.x) and cal_scale.x or 1
-		sy = isPositiveNumber(cal_scale.y) and cal_scale.y or 1
-		sz = isPositiveNumber(cal_scale.z) and cal_scale.z or 1
-	elseif isPositiveNumber(cal_scale) then
-		sx, sy, sz = cal_scale, cal_scale, cal_scale
-	else
-		return base_scale
-	end
+local function apply_calibration_scale(base_scale, entry)
+	local cal = entry and entry.Calibration and entry.Calibration.Scale
+	if cal == nil then return base_scale end
 	local bx, by, bz = 1, 1, 1
 	if base_scale ~= nil then
 		bx, by, bz = read_positive(base_scale, 'x'), read_positive(base_scale, 'y'), read_positive(base_scale, 'z')
 	end
-	return Vector3.New(bx * sx, by * sy, bz * sz)
+	local sx, sy, sz = FishCustomAssets.apply_calibration_scale(entry, bx, by, bz)
+	return Vector3.New(sx, sy, sz)
 end
 
 local function apply_calibration_yaw(base_rot, yaw_offset_deg)
@@ -349,8 +342,12 @@ function Mgr:attach(body, opts)
 	carrier.died_conn = controller.Died:Connect(function() Mgr:notify_died(carrier) end)
 	if body.AddNoCollisionPairWithUnit then pcall(body.AddNoCollisionPairWithUnit, body, receiver) end
 	if FishCustomAssets.should_attach_prime_vfx(opts.fish_id, GameCfg.Fish) then
+		local ok_s, bs = pcall(function() return body.Scale end) -- 销毁态安全读取
+		local s = ok_s and bs or nil
+		local vfx_scale = FishCustomAssets.resolve_prime_vfx_scale("live",
+			s and read_positive(s, "x") or 1, s and read_positive(s, "y") or 1, s and read_positive(s, "z") or 1)
 		local vfx_props = FishCustomAssets.build_prime_vfx_props(
-			Mgr.PRIME_VFX_NAME .. "_" .. tostring(body.UnitId), pos, FishCustomAssets.PrimeVfx.LiveScale)
+			Mgr.PRIME_VFX_NAME .. "_" .. tostring(body.UnitId), pos, vfx_scale)
 		local vs = vfx_props.Scale
 		vfx_props.Scale = Vector3.New(vs.x, vs.y, vs.z)
 		local vfx_ok, vfx = pcall(createUnit, "EffectUnit", vfx_props)
@@ -370,12 +367,11 @@ function Mgr:spawn(opts)
 	if not mesh then return nil, "no-mesh" end
 	local cfg = GameCfg.FishCarrier or {}
 	local entry = FishCustomAssets.get_species_asset(opts.fish_id)
-	local cal = entry and entry.Calibration
 	local values = {
 		Name = next_body_name(opts.fish_id),
 		Position = to_vec3(opts.Position) or Vector3.New(0, 0, 0),
-		Rotation = apply_calibration_yaw(opts.Rotation or Quaternion.FromEulerAngles(0, 0, 0), cal and cal.YawOffset or nil),
-		Scale = apply_calibration_scale(opts.Scale, cal and cal.Scale or nil),
+		Rotation = apply_calibration_yaw(opts.Rotation or Quaternion.FromEulerAngles(0, 0, 0), FishCustomAssets.calibration_yaw(entry)),
+		Scale = apply_calibration_scale(opts.Scale, entry),
 		RenderMeshId = mesh,
 		BodyType = opts.BodyType or 4,
 		PhysicsActive = true,

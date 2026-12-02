@@ -36,7 +36,7 @@ local finite = Number.is_finite_number
 ---@field throw_seq integer
 ---@field equipped string|nil
 ---@field cleaned? boolean
----@field create_throw_visual? fun(opts: table<string, any>, player: any, seq: integer, pos: { x: number, y: number, z: number }): any
+---@field create_throw_visual? fun(opts: table<string, any>, player: any, seq: integer, pos: { x: number, y: number, z: number }, item_id?: string): any
 
 local send_reply = EngineRead.client_sender({
   tag = "PlayerWeapon", channel = "WeaponResult", context = "PlayerWeapon.reply", field = "action",

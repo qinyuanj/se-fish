@@ -7,42 +7,20 @@ local GroundLootInventory = require("server.gameplay.ground_loot_inventory")
 
 local GroundLoot = {}
 
-local function make_color(rgba)
-  if type(rgba) ~= "table" then return nil end
-  local color_ctor = rawget(_G, "Color")
-  if type(color_ctor) == "table" and type(color_ctor.New) == "function" then
-    return color_ctor.New(rgba[1], rgba[2], rgba[3], rgba[4])
-  end
-  return nil
-end
-
 local function build_loot_unit_props(env, row)
-  local mesh, scale_vec, color
+  local mesh, scale_vec, color, rot
   if row.kind == "bait" then
     local s = env.spots_cfg.Scale or GameCfg.BaitSpots.Scale
     mesh = env.spots_cfg.Mesh
     scale_vec = Vector3.New(s, s, s)
   else
     local species = GameCfg.Fish[row.itemId]
-    ---@cast species table<string, any>?
-    local custom = species and FishCustomAssets.get_species_asset(row.itemId) or nil
-    if custom then
-      mesh = custom.Mesh
-      local sx, sy, sz = FishCustomAssets.resolve_display_scale(
-        custom, species, row.mult, "GroundScale",
-        FishCustomAssets.Scale.GroundScale, FishCustomAssets.Scale.GroundMaxScale
-      )
-      scale_vec = Vector3.New(sx, sy, sz)
-    elseif species then
-      local s = GameCfg.Loot.ItemScale
-      mesh = FishCustomAssets.resolve_mesh(species) or GameCfg.Loot.ItemMesh
-      scale_vec = Vector3.New(s, s, s)
-      color = make_color(species.VisualColor)
-    else
-      local s = GameCfg.Loot.ItemScale
-      mesh = GameCfg.Loot.ItemMesh
-      scale_vec = Vector3.New(s, s, s)
-    end
+    local item_def = GameCfg.Items.Definitions[row.itemId]
+    local visual = FishCustomAssets.resolve_context_visual(row.itemId, species, item_def, "ground", row.mult)
+    mesh = visual.mesh
+    scale_vec = Vector3.New(visual.sx, visual.sy, visual.sz)
+    rot = EngineRead.make_yaw_rotation(visual.yaw_offset)
+    if not visual.is_custom then color = EngineRead.make_color(visual.color) end
   end
   local props = {
     Name = (row.kind == "bait" and "BaitSpot_" or "GroundLoot_") .. row.id,
@@ -51,6 +29,7 @@ local function build_loot_unit_props(env, row)
     Scale = scale_vec,
     PhysicsActive = false, GravityEnabled = false, CanCollide = false, Liftable = false,
   }
+  if rot ~= nil then props.Rotation = rot end
   if color ~= nil then props.ModelColor1 = color end
   return props
 end
@@ -144,10 +123,12 @@ local function place_row(env, zone_id, spec)
       local props = build_loot_unit_props(env, row)
       unit = env.create_unit("WorldUnit", props)
       if row.kind ~= "bait" and FishCustomAssets.should_attach_prime_vfx(row.itemId, GameCfg.Fish) then
+        local ps = props.Scale
+        local vfx_scale = FishCustomAssets.resolve_prime_vfx_scale("ground", ps and ps.x, ps and ps.y, ps and ps.z)
         local vfx_props = FishCustomAssets.build_prime_vfx_props(
           "GroundPrimeVfx_" .. tostring(row.id),
           props.Position,
-          FishCustomAssets.PrimeVfx.GroundScale
+          vfx_scale
         )
         local vs = vfx_props.Scale
         vfx_props.Scale = Vector3.New(vs.x, vs.y, vs.z)

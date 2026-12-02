@@ -481,14 +481,15 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
     assert.equals(created[6], fake_tree.held_visual_model)
     assert.is_nil(fake_tree.held_rod_model)
 
-    -- 4. 自定义鱼（tilapia）：右手挂点、custom:// 网格、不设 ModelColor1、缩放落在 [0.35, 0.65]
+    -- 4. 自定义鱼（tilapia）：右手挂点、custom:// 网格、不设 ModelColor1、缩放落在 [0.75, 1.25]
     item_state:set("tilapia")
     assert.equals(6, #destroyed)
     assert.equals(8, #created)
     assert.equals("r_weapon", created[7].Props.SocketName)
     assert.equals(FishCustomAssets.get_species_asset("tilapia").Mesh, created[8].Props.RenderMeshId)
     assert.is_nil(created[8].Props.ModelColor1)
-    assert.is_true(created[8].Props.Scale.x >= 0.35 and created[8].Props.Scale.x <= 0.65)
+    assert.is_true(created[8].Props.Scale.x >= 0.75 and created[8].Props.Scale.x <= 1.25)
+    assert.near(FishCustomAssets.Scale.HeldScale, created[8].Props.Scale.x, 1e-4)
     assert.equals(created[8], fake_tree.held_visual_model)
     assert.is_nil(fake_tree.held_rod_model)
 
@@ -518,5 +519,84 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
     assert.is_nil(fake_tree.held_visual_model)
     assert.is_nil(fake_tree.held_rod_model)
     assert.equals(12, #destroyed)
+  end)
+
+  it("BodyScale 1x/2x/3x 创建与实时联动缩放挂点偏移与子模型，且透传 Calibration.YawOffset", function()
+    local FishCustomAssets = require("common.cfg.fish_custom_assets")
+    local saved_quat = rawget(_G, "Quaternion")
+    local entry = assert(FishCustomAssets.get_species_asset("tilapia"))
+    local saved_cal = entry.Calibration
+    local saved_rod_offset = GameCfg.Items.RodVisual.SocketOffset
+    local ok, err = pcall(function()
+      _G.Quaternion = {
+        FromEulerAngles = function(rx, ry, rz)
+          return { rx = rx, ry = ry, rz = rz }
+        end,
+      }
+      GameCfg.Items.RodVisual.SocketOffset = { x = 0.1, y = 0.2, z = -0.3 }
+      local created = {}
+      local function create_unit(unit_type, props)
+        local unit = {
+          Type = unit_type,
+          Props = props,
+          Scale = props.Scale,
+          SocketOffset = props.SocketOffset,
+          SocketRotation = props.SocketRotation,
+          Destroy = function() end,
+        }
+        created[#created + 1] = unit
+        return unit
+      end
+
+      local char = { Name = "BigHero" }
+      local character_state = State.new("character", char)
+      local item_state = State.new("held_visual_item_id", GameCfg.Items.Id.StarterRod)
+      local body_scale_state = State.new("body_scale", 2)
+      local fake_tree = {
+        user_id = 8803,
+        states = { character = character_state },
+        memos = { held_visual_item_id = item_state, body_scale = body_scale_state },
+      }
+
+      local root = Effect.new("HeldBodyScaleRoot", function(s)
+        HeldRodLeaf.mount(s, fake_tree, { create_unit = create_unit })
+      end)
+      local tree = SpokeTree.spawn("HeldBodyScaleTree", root)
+
+      -- 初始 2x：挂点偏移保留负号放大，模型等比放大
+      local mount, model = created[1], created[2]
+      assert.near(0.2, mount.SocketOffset.x, 1e-6)
+      assert.near(0.4, mount.SocketOffset.y, 1e-6)
+      assert.near(-0.6, mount.SocketOffset.z, 1e-6)
+      assert.near(0.4, model.Scale.x, 1e-6)
+      assert.near(0.5, model.Scale.y, 1e-6)
+      assert.near(0.4, model.Scale.z, 1e-6)
+
+      -- 运行期变大至 3x 与恢复 1x：实时更新不重建单位
+      body_scale_state:set(3)
+      assert.equals(2, #created)
+      assert.near(0.3, mount.SocketOffset.x, 1e-6)
+      assert.near(-0.9, mount.SocketOffset.z, 1e-6)
+      assert.near(0.6, model.Scale.x, 1e-6)
+      assert.near(0.75, model.Scale.y, 1e-6)
+
+      body_scale_state:set(1)
+      assert.near(-0.3, mount.SocketOffset.z, 1e-6)
+      assert.near(0.2, model.Scale.x, 1e-6)
+
+      -- 临时 Calibration.YawOffset 与 Scale 透传到自定义鱼手持挂点
+      entry.Calibration = { Scale = 1.2, YawOffset = 90 }
+      item_state:set("tilapia")
+      local fish_mount, fish_model = created[3], created[4]
+      assert.is_table(fish_mount.SocketRotation)
+      assert.near(math.rad(90), fish_mount.SocketRotation.ry, 1e-6)
+      assert.near(FishCustomAssets.Scale.HeldScale * 1.2, fish_model.Scale.x, 1e-4)
+
+      tree:dispose()
+    end)
+    entry.Calibration = saved_cal
+    GameCfg.Items.RodVisual.SocketOffset = saved_rod_offset
+    _G.Quaternion = saved_quat
+    if not ok then error(err, 0) end
   end)
 end)

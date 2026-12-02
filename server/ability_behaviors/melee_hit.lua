@@ -1,4 +1,5 @@
 
+local BodyScale = require("common.body_scale")
 local SwingRegistry = require("server.swing_registry")
 local HostSignal = require("common.host_signal")
 local SpokeEggy = require("common.packages.spoke_eggy.api")
@@ -137,11 +138,14 @@ local function spawn_weapon(anchor_script, owner, swing_seq, state)
 	if prefab == "" then return end
 	local World = game:GetService("World") ---@cast World World?
 	if not World then return end
+	local body_scale = BodyScale.scale_of(owner)
+	local raw_offset = anchor_script:GetAttribute("ABILITY_ANOSTATE_OFFSET") or Vector3.New(0, 0, 0)
+	local scaled_offset = BodyScale.scale_offset(raw_offset, body_scale)
 	local mount = World:CreateUnit("SkeletalSocketMount", {
 		Name = "ToolMount_" .. tostring(owner.UnitId) .. "_" .. tostring(swing_seq),
 		Parent = owner,
 		SocketName = anchor_script:GetAttribute("ABILITY_ANOSTATE_BINDSOCKET") or "origin",
-		SocketOffset = anchor_script:GetAttribute("ABILITY_ANOSTATE_OFFSET") or Vector3.New(0, 0, 0),
+		SocketOffset = Vector3.New(scaled_offset.x, scaled_offset.y, scaled_offset.z),
 		SocketRotation = _eulerDegToQuat(anchor_script:GetAttribute("ABILITY_ANOSTATE_QUD")),
 	})
 	if not mount then print("[melee_hit] WARNING: CreateUnit SkeletalSocketMount failed"); return end
@@ -153,7 +157,9 @@ local function spawn_weapon(anchor_script, owner, swing_seq, state)
 	end
 	local weapon_unit = assets[1] ---@cast weapon_unit BasePart
 	weapon_unit.Parent = mount
-	weapon_unit.Scale = _safeScale(anchor_script:GetAttribute("ABILITY_ANOSTATE_SCALE"), Vector3.New(1, 1, 1))
+	local base_scale = _safeScale(anchor_script:GetAttribute("ABILITY_ANOSTATE_SCALE"), Vector3.New(1, 1, 1))
+	local scaled_weapon = BodyScale.scale_vec(base_scale, body_scale)
+	weapon_unit.Scale = Vector3.New(scaled_weapon.x, scaled_weapon.y, scaled_weapon.z)
 	for _, flag in ipairs(WEAPON_UNIT_FLAGS) do
 		if weapon_unit[flag] ~= nil then weapon_unit[flag] = flag == "ModelVisible" end
 	end

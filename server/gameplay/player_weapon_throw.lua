@@ -200,7 +200,7 @@ local function launch(session, player, item_id, target, landing, zone)
   }
   session.throw_seq = session.throw_seq + 1
   if type(session.create_throw_visual) == "function" then
-    flight.visual = session.create_throw_visual(session.opts, player, session.throw_seq, flight_position(flight, 0))
+    flight.visual = session.create_throw_visual(session.opts, player, session.throw_seq, flight_position(flight, 0), item_id)
   end
   session.flying[#session.flying + 1] = flight
   if session.has_flights then session.has_flights:set(true) end

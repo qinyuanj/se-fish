@@ -1,5 +1,6 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
+local Number = require("common.number")
 local SwingRegistry = require("server.swing_registry")
 local State = require("common.packages.spoke.api").State
 local WeaponShared = require("server.gameplay.player_weapon_shared")
@@ -10,16 +11,38 @@ local PlayerWeapon = {}
 
 local THROW_VISUAL_MESH = 57450
 
+---@param item_id string|nil
+---@return number, number, number
+local function resolve_throw_scale(item_id)
+  local def = type(item_id) == "string" and GameCfg.Items.Definitions[item_id] or nil
+  ---@cast def table<string, any>?
+  local vs = def and def.Visual and def.Visual.Scale
+  if vs == nil then
+    local cat = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Categories and GameCfg.PlaceholderAssets.Categories["爆炸物"]
+    vs = cat and cat.Scale or nil
+  end
+  if Number.is_finite_number(vs) and vs > 0 then
+    return vs, vs, vs
+  end
+  if type(vs) == "table" and Number.is_finite_number(vs.x) and Number.is_finite_number(vs.y) and Number.is_finite_number(vs.z)
+      and vs.x > 0 and vs.y > 0 and vs.z > 0 then
+    return vs.x, vs.y, vs.z
+  end
+  return 0.2, 0.2, 0.2
+end
+
 ---@param opts table<string, any>
 ---@param player any
 ---@param seq integer
 ---@param pos { x: number, y: number, z: number }
+---@param item_id string|nil
 ---@return any|nil
-local function create_throw_visual(opts, player, seq, pos)
+local function create_throw_visual(opts, player, seq, pos, item_id)
   local world = WeaponShared.service("World", opts.world)
   if world and type(world.CreateUnit) == "function" then
     local pos_vec = WeaponShared.vec(pos.x, pos.y, pos.z, "PlayerWeapon.create_visual.pos")
-    local scale_vec = WeaponShared.vec(1, 1, 1, "PlayerWeapon.create_visual.scale")
+    local sx, sy, sz = resolve_throw_scale(item_id)
+    local scale_vec = WeaponShared.vec(sx, sy, sz, "PlayerWeapon.create_visual.scale")
     if pos_vec and scale_vec then
       local ok, visual = pcall(world.CreateUnit, world, "TriggerUnit", {
         Name = "ThrowProjectile_" .. tostring(player.UserId) .. "_" .. tostring(seq),

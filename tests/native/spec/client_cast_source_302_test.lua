@@ -246,7 +246,7 @@ describe("礁石来源可视化宿主入口（#302）", function()
       end,
     })
 
-    -- 1. 普通企鹅 item82：自定义网格、跳过 ModelColor1、仅建 WorldUnit + LinkEffectUnit（无极品特效）
+    -- 1. 普通企鹅 item82：自定义网格、按 PreviewScale 缩放、跳过 ModelColor1、仅建 WorldUnit + LinkEffectUnit（无极品特效）
     env.writer:ingest_event("CastState", {
       phase = "hooked", castId = 51, fishId = "item82", reelSession = "s51",
       hookPosition = { x = 880, y = 15, z = 144 },
@@ -255,6 +255,8 @@ describe("礁石来源可视化宿主入口（#302）", function()
     assert.are.equal("WorldUnit", created_props[1].kind)
     assert.are.equal("LinkEffectUnit", created_props[2].kind)
     assert.are.equal("custom://0h576RFkJMUUJSMWl", created_props[1].props.RenderMeshId)
+    assert.is_table(created_props[1].props.Scale)
+    assert.near(FishCustomAssets.Scale.PreviewScale, created_props[1].props.Scale.x, 1e-4)
     assert.is_nil(created_props[1].props.ModelColor1)
 
     -- 2. 极品企鹅 item88：同样自定义网格、跳过 ModelColor1、不叠挂极品特效
@@ -268,7 +270,7 @@ describe("礁石来源可视化宿主入口（#302）", function()
     assert.is_nil(created_props[3].props.ModelColor1)
     assert.are.equal("LinkEffectUnit", created_props[4].kind)
 
-    -- 3. 未导入礁石空中生物（极品巨脉蜻蜓 item87、白头鹰 fish47Elite）：维持官方占位网格与 ModelColor1 染色
+    -- 3. 未导入礁石空中生物（极品巨脉蜻蜓 item87、白头鹰 fish47Elite）：维持官方占位网格与染色，并乘 0.30 归一防 5.19m 原尺寸预览
     env.writer:ingest_event("CastState", {
       phase = "hooked", castId = 53, fishId = "item87", reelSession = "s53",
       hookPosition = { x = 882, y = 15, z = 144 },
@@ -276,6 +278,8 @@ describe("礁石来源可视化宿主入口（#302）", function()
     local air_species = GameCfg.Fish["item87"]
     assert.are.equal(6, #created_props)
     assert.are.equal(FishCustomAssets.resolve_mesh(air_species), created_props[5].props.RenderMeshId)
+    assert.is_table(created_props[5].props.Scale)
+    assert.is_true(created_props[5].props.Scale.x > 0 and created_props[5].props.Scale.x < 0.30)
     assert.is_not_nil(created_props[5].props.ModelColor1)
     assert.are.equal(air_species.VisualColor[1], created_props[5].props.ModelColor1.r)
     assert.are.equal(air_species.VisualColor[2], created_props[5].props.ModelColor1.g)
@@ -288,9 +292,30 @@ describe("礁石来源可视化宿主入口（#302）", function()
     local eagle_species = GameCfg.Fish["fish47Elite"]
     assert.are.equal(8, #created_props)
     assert.are.equal(FishCustomAssets.resolve_mesh(eagle_species), created_props[7].props.RenderMeshId)
+    assert.is_table(created_props[7].props.Scale)
+    assert.is_true(created_props[7].props.Scale.x > created_props[5].props.Scale.x and created_props[7].props.Scale.x < 0.35)
     assert.is_not_nil(created_props[7].props.ModelColor1)
     assert.are.equal(eagle_species.VisualColor[1], created_props[7].props.ModelColor1.r)
 
+    -- 4. 透传自定义鱼 Calibration.Scale 与 Calibration.YawOffset（测完还原 nil）
+    local saved_quat = rawget(_G, "Quaternion")
+    local penguin = assert(FishCustomAssets.get_species_asset("item82"))
+    local saved_cal = penguin.Calibration
+    local ok_cal, err_cal = pcall(function()
+      _G.Quaternion = { FromEulerAngles = function(rx, ry, rz) return { rx = rx, ry = ry, rz = rz } end }
+      penguin.Calibration = { Scale = 1.2, YawOffset = -45 }
+      env.writer:ingest_event("CastState", {
+        phase = "hooked", castId = 55, fishId = "item82", reelSession = "s55",
+        hookPosition = { x = 884, y = 15, z = 144 },
+      })
+      local cal_props = created_props[9].props
+      assert.near(FishCustomAssets.Scale.PreviewScale * 1.2, cal_props.Scale.x, 1e-4)
+      assert.is_table(cal_props.Rotation)
+      assert.near(math.rad(-45), cal_props.Rotation.ry, 1e-6)
+    end)
+    penguin.Calibration = saved_cal
+    _G.Quaternion = saved_quat
     env.view:dispose()
+    if not ok_cal then error(err_cal, 0) end
   end)
 end)

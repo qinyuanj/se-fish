@@ -211,9 +211,29 @@ local function read_member_impl(target, method_name, member_name, context, opera
   return true, value, nil
 end
 
+local function make_color(rgba)
+  if type(rgba) ~= "table" then return nil end
+  local color_ctor = rawget(_G, "Color")
+  if type(color_ctor) == "table" and type(color_ctor.New) == "function" then
+    return color_ctor.New(rgba[1], rgba[2], rgba[3], rgba[4])
+  end
+  return nil
+end
+
+local function make_yaw_rotation(yaw_deg)
+  if type(yaw_deg) ~= "number" or yaw_deg == 0 then return nil end
+  local quat = rawget(_G, "Quaternion")
+  if type(quat) == "table" and type(quat.FromEulerAngles) == "function" then
+    return quat.FromEulerAngles(0, math.rad(yaw_deg), 0)
+  end
+  return nil
+end
+
 -- 内部契约：主文件按名取用，不对外暴露。
 local EngineReadCore = {
   is_object = is_object,
+  make_color = make_color,
+  make_yaw_rotation = make_yaw_rotation,
   log_error = log_error,
   is_destroyed_error = is_destroyed_error,
   check_destroyed_flag = check_destroyed_flag,

@@ -575,7 +575,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
       assert.is_true(act(p1, { action = "Takeout" }).ok)
       assert.is_true(u1.Destroyed)
 
-      -- 2. 已导入极品巨型整鱼（极品鱼龙 item106）：自定义网格、按 GrillMaxScale 截断、无 ModelColor1、不叠挂极品特效
+      -- 2. 已导入极品巨型整鱼（极品鱼龙 item106）：自定义网格、对数增长且受 GrillMaxScale 约束、无 ModelColor1、不叠挂极品特效
       local p2, d2 = join(9602)
       give_selected(d2, "item106", 2.0)
       seq_before = ctx.unit_seq
@@ -585,13 +585,12 @@ describe("服务端烧烤点宿主入口（#310）", function()
       assert.is_not_nil(u2)
       assert.same(FishCustomAssets.get_species_asset("item106").Mesh, u2.props.RenderMeshId)
       assert.is_nil(u2.props.ModelColor1)
-      assert.is_true(u2.props.Scale.x > 0 and u2.props.Scale.x <= max_scale)
-      assert.near(max_scale, u2.props.Scale.x, 1e-4)
+      assert.is_true(u2.props.Scale.x > u1.props.Scale.x and u2.props.Scale.x <= max_scale)
       advance(GameCfg.Grill.BurnSec)
       assert.same("burnt", p2.grill_state.state)
       assert.is_true(u2.Destroyed)
 
-      -- 3. 未导入官方占位鱼（极品巨脉蜻蜓 item87）：写入官方 RenderMeshId（非空白方块）与原 VisualColor
+      -- 3. 未导入官方占位鱼（极品巨脉蜻蜓 item87，7000546 长轴 5.19m）：写入官方网格、VisualColor 并乘 0.30 归一（避免烤架 6.23m 膨胀）
       local p3, d3 = join(9603)
       give_selected(d3, "item87", 1.2)
       assert.is_true(act(p3, { action = "Start" }).ok)
@@ -603,7 +602,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
       assert.same(sp3.VisualColor[1], u3.props.ModelColor1.r)
       assert.same(sp3.VisualColor[2], u3.props.ModelColor1.g)
       assert.same(sp3.VisualColor[3], u3.props.ModelColor1.b)
-      assert.is_true(u3.props.Scale.x > 0 and u3.props.Scale.x <= max_scale)
+      assert.is_true(u3.props.Scale.x > 0 and u3.props.Scale.x < 0.25, "7000546 烤鱼应归一到合理区间，避免膨胀到 6.23m")
       ctx.runtime:on_player_removing(p3)
       drain()
       assert.is_true(u3.Destroyed)
