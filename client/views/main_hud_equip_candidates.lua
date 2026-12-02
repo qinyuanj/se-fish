@@ -3,9 +3,33 @@
 -- 上行函数 send_operate / send_action 由视图注入、在视图内执行，节点与 Effect 也留在视图里。
 
 local GameCfg = require("common.game_cfg")
+local InventoryStack = require("common.inventory_stack")
 local ViewUtil = require("client.views.view_util")
 
 local MainHudEquipCandidates = {}
+
+local function is_boss_bait(id)
+  if type(id) ~= "string" then return false end
+  local def = GameCfg.Items.Definitions[id]
+  if type(def) == "table" and def.BossBait == true then return true end
+  local boss_map = GameCfg.Casting and GameCfg.Casting.BossBait
+  return type(boss_map) == "table" and boss_map[id] ~= nil
+end
+
+local function slot_boss_bait_counts(state)
+  local counts = {}
+  local slots = type(state) == "table" and type(state.slots) == "table" and state.slots or nil
+  if slots == nil then return counts end
+  for _, entry in pairs(slots) do
+    if type(entry) == "table" and is_boss_bait(entry.itemId) then
+      local n = InventoryStack.normalize_count(entry.count) or 0
+      if n > 0 then
+        counts[entry.itemId] = (counts[entry.itemId] or 0) + n
+      end
+    end
+  end
+  return counts
+end
 
 --- 物品显示名；配置缺项时退回 id 字符串。
 ---@param id any
@@ -15,25 +39,53 @@ function MainHudEquipCandidates.item_name(id)
   return def and def.Name or tostring(id)
 end
 
---- 某种鱼饵的库存数；状态非法或缺项按 0。
+--- 某种鱼饵的库存数（合并 state.bait 与快捷栏中的首领饵）；状态非法或缺项按 0。
 ---@param state any
 ---@param id any
 ---@return number
 function MainHudEquipCandidates.bait_stock(state, id)
   local bait = type(state) == "table" and type(state.bait) == "table" and state.bait or nil
-  local count = (bait ~= nil and id ~= nil) and bait[id] or nil
-  return type(count) == "number" and count or 0
+  local raw = (bait ~= nil and id ~= nil) and bait[id] or nil
+  local count = type(raw) == "number" and raw or 0
+  if is_boss_bait(id) then
+    local slot_counts = slot_boss_bait_counts(state)
+    local extra = slot_counts[id]
+    if type(extra) == "number" then count = count + extra end
+  end
+  ---@cast count number
+  return count
+end
+
+--- 解析武器栏/鱼饵栏当前展示物品的 id 与库存（供长按详情浮窗使用）。
+---@param state any
+---@param kind string
+---@return string|nil, number|nil
+function MainHudEquipCandidates.resolve_bar_detail_item(state, kind)
+  if type(state) ~= "table" then return nil, nil end
+  if kind == "Weapon" then
+    local weapon = ViewUtil.equipped_weapon(state)
+    if weapon == nil then return nil, nil end
+    local weapons = type(state.weapons) == "table" and state.weapons or {}
+    return weapon, weapons[weapon] or 1
+  end
+  if kind == "Bait" then
+    local bait_id = state.selectedBait
+    if type(bait_id) ~= "string" then return nil, nil end
+    return bait_id, MainHudEquipCandidates.bait_stock(state, bait_id)
+  end
+  return nil, nil
 end
 
 local function worm_count(state)
   return MainHudEquipCandidates.bait_stock(state, GameCfg.Items.Id.Worm)
 end
 
---- 武器候选：按 id 排序，装备中的武器标记选中，点击经 send_operate 发攻击上行。
+--- 武器候选：按 id 排序，装备中的武器标记选中，末尾补「空手」卸下选项。
 ---@param state any
 ---@param send_operate fun(payload: table)
+---@param send_action? fun(action: string, value?: any)
 ---@return table
-function MainHudEquipCandidates.build_weapon_candidates(state, send_operate)
+function MainHudEquipCandidates.build_weapon_candidates(state, send_operate, send_action)
   local weapons = type(state) == "table" and type(state.weapons) == "table" and state.weapons or {}
   local ids = {}
   for id, count in pairs(weapons) do
@@ -57,6 +109,17 @@ function MainHudEquipCandidates.build_weapon_candidates(state, send_operate)
       end,
     }
   end
+  list[#list + 1] = {
+    key = "Unarmed",
+    name = "空手",
+    enabled = true,
+    selected = equipped == nil,
+    choose = function()
+      if type(send_action) == "function" then
+        send_action("UnequipWeapon")
+      end
+    end,
+  }
   return list
 end
 
@@ -78,19 +141,25 @@ local function fixed_bait_set(fixed)
   return set
 end
 
---- 有库存的非固定鱼饵 id，按 id 排序。
+--- 有库存的非固定鱼饵 id（合并 state.bait 与快捷栏里的首领饵），按 id 排序。
 ---@param state any
 ---@param is_fixed table
 ---@return table
 local function dynamic_bait_ids(state, is_fixed)
   local bait = type(state) == "table" and state.bait or nil
   local bait_map = type(bait) == "table" and bait or {}
+  local slot_boss = slot_boss_bait_counts(state)
+  local seen = {}
   local dynamic = {}
-  for id in pairs(bait_map) do
-    if not is_fixed[id] and MainHudEquipCandidates.bait_stock(state, id) > 0 then
+  local function consider(id)
+    if seen[id] or is_fixed[id] then return end
+    if MainHudEquipCandidates.bait_stock(state, id) > 0 then
+      seen[id] = true
       dynamic[#dynamic + 1] = id
     end
   end
+  for id in pairs(bait_map) do consider(id) end
+  for id in pairs(slot_boss) do consider(id) end
   table.sort(dynamic)
   return dynamic
 end

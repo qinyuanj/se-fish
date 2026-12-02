@@ -105,60 +105,49 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
     }
   end
 
-  it("按 MainHudLayout 排版、EUIButton 不写 Color、同级高 ZOrder 标签，并随选中物切换文案与显隐", function()
+  it("按 MainHudLayout 排版、下线 ItemDiscard、EUIButton 不写 Color，并随选中物直达主动作", function()
     local env = mount_hud({ height = 1080 })
     local layout = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = GameCfg.Items.ItemBarSlots })
 
-    local btn_discard = env.nodes.ItemDiscard
-    local lbl_discard = env.nodes.BtnDiscardLabel
+    assert.is_nil(env.nodes.ItemDiscard)
+    assert.is_nil(env.nodes.BtnDiscardLabel)
     local btn_action = env.nodes.ItemAction2
     local lbl_action = env.nodes.BtnItemActionLabel
 
     local Layout = require("client.ui.layout")
-    assert_at(btn_discard, layout.rects.discard, "ItemDiscard")
-    assert_at(lbl_discard, Layout.inset(layout.rects.discard, Tokens.SPACE.LG, 8, 0), "BtnDiscardLabel")
     assert_at(btn_action, layout.rects.item_action, "ItemAction2")
     assert_at(lbl_action, Layout.inset(layout.rects.item_action, Tokens.SPACE.LG, 8, 2), "BtnItemActionLabel")
 
     -- EUIButton 严禁写 Color；层级走 Tokens.Z 且字号对齐 4px 栅格
-    assert.is_nil(btn_discard.Color)
     assert.is_nil(btn_action.Color)
-    assert.equals(Tokens.Z.HUD_CONTENT, btn_discard.LocalZOrder)
-    assert.equals(Tokens.Z.HUD_ACCENT, lbl_discard.LocalZOrder)
     assert.equals(Tokens.Z.HUD_CONTENT, btn_action.LocalZOrder)
     assert.equals(Tokens.Z.HUD_ACCENT, lbl_action.LocalZOrder)
     assert.equals(Tokens.FONT_SIZE.BUTTON, lbl_action.FontSize)
-    assert.is_true(lbl_discard.LocalZOrder > btn_discard.LocalZOrder)
     assert.is_true(lbl_action.LocalZOrder > btn_action.LocalZOrder)
 
-    -- 初始无快照：两个按钮均隐藏
-    assert.is_false(btn_discard.Visible)
-    assert.is_false(lbl_discard.Visible)
+    -- 初始无快照：隐藏
     assert.is_false(btn_action.Visible)
     assert.is_false(lbl_action.Visible)
 
-    -- 1. 选中鱼竿：抛竿 + 丢弃选中物
+    -- 1. 选中鱼竿：抛竿
     env.writer:ingest_event("ItemBarState", {
       slotCount = 4,
       selectedSlot = 1,
       slots = { [1] = { itemId = ITEM_ROD, count = 1 } },
     })
-    assert.is_true(btn_discard.Visible)
-    assert.equals("丢弃选中物", lbl_discard.Text)
     assert.is_true(btn_action.Visible)
     assert.is_true(btn_action.TouchEnabled)
     assert.equals("抛竿", lbl_action.Text)
     assert.same(Tokens.COLOR.HUD_SLOT, btn_action.ButtonNormalColor)
 
-    -- 2. 选中鱼（未手持 -> 手持XX；已手持 -> 吃XX + 确认丢弃）
+    -- 2. 选中鱼：直接显示「吃XX」（不再二段手持提示）
     local fish_name = GameCfg.Items.Definitions[ITEM_FISH].Name
     env.writer:ingest_event("ItemBarState", {
       slotCount = 4,
       selectedSlot = 2,
       slots = { [2] = { itemId = ITEM_FISH, count = 1 } },
     })
-    assert.equals("丢弃选中物", lbl_discard.Text)
-    assert.equals("手持" .. fish_name, lbl_action.Text)
+    assert.equals("吃" .. fish_name, lbl_action.Text)
 
     env.writer:ingest_event("ItemBarState", {
       slotCount = 4,
@@ -166,7 +155,6 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
       held = { kind = "slot", slot = 2 },
       slots = { [2] = { itemId = ITEM_FISH, count = 1 } },
     })
-    assert.equals("确认丢弃", lbl_discard.Text)
     assert.equals("吃" .. fish_name, lbl_action.Text)
 
     -- 3. 抛竿在线/上钩收线/已上岸/手持放下
@@ -241,7 +229,7 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
           node[k] = v
         end
       end
-      if node.Name == "ItemDiscard" then
+      if node.Name == "ItemAction2" then
         local mt = getmetatable(node)
         local orig_newindex = mt.__newindex
         mt.__newindex = function(tbl, key, val)
@@ -314,26 +302,28 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
       end,
     })
 
-    -- 1. 丢弃选中格 & 吃鱼
+    -- 1. 吃鱼（未手持直达 EatSlot，已手持走 Operate eat）
+    env.writer:ingest_event("ItemBarState", {
+      slotCount = 4,
+      selectedSlot = 2,
+      slots = { [2] = { itemId = ITEM_FISH, count = 1 } },
+    })
+    assert.is_true(Eui.click(env.nodes.ItemAction2))
+    assert.equals("ItemBarAction", sent[1].name)
+    assert.same({ action = "EatSlot", value = 2 }, sent[1].payload)
+
     env.writer:ingest_event("ItemBarState", {
       slotCount = 4,
       selectedSlot = 2,
       held = { kind = "slot", slot = 2 },
       slots = { [2] = { itemId = ITEM_FISH, count = 1 } },
     })
-    assert.is_true(Eui.click(env.nodes.ItemDiscard))
-    assert.equals("ItemBarAction", sent[1].name)
-    assert.equals("Operate", sent[1].payload.action)
-    assert.equals("discard", sent[1].payload.op)
-    assert.equals(2, sent[1].payload.slot)
-    assert.equals(1, sent[1].payload.seq)
-
     assert.is_true(Eui.click(env.nodes.ItemAction2))
     assert.equals("ItemBarAction", sent[2].name)
     assert.equals("Operate", sent[2].payload.action)
     assert.equals("eat", sent[2].payload.op)
     assert.equals(2, sent[2].payload.slot)
-    assert.equals(2, sent[2].payload.seq)
+    assert.equals(1, sent[2].payload.seq)
 
     -- 2. 选中鱼竿点击抛竿 -> CastAction cast
     env.writer:ingest_event("ItemBarState", {
@@ -391,31 +381,24 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
     env.writer:ingest_event("ItemBarState", {
       slotCount = 4,
       selectedSlot = 1,
-      slots = { [1] = { itemId = ITEM_ROD, count = 1 } },
+      slots = { [1] = { itemId = ITEM_FISH, count = 1 } },
     })
-    assert.is_true(env.nodes.ItemDiscard.Visible)
-    assert.is_true(env.nodes.BtnDiscardLabel.Visible)
     assert.is_true(env.nodes.ItemAction2.Visible)
     assert.is_true(env.nodes.BtnItemActionLabel.Visible)
 
-    -- 展开背包：全部隐藏且禁点
+    -- 展开背包：隐藏且禁点
     backpack_open:set(true)
-    assert.is_false(env.nodes.ItemDiscard.Visible)
-    assert.is_false(env.nodes.ItemDiscard.TouchEnabled)
-    assert.is_false(env.nodes.BtnDiscardLabel.Visible)
     assert.is_false(env.nodes.ItemAction2.Visible)
     assert.is_false(env.nodes.ItemAction2.TouchEnabled)
     assert.is_false(env.nodes.BtnItemActionLabel.Visible)
-    assert.is_false(Eui.click(env.nodes.ItemDiscard))
+    assert.is_false(Eui.click(env.nodes.ItemAction2))
     assert.equals(0, #sent_ops)
 
     -- 收起背包：恢复显示并可点击
     backpack_open:set(false)
-    assert.is_true(env.nodes.ItemDiscard.Visible)
-    assert.is_true(env.nodes.ItemDiscard.TouchEnabled)
     assert.is_true(env.nodes.ItemAction2.Visible)
     assert.is_true(env.nodes.ItemAction2.TouchEnabled)
-    assert.is_true(Eui.click(env.nodes.ItemDiscard))
+    assert.is_true(Eui.click(env.nodes.ItemAction2))
     assert.equals(1, #sent_ops)
 
     env.view:dispose()
@@ -441,7 +424,7 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
     for i = 1, #env.created do
       first_batch[i] = env.created[i]
     end
-    assert.equals(4, #first_batch)
+    assert.equals(2, #first_batch)
 
     -- 1. 重连重置：旧节点销毁、连接归零，且飞行按住态自动发送 holding=false 兜底
     env.writer:reset_session("reconnect")
@@ -458,8 +441,7 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
     end
 
     -- 新一轮节点已干净重建
-    assert.is_nil(env.nodes.ItemDiscard.Destroyed)
-    assert.equals(1, env.nodes.ItemDiscard.OnClicked:Count())
+    assert.is_nil(env.nodes.ItemAction2.Destroyed)
     assert.equals(1, env.nodes.ItemAction2.OnClicked:Count())
 
     -- 2. 宿主根 UI 销毁：全部节点销毁，全部信号连接归零

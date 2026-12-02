@@ -322,12 +322,12 @@ end
 ---@param self MainHudItemBarHandle
 function Behavior.tick_press(self)
   local press = self.slot_press
-  if press == nil or self.ctx.store.hud_visible:now() == false or self.backpack_open:now() == true
-      or not self:is_explosive_slot(press.index) then
-    self.press_active:set(false)
-    return
-  end
+  if press == nil or self.ctx.store.hud_visible:now() == false then self.press_active:set(false); return end
   local now = self:now_sec(); if now == nil then return end
+  if not press.is_explosive then self:tick_detail_press(press, now); return end
+  if self.backpack_open:now() == true or not self:is_explosive_slot(press.index) then
+    self.press_active:set(false); return
+  end
   if not press.aiming then
     if press.gesture:update(now) then self:enter_throw_aim(press) end
   else
@@ -377,12 +377,15 @@ function Behavior.apply_press_gesture(self, slot_index, ended)
   local press = self.slot_press
   if press == nil or press.index ~= slot_index then return end
   self.slot_press = nil
-  if not self:is_explosive_slot(slot_index) then return end
   local now = self:now_sec(); if now == nil then return end
-  local result = press.gesture:finish(now, ended)
-  if result == "tap" or result == "long" then
-    self.throw_handled = { index = slot_index, valid = true }
-    self.send_throw(slot_index, result == "long" and self:resolve_landing_target(press.moved_pos) or nil)
+  local res = press.gesture:finish(now, ended)
+  if press.is_explosive and self:is_explosive_slot(slot_index) then
+    if res == "tap" or res == "long" then
+      self.throw_handled = { index = slot_index, valid = true }
+      self.send_throw(slot_index, res == "long" and self:resolve_landing_target(press.moved_pos) or nil)
+    end
+  elseif res == "long" then
+    self:open_slot_detail(slot_index, true)
   end
 end
 

@@ -102,18 +102,7 @@ local ProjectionBehavior = {}
 function ProjectionBehavior.create_nodes(self)
   local ctx, s = self.ctx, self.s
   local r = self.initial_layout.rects
-  local dr = Layout.inset(r.discard, LABEL_INSET_X, LABEL_INSET_Y, 0)
   local ar = Layout.inset(r.item_action, LABEL_INSET_X, LABEL_INSET_Y, 2)
-  self.btn_discard = HudWidgets.button(ctx, s, {
-    name = "ItemDiscard", x = r.discard.x, y = r.discard.y, w = r.discard.w, h = r.discard.h,
-    image = Tokens.ASSET.BLOCK, normal = COLORS.DANGER, press = COLORS.DANGER_PRESS, disabled = COLORS.DISABLED,
-    touch = false, visible = false, z_order = Tokens.Z.HUD_CONTENT,
-  })
-  self.label_discard = HudWidgets.label(ctx, s, {
-    name = "BtnDiscardLabel", x = dr.x, y = dr.y, w = dr.w, h = dr.h,
-    text = "丢弃选中物", font_size = LABEL_FONT_SIZE, bold = true, outline = true,
-    text_color = make_color(COLORS.WHITE), z_order = Tokens.Z.HUD_ACCENT, visible = false,
-  })
   self.btn_action = HudWidgets.button(ctx, s, {
     name = "ItemAction2", x = r.item_action.x, y = r.item_action.y, w = r.item_action.w, h = r.item_action.h,
     image = Tokens.ASSET.BTN_PILL_GOLD, press_image = Tokens.ASSET.BTN_PILL_GOLD_PRESS,
@@ -131,25 +120,13 @@ end
 ---@param self MainHudActionButtonsHandle
 ---@param layout table
 function ProjectionBehavior.place_buttons(self, layout)
-  HudWidgets.place(self.btn_discard, layout.rects.discard)
-  HudWidgets.place(self.label_discard, Layout.inset(layout.rects.discard, LABEL_INSET_X, LABEL_INSET_Y, 0))
   HudWidgets.place(self.btn_action, layout.rects.item_action)
   HudWidgets.place(self.label_action, Layout.inset(layout.rects.item_action, LABEL_INSET_X, LABEL_INSET_Y, 2))
 end
 
 ---@param self MainHudActionButtonsHandle
 function ProjectionBehavior.hide_buttons(self)
-  self.btn_discard.Visible, self.btn_discard.TouchEnabled, self.label_discard.Visible = false, false, false
   self.btn_action.Visible, self.btn_action.TouchEnabled, self.label_action.Visible = false, false, false
-end
-
----@param self MainHudActionButtonsHandle
----@param item_bar any
-function ProjectionBehavior.project_discard(self, item_bar)
-  local sel_entry, sel_slot = selected_entry(item_bar)
-  local visible = sel_entry ~= nil
-  self.btn_discard.Visible, self.btn_discard.TouchEnabled, self.label_discard.Visible = visible, visible, visible
-  self.label_discard.Text = (visible and held_slot(item_bar) == sel_slot) and "确认丢弃" or "丢弃选中物"
 end
 
 local SIMPLE_VIEWS = {
@@ -178,9 +155,9 @@ function ProjectionBehavior.action_view_state(self, item_bar, mode, special_effe
   end
   if mode == "hooked" then return true, reel_flag, "点击收线" end
   if mode == "food" then
-    local _, food_slot, def = selected_with(item_bar, is_food_def)
+    local _, _, def = selected_with(item_bar, is_food_def)
     local verb = GameCfg.Items.is_potion(def) and "使用" or "吃"
-    return true, true, (held_slot(item_bar) == food_slot and verb or "手持") .. def.Name
+    return true, true, verb .. def.Name
   end
   local spec = SIMPLE_VIEWS[mode]
   if spec == nil then return false, false, "使用" end
@@ -220,17 +197,7 @@ function ProjectionBehavior.project(self, es)
 
   self:place_buttons(layout)
   if occluded or not hud_visible then self:hide_buttons(); return end
-  self:project_discard(item_bar)
   self:project_action(item_bar, cast, special_item, reel_flag)
-end
-
----@param self MainHudActionButtonsHandle
-function ProjectionBehavior.on_discard_clicked(self)
-  if not self:is_interactive() then return end
-  local item_bar = self.ctx.store.item_bar:now()
-  if type(item_bar) == "table" and item_bar.selectedSlot ~= nil then
-    self.send_operate({ op = "discard", slot = item_bar.selectedSlot })
-  end
 end
 
 local ACTION_CLICKS = {
@@ -245,8 +212,14 @@ local ACTION_CLICKS = {
   lineOut = function(self) self.send_cast("Reel") end,
   drop = function(self) self.send_cast("Drop") end,
   food = function(self, item_bar)
-    local _, food_slot = selected_with(item_bar, is_food_def)
-    if food_slot ~= nil then self.send_operate({ op = "eat", slot = food_slot }) end
+    local _, food_slot, def = selected_with(item_bar, is_food_def)
+    if food_slot == nil then return end
+    local is_potion = def ~= nil and GameCfg.Items.is_potion(def)
+    if not is_potion and held_slot(item_bar) ~= food_slot and not self.custom_send_operate
+        and type(self.send_eat_slot) == "function" and self.send_eat_slot(food_slot) then
+      return
+    end
+    self.send_operate({ op = "eat", slot = food_slot })
   end,
   rod = function(self, item_bar)
     local entry, slot = selected_with(item_bar, is_rod_def)
@@ -318,7 +291,6 @@ end
 ---@param self MainHudActionButtonsHandle
 function ProjectionBehavior.bind_interactions(self)
   local ctx, s = self.ctx, self.s
-  ctx.connect(s, self.btn_discard.OnClicked, function() self:on_discard_clicked() end)
   ctx.connect(s, self.btn_action.OnClicked, function() self:on_action_clicked() end)
   if self.btn_action.OnTouchBegan ~= nil and self.btn_action.OnTouchEnded ~= nil then
     ctx.connect(s, self.btn_action.OnTouchBegan, function() self:on_touch_began() end)
