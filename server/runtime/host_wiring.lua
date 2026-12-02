@@ -3,6 +3,7 @@
 local EngineRead = require("common.engine_read")
 local Number = require("common.number")
 local SpokeClock = require("common.spoke_clock")
+local EntityEffects = require("server.gameplay.entity_effects")
 local SharedWorldTree = require("server.gameplay.shared_world_tree")
 local WorldRecords = require("server.gameplay.world_records")
 local ModifierLeaf = require("server.host.modifier_leaf")
@@ -151,7 +152,7 @@ end
 function HostWiring.build_entity_store(opts, clock)
   if not opts.entity_modifiers then return nil end
   local em_opts = type(opts.entity_modifiers) == "table" and opts.entity_modifiers or {}
-  return ModifierLeaf.create_entity_store({
+  return EntityEffects.create({
     modifier_api = em_opts.modifier_api,
     presets = em_opts.presets,
     now = function()
@@ -159,6 +160,8 @@ function HostWiring.build_entity_store(opts, clock)
     end,
     on_dot_tick = em_opts.on_dot_tick,
     on_error = em_opts.on_error,
+    push_modifier = em_opts.push_modifier or ModifierLeaf.push_modifier,
+    remove_modifier = em_opts.remove_modifier or ModifierLeaf.remove_modifier,
   })
 end
 

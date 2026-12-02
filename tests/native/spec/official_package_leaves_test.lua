@@ -13,6 +13,7 @@ local SpokeClock = require("common.spoke_clock")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local PlayerTree = require("server.gameplay.player_tree")
 local PlayerEffects = require("server.gameplay.player_effects")
+local EntityEffects = require("server.gameplay.entity_effects")
 local AttrLeaf = require("server.host.attr_leaf")
 local ModifierLeaf = require("server.host.modifier_leaf")
 local AbilityLeaf = require("server.host.ability_leaf")
@@ -93,7 +94,7 @@ end
 
 -- 构造独立沙盒加载真实 modifier_system 官方包，记录每次 AddModifier 入参。
 local function make_real_modifier_sandbox()
-  local e = { now = 100, units = {}, timers = {}, add_calls = {} }
+  local e = { now = 100, units = {}, timers = {}, add_calls = {}, pause_calls = {}, resume_calls = {}, remove_calls = {} }
   local function signal()
     local tokens = {}
     return {
@@ -143,14 +144,16 @@ local function make_real_modifier_sandbox()
     GetServerTime = function() return e.now end,
     CreateAsset = function(_, key)
       local u = e.unit(key)
-      -- 模拟 #177 新版预设壳默认 RemoveMode = 1（击败后清除），验证叶子层强制覆盖 removeMode = 0。
+      -- 模拟 #177 新版预设壳默认 RemoveMode = 1（击败后清除）以及预设自带的表现配置。
       u:SetAttribute("RemoveMode", 1)
+      u:SetAttribute("ObtainPerformanceList", { { PerformanceType = 2, Mtg = 9527 } })
+      u:SetAttribute("LostPerformanceList", { { PerformanceType = 1, SoundId = "lost_sfx" } })
       return { u }
     end,
   }
   local timer_service = {
     CreateTimer = function(_, _, duration, _, callback)
-      local t = { due = e.now + duration, callback = callback }
+      local t = { due = e.now + duration, duration = duration, callback = callback }
       function t:Cancel() self.cancelled = true end
       e.timers[#e.timers + 1] = t
       return t
@@ -190,6 +193,18 @@ local function make_real_modifier_sandbox()
     AddModifier = function(owner, preset, add_cfg)
       e.add_calls[#e.add_calls + 1] = { owner = owner, preset = preset, cfg = add_cfg }
       return raw_api.AddModifier(owner, preset, add_cfg)
+    end,
+    RemoveModifier = function(entity)
+      e.remove_calls[#e.remove_calls + 1] = entity
+      return raw_api.RemoveModifier(entity)
+    end,
+    Pause = function(owner, preset, unit_id)
+      e.pause_calls[#e.pause_calls + 1] = { owner = owner, preset = preset, unit_id = unit_id }
+      return raw_api.Pause(owner, preset, unit_id)
+    end,
+    Resume = function(owner, preset, unit_id)
+      e.resume_calls[#e.resume_calls + 1] = { owner = owner, preset = preset, unit_id = unit_id }
+      return raw_api.Resume(owner, preset, unit_id)
     end,
   }, { __index = raw_api })
   return wrapped_api, raw_api, e
@@ -441,10 +456,21 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
       },
     })
 
-    -- 初始 weak 已投影到官方包且强制 removeMode = 0
+    -- 初始 weak 已投影到官方包：强制 removeMode = 0、默认 duration = 0（不建官方包效果倒计时器）、不覆盖预设表现
     assert.equals(1, #env.add_calls)
     assert.equals(0, env.add_calls[1].cfg.removeMode)
-    assert.equals(1, #raw_api.GetUnitModifiers(char1, presets.weak))
+    assert.equals(0, env.add_calls[1].cfg.duration)
+    assert.is_nil(env.add_calls[1].cfg.attrConfigs)
+    assert.is_nil(env.add_calls[1].cfg.obtainPerformanceList)
+    assert.is_nil(env.add_calls[1].cfg.lostPerformanceList)
+    local weak_units = raw_api.GetUnitModifiers(char1, presets.weak)
+    assert.equals(1, #weak_units)
+    assert.equals(-1, weak_units[1]:GetAttribute("EndTime"))
+    assert.equals(0, weak_units[1]:GetAttribute("TotalDuration"))
+    assert.equals(9527, weak_units[1]:GetAttribute("CharMtg"))
+    for _, t in ipairs(env.timers) do
+      assert.is_true(t.duration <= 0.01, "duration=0 不应创建效果倒计时器")
+    end
 
     -- 触发引擎角色死亡信号：因 removeMode=0 不私自清除效果
     for _, fn in ipairs(died_callbacks) do fn() end
@@ -469,12 +495,140 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
     assert.equals(1, #raw_api.GetUnitModifiers(char2, presets.weak))
     assert.equals(0, #raw_api.GetUnitModifiers(char2, presets.poison))
 
-    -- 树销毁：新角色上的 weak 被对称 RemoveModifier，零残留
+    -- 树销毁：新角色上的 weak 被对称 RemoveModifier，零残留；全程未创建官方包效果倒计时器
     pt:dispose()
     assert.equals(0, #raw_api.GetUnitModifiers(char2))
+    for _, t in ipairs(env.timers) do
+      assert.is_true(t.duration <= 0.01, "duration=0 全程不应创建效果倒计时器")
+    end
   end)
 
-  it("活鱼/非玩家实体辅助接口遵循 removeMode=0、业务时钟驱动 DoT/到期并在载体死亡或清理时零残留", function()
+  it("无状态化、小写 CreateResult 兜底、duration=0 支持、实例列表优先选取有效最新实例", function()
+    assert.is_nil(ModifierLeaf.create_entity_store)
+
+    local default_cfg = ModifierLeaf.build_add_config("poison")
+    assert.equals(0, default_cfg.duration)
+    assert.equals(0, default_cfg.removeMode)
+    assert.is_nil(default_cfg.attrConfigs)
+    assert.is_nil(default_cfg.obtainPerformanceList)
+    assert.is_nil(default_cfg.lostPerformanceList)
+
+    -- 兜底 CreateResult 仅认小写 "added" / "reobtain"（与官方 config.CreateResult 一致）
+    local owner = { UnitId = 101 }
+    local stale = { UnitId = 1, destroyed = true }
+    local old_inst = { UnitId = 2 }
+    local latest_inst = { UnitId = 3 }
+    local next_result = "added"
+    local captured_cfg
+    local mock_api = {
+      AddModifier = function(_, _, cfg)
+        captured_cfg = cfg
+        return next_result
+      end,
+      GetUnitModifiers = function()
+        return { old_inst, latest_inst, stale }
+      end,
+      RemoveModifier = function() return true end,
+    }
+    local presets = { poison = "p:poison" }
+
+    -- duration 缺省为 0 且有效，跳过已销毁末尾实例，优先返回最新有效实例 latest_inst
+    local ent, err = ModifierLeaf.push_modifier(mock_api, owner, "poison", nil, nil, { presets = presets })
+    assert.is_nil(err)
+    assert.equals(latest_inst, ent)
+    assert.equals(0, captured_cfg.duration)
+
+    -- 指定 preferred_entity 时优先返回匹配实例
+    next_result = "reobtain"
+    local preferred, err2 = ModifierLeaf.push_modifier(
+      mock_api, owner, "poison", 0, nil, { presets = presets, preferred_entity = old_inst })
+    assert.is_nil(err2)
+    assert.equals(old_inst, preferred)
+
+    -- 旧的大写兜底字符串不再被误接受，负数 duration 被拒绝
+    next_result = "Added"
+    local rejected, err3 = ModifierLeaf.push_modifier(mock_api, owner, "poison", 0, nil, { presets = presets })
+    assert.is_nil(rejected)
+    assert.equals("Added", err3)
+
+    next_result = "added"
+    local neg_ent, neg_err = ModifierLeaf.push_modifier(mock_api, owner, "poison", -1, nil, { presets = presets })
+    assert.is_nil(neg_ent)
+    assert.equals("invalid-duration", neg_err)
+  end)
+
+  it("同角色暂停/恢复走 Pause 与 Resume 而非 RemoveModifier，仅结束时 RemoveModifier", function()
+    local spoke = require("common.packages.spoke.api")
+    local mod_api, raw_api, env = make_real_modifier_sandbox()
+    local char1 = env.unit("char_pause")
+    local presets = { weak = "test:weak" }
+    local char_sig = spoke.State.new("test_char", char1)
+    local weak_sig = spoke.State.new("test_weak", {
+      kind = "weak",
+      stacks = 1,
+      duration = 20,
+      remaining = 20,
+      paused = false,
+      revision = 1,
+    })
+    local fake_tree = {
+      states = { character = char_sig },
+      modifier_signals = { weak = weak_sig },
+    }
+    local tree = spoke.SpokeTree.spawn("PauseLeafTest", spoke.Effect.new("Root", function(s)
+      ModifierLeaf.mount_slot(s, fake_tree, "weak", nil, {
+        modifier_api = mod_api,
+        presets = presets,
+      })
+    end))
+
+    assert.equals(1, #env.add_calls)
+    assert.equals(0, #env.pause_calls)
+    assert.equals(0, #env.resume_calls)
+    assert.equals(0, #env.remove_calls)
+    local inst = raw_api.GetUnitModifiers(char1, presets.weak)[1]
+    assert.is_not_nil(inst)
+    assert.is_false(inst:GetAttribute("IsPaused"))
+
+    -- 暂停：调用 Pause，不调用 RemoveModifier，也不重复 AddModifier
+    weak_sig:set({
+      kind = "weak",
+      stacks = 1,
+      duration = 20,
+      remaining = 15,
+      paused = true,
+      revision = 2,
+    })
+    assert.equals(1, #env.add_calls)
+    assert.equals(1, #env.pause_calls)
+    assert.equals(inst.UnitId, env.pause_calls[1].unit_id)
+    assert.equals(0, #env.remove_calls)
+    assert.is_true(inst:GetAttribute("IsPaused"))
+
+    -- 恢复：调用 Resume，不调用 RemoveModifier，也不重复 AddModifier
+    weak_sig:set({
+      kind = "weak",
+      stacks = 1,
+      duration = 15,
+      remaining = 15,
+      paused = false,
+      revision = 3,
+    })
+    assert.equals(1, #env.add_calls)
+    assert.equals(1, #env.resume_calls)
+    assert.equals(inst.UnitId, env.resume_calls[1].unit_id)
+    assert.equals(0, #env.remove_calls)
+    assert.is_false(inst:GetAttribute("IsPaused"))
+
+    -- 真正结束：调用 RemoveModifier 零残留
+    weak_sig:set(nil)
+    assert.equals(1, #env.remove_calls)
+    assert.equals(0, #raw_api.GetUnitModifiers(char1, presets.weak))
+
+    tree:dispose()
+  end)
+
+  it("L2 EntityEffects 遵循 removeMode=0、duration=0、独立业务时钟驱动 DoT/到期并在载体死亡或清理时零残留", function()
     local mod_api, raw_api, env = make_real_modifier_sandbox()
     local now = 200
     local dots = {}
@@ -485,7 +639,7 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
       paralyze = "test:paralyze",
       weak = "test:weak",
     }
-    local store = ModifierLeaf.create_entity_store({
+    local store = EntityEffects.create({
       modifier_api = mod_api,
       presets = presets,
       now = function() return now end,
@@ -502,8 +656,15 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
     assert.is_true(store:apply_weapon_effect(attacker, fish, { Kind = "poison" }))
     assert.is_true(store:apply_weapon_effect(attacker, fish, { Kind = "poison" }))
     assert.equals(0, env.add_calls[#env.add_calls].cfg.removeMode)
+    assert.equals(0, env.add_calls[#env.add_calls].cfg.duration)
+    for _, t in ipairs(env.timers) do
+      assert.is_true(t.duration <= 0.01, "EntityEffects 投影 duration=0 不应创建效果倒计时器")
+    end
+    assert.equals(2, store:get_stacks(fish, "poison"))
     assert.near(0.7, store:get_move_multiplier(fish), 1e-9)
-    assert.equals(2, #raw_api.GetUnitModifiers(receiver))
+    local fish_mods = raw_api.GetUnitModifiers(receiver)
+    assert.equals(2, #fish_mods)
+    assert.equals(-1, fish_mods[1]:GetAttribute("EndTime"))
 
     -- 推进 1 秒产生 2 层毒伤（2 点）
     now = 201
