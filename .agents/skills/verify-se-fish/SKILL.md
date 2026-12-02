@@ -29,12 +29,14 @@ description: |
    - **禁止 NPC 冒充玩家**：业务脚本 `World:CreateUnit` 生成的 `EggyUnit` NPC 不进 `Players:GetPlayers()`、没有真实 `UserId`，任何一层都不得用它充当第二玩家。
    - **C 级多人条款**（`9-23`～`9-25`）以 L3 本地多窗口取证为主路径；L3 未启动（服务端探针 `count < 2`）时如实报告 `blocked`，禁止用单客户端、L2 AI 或 NPC 充数。
    - **容量不越界**：本地双窗口 / 三窗口只证明多端交互，**不宣称 8 人以上真实容量通过**；真实容量、真实多账号与跨设备网络归 L4（生产开关第 7、10 项）。
-4. **与 `eggy-se-lua-test-automation` 的深度协作与本仓覆写**：
-   - **测试分层映射**：
-     - `UNIT`（纯规则单元测试）↔ `lua tools/cli.lua test fast` / `test spec`（A 级，宿主机 `busted`）；
-     - `INTEGRATION`（单端/仿真集成）↔ 离线 `local_link` 多连接夹具（B 级）与试玩内单端探针 `tests/probes/*_runtime.lua`（直调服务端模块绕过了客户端 UI 与 `RemoteEvent:FireServer`，只证明服务端运行时行为，**不得冒充正式跨端 E2E 或 C 级**）；
-     - `E2E`（正式跨端闭环 + 视觉截图）↔ 真实客户端输入/正式请求（`input`、EUI 按钮、正式 `RemoteEvent:FireServer`）→ 服务端权威结算 → 正式状态事件下发 → 客户端 `ClientStore` / EUI 消费 + 双端探针与 `lua tools/cli.lua screenshot`（C 级）。
-   - **零侵入部署红线**：本仓 `client/`、`common/`、`server/` 受 `tools/arch_policy.lua`、`size`、`emmylua` 门禁管控，**严禁将外部测试框架拷入三端部署树**（不建 `common/test/`、`server/test/`、`client/test/`，不改 `client/main.lua`）；离线测试统一放 `tests/native/`，试玩探针统一经 `editor-cli exec --file` 动态投递。
+4. **与 `eggy-se-lua-test-automation` 的深度协作与本仓覆写（[ADR-0047](../../../docs/adr/0047-adopt-studio-runtime-test-framework.md)）**：
+   - **双轨互补与测试分层映射**：
+     - `UNIT`（纯规则单元测试与守卫）↔ `lua tools/cli.lua test fast` / `test spec`（A 级，宿主机 `busted`；不建 Studio `UNIT` 业务入口，`common/test/framework_test.lua` 仅作底座自测）；
+     - `INTEGRATION`（单端/仿真集成）↔ 离线 `local_link` 多连接夹具（B 级）、Studio 运行时单端集成测试（`server/test/integration_test.lua`、`client/test/integration_test.lua`，经 `playtest_ctl.lua studio-test server-int|client-int` 触发）以及试玩内按需探针 `tests/probes/*_runtime.lua`（直调单端模块绕过了客户端 UI 与 `RemoteEvent:FireServer`，只证明单端运行时行为，**不得冒充正式跨端 E2E 或 C 级**）；
+     - `E2E`（正式跨端闭环 + 视觉截图）↔ Studio 运行时跨端 E2E 套件（`server/test/e2e_test.lua` + `client/test/e2e_client.lua`，经 `playtest_ctl.lua studio-test e2e` 触发，走真实 `RemoteEvent` 与 `ClientStore` 联动并自动逆序还原基线）与真实客户端输入/视觉取证（`input`、EUI 按钮、双端探针 + `lua tools/cli.lua screenshot`，C 级）。**自动化协议断言不替代真实触控点击、构图/贴地/遮挡审图与截图取证**。
+   - **物理同树、门禁隔离红线（原 ADR-0046「严禁将外部测试框架拷入三端部署树」旧覆写已被 [ADR-0047](../../../docs/adr/0047-adopt-studio-runtime-test-framework.md) 取代）**：
+     - `common/test/{framework,fixtures,runner,framework_test}.lua` 原样零改动拷贝，`server/test/` 与 `client/test/` 承载本仓 `INTEGRATION` / `E2E` 套件，由 `tools/deploy_plan.lua`、`tools/arch_policy.lua`（Rank 7 L0 + `no_studio_test_imports`）、`uml-quality.json`、`tools/repo_budget.lua`（`dev-studio-tests` 256 KiB）与命名/源码/EmmyLua 精准豁免五项门禁隔离；
+     - 服务端零侵入；客户端仅在 `RunService:IsStudio() == true` 时于 `_G.ClientSpoke` 暴露只读 `services`；所有运行时测试模块均具双层 `RunService:IsStudio()` 守卫与 QA 存档槽硬前提，严禁正式业务反向 `require` 测试层，严禁就地修改 `common/test/` 上游底座。
    - **SE 运行时沙箱与日志轮询纪律**：
      - 试玩沙箱内 `io`、`os`、`package`、`loadfile`、`dofile` 均为 `nil`（仅 `require`、`math/string/table`、`pcall/print`、`game:GetService` 可用）；任何仅限编辑器试玩的诊断逻辑须先校验 `game:GetService('RunService'):IsStudio()` 为 `true`；客户端/服务端探针全文不含双引号字符（统一单引号，转义双引号用 `\034`）；
      - `exec` 返回 `lua command submitted` 仅代表异步入队（**提交成功 ≠ 执行完成 ≠ 通过**）；探针须输出配对的 `<TAG> SUMMARY ...` 与 `<TAG> END ...`（字段值做百分号编码并剥除 SE 日志行外层包裹双引号），外层按 `play_session + realm + nonce` **有界轮询（Bounded Predicate Polling）** 等待 `END` 行，未见 `END` 一律判 `UNOBSERVED` / 未完成，严禁盲睡固定毫秒或凭半截日志判通过；涉及状态复位的闭环建议在同一 `play_session` 连续跑两轮确认无残留连接或脏状态。
@@ -176,6 +178,33 @@ lua .agents/skills/verify-se-fish/scripts/doctor.lua --instance 28500 --json
 "$CLI" --editor-instance <id> exec --platform client --player <UserId|Name> "local s = _G.ClientSpoke and _G.ClientSpoke.Store; print('VERIFY_CLI modal=' .. tostring(s and s.active_modal:now()))" --json
 ```
 
+### 2.1 Studio 运行时测试一键调度（`playtest_ctl.lua studio-test`）
+
+在隔离 QA 存档槽下完成 `lua tools/cli.lua deploy` 且试玩就绪后，可经 [scripts/playtest_ctl.lua](scripts/playtest_ctl.lua) 直接驱动官方 Studio 运行时测试框架（[ADR-0047](../../../docs/adr/0047-adopt-studio-runtime-test-framework.md)）：
+
+```bash
+# 底座自测（双端 / 仅服务端 / 仅客户端）
+lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test framework
+lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test framework-server
+lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test framework-client
+
+# 服务端 / 客户端运行时 INTEGRATION 套件（可选指定 suite 与超时秒数，默认 25s）
+lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test server-int [suite] [--timeout 30]
+lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test client-int [suite] [--timeout 30]
+
+# 跨端 E2E（e2e 会先幂等启动客户端监听再触发服务端 E2E 编排；也可手动起停/诊断监听）
+lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test e2e [suite] [--timeout 30]
+lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test e2e-start
+lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test e2e-diag
+lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test e2e-stop
+```
+
+**结构化日志 `[TEST][...]` 判据**（由 `scripts/studio_test_log.lua` 按当前 `play_session` 有界轮询并聚合解析）：
+- 单行协议格式为 `[TEST][UNIT|INTEGRATION|E2E] <EVENT> key=value ...`（字段值经百分号解码，支持 `BEGIN` / `CASE` / `ASSERT` / `DETAIL` / `CLEANUP` / `RESULT`）；
+- 只有捕获到对应新 `run` 的 `RESULT` 行、且 `status=PASS`、`cleanup` 与 `restore` 均为 `PASS` 或 `NOT_REQUIRED` 时才判通过；未见 `RESULT` 行一律判 `INCOMPLETE`（`MISSING_RESULT` / `NO_TEST_LOG_RECEIVED`）；
+- 跨端 `E2E`（`kind=E2E realm=SERVER`）额外要求成对存在 `parent=<server_run>` 的客户端子 run（`realm=CLIENT`），子 run 须 `status=PASS`、子 `cleanup`/`restore` 清洁且客户端 `RESULT` 行号早于服务端根 `RESULT`；若客户端子清理或基线还原失败，服务端将触发 `CHILD_EVIDENCE_LEFTOVER` 阻断后续 run；
+- **证据边界**：`studio-test` 用于自动化验证真实 SE 运行时与跨端协议状态同步，**不替代** `busted` 离线车道，亦**不替代**真实玩家触控、构图/贴地/遮挡检查与 `lua tools/cli.lua screenshot` 截图取证。
+
 ### 3. 多人四层驱动入口
 
 1. **L1 离线多连接代码路径（随时可跑，无编辑器要求，每次改动必跑）**：
@@ -259,6 +288,8 @@ lua tools/cli.lua screenshot --hwnd <hwnd> --out tmp/verify-se-fish/<run-id>/ste
 | 脚本 | 职责 | 调用方式 |
 |---|---|---|
 | [scripts/doctor.lua](scripts/doctor.lua) | 一键只读环境与实例体检（Lua/busted/CLI/宿主 diff/qa-slot/试玩态/截图通道） | `lua .agents/skills/verify-se-fish/scripts/doctor.lua [--instance <id>] [--json]` |
+| [scripts/playtest_ctl.lua](scripts/playtest_ctl.lua) | 试玩控制、UI 精准触控、截图新鲜帧校验与 `studio-test` 一键调度（支持 `framework` / `framework-server` / `framework-client` / `server-int` / `client-int` / `e2e` / `e2e-start` / `e2e-stop` / `e2e-diag`） | `lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua [--instance <id>] studio-test <mode> [suite] [--timeout <sec>]` |
+| `scripts/studio_test_log.lua` | Studio 运行时测试单行结构化日志 `[TEST][...]` 解析器（百分号解码、父子 `run` 聚合与终态判定，供 `playtest_ctl.lua` 调用） | `require('studio_test_log')` |
 | [scripts/probe_online_players.lua](scripts/probe_online_players.lua) | 试玩服务端只读探针：枚举真实 `Players:GetPlayers()`、坐标、血量/饥饿、存档排空态、手持/库存摘要与小队，输出配对 `SUMMARY ... END` | `"$CLI" --editor-instance <id> exec --platform server --file D:/dev/github/se-fish/.agents/skills/verify-se-fish/scripts/probe_online_players.lua --json` |
 | [scripts/probe_local_mp_run.lua](scripts/probe_local_mp_run.lua) | ADR-0044 语义一键核查（宿主机有界轮询调度 `probe_local_mp_server.lua` / `probe_local_mp_client.lua`）：唯一 `UserId`、独立存档键、`Players` 与 `ServerRuntime` 一致性、`UnitId` 级角色匹配、`--player` 路由命中，未见 `END` 行不判通过 | `lua .agents/skills/verify-se-fish/scripts/probe_local_mp_run.lua --mode <local-mp\|debug-ai> [--instance <id>] [--out <report.md>] [--json]` |
 

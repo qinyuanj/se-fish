@@ -186,6 +186,48 @@ describe('架构分层门禁', function()
     end)
   end)
 
+  it('三端正式业务与 tools 不得 require 三端 Studio 测试层，测试层允许单向依赖正式层且不跨端', function()
+    local allowed = Arch.check(Arch.policy, {
+      modules = {
+        'common.util', 'common.test.framework', 'server.server_runtime', 'server.test.e2e_test',
+        'client.main', 'client.test.e2e_client',
+      },
+      edges = {
+        { from = 'server.test.e2e_test', to = 'common.test.framework' },
+        { from = 'server.test.e2e_test', to = 'server.server_runtime' },
+        { from = 'client.test.e2e_client', to = 'common.test.framework' },
+        { from = 'client.test.e2e_client', to = 'client.main' },
+      },
+    })
+    assert.is_true(allowed.ok, allowed.message)
+
+    local rejected = Arch.check(Arch.policy, {
+      modules = {
+        'common.util', 'common.test.framework', 'server.server_runtime', 'server.test.e2e_test',
+        'client.main', 'client.test.e2e_client',
+      },
+      edges = {
+        { from = 'server.server_runtime', to = 'server.test.e2e_test' },
+        { from = 'client.main', to = 'common.test.framework' },
+        { from = 'tools.cli', to = 'common.test.framework' },
+        { from = 'server.test.e2e_test', to = 'client.test.e2e_client' },
+        { from = 'client.test.e2e_client', to = 'server.test.e2e_test' },
+      },
+    })
+    assert.is_false(rejected.ok)
+    local by_rule = {}
+    for _, item in ipairs(rejected.violations) do
+      if item.kind == 'forbidden_dependency' then
+        by_rule[item.rule .. ':' .. item.from] = true
+      end
+    end
+    assert.is_true(by_rule['no_studio_test_imports:server.server_runtime'])
+    assert.is_true(by_rule['no_studio_test_imports:client.main'])
+    assert.is_true(by_rule['no_studio_test_imports:tools.cli'])
+    assert.is_true(by_rule['server_not_client:server.test.e2e_test'])
+    assert.is_true(by_rule['client_not_server:client.test.e2e_client'])
+  end)
+
   it('源码图 levels 与门禁声明一致且 packages 最底', function()
     local handle = assert(io.open('policy.edn', 'rb'))
     local text = handle:read('*a')

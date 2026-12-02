@@ -22,6 +22,7 @@ M.MANIFEST = {
     { name = "packages", dir = true },
     { name = "press_gesture.lua", dir = false },
     { name = "store", dir = true },
+    { name = "test", dir = true },
     { name = "ui", dir = true },
     { name = "views", dir = true },
     { name = "weapon_aim.lua", dir = false },
@@ -61,6 +62,7 @@ M.MANIFEST = {
     { name = "special_item.lua", dir = false },
     { name = "spoke_clock.lua", dir = false },
     { name = "store_handle.lua", dir = false },
+    { name = "test", dir = true },
     { name = "util.lua", dir = false },
     { name = "vitals.lua", dir = false },
     { name = "zone_markers.lua", dir = false },
@@ -80,6 +82,7 @@ M.MANIFEST = {
     { name = "runtime", dir = true },
     { name = "server_runtime.lua", dir = false },
     { name = "swing_registry.lua", dir = false },
+    { name = "test", dir = true },
   },
 }
 

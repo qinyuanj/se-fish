@@ -22,6 +22,7 @@ local SquadView = require("client.views.squad_view"); local GameUI = require("cl
 local Task = game:GetService("Task") ---@cast Task Task
 local World = game:GetService("World") ---@cast World World
 local Players = game:GetService("Players") ---@cast Players Players
+local RunService = game:GetService("RunService") ---@type any
 
 local ok_now, initial_now = pcall(function() return World:GetServerTime() end) ---@cast initial_now any
 if not ok_now or not Number.is_finite_number(initial_now) then print("[client.main] 启动读取宿主时钟失败", tostring(initial_now)); initial_now = nil end; local client_clock = SpokeClock.new(initial_now)
@@ -50,7 +51,18 @@ _G.GM = {
     autosave = function(paused, target) host_services.send_gm({ action = "SetAutosavePaused", paused = paused == true, target = target }) end,
     status = function(target) host_services.send_gm({ action = "GetState", target = target }) end,
 }
-_G.ClientSpoke = { Store = client_store, clock = client_store.clock }
+local studio_services = nil
+if RunService and type(RunService.IsStudio) == "function" then
+    local ok_studio, in_studio = pcall(function() return RunService:IsStudio() end) -- 探测 Studio 环境，失败按非 Studio 降级
+    if not ok_studio then
+        print("[client.main] RunService:IsStudio 调用失败，按非 Studio 处理:", tostring(in_studio))
+    elseif in_studio == true then
+        studio_services = host_services
+    end
+end
+_G.ClientSpoke = studio_services
+    and { Store = client_store, clock = client_store.clock, services = studio_services }
+    or { Store = client_store, clock = client_store.clock }
 _G.PlatformShop = _G.PlatformShop ---@type { open: fun(): boolean }?
 
 local function get_players() return Players:GetPlayers() end

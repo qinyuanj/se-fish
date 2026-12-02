@@ -12,6 +12,13 @@ M.BASELINE = "tools/repo_budget_baseline.txt"
 -- 有序规则表：自上而下首次命中即归桶。必须覆盖全仓全部受管（git tracked）文件；
 -- 任何未命中规则的 tracked 文件记为 unclassified 并判红。
 M.BUCKETS = {
+  -- 二级前置拦截：Studio 运行时测试框架（物理位于三端以适配引擎加载边界，但计入 dev 分级预算，不污染 product 桶；ADR-0047）
+  {
+    name = "dev-studio-tests",
+    tier = "dev",
+    label = "Studio 运行时测试框架 client/common/server/test/（分级上限）",
+    patterns = { "^client/test/", "^common/test/", "^server/test/" },
+  },
   -- 一级：产品出货集（分级字节上限，文件数 * 不锁死；一级出货清单由 ship_manifest_guard_test 守卫、单文件由 5500 token 守卫）
   {
     name = "product",

@@ -18,13 +18,14 @@
     "ignoreDir": [
       ".git", ".dsh", ".claude", ".agents", ".teamai",
       "tmp", "target", ".toolcache", "evidence", "learn", "data", "docs", "tools",
-      "tests", "client/packages", "common/packages", "server/packages", "server/_trigger"
+      "tests", "client/packages", "common/packages", "common/test", "server/packages", "server/_trigger"
     ],
     "ignoreGlobs": [
       "EggyEditorAPI.lua",
       "tests/**",
       "client/packages/**",
       "common/packages/**",
+      "common/test/**",
       "server/packages/**",
       "**/_trigger/**"
     ]

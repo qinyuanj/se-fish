@@ -29,7 +29,8 @@
 - [0042](0042-no-plugin-dev-data-export-only-exception.md) — 判断开发是否依赖 VS Code Eggitor 插件、或如何改 `data/`：默认无插件开发，`data/` 导出是唯一插件例外。
 - [0044](0044-editor-local-multiplayer-and-ai-playtest.md) — 评估或设计本地多人试玩与多端验收：编辑器原生支持本地多客户端窗口试玩与试玩内调试插件 AI 切换，`editor-cli 0.20.20` 尚无对应启动参数。
 - [0045](0045-engine-undocumented-limits-and-self-managed-guards.md) — 评估引擎容量限额、事件标签语义或受限平台服务：未公开限额自管防线、`触发：local` 非运行端判据与三类不可用平台接口禁令。
-- [0046](0046-keep-busted-do-not-adopt-studio-test-framework.md) — 评估测试框架迁移或接入官方 Studio 运行时测试框架：保留 `busted` 与 `tests/` 隔离边界，不接入官方测试框架及重开条件。
+- [0046](0046-keep-busted-do-not-adopt-studio-test-framework.md) — （`superseded` by [0047](0047-adopt-studio-runtime-test-framework.md)）早期评估测试框架迁移或接入官方 Studio 运行时测试框架：曾决定不接入三端测试目录及重开条件。
+- [0047](0047-adopt-studio-runtime-test-framework.md) — 在编辑器试玩态运行 `INTEGRATION` / `E2E` 测试或调整三端 `*/test/` 门禁隔离：以「物理同树、门禁隔离、双轨互补」接入官方 Studio 运行时测试框架，取代 ADR-0046。
 
 ## 美术资产
 - [0004](0004-fish-asset-scale.md) — 制作、导出或验收鱼类模型与动画：单位方块基准、100 倍导入换算、底面中心原点与贴图编码。
