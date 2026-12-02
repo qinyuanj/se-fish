@@ -26,14 +26,17 @@ local function copy_slots(items, capacity)
   end
   for index = 1, capacity do
     local entry = items[index]
-    if type(entry) == "table" and (entry.count or 0) > 0 then
-      slots[index] = {
-        itemId = entry.itemId,
-        count = entry.count,
-        containerId = entry.containerId,
-        mult = entry.mult,
-        cooked = entry.cooked,
-      }
+    if type(entry) == "table" and type(entry.itemId) == "string" then
+      local count = entry.count == nil and 1 or entry.count
+      if type(count) == "number" and count > 0 then
+        slots[index] = {
+          itemId = entry.itemId,
+          count = count,
+          containerId = entry.containerId,
+          mult = entry.mult,
+          cooked = entry.cooked,
+        }
+      end
     end
   end
   return slots

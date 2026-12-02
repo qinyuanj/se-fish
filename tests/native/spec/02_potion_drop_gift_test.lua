@@ -276,10 +276,16 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       assert.is_near(3.0, donor.Character:GetScale().x, 1e-6)
 
       -- 2) 条款 2-11（道具栏丢弃）：赠送者确认丢弃已手持的第 11 瓶变大药水 -> 落入地面并立即落盘存档
-      assert.same(
-        { ok = true, op = "discard", held = false, itemId = POTION_BIG },
-        env:operate(donor, "discard", 1)
-      )
+      local drop_res = env:operate(donor, "discard", 1)
+      assert.is_true(drop_res.ok)
+      assert.equals("discard", drop_res.op)
+      assert.is_false(drop_res.held)
+      assert.equals(POTION_BIG, drop_res.itemId)
+      assert.is_string(drop_res.drop_id)
+      assert.equals("变大药水", drop_res.item_name)
+      assert.equals(1, drop_res.count)
+      assert.equals("hotbar", drop_res.source)
+      assert.equals(1, drop_res.slot)
       donor_bar = env:last_item_state(donor)
       assert.is_nil(donor_bar.slots[1])
 
@@ -362,10 +368,16 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       assert.is_nil(donor_bar.backpack[2])
 
       assert.same({ ok = true, op = "discard", held = true }, env:operate(donor, "discard", 1))
-      assert.same(
-        { ok = true, op = "discard", held = false, itemId = POTION_SPEED },
-        env:operate(donor, "discard", 1)
-      )
+      local speed_drop_res = env:operate(donor, "discard", 1)
+      assert.is_true(speed_drop_res.ok)
+      assert.equals("discard", speed_drop_res.op)
+      assert.is_false(speed_drop_res.held)
+      assert.equals(POTION_SPEED, speed_drop_res.itemId)
+      assert.is_string(speed_drop_res.drop_id)
+      assert.equals("加速药水", speed_drop_res.item_name)
+      assert.equals(1, speed_drop_res.count)
+      assert.equals("hotbar", speed_drop_res.source)
+      assert.equals(1, speed_drop_res.slot)
       local speed_loots = env:last_loot_list()
       assert.equals(1, #speed_loots)
       assert.equals(POTION_SPEED, speed_loots[1].itemId)
@@ -423,7 +435,14 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       for _, fn in ipairs(pending) do
         fn()
       end
-      assert.same({ ok = true, op = "discard", held = false, itemId = POTION_BIG }, env:last_item_result(p1))
+      local discard_res = env:last_item_result(p1)
+      assert.is_true(discard_res.ok)
+      assert.equals("discard", discard_res.op)
+      assert.is_false(discard_res.held)
+      assert.equals(POTION_BIG, discard_res.itemId)
+      assert.is_string(discard_res.drop_id)
+      assert.equals("hotbar", discard_res.source)
+      assert.equals(1, discard_res.slot)
       assert.equals(2, #env:last_loot_list())
       assert.is_nil(env:last_item_state(p1).slots[1])
 

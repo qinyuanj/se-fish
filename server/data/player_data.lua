@@ -1,5 +1,6 @@
 local DeepCopy = require('common.deep_copy')
 local GameCfg = require('common.game_cfg')
+local InventoryStack = require('common.inventory_stack')
 local Records = require('common.records')
 
 local PlayerData = {}
@@ -198,12 +199,15 @@ local function migrate_container(packed, max)
         total = total + 1
         if not integer(key, 1, max) or type(slot) ~= 'table' then return false, '库存结构损坏' end
         slot.id = GameCfg.Items.LegacyIdMap[slot.id] or slot.id
+        if slot.n == nil then slot.n = 1 end
         local def = GameCfg.Items.Definitions[slot.id]
+        local max_stack = InventoryStack.max_stack(slot.id)
         local bad_mult = slot.m ~= nil and (type(slot.m) ~= 'number' or slot.m < 1 or slot.m > 2)
         local bad_cooked = slot.k ~= nil and (type(slot.k) ~= 'number' or slot.k <= 0 or slot.k ~= slot.k or slot.k >= math.huge)
+        local bad_stacked_meta = type(slot.n) == 'number' and slot.n > 1 and (slot.m ~= nil or slot.k ~= nil)
         if not def or def.Container == GameCfg.Items.ContainerId.Bait
-            or not integer(slot.i, 1, max) or seen[slot.i] or not integer(slot.n, 1, 1)
-            or bad_mult or bad_cooked then
+            or not integer(slot.i, 1, max) or seen[slot.i] or not integer(slot.n, 1, max_stack)
+            or bad_mult or bad_cooked or bad_stacked_meta then
             return false, '物品实例损坏'
         end
         seen[slot.i] = true
@@ -354,7 +358,7 @@ function PlayerData:apply_save(snapshot)
     local function unpack(packed, containerId)
         local items = {}
         for _, slot in ipairs(packed) do
-            items[slot.i] = { itemId = slot.id, count = slot.n, mult = slot.m, cooked = slot.k,
+            items[slot.i] = { itemId = slot.id, count = slot.n or 1, mult = slot.m, cooked = slot.k,
                 containerId = containerId, saved = DeepCopy.copy(slot) }
         end
         return items
@@ -403,7 +407,8 @@ local function apply_slot_edit(self, containers, key, edit, level, seen)
         return true
     end
     local def = type(edit.itemId) == 'string' and GameCfg.Items.Definitions[edit.itemId]
-    if edit.clear ~= nil or not def or def.Container == ids.Bait or not integer(edit.count, 1, 1) then
+    local max_stack = InventoryStack.max_stack(edit.itemId)
+    if edit.clear ~= nil or not def or def.Container == ids.Bait or not integer(edit.count, 1, max_stack) then
         return false, '格位物品或件数无效'
     end
     local mult = edit.mult
@@ -411,7 +416,8 @@ local function apply_slot_edit(self, containers, key, edit, level, seen)
         or math.abs(mult * 100 - math.floor(mult * 100 + 0.5)) > 1e-7 or not hasIndividualMult(edit.itemId)) then
         return false, '个体倍率无效'
     end
-    containers[id][edit.index] = { itemId = edit.itemId, count = 1, containerId = id, mult = mult }
+    if edit.count > 1 and mult ~= nil then return false, '格位物品或件数无效' end
+    containers[id][edit.index] = { itemId = edit.itemId, count = edit.count, containerId = id, mult = mult }
     return true
 end
 
@@ -450,8 +456,8 @@ local function copySlots(items, capacity)
     local slots = {}
     for index = 1, capacity do
         local entry = items[index]
-        if entry and entry.count > 0 then
-            slots[index] = { itemId = entry.itemId, count = entry.count,
+        if entry and (entry.count == nil or entry.count > 0) then
+            slots[index] = { itemId = entry.itemId, count = entry.count or 1,
                 containerId = entry.containerId, mult = entry.mult, cooked = entry.cooked }
         end
     end
@@ -630,6 +636,33 @@ function PlayerData:select_weapon(itemId)
     return true
 end
 
+function PlayerData:unequip_weapon()
+    if not self.inited then return false end
+    self:update_data(function(data)
+        data.selected_weapon = nil
+        local held = self.extra.inventory.selection.held
+        if held.kind == 'weapon' then
+            held.kind, held.id, held.slot = nil, nil, nil
+        end
+    end, true)
+    return true
+end
+
+function PlayerData:equip_weapon(itemId)
+    if not self.inited then return false end
+    if itemId == nil or itemId == '' then
+        return self:unequip_weapon()
+    end
+    if not isWeapon(itemId) or self:weapon_count(itemId) < 1 then return false end
+    self:update_data(function(data)
+        data.selected_weapon = itemId
+        data.selected_slot = nil
+        local held = self.extra.inventory.selection.held
+        held.kind, held.id, held.slot = 'weapon', itemId, nil
+    end, true)
+    return true
+end
+
 function PlayerData:hold_weapon(itemId)
     if not self.inited then return false end
     local held = self.extra.inventory.selection.held
@@ -681,14 +714,27 @@ function PlayerData:item_count(itemId)
     return total
 end
 
+local function decrement_entry(items, index, amount)
+    local entry = items[index]
+    if not entry then return false end
+    local current = entry.count or 1
+    if current < amount then return false end
+    if current > amount then
+        entry.count = current - amount
+    else
+        items[index] = nil
+    end
+    return true
+end
+
 function PlayerData:consume_item_bar_item(itemId)
     if not self.inited then return false end
     local items = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
     for index = 1, self:item_bar_capacity() do
         local entry = items[index]
-        if entry and entry.itemId == itemId and entry.count > 0 then
+        if entry and entry.itemId == itemId and (entry.count or 1) > 0 then
             self:update_data(function()
-                items[index] = nil
+                decrement_entry(items, index, 1)
             end, true)
             return true
         end
@@ -706,9 +752,9 @@ function PlayerData:consume_item(itemId)
         local items = self.data.containers[container[1]]
         for index = 1, container[2] do
             local entry = items[index]
-            if entry and entry.itemId == itemId and entry.count > 0 then
+            if entry and entry.itemId == itemId and (entry.count or 1) > 0 then
                 self:update_data(function()
-                    items[index] = nil
+                    decrement_entry(items, index, 1)
                 end, true)
                 return true
             end
@@ -747,12 +793,13 @@ function PlayerData:eat_slot(index)
     if not self.inited or type(index) ~= 'number' or index ~= self.data.selected_slot then return nil end
     local items = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
     local entry = items[index]
-    local definition = entry and entry.count > 0 and GameCfg.Items.Definitions[entry.itemId]
+    local definition = entry and (entry.count or 1) > 0 and GameCfg.Items.Definitions[entry.itemId]
     if not entry or not definition or type(definition.EatPercent) ~= 'number' then return nil end
+    local item_id = entry.itemId
     self:update_data(function(data)
-        data.containers[GameCfg.Items.ContainerId.ItemBar][index] = nil
+        decrement_entry(data.containers[GameCfg.Items.ContainerId.ItemBar], index, 1)
     end, true)
-    return entry.itemId
+    return item_id
 end
 
 function PlayerData:consume_selected_bait()
@@ -777,26 +824,83 @@ function PlayerData:consume_selected_bait()
     return true, itemId
 end
 
-function PlayerData:add_item(itemId, mult, cooked)
-    if not self.inited or type(itemId) ~= 'string' then return false end
-    for _, container in ipairs({
+local function container_pairs(self)
+    return {
         { GameCfg.Items.ContainerId.ItemBar, self:item_bar_capacity() },
         { GameCfg.Items.ContainerId.Backpack, self:backpack_capacity() },
-    }) do
-        ---@type table<integer, any>
+    }
+end
+
+local function available_capacity(self, itemId, stackable, max_stack)
+    ---@type number
+    local total = 0
+    for _, container in ipairs(container_pairs(self)) do
         local items = self.data.containers[container[1]]
         for index = 1, container[2] do
             local entry = items[index]
-            if not entry or entry.count <= 0 then
-                self:update_data(function()
-                    items[index] = { itemId = itemId, count = 1, containerId = container[1], mult = mult,
-                        cooked = cooked, saved = cooked and { k = cooked } or nil }
-                end, true)
-                return true
+            if not entry or (entry.count or 0) <= 0 then
+                total = total + (stackable and max_stack or 1)
+            elseif stackable and entry.itemId == itemId and InventoryStack.is_stackable(itemId, entry) then
+                local space = max_stack - (entry.count or 1)
+                if space > 0 then total = total + space end
             end
         end
     end
-    return false
+    return total
+end
+
+function PlayerData:add_item(itemId, mult, cooked, count)
+    if not self.inited or type(itemId) ~= 'string' then return false end
+    local amount = count == nil and 1 or count
+    if not integer(amount, 1) then return false end
+    local stackable = mult == nil and cooked == nil and InventoryStack.is_stackable(itemId)
+    local max_stack = stackable and InventoryStack.max_stack(itemId) or 1
+    if available_capacity(self, itemId, stackable, max_stack) < amount then return false end
+    self:update_data(function()
+        ---@type number
+        local remaining = amount
+        local pairs_list = container_pairs(self)
+        if stackable then
+            for _, container in ipairs(pairs_list) do
+                if remaining <= 0 then break end
+                local items = self.data.containers[container[1]]
+                for index = 1, container[2] do
+                    if remaining <= 0 then break end
+                    local entry = items[index]
+                    if entry and (entry.count or 0) > 0 and entry.itemId == itemId
+                        and InventoryStack.is_stackable(itemId, entry) then
+                        local space = max_stack - (entry.count or 1)
+                        if space > 0 then
+                            local add = math.min(space, remaining)
+                            entry.count = (entry.count or 1) + add
+                            remaining = remaining - add
+                        end
+                    end
+                end
+            end
+        end
+        for _, container in ipairs(pairs_list) do
+            if remaining <= 0 then break end
+            local items = self.data.containers[container[1]]
+            for index = 1, container[2] do
+                if remaining <= 0 then break end
+                local entry = items[index]
+                if not entry or (entry.count or 0) <= 0 then
+                    local chunk = stackable and math.min(max_stack, remaining) or 1
+                    items[index] = {
+                        itemId = itemId,
+                        count = chunk,
+                        containerId = container[1],
+                        mult = mult,
+                        cooked = cooked,
+                        saved = cooked and { k = cooked } or nil,
+                    }
+                    remaining = remaining - chunk
+                end
+            end
+        end
+    end, true)
+    return true
 end
 
 function PlayerData:add_bait(itemId, count)
@@ -813,17 +917,9 @@ function PlayerData:can_grant(itemId, count)
     local definition = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId]
     if not self.inited or type(definition) ~= 'table' or not integer(count, 1) then return false, 'bad' end
     if definition.Container == GameCfg.Items.ContainerId.Bait or isWeapon(itemId) then return true end
-    local free = 0
-    for _, container in ipairs({
-        { GameCfg.Items.ContainerId.ItemBar, self:item_bar_capacity() },
-        { GameCfg.Items.ContainerId.Backpack, self:backpack_capacity() },
-    }) do
-        local items = self.data.containers[container[1]]
-        for index = 1, container[2] do
-            if not items[index] or items[index].count <= 0 then free = free + 1 end
-        end
-    end
-    if free < count then return false, 'full' end
+    local stackable = InventoryStack.is_stackable(itemId)
+    local max_stack = stackable and InventoryStack.max_stack(itemId) or 1
+    if available_capacity(self, itemId, stackable, max_stack) < count then return false, 'full' end
     return true
 end
 
@@ -833,6 +929,9 @@ function PlayerData:grant_item(itemId, count)
     if not ok then return false, reason end
     if GameCfg.Items.Definitions[itemId].Container == GameCfg.Items.ContainerId.Bait then
         return self:add_bait(itemId, count)
+    end
+    if InventoryStack.is_stackable(itemId) then
+        return self:add_item(itemId, nil, nil, count)
     end
     for _ = 1, count do self:add_item(itemId) end
     return true
@@ -911,23 +1010,125 @@ function PlayerData:move_slot(from, index, target, slot)
     return true
 end
 
-function PlayerData:move_to_item_bar(index)
+function PlayerData:move_to_item_bar(index, target_slot, swap_if_full)
     if not valid_slot(self, index, self:backpack_capacity()) then return false end
-    local backpack = self.data.containers[GameCfg.Items.ContainerId.Backpack]
+    local ids = GameCfg.Items.ContainerId
+    local backpack = self.data.containers[ids.Backpack]
     local entry = backpack[index]
-    if not entry then return false end
-    local bar = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
-    for slot = 1, self:item_bar_capacity() do
-        if not bar[slot] or bar[slot].count <= 0 then
+    if not entry or (entry.count or 1) <= 0 then return false end
+    local bar = self.data.containers[ids.ItemBar]
+    local cap = self:item_bar_capacity()
+    for slot = 1, cap do
+        if not bar[slot] or (bar[slot].count or 0) <= 0 then
             self:update_data(function()
                 backpack[index] = nil
                 bar[slot] = entry
-                entry.containerId = GameCfg.Items.ContainerId.ItemBar
+                entry.containerId = ids.ItemBar
             end, true)
-            return true
+            return true, { slot = slot, swapped = false }
         end
     end
-    return false
+    if target_slot == nil and swap_if_full ~= true then
+        return false
+    end
+    local dest = target_slot
+    if dest == nil then
+        local held = self.extra.inventory.selection.held
+        if held.kind == 'slot' and integer(held.slot, 1, cap) then
+            dest = held.slot
+        elseif integer(self.data.selected_slot, 1, cap) then
+            dest = self.data.selected_slot
+        else
+            dest = 1
+        end
+    end
+    if not integer(dest, 1, cap) then return false end
+    self:update_data(function()
+        local displaced = bar[dest]
+        bar[dest] = entry
+        entry.containerId = ids.ItemBar
+        backpack[index] = displaced
+        if displaced then displaced.containerId = ids.Backpack end
+        if self.data.selected_slot == dest then
+            self.data.selected_slot = nil
+        end
+    end, true)
+    return true, { slot = dest, swapped = true }
+end
+
+function PlayerData:split_stack(from_container, slot, count, target_container, target_slot)
+    if not self.inited then return false, 'not-ready' end
+    local ids = GameCfg.Items.ContainerId
+    local from_id = InventoryStack.normalize_container_id(from_container)
+    local from_cap = from_id and current_capacity(self, from_id) or nil
+    if not from_id or not from_cap or not integer(slot, 1, from_cap) or not integer(count, 1) then
+        return false, 'bad'
+    end
+    local source = self.data.containers[from_id]
+    if not source then return false, 'bad' end
+    local entry = source[slot]
+    local current = type(entry) == 'table' and InventoryStack.normalize_count(entry.count) or nil
+    if not entry or not current then return false, 'empty' end
+    if not InventoryStack.is_stackable(entry.itemId, entry) then return false, 'not-stackable' end
+    if current < 2 or count >= current then return false, 'bad-count' end
+
+    local dest_id, dest_slot
+    if target_container ~= nil or target_slot ~= nil then
+        dest_id = InventoryStack.normalize_container_id(target_container or from_id)
+        local dest_cap = dest_id and current_capacity(self, dest_id) or nil
+        if not dest_id or not dest_cap or not integer(target_slot, 1, dest_cap) then
+            return false, 'bad-target'
+        end
+        if dest_id == from_id and target_slot == slot then return false, 'bad-target' end
+        local existing = self.data.containers[dest_id][target_slot]
+        if existing and (existing.count or 0) > 0 then return false, 'target-occupied' end
+        dest_slot = target_slot
+    else
+        local search_order = from_id == ids.ItemBar
+            and { { ids.ItemBar, self:item_bar_capacity() }, { ids.Backpack, self:backpack_capacity() } }
+            or { { ids.Backpack, self:backpack_capacity() }, { ids.ItemBar, self:item_bar_capacity() } }
+        for _, pair in ipairs(search_order) do
+            local container = self.data.containers[pair[1]]
+            for idx = 1, pair[2] do
+                if not container[idx] or (container[idx].count or 0) <= 0 then
+                    dest_id, dest_slot = pair[1], idx
+                    break
+                end
+            end
+            if dest_id ~= nil then break end
+        end
+        if dest_id == nil then return false, 'full' end
+    end
+
+    self:update_data(function(data)
+        local src = data.containers[from_id][slot]
+        src.count = (src.count or 1) - count
+        data.containers[dest_id][dest_slot] = {
+            itemId = src.itemId,
+            count = count,
+            containerId = dest_id,
+        }
+    end, true)
+    return true, {
+        from_container = from_id,
+        from_slot = slot,
+        to_container = dest_id,
+        to_slot = dest_slot,
+        item_id = entry.itemId,
+        count = count,
+        remaining = current - count,
+    }
+end
+
+function PlayerData:sort_backpack()
+    if not self.inited then return false, 'not-ready' end
+    local ids = GameCfg.Items.ContainerId
+    local cap = self:backpack_capacity()
+    local sorted, total = InventoryStack.sort_entries(self.data.containers[ids.Backpack], cap, ids.Backpack)
+    self:update_data(function(data)
+        data.containers[ids.Backpack] = sorted
+    end, true)
+    return true, total
 end
 
 function PlayerData:upgrade_storage()
@@ -939,12 +1140,16 @@ function PlayerData:upgrade_storage()
     return true, price
 end
 
-function PlayerData:discard_slot(index)
+function PlayerData:discard_slot(index, count)
     if not valid_slot(self, index, self:item_bar_capacity()) then return false end
     local items = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
-    if not items[index] then return false end
+    local entry = items[index]
+    if not entry then return false end
+    local current = entry.count or 1
+    local take = count == nil and current or count
+    if not integer(take, 1, current) then return false end
     self:update_data(function()
-        items[index] = nil
+        decrement_entry(items, index, take)
     end, false)
     return true
 end
