@@ -1,3 +1,4 @@
+local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local Epoch = require("common.packages.spoke.runtime.epoch")
 local Ticker = require("common.packages.spoke.runtime.ticker")
 local SpokeTree = require("common.packages.spoke.runtime.spoke_tree")
@@ -27,6 +28,7 @@ local EffectBuilder = require("common.packages.spoke.reactive.effect_builder")
 ---@field Memo Spoke.MemoClass
 ---@field Phase Spoke.PhaseClass
 ---@field EffectBuilder Spoke.EffectBuilderClass
+---@field batch fun(fn: fun(...: any), ...: any)
 return {
   Epoch = Epoch,
   Ticker = Ticker,
@@ -41,4 +43,6 @@ return {
   Memo = Memo,
   Phase = Phase,
   EffectBuilder = EffectBuilder,
+  ---@diagnostic disable-next-line: duplicate-set-field
+  batch = SpokeRuntime.batch,
 }

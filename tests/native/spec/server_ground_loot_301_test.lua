@@ -2,7 +2,7 @@
 local GameCfg = require("common.game_cfg")
 local ServerRuntime = require("server.server_runtime")
 local SpokeClock = require("common.spoke_clock")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 
 local ZONE_ID = "fishPond"
 local BAIT_ID = "worm"
@@ -347,15 +347,15 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
     local loot_before = #env.events.LootState.clients
     local bar_before = #(env.events.ItemBarState and env.events.ItemBarState.clients or {})
     local batches = 0
-    local original = SpokeRuntime.batch
-    SpokeRuntime.batch = function(fn, ...)
+    local original = Spoke.batch
+    Spoke.batch = function(fn, ...)
       batches = batches + 1
       return original(fn, ...)
     end
     local ok_call, err_call = pcall(function()
       fire_pickup(env, player, loot_id)
     end)
-    SpokeRuntime.batch = original
+    Spoke.batch = original
     assert.is_true(ok_call, tostring(err_call))
     assert.is_true(batches >= 1)
     assert.equals(0, env:alive_units())
@@ -371,14 +371,14 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
     local bar = GameCfg.Items.ContainerId.ItemBar
     loot_before = #env.events.LootState.clients
     batches = 0
-    SpokeRuntime.batch = function(fn, ...)
+    Spoke.batch = function(fn, ...)
       batches = batches + 1
       return original(fn, ...)
     end
     ok_call, err_call = pcall(function()
       fire_drop(env, player, { action = "Drop", container = bar, index = 1 })
     end)
-    SpokeRuntime.batch = original
+    Spoke.batch = original
     assert.is_true(ok_call, tostring(err_call))
     assert.is_true(batches >= 1)
     assert.equals(1, env:alive_units())

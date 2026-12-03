@@ -21,7 +21,7 @@
 - 重入 `invoke` 入队而非递归，按 FIFO 逐事件 dispatch。subscriber 抛错只记录并隔离，后续 subscriber 与事件仍继续。
 - 一次 invoke 整体处于 batch：普通 subscriber 仍逐次收到通知，但 Auto 树中的 Effect/Memo 等通知全部 subscriber 后才 flush，因此观察不到 subscriber 序列制造的中间组合值。
 - State 的初始值不通知；`set` 先比较再写入，变化时把新值传给 subscriber。`update(fn)` 读取当前值并复用 `set`，不绕过相等判断。
-- 需要结构相等时传 `equals(old, new)`；核心不做任意 table deep equality。`SpokeRuntime.batch` 不合并普通 State subscriber 的通知。
+- 需要结构相等时传 `equals(old, new)`；核心不做任意 table deep equality。`spoke.batch` 不合并普通 State subscriber 的通知。
 - 命名单元且初值为 nil 时，构造参数必须同时传 name 和 nil，避免把单字符串当作 initial value。
 
 ## 依赖跟踪：静态订阅与动态槽位

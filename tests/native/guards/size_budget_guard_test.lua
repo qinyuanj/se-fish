@@ -1,7 +1,7 @@
 -- token 预算门禁（ADR-0041）：口径、范围、基线与棘轮语义的不变量。
 -- 失败方式先列：
 --   1. 口径漂移（常数被悄悄调大/调小）→ 预算名存实亡，所以把 LIMIT 与几个计数钉死；
---   2. 范围写错（把 packages 或 server/data 算进预算）→ 上游整包与引擎导出会让门禁常红，最后被静音；
+--   2. 范围写错（把 packages 或 _trigger 算进预算）→ 上游整包与生成物会让门禁常红，最后被静音；
 --   3. 基线解析把 `--` 注释当条目 → 棘轮凭空多个豁免；
 --   4. 门禁把基线内的存量文件误报成新超限 → 存量文件一改就被挡住，人只会去改预算。
 local budget = require("tools.size_budget")
@@ -68,12 +68,12 @@ describe("token 预算门禁", function()
     assert.is_true(budget.count(sample .. sample) >= budget.count(sample) * 2 - 2)
   end)
 
-  it("test_scope_excludes_packages_data_trigger_tests", function()
+  it("test_scope_includes_server_data_and_excludes_packages_trigger_tests", function()
     assert.is_true(budget.in_scope("client/main.lua"))
     assert.is_true(budget.in_scope("common/cfg/fish.lua"))
     assert.is_true(budget.in_scope("server/gameplay/player_life.lua"))
     assert.is_false(budget.in_scope("client/packages/modifier_system/modifier_system.lua"))
-    assert.is_false(budget.in_scope("server/data/player_data.lua"))
+    assert.is_true(budget.in_scope("server/data/player_data.lua"))
     assert.is_false(budget.in_scope("common/_trigger/anchor.lua"))
     assert.is_false(budget.in_scope("client/tests/foo.lua"))
     assert.is_false(budget.in_scope("tools/size_budget.lua"))
@@ -122,6 +122,8 @@ describe("token 预算门禁", function()
       ["common/cfg/fish.lua"] = true,
       ["common/cfg/items.lua"] = true,
       ["common/game_cfg.lua"] = true,
+      -- 临时豁免：Phase 5 M5-B 拆分后移除
+      ["server/data/player_data.lua"] = true,
     }
     local rows = assert(budget.measure("."))
     local baseline, missing = budget.read_baseline(".")

@@ -27,6 +27,32 @@ local SEAM_LABEL_PATTERNS = {
   "describe%s*%(%s*[\"'][^\"']*宿主接缝",
 }
 local BANNED_GLOBALS = { "io", "os", "package", "debug" }
+local TARGET_GLOBAL_RANKS = { [1] = true, [2] = true, [4] = true, [5] = true }
+local FORBIDDEN_GLOBAL_PATTERNS = {
+  { id = "game:", pattern = "%f[%w_]game%s*:" },
+  { id = "GetService", pattern = "%f[%w_]GetService%f[^%w_]" },
+  { id = "_G", pattern = "%f[%w_]_G%f[^%w_]" },
+  { id = "RunService", pattern = "%f[%w_]RunService%f[^%w_]" },
+  { id = "LocalPlayer", pattern = "%f[%w_]LocalPlayer%f[^%w_]" },
+}
+-- L2/L3/L5/L6 引擎全局符号只减不增基线（实测 15 文件 62 处；新模块默认 0，清零后须删基线项）
+local ENGINE_GLOBAL_BASELINE = {
+  ["client/store/client_store_binding.lua"] = 8,
+  ["client/views/camera_zoom_view.lua"] = 2,
+  ["client/views/main_hud_item_bar_aim.lua"] = 10,
+  ["server/gameplay/fish_tree.lua"] = 2,
+  ["server/gameplay/grill_rules.lua"] = 1,
+  ["server/gameplay/life_facade.lua"] = 3,
+  ["server/gameplay/player_achievements.lua"] = 2,
+  ["server/gameplay/player_compendium.lua"] = 3,
+  ["server/gameplay/player_fisherman.lua"] = 2,
+  ["server/gameplay/player_gm.lua"] = 5,
+  ["server/gameplay/player_quest.lua"] = 3,
+  ["server/gameplay/player_story.lua"] = 12,
+  ["server/gameplay/player_tree_stages.lua"] = 1,
+  ["server/gameplay/world_records.lua"] = 6,
+  ["server/swing_registry.lua"] = 2,
+}
 local REENTRANT_ENTRIES = {
   mount = true,
   on_player_added = true,
@@ -137,6 +163,35 @@ end
 
 local function line_of(text, position)
   return select(2, text:sub(1, position):gsub("\n", "")) + 1
+end
+
+local function arch_rank_of(path)
+  local id = path:sub(1, -5):gsub("/", ".")
+  for index, group in ipairs(Arch.policy.levels) do
+    for _, mod in ipairs(group.modules or {}) do
+      if id == mod then return index - 1 end
+    end
+    for _, prefix in ipairs(group.ids or {}) do
+      if id == prefix or id:sub(1, #prefix + 1) == prefix .. "." then
+        return index - 1
+      end
+    end
+  end
+  return nil
+end
+
+local function count_forbidden_globals(code)
+  local count, hits, line_no = 0, {}, 0
+  for line in (code .. "\n"):gmatch("([^\n]*)\n") do
+    line_no = line_no + 1
+    for _, rule in ipairs(FORBIDDEN_GLOBAL_PATTERNS) do
+      for _ in line:gmatch(rule.pattern) do
+        count = count + 1
+        hits[#hits + 1] = line_no .. ":" .. rule.id
+      end
+    end
+  end
+  return count, hits
 end
 
 local LUA_STOP_KEYWORDS = {
@@ -516,6 +571,66 @@ describe("三端源码守卫", function()
       local bad = {}
       for _, line in ipairs(health_multi_assign_lines(code_only_of(path), src)) do
         bad[#bad + 1] = path .. ":" .. line .. " 禁止单条多重赋值同时写 MaxHealth 与 Health（须先 MaxHealth 后 Health 分两条语句写）"
+      end
+      return bad
+    end)
+  end)
+
+  it("test_l2_l3_l5_l6_avoid_engine_globals_within_baseline", function()
+    assert.are.equal(0, (count_forbidden_globals(Arch.code_only('-- game:GetService("World") _G.RunService LocalPlayer'))))
+    assert.are.equal(0, (count_forbidden_globals(Arch.code_only('local msg = "_G.RunService game:GetService LocalPlayer"'))))
+    assert.are.equal(5, (count_forbidden_globals(Arch.code_only('local _ = game:GetService("World"), _G, RunService, LocalPlayer'))))
+
+    local scanned, seen = 0, {}
+    scan(business_files(), function(path)
+      if path:find("/test/", 1, true) or path:find("/_trigger/", 1, true) then
+        return {}
+      end
+      local rank = arch_rank_of(path)
+      if not rank or not TARGET_GLOBAL_RANKS[rank] then
+        return {}
+      end
+      scanned = scanned + 1
+      seen[path] = true
+      local count, hits = count_forbidden_globals(code_only_of(path))
+      local limit = ENGINE_GLOBAL_BASELINE[path] or 0
+      if count > limit then
+        return {
+          string.format("%s(L%d) 禁用引擎全局符号超基线：%d > %d（%s）",
+            path, 7 - rank, count, limit, table.concat(hits, ", "))
+        }
+      end
+      if ENGINE_GLOBAL_BASELINE[path] and count == 0 then
+        return { path .. " 已清零禁用引擎全局符号，请从 ENGINE_GLOBAL_BASELINE 移除过期基线项" }
+      end
+      return {}
+    end)
+    assert.is_true(scanned > 100, "L2/L3/L5/L6 模块扫描口径失效: " .. scanned)
+    local stale = {}
+    for path in pairs(ENGINE_GLOBAL_BASELINE) do
+      if not seen[path] then
+        stale[#stale + 1] = path .. " 已不在 L2/L3/L5/L6 扫描范围，请从 ENGINE_GLOBAL_BASELINE 移除"
+      end
+    end
+    table.sort(stale)
+    assert.same({}, stale)
+  end)
+
+  it("test_tests_avoid_deep_spoke_runtime_require", function()
+    local allow = {
+      ["tests/native/guards/package_types_guard_test.lua"] = true,
+    }
+    local test_files = walk("tests", {})
+    assert.is_true(#test_files > 0, "测试目录扫描为空，扫描口径失效")
+    scan(test_files, function(path, src)
+      if allow[path] then return {} end
+      local bad = {}
+      for _, mod in ipairs(Arch.requires(src)) do
+        if (mod:match("^common%.packages%.spoke%.") or mod:match("^common%.packages%.spoke_eggy%."))
+            and mod ~= "common.packages.spoke.api"
+            and mod ~= "common.packages.spoke_eggy.api" then
+          bad[#bad + 1] = path .. " → " .. mod
+        end
       end
       return bad
     end)

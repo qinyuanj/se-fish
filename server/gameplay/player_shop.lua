@@ -1,7 +1,7 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local InteractionPoints = require("server.host.interaction_points")
 local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
 
@@ -130,7 +130,7 @@ function ShopBehavior.upgrade_storage(self, operation)
     if not written then self:fail(nil, result); return end
     result.operation = operation
     result_value = result
-    SpokeRuntime.batch(function() env.tree:sync_from_data(data) end)
+    Spoke.batch(function() env.tree:sync_from_data(data) end)
     self:reply(result)
   end)
   if accepted ~= true then return false end
@@ -198,7 +198,7 @@ function ShopBehavior.handle(self, actor, payload)
     if not written then self:fail(payload.itemId, result, payload.number); return end
     result_value = result
     result.operation = operation
-    SpokeRuntime.batch(function() env.tree:sync_from_data(data) end)
+    Spoke.batch(function() env.tree:sync_from_data(data) end)
     self:reply(result)
     if opts.quest and opts.quest.record_fact then
       if opts.quest.refresh_committed then opts.quest:refresh_committed(player, data) end

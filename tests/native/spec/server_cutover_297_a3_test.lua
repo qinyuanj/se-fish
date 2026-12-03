@@ -6,7 +6,7 @@
 --   4. server/main.lua 未移除旧 MgrAttr / MgrModifier 或未将 MgrPlayerData 同步接线至 PlayerTree。
 
 local GameCfg = require("common.game_cfg")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local ServerRuntime = require("server.server_runtime")
 
 local function make_signal()
@@ -540,7 +540,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
 
       local before_batch_pushes = #item_bar_pushes
       local data = mgrs.player_data_host:get_data_inst(p)
-      SpokeRuntime.batch(function()
+      Spoke.batch(function()
         pt:set_coin(888)
         pt:set_upgrade_level(1)
         data.data.FishCoin = 888

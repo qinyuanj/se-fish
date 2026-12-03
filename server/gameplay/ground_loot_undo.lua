@@ -2,7 +2,7 @@
 -- 无论成功或任何拒绝路径（含冷却、save_paused、can_act、已拾取、超时、满包），
 -- 均同时向 LootResult 与 ItemBarResult 发回执，防止客户端撤销按钮卡在「撤销中」。
 local InventoryStack = require("common.inventory_stack")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local GroundLootSlots = require("server.gameplay.ground_loot_slots")
 
 local GroundLootUndo = {}
@@ -90,7 +90,7 @@ function GroundLootUndo.commit_undo_discard(helpers, self, player, drop_id, plac
     if rec ~= nil then env.undo_records[drop_id] = nil end
     return undo_fail(helpers, env, player, drop_id, "already_picked_up", "已被拾取")
   end
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     local zone = helpers.zone_of(env.zones, row.zoneId)
     if zone and zone.ground_loot then zone.ground_loot:drop(row.key) end
   end)
@@ -123,7 +123,7 @@ function GroundLootUndo.try_undo_discard(helpers, self, player, drop_id)
   end
 
   local committed, placed_container, placed_slot = false, nil, nil
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     local current = env.records[drop_id]
     if current == nil or not helpers.player_can_act(tree) or helpers.save_busy(env, player) then return end
     if not GroundLootSlots.can_accept(items_cfg, tree, current.itemId, current.count or 1, current) then return end

@@ -1,5 +1,4 @@
 local Spoke = require("common.packages.spoke.api")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local Number = require("common.number")
 
 local State = Spoke.State
@@ -57,7 +56,7 @@ function SpokeClock.new(initial_now)
     if target_sec > prev_sec then
       for sec = prev_sec + 1, target_sec do
         current_now = sec
-        SpokeRuntime.batch(function()
+        Spoke.batch(function()
           second:set(sec)
           on_second:invoke(sec)
         end)

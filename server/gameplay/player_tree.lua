@@ -9,7 +9,6 @@ local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local Spoke = require("common.packages.spoke.api")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local TreeSync = require("server.gameplay.player_tree_sync")
 local TreeStages = require("server.gameplay.player_tree_stages")
 
@@ -74,7 +73,7 @@ function TreeBehavior.batch(_, fn)
   if type(fn) ~= "function" then
     error("PlayerTree:batch 需要函数", 2)
   end
-  return SpokeRuntime.batch(fn)
+  return Spoke.batch(fn)
 end
 
 function TreeBehavior.set_coin(self, value)
@@ -318,7 +317,7 @@ function TreeBehavior.sync_from_data(self, source_data, sync_opts)
   local prev_pushed_snapshot = env.last_pushed_snapshot
   local prev_syncing = env.syncing_from_data
   if from_own_data then env.syncing_from_data = true end
-  local ok, err = pcall(SpokeRuntime.batch, function() -- 仅保证异常时恢复 syncing_from_data，不吞错
+  local ok, err = pcall(Spoke.batch, function() -- 仅保证异常时恢复 syncing_from_data，不吞错
     for i = 1, #updates do
       updates[i][1]:set(updates[i][2])
     end

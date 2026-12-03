@@ -1,6 +1,6 @@
 local EngineRead = require("common.engine_read")
 local Number = require("common.number")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 
 local FerryRouteTravel = {}
 
@@ -60,7 +60,7 @@ end
 local sync_recovery_watch = FerryRouteTravel.sync_recovery_watch
 
 function FerryRouteTravel.reset_route_states(env, route_id)
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     if env.route_states[route_id] then env.route_states[route_id]:set({ phase = "idle", route_id = route_id }) end
     if env.route_sailing[route_id] then env.route_sailing[route_id]:set(false) end
   end)
@@ -127,7 +127,7 @@ function TravelBehavior.board(self, player, data, route, operation)
     if self.board_pending[route.Id] ~= flight or not save:is_current(player.UserId, session, data) then return end
     self.board_pending[route.Id] = nil
     if not ok then self:fail(player, "Board", result); return end
-    SpokeRuntime.batch(function()
+    Spoke.batch(function()
       sync_tree(env, player, data)
       self.flights[route.Id] = { player = player, operation = operation.id, route_id = route.Id, depart_at = env.world.clock.now() + point.CountdownSec }
       env.route_states[route.Id]:set({ phase = "countdown", route_id = route.Id, operation = operation.id, seconds = point.CountdownSec })

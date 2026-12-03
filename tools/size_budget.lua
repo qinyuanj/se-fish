@@ -1,8 +1,7 @@
 -- size 子命令：部署范围（三端自写代码）的单文件 token 预算门禁（ADR-0041）。
 -- 口径是 se-fish-budget-v1：纯 Lua 的近似分词器，用于预算而不是回放；在仓库全量 288 个 Lua 文件上
 -- 与 cl100k_base 的中位偏差 +2%，P10–P90 为 0.95–1.09（校准方法见 ADR-0041）。
--- 范围与 EmmyLua 诊断门禁（ADR-0038）一致：client/common/server，排除上游整包 packages/、
--- 引擎导出 data/、生成物 _trigger/、tests/ 与 tmp/。
+-- 范围：client/common/server（含 server/data），排除上游整包 packages/、生成物 _trigger/、tests/ 与 tmp/。
 -- 基线 tools/size_baseline.txt 记录存量超限文件：门禁只拦基线外的新超限文件，--update-baseline 只许收窄。
 -- 退出码：0 通过或基线已收窄 / 1 有基线外超限文件或读取失败 / 2 用法错误或棘轮拒绝。
 local exit_code = require("tools.exit_code")
@@ -21,7 +20,7 @@ M.WORD_STEP = 8
 
 local SCOPE_ROOTS = { client = true, common = true, server = true }
 local SKIP_DIRS = {
-  packages = true, _trigger = true, tests = true, data = true, tmp = true, target = true,
+  packages = true, _trigger = true, tests = true, tmp = true, target = true,
 }
 
 local function is_word_byte(b)
@@ -252,7 +251,7 @@ function M.usage()
     "- 指定路径：<file1> [file2...] 计算并输出指定文件的 " .. M.TOKENIZER .. " token 数及是否超过 "
       .. M.LIMIT .. " 上限（与 --report / --update-baseline 互斥，冲突返回退出码 2）。",
     "- 无路径参数时同时执行两项体积门禁：",
-    "  1. 单文件 token 预算（" .. M.TOKENIZER .. "）：client/common/server（排除 packages、data、_trigger、tests、tmp），",
+    "  1. 单文件 token 预算（" .. M.TOKENIZER .. "）：client/common/server（排除 packages、_trigger、tests、tmp），",
     "     单文件超过 " .. M.LIMIT .. " tokens 且不在 " .. M.BASELINE .. " 里即失败（退出码 1）。",
     "  2. 三级仓库体积预算（" .. repo_budget.BASELINE .. "）：产品分级上限 / 开发区分级上限 / 非知识类趋零。",
     "--update-baseline 只在两项均无违规时收窄基线（棘轮只许减少，保留产品与开发区分级上限）；--report 只列明细不判红。",

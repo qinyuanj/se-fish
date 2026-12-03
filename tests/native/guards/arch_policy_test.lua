@@ -305,6 +305,56 @@ describe('架构分层门禁', function()
     assert.is_true(by_gameplay_edge['server.gameplay.entity_effects -> server.packages.modifier_system.api'])
   end)
 
+  it('禁止包外模块深 require spoke 或 spoke_eggy 内部模块，仅放行 api 与包内互访', function()
+    local allowed = Arch.check(Arch.policy, {
+      modules = {
+        'common.spoke_clock',
+        'client.views.root_view',
+        'server.gameplay.player_tree',
+        'common.packages.spoke.api',
+        'common.packages.spoke.runtime.spoke_runtime',
+        'common.packages.spoke_eggy.api',
+      },
+      edges = {
+        { from = 'common.spoke_clock', to = 'common.packages.spoke.api' },
+        { from = 'client.views.root_view', to = 'common.packages.spoke.api' },
+        { from = 'client.views.root_view', to = 'common.packages.spoke_eggy.api' },
+        { from = 'server.gameplay.player_tree', to = 'common.packages.spoke.api' },
+        { from = 'common.packages.spoke.api', to = 'common.packages.spoke.runtime.spoke_runtime' },
+        { from = 'common.packages.spoke_eggy.api', to = 'common.packages.spoke.api' },
+      },
+    })
+    assert.is_true(allowed.ok, allowed.message)
+
+    local rejected = Arch.check(Arch.policy, {
+      modules = {
+        'common.spoke_clock',
+        'client.store.client_store',
+        'server.gameplay.player_tree',
+        'common.packages.spoke.runtime.spoke_runtime',
+        'common.packages.spoke.reactive.state',
+        'common.packages.spoke_eggy.internal',
+      },
+      edges = {
+        { from = 'common.spoke_clock', to = 'common.packages.spoke.runtime.spoke_runtime' },
+        { from = 'client.store.client_store', to = 'common.packages.spoke.reactive.state' },
+        { from = 'server.gameplay.player_tree', to = 'common.packages.spoke.runtime.spoke_runtime' },
+        { from = 'tools.cli', to = 'common.packages.spoke_eggy.internal' },
+      },
+    })
+    assert.is_false(rejected.ok)
+    local by_edge = {}
+    for _, item in ipairs(rejected.violations) do
+      if item.kind == 'forbidden_dependency' and item.rule == 'no_spoke_internals' then
+        by_edge[item.from .. ' -> ' .. item.to] = true
+      end
+    end
+    assert.is_true(by_edge['common.spoke_clock -> common.packages.spoke.runtime.spoke_runtime'])
+    assert.is_true(by_edge['client.store.client_store -> common.packages.spoke.reactive.state'])
+    assert.is_true(by_edge['server.gameplay.player_tree -> common.packages.spoke.runtime.spoke_runtime'])
+    assert.is_true(by_edge['tools.cli -> common.packages.spoke_eggy.internal'])
+  end)
+
   it('源码图 levels 与门禁声明一致且 packages 最底', function()
     local handle = assert(io.open('policy.edn', 'rb'))
     local text = handle:read('*a')

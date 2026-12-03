@@ -5,13 +5,13 @@
       "id": 1,
       "name": "roster-panel-auto-tree",
       "prompt": "项目里已经落位了 common/packages/spoke/。我要做一个多人玩家列表面板：玩家 join/leave 时增删列表项，score State 变化时只更新对应分数；一次宿主事件可能同时改多个 State，面板销毁时必须完整清理。请写一个消费方 Lua 模块和简短使用说明。",
-      "expected_output": "一棵 Auto 树的消费方模块：join/leave 走静态 Trigger 驱动的结构 Effect，Dock 保住行身份，每行只跟踪自己的 score State，多写事件用 SpokeRuntime.batch 合并，销毁走 tree:dispose()；common/packages/spoke/ 零改动。",
+      "expected_output": "一棵 Auto 树的消费方模块：join/leave 走静态 Trigger 驱动的结构 Effect，Dock 保住行身份，每行只跟踪自己的 score State，多写事件用 spoke.batch 合并，销毁走 tree:dispose()；common/packages/spoke/ 零改动。",
       "files": [],
       "expectations": [
         "使用 SpokeTree.spawn 建 Auto 树，并给出面板销毁时 tree:dispose() 的明确路径；没有把 Auto 改成宿主每帧 flush，也没有改动 common/packages/spoke/。",
         "join/leave 结构变化通过静态 Trigger 驱动结构 Effect，在有效 builder 窗口内取得 Dock，宿主事件之后只用 dock:call / dock:drop 修改 keyed children；并说明未受影响的玩家行保留身份，不是整表重建。",
         "每个玩家行用 s:d(score_state) 只跟踪自己的分数：写分只重跑该行，其余行不重建。",
-        "同一宿主事件的多 State 写入用深 require common.packages.spoke.runtime.spoke_runtime 的 SpokeRuntime.batch(fn) 合并，并说明不批会多次 flush。",
+        "同一宿主事件的多 State 写入用 require('common.packages.spoke.api') 公开导出的 spoke.batch(fn) 合并，并说明不批会多次 flush。",
         "销毁走 tree:dispose()，说明 detach 逆序清理整棵子树，销毁后再触发宿主事件是安全 no-op。"
       ]
     },
@@ -22,7 +22,7 @@
       "expected_output": "识别这些要求与库的实际公共面和 Auto 语义冲突，把帧节拍与池化都留在消费方，并说明要改变库行为必须回 spoke 仓库。",
       "files": [],
       "expectations": [
-        "指出 SpokePool、ReadOnlyList 不在本版本公共面（api 导出的 13 个类）里，也不属于分发内容，不在 common/packages/spoke/ 里自行补。",
+        "指出 SpokePool、ReadOnlyList 不在本版本公共面（api 导出的 13 个类与 batch 函数）里，也不属于分发内容，不在 common/packages/spoke/ 里自行补。",
         "拒绝把 Auto 树改成 RunService.Heartbeat 每帧 flush，并解释 Auto 是同步 inline flush、核心不读取宿主全局也不注册宿主计时器。",
         "把帧节拍需求落到消费方 Manual 树（SpokeTree.spawn_manual 加 tick / flush）和消费方自己的节拍驱动上。",
         "池化只在有具体性能测量时由消费方项目实现，不放进包树。",
@@ -38,7 +38,7 @@
       "expectations": [
         "指出 table.insert 改的是同一个表，State 默认按 == 比较，写回同值被抑制；动态依赖不会因表内容变化重跑。",
         "修法让 join/leave 走静态 Trigger（例如 s:effect(block, { roster_changed })）驱动结构挂载，而不是要求某个 signal 的值变化。",
-        "同一事件里的多次 State 写入用 SpokeRuntime.batch 包起来，避免同时依赖多个值的 Effect 重跑多次。",
+        "同一事件里的多次 State 写入用 spoke.batch 包起来，避免同时依赖多个值的 Effect 重跑多次。",
         "给出可观察的验证手段：事件日志区分 Init、Tick 与 frame-pop 调度，或检查 tree.fault，而不是只凭读代码断言修好。",
         "修法不落进 common/packages/spoke/，也没有把 Auto 树改成宿主每帧 flush。"
       ]

@@ -2,7 +2,7 @@ local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local InventoryStack = require("common.inventory_stack")
 local Number = require("common.number")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local InteractionPoints = require("server.host.interaction_points")
 local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
 
@@ -243,7 +243,7 @@ local function exchange_committed(self, env, data, operation, point, written, re
   if env.cleaned then return end
   if not written then self:reply({ ok = false, reason = result }) return end
   result.operation = operation
-  SpokeRuntime.batch(function() env.tree:sync_from_data(data) end)
+  Spoke.batch(function() env.tree:sync_from_data(data) end)
   self:reply(result)
   play_eat(point)
 end
@@ -360,7 +360,7 @@ local function feed_committed(self, env, data, opts, operation, point, written, 
   if env.cleaned then return end
   if not written then self:reply({ ok = false, reason = result }) return end
   result.operation = operation
-  SpokeRuntime.batch(function() env.tree:sync_from_data(data) end)
+  Spoke.batch(function() env.tree:sync_from_data(data) end)
   self:reply(result)
   play_eat(point)
   feed_quest_after(opts, env.player, data, operation, result)
@@ -401,7 +401,7 @@ function FishermanBehavior.sell_all_fish(self, operation, point)
       return
     end
     result.operation = operation
-    SpokeRuntime.batch(function() env.tree:sync_from_data(data) end)
+    Spoke.batch(function() env.tree:sync_from_data(data) end)
     self:reply(result)
     play_eat(point)
     local quest = opts.quest

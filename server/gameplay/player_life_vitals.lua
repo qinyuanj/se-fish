@@ -2,7 +2,7 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local PlayerLifeController = require("server.gameplay.player_life_controller")
 
 local LifeVitals = {}
@@ -165,7 +165,7 @@ function LifeVitals.enter_downed(self)
   local states, survival_cfg = env.states, env.survival_cfg
   local now = env.clock.now()
   if not LifeVitals.set_controller_health(self, 1) then return false end
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     env.episode:set(env.episode:now() + 1)
     env.rescue:set(nil)
     env.platform:set(nil)
@@ -188,7 +188,7 @@ function LifeVitals.enter_dead(self, from_engine)
   env.rescue:set(nil)
   env.platform:set(nil)
   states.platform_pending:set(false)
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.life_phase:set("dead")
     env.downed_until:set(nil)
     env.dead_until:set(now + survival_cfg.DeadSec)
@@ -227,7 +227,7 @@ function LifeVitals.revive_to(self, health, min_hunger, with_weak, with_reborn)
   end
   LifeVitals.sync_controller_max_health(self, cap)
   if not LifeVitals.set_controller_health(self, next_health) then return false end
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.hunger:set(hunger)
     states.life_phase:set("alive")
     env.downed_until:set(nil)

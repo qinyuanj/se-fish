@@ -91,13 +91,16 @@ describe("package_types_guard", function()
     assert.equals(0, #dangling, "存在悬空的包类型声明:\n  " .. table.concat(dangling, "\n  "))
   end)
 
-  it("纯 Lua 包公开入口的顶层导出键全部覆盖在 types/packages/ 声明中", function()
+  it("纯 Lua 包公开入口与 spoke_runtime 契约的导出键全部覆盖在 types/packages/ 声明中", function()
     local meta_map = collect_meta_declarations()
     local pure_modules = {
       "common.packages.spoke.api",
       "common.packages.spoke.runtime.spoke_runtime",
       "common.packages.spoke_eggy.api",
     }
+    local spoke_api = require("common.packages.spoke.api")
+    assert.is_function(spoke_api.batch)
+    assert.is_nil(spoke_api.SpokeRuntime)
     for _, mod in ipairs(pure_modules) do
       local info = assert(meta_map[mod], "缺少声明: " .. mod)
       local real = require(mod)

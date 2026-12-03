@@ -2,7 +2,6 @@ local GameCfg = require("common.game_cfg")
 local BodyScale = require("common.body_scale")
 local ZoneMarkers = require("common.zone_markers")
 local Spoke = require("common.packages.spoke.api")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Controls = require("client.ui.controls")
@@ -242,7 +241,7 @@ end
 ---@param name string
 function ShopBehavior.select_page(self, name)
   local page, selected, hint, quantity = self.page, self.selected, self.hint, self.quantity
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     page:set(name)
     selected:set(nil)
     quantity:set(1)
@@ -253,7 +252,7 @@ end
 ---@param self ShopPanelHandle
 ---@param index number
 function ShopBehavior.select_row(self, index)
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     self.selected:set(index)
     self.quantity:set(1)
   end)

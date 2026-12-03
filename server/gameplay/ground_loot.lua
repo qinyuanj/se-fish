@@ -2,7 +2,7 @@ local EngineRead = require("common.engine_read")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local GroundLootInventory = require("server.gameplay.ground_loot_inventory")
 
 local GroundLoot = {}
@@ -331,7 +331,7 @@ function GroundLootHost.on_carrier_killed(self, killed)
   if zone_of(env.zones, zone_id) == nil then zone_id = self.zone_list[1] and self.zone_list[1].id end
   if zone_of(env.zones, zone_id) == nil then return false end
   local placed, origin, drops = {}, killed.position, species.Drops
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     if type(drops) ~= "table" then
       local id = place_row(env, zone_id, {
         kind = "item", itemId = killed.fishId, count = 1, mult = killed.mult,

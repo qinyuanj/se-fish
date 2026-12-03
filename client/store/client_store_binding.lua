@@ -1,6 +1,6 @@
 -- ClientStore 宿主环境绑定与传感器生命周期（归属 L3 client.store，由 client_store 单向引用）。
 
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local EngineRead = require("common.engine_read")
@@ -156,7 +156,7 @@ function BindingBehavior.connect_heartbeat(self)
     local resolved = self.resolved
     local now = type(resolved.get_server_time) == "function" and resolved.get_server_time() or nil
     self.writer:step_clock(dt, now)
-    SpokeRuntime.batch(function()
+    Spoke.batch(function()
       if type(resolved.get_local_position) == "function" then
         local zones = type(resolved.get_zones) == "function" and resolved.get_zones() or nil
         self.writer:update_spatial(resolved.get_local_position(), zones)

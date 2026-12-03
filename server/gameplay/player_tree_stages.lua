@@ -2,7 +2,6 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Spoke = require("common.packages.spoke.api")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local PlayerEffects = require("server.gameplay.player_effects")
 local PlayerLife = require("server.gameplay.player_life")
 local PlayerProjection = require("server.gameplay.player_projection")
@@ -231,7 +230,7 @@ function TreeStages.stage2(env, s2)
     -- mounts.attributes 显式挂了自定义 PlayerEffects 时拆内置实例，避免双份监听。
     if handle.apply_modifier ~= builtin_apply_modifier then
       builtin_effects_dock:drop("default")
-      SpokeRuntime.batch(function()
+      Spoke.batch(function()
         states.is_weak:set(handle:get_modifier_remaining("weak") > 0)
         states.is_frost:set(handle:get_modifier_remaining("frost") > 0)
         states.is_paralyzed:set(handle:get_modifier_remaining("paralyze") > 0)

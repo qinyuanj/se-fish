@@ -3,7 +3,6 @@
 -- 视图层与旧界面仅持有只读 store，只能通过 s:d / s:subscribe 订阅，无法反向修改仓库内部写入入口。
 
 local Spoke = require("common.packages.spoke.api")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local SpokeClock = require("common.spoke_clock")
 local Number = require("common.number")
 local ClientStoreSanitize = require("client.store.client_store_sanitize")
@@ -138,7 +137,7 @@ function WriterBehavior.ingest_event(self, channel, payload)
     if normalized == nil then return false end
     if seq ~= nil then self.snapshot_seq[channel] = seq end
     local prev = entry.state:now()
-    SpokeRuntime.batch(function()
+    Spoke.batch(function()
       states.connected:set(true)
       entry.state:set(normalized)
       if entry.after ~= nil then entry.after(states, normalized, payload, prev) end
@@ -148,7 +147,7 @@ function WriterBehavior.ingest_event(self, channel, payload)
   end
   local cloned = ClientStoreSanitize.freeze_snapshot(payload, 0, "ClientStore.Snapshot")
   local discrete = ClientStoreInbound.DISCRETE_HANDLERS[channel]
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.connected:set(true)
     if discrete ~= nil then discrete(states, cloned, payload, self.clock.now()) end
     self.on_server_event:invoke({ channel = channel, payload = cloned })
@@ -165,7 +164,7 @@ function WriterBehavior.update_spatial(self, position, zones)
   if not valid then return false end
   local zone_id, zone_name = ClientStoreSanitize.resolve_zone(clean_pos, zones)
   local states = self.states
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.position:set(clean_pos)
     states.zone_id:set(zone_id)
     states.zone_name:set(zone_name)
@@ -198,7 +197,7 @@ function WriterBehavior.update_vitals(self, input)
     hunger = field(input.hunger, cur.hunger),
     max_hunger = field(input.max_hunger, cur.max_hunger),
   }, 0, "ClientStore.vitals")
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.vitals:set(next_vitals)
     if Number.is_finite_number(input.coin) then states.coin:set(math.floor(input.coin)) end
   end)
@@ -212,7 +211,7 @@ end
 function WriterBehavior.update_camera_target(self, character, raw_distance)
   local states = self.states
   local normalized = character ~= nil and ClientStoreSanitize.normalize_camera_distance(raw_distance) or nil
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.local_character:set(character)
     states.camera_distance:set(normalized)
   end)
@@ -268,7 +267,7 @@ end
 function WriterBehavior.set_menu_tab(self, tab)
   if type(tab) ~= "string" or not ClientStoreSanitize.VALID_MENU_TABS[tab] then return false end
   local states = self.states
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.menu_tab:set(tab)
     update_red_dot(states, tab, false)
   end)
@@ -295,7 +294,7 @@ function WriterBehavior.open_modal(self, modal_id, payload)
     end
     merged.redirect_from = modal_id
     local cloned = ClientStoreSanitize.freeze_snapshot(merged, 0, "ClientStore.Snapshot")
-    SpokeRuntime.batch(function()
+    Spoke.batch(function()
       states.menu_tab:set(redirect.tab)
       update_red_dot(states, redirect.tab, false)
       states.active_modal:set("menu")
@@ -308,7 +307,7 @@ function WriterBehavior.open_modal(self, modal_id, payload)
     local target_tab = (type(requested_tab) == "string" and ClientStoreSanitize.VALID_MENU_TABS[requested_tab])
       and requested_tab or states.menu_tab:now()
     local cloned = ClientStoreSanitize.freeze_snapshot(payload, 0, "ClientStore.Snapshot")
-    SpokeRuntime.batch(function()
+    Spoke.batch(function()
       states.menu_tab:set(target_tab)
       update_red_dot(states, target_tab, false)
       states.active_modal:set("menu")
@@ -317,7 +316,7 @@ function WriterBehavior.open_modal(self, modal_id, payload)
     return
   end
   local cloned = ClientStoreSanitize.freeze_snapshot(payload, 0, "ClientStore.Snapshot")
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.active_modal:set(modal_id)
     states.modal_payload:set(cloned)
   end)
@@ -341,7 +340,7 @@ function WriterBehavior.close_modal(self, expected_id)
       return
     end
   end
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.active_modal:set(nil)
     states.modal_payload:set(nil)
   end)
@@ -369,7 +368,7 @@ end
 ---@param reason? string
 function WriterBehavior.reset_session(self, reason)
   local states = self.states
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     self.snapshot_seq = {}
     for _, k in ipairs(NIL_STATE_KEYS) do states[k]:set(nil) end
     states.position:set(nil)

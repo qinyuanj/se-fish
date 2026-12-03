@@ -1,6 +1,6 @@
 -- #297-A1b 契约测试：PlayerTree 第一/二因果段、单批 ItemBarState 合并推送、持竿叶子与离场终镜像。
 -- 失败方式先列：
---   1. 单次 SpokeRuntime.batch 内多次修改库存/金币/药水/升级，触发多次 ItemBarState 推送或未同步 FishCoin/存档镜像；
+--   1. 单次 Spoke.batch 内多次修改库存/金币/药水/升级，触发多次 ItemBarState 推送或未同步 FishCoin/存档镜像；
 --   2. 首领饵存在道具栏时未按 PlayerData 口径合并进 ItemBarState.bait，或背包/道具栏扩容容量未随 upgrade_level 同步；
 --   3. 药水/商店升级/持续效果变更时 Stage 2 属性派生未即时重算，或亚秒级 paralyze 错误退出外层 alive 相位；
 --   4. 持竿模型未随切槽/切换 held/角色重建/离场 dispose 自动逆序清理；
@@ -9,7 +9,7 @@
 local GameCfg = require("common.game_cfg")
 local BodyScale = require("common.body_scale")
 local SpokeClock = require("common.spoke_clock")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local PlayerTree = require("server.gameplay.player_tree")
 
 local CONTAINER = GameCfg.Items.ContainerId
@@ -108,7 +108,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
     saved_vec3, saved_color = nil, nil
   end)
 
-  it("单次 SpokeRuntime.batch 内多次库存/金币/药水/升级变更只合并推送 1 次 ItemBarState 并同步属性与镜像", function()
+  it("单次 Spoke.batch 内多次库存/金币/药水/升级变更只合并推送 1 次 ItemBarState 并同步属性与镜像", function()
     local clock = SpokeClock.new(100)
     local char = make_character(8)
     local player = make_player(9101, char)
@@ -143,7 +143,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
     assert.is_string(boss_bait_id)
 
     local before_version = pt.states.save_version:now()
-    SpokeRuntime.batch(function()
+    Spoke.batch(function()
       assert.is_true(pt:set_coin(550))
       assert.is_true(pt:set_upgrade_level(2))
       assert.is_true(pt:set_item_bar({

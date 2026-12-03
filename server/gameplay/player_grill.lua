@@ -1,8 +1,8 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local GrillCurve = require("common.grill_curve")
-local State = require("common.packages.spoke.api").State
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
+local State = Spoke.State
 local GrillRules = require("server.gameplay.grill_rules")
 
 local PlayerGrill = {}
@@ -196,7 +196,7 @@ local function request_start(env, payload)
     if not written then return fail(remote, player, tostring(value or "rejected"), seq) end
     if env.cleaned then return end
     box.result = value
-    SpokeRuntime.batch(function()
+    Spoke.batch(function()
       sync_tree(env)
       s.state, s.itemId, s.mult, s.startedAt, s.rate, s.anchorName, s.anchor, s.exploded =
         "cooking", item_id, mult, started_at, nil, anchor_name, anchor, nil
@@ -247,7 +247,7 @@ local function request_takeout(env, payload)
       fail(remote, player, tostring(value or "rejected"), seq)
       return
     end
-    SpokeRuntime.batch(function() sync_tree(env); clear_memory(env) end)
+    Spoke.batch(function() sync_tree(env); clear_memory(env) end)
     reply(remote, player, value); publish(env)
     print("[PlayerGrill] 取出", player.UserId, item_id, "rate=" .. tostring(rate))
   end)

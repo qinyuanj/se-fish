@@ -2,7 +2,7 @@ local EngineRead = require("common.engine_read")
 local InventoryStack = require("common.inventory_stack")
 local Number = require("common.number")
 local BodyScale = require("common.body_scale")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local GroundLootSlots = require("server.gameplay.ground_loot_slots")
 local GroundLootUndo = require("server.gameplay.ground_loot_undo")
 
@@ -77,7 +77,7 @@ local function try_pickup(helpers, self, player, loot_id)
   end
 
   local committed = false
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     local current = env.records[id]
     if current == nil or is_undoing(env, id) or not player_can_act(tree) or save_busy(env, player) then return end
     if not GroundLootSlots.can_accept(items_cfg, tree, current.itemId, current.count or 1, current) then return end
@@ -176,7 +176,7 @@ local function try_pickup_all(helpers, self, player, ids)
 
   local picked_rows = {}
   local any_full = false
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     if not player_can_act(tree) or save_busy(env, player) then return end
     for _, cand in ipairs(candidates) do
       local id = cand.id
@@ -286,7 +286,7 @@ local function try_drop(helpers, self, player, container, index, pre_taken, drop
 
   ---@type string?, table<string, any>?
   local drop_id, dropped_spec = nil, nil
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     if not player_can_act(tree) or (pre_taken == nil and save_busy(env, player)) then return end
     local prev_items, prev_selected, prev_held
     if pre_taken == nil then
