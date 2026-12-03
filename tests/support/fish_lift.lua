@@ -155,8 +155,6 @@ function M:set_up()
         if tree then tree.session_alive:set(false) end
         return removing(host, player)
     end
-    -- 目标裁决适配层由入口注入（生产见 server/main.lua）；夹具照生产接线补上，不走模块内 require。
-    self.mgr.AiTarget = require('server.gameplay.fish_ai_target')
     self.pushed = {}
     self.mgr.cast = { PushState = function(_, player) env.pushed[#env.pushed + 1] = player end }
     self.mgr:start()

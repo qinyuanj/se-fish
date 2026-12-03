@@ -23,9 +23,9 @@ local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_v
 local MainHudBackpackView = require("client.views.main_hud_backpack_view")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
 local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
+local EntityEffects = require("server.gameplay.entity_effects")
 local FishTree = require("server.gameplay.fish_tree")
 local WorldRecords = require("server.gameplay.world_records")
-local ModifierLeaf = require("server.host.modifier_leaf")
 local Eui = require("tests.support.eui_double")
 
 local function capture_print()
@@ -98,9 +98,9 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     assert.is_nil(host.clock)
   end)
 
-  it("ModifierLeaf.create_entity_store 缺注入 now 函数时直接报错", function()
-    assert.has_error(function() ModifierLeaf.create_entity_store({}) end)
-    assert.has_error(function() ModifierLeaf.create_entity_store({ now = 123 }) end)
+  it("EntityEffects.create 缺注入 now 函数时直接报错", function()
+    assert.has_error(function() EntityEffects.create({}) end)
+    assert.has_error(function() EntityEffects.create({ now = 123 }) end)
   end)
 
   it("WorldRecords 缺注入时钟拒绝挂载，运行期异常输出日志且不以 0 污染缓存与到期时间", function()

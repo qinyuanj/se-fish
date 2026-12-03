@@ -1,10 +1,11 @@
--- 服务端 modifier_system 官方包单向输出叶子投影层（ADR-0032 §3 / #297-A2）：
---   1. 订阅 PlayerEffects 暴露的槽位/效果信号单向调用 AddModifier（强制 removeMode = 0），
---      禁用包内 DurationFinish / ModifierLoss 业务计时驱动，所有计时与层数主权归 PlayerEffects + SpokeClock；
---   2. 在同作用域 s:on_cleanup 中对称调用 RemoveModifier，角色重建与树销毁零残留；
---   3. 提供独立轻量的活鱼 / 非玩家实体效果施加与清理辅助接口（create_entity_store），
---      同样遵循 removeMode = 0 与业务时钟主权，供淘汰 MgrModifier 时无缝承接活鱼受击。
--- 本模块归属 L4（server.host），零反向依赖存量旧债务模块。
+-- 服务端 modifier_system 官方包无状态单向叶子投影层（ADR-0032 §3 / #297-A2）：
+--   1. 订阅 PlayerEffects 暴露的槽位/效果信号单向调用 AddModifier（强制 removeMode = 0、默认 duration = 0），
+--      由 Spoke 独占计时与层数主权，官方包仅作纯表现执行器（消除双计时器）；
+--   2. 暂停/恢复走官方包 Pause / Resume 原语，不在暂停态调用 RemoveModifier；
+--   3. 仅在效果真正结束、角色切换或树销毁时由 on_cleanup 对称调用 remove_modifier，零残留；
+--   4. 提供无状态投影原语（push_modifier / remove_modifier / pause_modifier / resume_modifier），
+--      供 L2 PlayerEffects 与 EntityEffects 单向驱动官方包。
+-- 本模块归属 L4（server.host），零状态、零反向依赖上层业务模块。
 
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
@@ -15,6 +16,9 @@ local ModifierLeaf = {}
 local ALL_KINDS = { "poison", "burn", "frost", "paralyze", "weak" }
 local VALID_KINDS = { poison = true, burn = true, frost = true, paralyze = true, weak = true }
 
+---@param opts table
+---@param tag string
+---@param msg any
 local function report_error(opts, tag, msg)
   if type(opts.on_error) == "function" then
     opts.on_error(tag .. ": " .. tostring(msg))
@@ -23,12 +27,16 @@ local function report_error(opts, tag, msg)
   end
 end
 
+---@param kind string
+---@return integer
 local function max_stacks_for(kind)
   local cfg = GameCfg.Ability.StatusEffects and GameCfg.Ability.StatusEffects[kind]
   local raw_max = cfg and cfg.MaxStacks
   return (raw_max ~= nil and Number.is_finite_number(raw_max) and raw_max > 0) and math.floor(raw_max) or 1
 end
 
+---@param source any
+---@return any
 local function resolve_source_unit(source)
   if not EngineRead.is_object(source) then return nil end
   local ok, ch = pcall(function() return source.Character end) -- 兼容引擎 userdata 玩家对象读取 Character
@@ -36,11 +44,67 @@ local function resolve_source_unit(source)
   return source
 end
 
---- 构造 AddModifier 配置表（强制 removeMode = 0）。
+---@param kind string
+---@param opts? table
+---@return string?, string?
+local function resolve_preset(kind, opts)
+  local presets = (type(opts) == "table" and opts.presets) or GameCfg.Ability.ModifierPresets or {}
+  local preset = presets[kind]
+  if type(preset) ~= "string" or preset == "" then
+    return nil, "modifier-preset-missing:" .. tostring(kind)
+  end
+  return preset, nil
+end
+
+---@param entity any
+---@return boolean
+local function is_valid_entity(entity)
+  if entity == nil then return false end
+  local ok_destroyed, destroyed = pcall(function() return entity.destroyed end) -- 兼容引擎 userdata 读取字段
+  if ok_destroyed and destroyed == true then return false end
+  return true
+end
+
+---@param entity any
+---@return any
+local function read_unit_id(entity)
+  if entity == nil then return nil end
+  local ok, uid = pcall(function() return entity.UnitId end) -- 兼容引擎 userdata 读取 UnitId
+  return ok and uid or nil
+end
+
+--- 从 GetUnitModifiers 返回列表中选取有效实例：优先匹配当前已知实例，否则取末尾最新有效实例。
+---@param list any
+---@param preferred_entity any
+---@return any
+local function pick_modifier_entity(list, preferred_entity)
+  if type(list) ~= "table" or #list == 0 then return nil end
+  if preferred_entity ~= nil then
+    local preferred_id = read_unit_id(preferred_entity)
+    for i = #list, 1, -1 do
+      local candidate = list[i]
+      if is_valid_entity(candidate) then
+        if candidate == preferred_entity then return candidate end
+        if preferred_id ~= nil and read_unit_id(candidate) == preferred_id then return candidate end
+      end
+    end
+  end
+  for i = #list, 1, -1 do
+    if is_valid_entity(list[i]) then return list[i] end
+  end
+  return nil
+end
+
+--- 构造 AddModifier 配置表（强制 removeMode = 0，默认 duration = 0 永久态，不覆盖预设的表现与属性配置）。
+---@param kind string
+---@param duration? number
+---@param source? any
+---@return table
 function ModifierLeaf.build_add_config(kind, duration, source)
   local max_stacks = max_stacks_for(kind)
+  local resolved_duration = duration == nil and 0 or duration
   return {
-    duration = duration,
+    duration = resolved_duration,
     stackable = true,
     maxStackCount = max_stacks,
     stackCountStep = 1,
@@ -49,49 +113,124 @@ function ModifierLeaf.build_add_config(kind, duration, source)
     sameSourceStack = false,
     removeMode = 0, -- 强制禁用引擎死亡信号私自清理效果（ADR-0032 / #177）
     source = resolve_source_unit(source),
-    attrConfigs = {},
-    obtainPerformanceList = {},
-    lostPerformanceList = {},
   }
 end
 
+---@param modifier_api table
+---@param result any
+---@return boolean
 local function is_add_ok(modifier_api, result)
   local enum = modifier_api.Enums and modifier_api.Enums.CreateResult
   if type(enum) == "table" then return result == enum.Added or result == enum.Reobtained end
-  return result == "Added" or result == "Reobtained" or result == true
+  return result == "added" or result == "reobtain" or result == true
 end
 
-local function safe_remove_entity(modifier_api, entity)
-  if entity ~= nil then
-    pcall(modifier_api.RemoveModifier, entity) -- 角色或载体已销毁时官方包实体可能已失效
+---@param modifier_api? table
+---@return table
+local function resolve_modifier_api(modifier_api)
+  if type(modifier_api) == "table" then return modifier_api end
+  return require("server.packages.modifier_system.api")
+end
+
+--- 单向移除官方包效果实例。
+---@param modifier_api? table
+---@param entity any
+---@return boolean
+function ModifierLeaf.remove_modifier(modifier_api, entity)
+  if entity == nil then return false end
+  local api = resolve_modifier_api(modifier_api)
+  if type(api) ~= "table" or type(api.RemoveModifier) ~= "function" then
+    return false
   end
+  local ok, removed = pcall(api.RemoveModifier, entity) -- 角色或载体已销毁时官方包实体可能已失效
+  return ok and removed ~= false
+end
+
+---@param api_fn any
+---@param missing_err string
+---@param owner any
+---@param kind string
+---@param entity? any
+---@param opts? table
+---@return boolean, string?
+local function toggle_pause(api_fn, missing_err, owner, kind, entity, opts)
+  if not EngineRead.is_object(owner) then return false, "no-owner" end
+  if type(api_fn) ~= "function" then return false, missing_err end
+  local preset, preset_err = resolve_preset(kind, opts)
+  if not preset then return false, preset_err end
+  local unit_id = read_unit_id(entity)
+  local ok, result = pcall(api_fn, owner, preset, unit_id)
+  if not ok or result == false then return false, tostring(result) end
+  return true, nil
+end
+
+--- 单向暂停官方包效果实例（调用 modifier_api.Pause）。
+---@param modifier_api? table
+---@param owner any
+---@param kind string
+---@param entity? any
+---@param opts? table
+---@return boolean, string?
+function ModifierLeaf.pause_modifier(modifier_api, owner, kind, entity, opts)
+  local api = resolve_modifier_api(modifier_api)
+  return toggle_pause(type(api) == "table" and api.Pause or nil, "pause-api-missing", owner, kind, entity, opts)
+end
+
+--- 单向恢复官方包效果实例（调用 modifier_api.Resume）。
+---@param modifier_api? table
+---@param owner any
+---@param kind string
+---@param entity? any
+---@param opts? table
+---@return boolean, string?
+function ModifierLeaf.resume_modifier(modifier_api, owner, kind, entity, opts)
+  local api = resolve_modifier_api(modifier_api)
+  return toggle_pause(type(api) == "table" and api.Resume or nil, "resume-api-missing", owner, kind, entity, opts)
 end
 
 --- 单向施加一次效果，返回官方包实体（entity, err）。
+--- duration 缺省为 0（由 Spoke 独占计时主权，官方包不启内部定时器）；允许 duration >= 0。
+---@param modifier_api? table
+---@param owner any
+---@param kind string
+---@param duration? number
+---@param source? any
+---@param opts? table
+---@return any, string?
 function ModifierLeaf.push_modifier(modifier_api, owner, kind, duration, source, opts)
   if not EngineRead.is_object(owner) then return nil, "no-owner" end
-  local presets = (type(opts) == "table" and opts.presets) or GameCfg.Ability.ModifierPresets or {}
-  local preset = presets[kind]
-  if type(preset) ~= "string" or preset == "" then
-    return nil, "modifier-preset-missing:" .. tostring(kind)
-  end
-  if not Number.is_finite_number(duration) or duration <= 0 then
+  local api = resolve_modifier_api(modifier_api)
+  local preset, preset_err = resolve_preset(kind, opts)
+  if not preset then return nil, preset_err end
+  local resolved_duration = duration == nil and 0 or duration
+  if not Number.is_finite_number(resolved_duration) or resolved_duration < 0 then
     return nil, "invalid-duration"
   end
-  local add_cfg = ModifierLeaf.build_add_config(kind, duration, source)
-  local ok_add, result = pcall(modifier_api.AddModifier, owner, preset, add_cfg)
-  if not ok_add or not is_add_ok(modifier_api, result) then
+  local add_cfg = ModifierLeaf.build_add_config(kind, resolved_duration, source)
+  local ok_add, result = pcall(api.AddModifier, owner, preset, add_cfg)
+  if not ok_add or not is_add_ok(api, result) then
     return nil, tostring(result)
   end
-  local ok_get, list = pcall(modifier_api.GetUnitModifiers, owner, preset)
-  local entity = ok_get and type(list) == "table" and list[1] or nil
+  local ok_get, list = pcall(api.GetUnitModifiers, owner, preset)
+  local preferred = type(opts) == "table" and opts.preferred_entity or nil
+  local entity = ok_get and pick_modifier_entity(list, preferred) or nil
   if not entity then return nil, "modifier-instance-missing" end
   return entity, nil
 end
 
-local function push_snapshot(modifier_api, character, kind, snap, opts, tag)
-  local duration = (Number.is_finite_number(snap.remaining) and snap.remaining > 0) and snap.remaining or snap.duration
-  local entity, err = ModifierLeaf.push_modifier(modifier_api, character, kind, duration, snap.source, opts)
+---@param modifier_api table
+---@param character any
+---@param kind string
+---@param snap table
+---@param opts table
+---@param tag string
+---@param preferred_entity? any
+---@return any
+local function push_snapshot(modifier_api, character, kind, snap, opts, tag, preferred_entity)
+  local push_opts = preferred_entity ~= nil
+    and { presets = opts.presets, on_error = opts.on_error, preferred_entity = preferred_entity }
+    or opts
+  local entity, err = ModifierLeaf.push_modifier(modifier_api, character, kind, 0, snap.source, push_opts)
   if not entity then
     report_error(opts, tag .. "(" .. kind .. ")", err)
     return nil
@@ -100,47 +239,83 @@ local function push_snapshot(modifier_api, character, kind, snap, opts, tag)
 end
 
 --- 把单个槽位投影到官方包（PlayerEffects.mount 的 on_mount_modifier_leaf 用）。
+---@param es table
+---@param player_tree table
+---@param kind string
+---@param _entry? table
+---@param opts? table
+---@return any
 function ModifierLeaf.mount_slot(es, player_tree, kind, _entry, opts)
   if not VALID_KINDS[kind] then return end
   local char_sig = player_tree.states and player_tree.states.character
   local mod_sig = player_tree.modifier_signals and player_tree.modifier_signals[kind]
   if not char_sig or not mod_sig then return end
   local norm = type(opts) == "table" and opts or {}
-  local modifier_api = norm.modifier_api or require("server.packages.modifier_system.api")
+  local modifier_api = resolve_modifier_api(norm.modifier_api)
+  local user_id = player_tree.user_id
 
+  -- 活跃判定不含 snap.paused：暂停态保留官方包实例并走 Pause/Resume，仅在结束或角色切换时移除。
   local active_memo = es:memo("ModifierLeafActive:" .. kind, function(ms)
     local snap = ms:d(mod_sig)
-    return type(snap) == "table" and not snap.paused and (snap.remaining or 0) > 0
+    return type(snap) == "table" and ((snap.remaining or 0) > 0 or snap.duration == 0)
   end)
 
   return es:effect("Leaf:ModifierSink:" .. kind, function(ls)
     local character = ls:d(char_sig)
     if not EngineRead.is_object(character) or not ls:d(active_memo) then return end
     local snap = mod_sig:now()
-    if type(snap) ~= "table" or snap.paused then return end
+    if type(snap) ~= "table" then return end
+    local entity = push_snapshot(modifier_api, character, kind, snap, norm, "AddModifier(user=" .. tostring(user_id) .. ")")
+    if not entity then return end
+
     local state = {
       revision = snap.revision,
-      entity = push_snapshot(modifier_api, character, kind, snap, norm, "AddModifier"),
+      stacks = snap.stacks,
+      paused = false,
+      entity = entity,
     }
-    if not state.entity then return end
+    local function sync_pause(want_paused)
+      if want_paused then
+        local ok_pause, pause_err = ModifierLeaf.pause_modifier(modifier_api, character, kind, state.entity, norm)
+        if not ok_pause then
+          report_error(norm, "PauseModifier(user=" .. tostring(user_id) .. "," .. kind .. ")", pause_err)
+        end
+      else
+        local ok_resume, resume_err = ModifierLeaf.resume_modifier(modifier_api, character, kind, state.entity, norm)
+        if not ok_resume then
+          report_error(norm, "ResumeModifier(user=" .. tostring(user_id) .. "," .. kind .. ")", resume_err)
+        end
+      end
+      state.paused = want_paused
+    end
+    if snap.paused == true then sync_pause(true) end
 
     ls:on_cleanup(function()
-      safe_remove_entity(modifier_api, state.entity)
+      ModifierLeaf.remove_modifier(modifier_api, state.entity)
       state.entity = nil
     end)
 
-    -- 同一角色与活跃周期内叠层/刷新：仅单向同步刷新官方包实体，不重走清理-重建导致层数闪烁。
+    -- 同一角色与活跃周期内：暂停/恢复走 Pause/Resume，叠层/刷新单向同步官方包实体。
     ls:reaction("SyncModifierSink:" .. kind, function(rs)
       local next_snap = rs:d(mod_sig)
-      if type(next_snap) ~= "table" or next_snap.paused or next_snap.revision == state.revision then return end
+      if type(next_snap) ~= "table" then return end
+      local next_paused = next_snap.paused == true
+      local pause_changed = next_paused ~= state.paused
+      if pause_changed then sync_pause(next_paused) end
+      if next_snap.revision == state.revision then return end
+      local stacks_changed = next_snap.stacks ~= state.stacks
       state.revision = next_snap.revision
-      local updated = push_snapshot(modifier_api, character, kind, next_snap, norm, "RefreshModifier")
+      state.stacks = next_snap.stacks
+      if pause_changed and not stacks_changed then return end
+      local updated = push_snapshot(modifier_api, character, kind, next_snap, norm, "RefreshModifier", state.entity)
       if updated then state.entity = updated end
     end, { mod_sig })
   end)
 end
 
 --- 返回可注入 PlayerEffects.mount({ on_mount_modifier_leaf = ... }) 的挂点回调。
+---@param opts? table
+---@return fun(es: table, player_tree: table, kind: string, entry?: table): any
 function ModifierLeaf.make_slot_mounter(opts)
   return function(es, player_tree, kind, entry)
     return ModifierLeaf.mount_slot(es, player_tree, kind, entry, opts)
@@ -148,226 +323,13 @@ function ModifierLeaf.make_slot_mounter(opts)
 end
 
 --- 一次性为全部 5 类效果挂载叶子投影。
+---@param s table
+---@param player_tree table
+---@param opts? table
 function ModifierLeaf.mount(s, player_tree, opts)
   for _, kind in ipairs(ALL_KINDS) do
     ModifierLeaf.mount_slot(s, player_tree, kind, nil, opts)
   end
-end
-
--- 活鱼 / 非玩家实体效果存储（承接 A3 淘汰 MgrModifier）。
-
-local function resolve_entity_owner(target, allow_dead)
-  if not EngineRead.is_object(target) then return nil, nil, nil end
-  local ok_carrier, carrier = pcall(function() return target.carrier end) -- 兼容引擎 userdata 直接作为非玩家目标
-  if ok_carrier and EngineRead.is_object(carrier) then
-    local ok_dead, dead = pcall(function() return carrier.dead end) -- 兼容只读载体字段
-    if not allow_dead and ok_dead and dead then return nil, nil, carrier end
-    return carrier, carrier.receiver or carrier.body, carrier
-  end
-  return target, target, nil
-end
-
----@return { TickSec: number, DamagePerStack: number }?
-local function dot_cfg_for(kind)
-  local cfg = GameCfg.Ability.StatusEffects and GameCfg.Ability.StatusEffects[kind]
-  if cfg and Number.is_finite_number(cfg.TickSec) and cfg.TickSec > 0 and Number.is_finite_number(cfg.DamagePerStack) then
-    return cfg --[[@as { TickSec: number, DamagePerStack: number }]]
-  end
-  return nil
-end
-
-local function remove_entry_kind(env, record, kind)
-  local st = record.effects[kind]
-  if not st then return false end
-  record.effects[kind] = nil
-  safe_remove_entity(env.modifier_api, st.entity)
-  if next(record.effects) == nil and env.records[record.key] == record then
-    env.records[record.key] = nil
-  end
-  return true
-end
-
-local function drain_entry_dot(env, record, kind, st, now)
-  local cfg = dot_cfg_for(kind)
-  if not cfg then return end
-  while st.next_tick_at ~= nil and st.next_tick_at <= now and st.next_tick_at <= st.expires_at + 1e-9 do
-    if (record.carrier and record.carrier.dead) or env.records[record.key] ~= record or record.effects[kind] ~= st then
-      return
-    end
-    st.next_tick_at = st.next_tick_at + cfg.TickSec
-    if type(env.opts.on_dot_tick) == "function" then
-      env.opts.on_dot_tick(record.target, kind, st.stacks * cfg.DamagePerStack, st.source, st.stacks)
-    end
-  end
-end
-
-local function records_snapshot(env)
-  local snapshot = {}
-  for _, record in pairs(env.records) do snapshot[#snapshot + 1] = record end
-  return snapshot
-end
-
-local EntityStoreBehavior = {}
-
-function EntityStoreBehavior.apply(self, source, target, kind, duration_override)
-  local env = self.store_env
-  if not VALID_KINDS[kind] then return false, "invalid-modifier-kind" end
-  local key, owner, carrier = resolve_entity_owner(target)
-  if not key or not EngineRead.is_object(owner) then return false, "no-effect-owner" end
-  local duration = duration_override ~= nil and duration_override or GameCfg.status_duration(kind)
-  if not Number.is_finite_number(duration) or duration <= 0 then return false, "invalid-duration" end
-
-  local record = env.records[key]
-  if record and record.owner ~= owner then
-    self:clear_target(target)
-    record = nil
-  end
-  if not record then
-    record = { key = key, target = target, owner = owner, carrier = carrier, effects = {} }
-    env.records[key] = record
-  end
-
-  local now = env.get_now()
-  local existing = record.effects[kind]
-  if existing and now >= existing.expires_at - 1e-9 then
-    drain_entry_dot(env, record, kind, existing, now)
-    remove_entry_kind(env, record, kind)
-    if env.records[record.key] == nil then env.records[record.key] = record end
-    existing = nil
-  end
-
-  local entity, err = ModifierLeaf.push_modifier(env.modifier_api, record.owner, kind, duration, source, env.opts)
-  if not entity then
-    if next(record.effects) == nil then env.records[record.key] = nil end
-    report_error(env.opts, "EntityAddModifier(" .. kind .. ")", err)
-    return false, err
-  end
-
-  local max_stacks = max_stacks_for(kind)
-  if existing then
-    existing.entity = entity
-    existing.source = source
-    existing.stacks = max_stacks > 1 and math.min(max_stacks, existing.stacks + 1) or 1
-    existing.expires_at = now + duration
-  else
-    local dot_cfg = dot_cfg_for(kind)
-    record.effects[kind] = {
-      entity = entity,
-      source = source,
-      stacks = 1,
-      expires_at = now + duration,
-      next_tick_at = dot_cfg and (now + dot_cfg.TickSec) or nil,
-    }
-  end
-  return true, nil
-end
-
-function EntityStoreBehavior.apply_weapon_effect(self, source, target, effect)
-  return self:apply(source, target, type(effect) == "table" and effect.Kind or nil)
-end
-
-function EntityStoreBehavior.step(self, now_override)
-  local env = self.store_env
-  local now = now_override ~= nil and now_override or env.get_now()
-  for _, record in ipairs(records_snapshot(env)) do
-    if env.records[record.key] == record then
-      if record.carrier and record.carrier.dead then
-        self:clear_target(record.target)
-      else
-        for _, kind in ipairs(ALL_KINDS) do
-          local st = record.effects[kind]
-          if st then
-            drain_entry_dot(env, record, kind, st, now)
-            if env.records[record.key] == record and record.effects[kind] == st and now >= st.expires_at - 1e-9 then
-              remove_entry_kind(env, record, kind)
-            end
-          end
-        end
-      end
-    end
-  end
-end
-
-function EntityStoreBehavior.get_remaining(self, target, kind)
-  local env = self.store_env
-  local key = resolve_entity_owner(target)
-  local record = key and env.records[key]
-  local st = record and record.effects[kind]
-  return st and math.max(0, st.expires_at - env.get_now()) or 0
-end
-
-function EntityStoreBehavior.is_controlled(self, target)
-  return self:get_remaining(target, "paralyze") > 0
-end
-
-function EntityStoreBehavior.get_move_multiplier(self, target)
-  if self:is_controlled(target) then return 0 end
-  local mult = self:get_remaining(target, "weak") > 0 and GameCfg.Survival.WeakSpeedScale or 1
-  if self:get_remaining(target, "frost") > 0 then
-    local frost_cfg = GameCfg.Ability.StatusEffects and GameCfg.Ability.StatusEffects.frost
-    mult = mult * (1 - (frost_cfg and frost_cfg.SlowPercent or 30) / 100)
-  end
-  return mult
-end
-
-function EntityStoreBehavior.clear(self, target, kind)
-  local env = self.store_env
-  local key = resolve_entity_owner(target, true)
-  local record = key and env.records[key]
-  return record ~= nil and remove_entry_kind(env, record, kind) or false
-end
-
-function EntityStoreBehavior.clear_target(self, target)
-  local env = self.store_env
-  local key = resolve_entity_owner(target, true)
-  local record = key and env.records[key]
-  if not record then return end
-  for _, kind in ipairs(ALL_KINDS) do remove_entry_kind(env, record, kind) end
-  env.records[key] = nil
-end
-
-function EntityStoreBehavior.clear_by_source(self, source)
-  local env = self.store_env
-  if source == nil then return end
-  for _, record in ipairs(records_snapshot(env)) do
-    if env.records[record.key] == record then
-      for _, kind in ipairs(ALL_KINDS) do
-        local st = record.effects[kind]
-        if st and st.source == source then remove_entry_kind(env, record, kind) end
-      end
-    end
-  end
-end
-
-function EntityStoreBehavior.clear_all(self)
-  local env = self.store_env
-  for _, record in ipairs(records_snapshot(env)) do
-    for _, kind in ipairs(ALL_KINDS) do remove_entry_kind(env, record, kind) end
-    env.records[record.key] = nil
-  end
-end
-
---- 创建非玩家实体效果存储（opts: modifier_api/presets/now/on_dot_tick/on_error）。
-function ModifierLeaf.create_entity_store(opts)
-  opts = type(opts) == "table" and opts or {}
-  ---@type table
-  local modifier_api = opts.modifier_api or require("server.packages.modifier_system.api")
-  if type(opts.now) ~= "function" then
-    error("[ModifierLeaf] create_entity_store 需要注入有效的 now 时钟函数", 2)
-  end
-  ---@type table<string, any>
-  local store = {
-    store_env = {
-      opts = opts,
-      modifier_api = modifier_api,
-      get_now = opts.now,
-      records = {},
-    },
-  }
-  for name, method in pairs(EntityStoreBehavior) do
-    store[name] = method
-  end
-  return store
 end
 
 return ModifierLeaf

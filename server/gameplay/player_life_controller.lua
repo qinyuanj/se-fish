@@ -160,7 +160,6 @@ end
 function PlayerLifeController.apply_walk(self, base_override)
   local env = self.life_env
   local tree, states, player = env.tree, env.states, env.player
-  if tree.walk_projection_rejected then return false, "rejected" end
   local ok_ctrl, controller, reason_ctrl = EngineRead.read_controller(player, "PlayerLife.apply_walk")
   if not ok_ctrl or not controller then
     if reason_ctrl ~= "missing" then

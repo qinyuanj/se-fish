@@ -1,7 +1,51 @@
--- 离线属性边界：驱动真实 AttrLeaf + AttrModel + BodyScale + 官方包 attr_rule.api，仅引擎单位与 World 为替身。
+-- 离线属性边界：驱动真实 BodyLeaf + AttrModel + BodyScale + 官方包 attr_rule.api（仅测试夹具），引擎单位与 World 为替身。
 local Model = require('common.attr_model')
 local BodyScale = require('common.body_scale')
 local GameCfg = require('common.game_cfg')
+local Number = require('common.number')
+
+local COMPONENT_NAMES = { 'Base', 'BaseExtra', 'Ratio', 'Bonus' }
+
+local function validate_attr_config(attr_api, key)
+    if type(attr_api) ~= 'table' or type(attr_api.Funcs) ~= 'table' then
+        return false, 'attr-api-invalid'
+    end
+    local get_cfg = attr_api.Funcs.GetAttrConfig
+    if type(get_cfg) == 'function' then
+        local ok, config = pcall(get_cfg, key)
+        if not ok then return false, 'get-attr-config-failed:' .. tostring(config) end
+        if config and (config.Min ~= nil or config.Max ~= nil) then
+            return false, '业务属性键不允许地图钳制配置: ' .. tostring(key)
+        end
+    end
+    return true, nil
+end
+
+local function project_attr_components(attr_api, character, key, components)
+    if character == nil then return false, 'no-character' end
+    if type(components) ~= 'table' then return false, 'invalid-components:' .. tostring(key) end
+    local cfg_ok, cfg_err = validate_attr_config(attr_api, key)
+    if not cfg_ok then return false, cfg_err or 'invalid-attr-config' end
+    local comp_types = attr_api.Enums and attr_api.Enums.AttrComponentType
+    if type(comp_types) ~= 'table' then return false, 'attr-component-enum-missing' end
+    local funcs = attr_api.Funcs
+    for _, name in ipairs(COMPONENT_NAMES) do
+        local ok_call, ok_set, err = pcall(funcs.SetAttrComponent, character, key, comp_types[name], components[name])
+        if not ok_call then return false, tostring(ok_set) end
+        if not ok_set then return false, tostring(err) end
+    end
+    local ok_get, value = pcall(funcs.GetAttr, character, key)
+    if not ok_get then return false, tostring(value) end
+    return true, value
+end
+
+local function write_walk_speed(character, speed)
+    if type(character) ~= 'table' or type(character.Controller) ~= 'table' then return false, 'no-controller' end
+    local clamped = Number.is_finite_number(speed) and math.max(0, speed) or 0
+    local ok, err = pcall(function() character.Controller.WalkSpeed = clamped end)
+    if not ok then return false, tostring(err) end
+    return true, nil
+end
 
 local M = {}
 
@@ -49,7 +93,7 @@ function M.new(playerData, multiplier, opts)
     end
 
     local attrAPI = env.require('server.packages.attr_rule.api')
-    local AttrLeaf = env.require('server.host.attr_leaf')
+    local BodyLeaf = env.require('server.host.body_leaf')
     local logFn = opts.log or print
 
     local mgr = {
@@ -97,7 +141,7 @@ function M.new(playerData, multiplier, opts)
     function mgr:project(player, key, components)
         local state = self:state(player)
         if not state.character then return false, 'no-character' end
-        local cfgOk, cfgErr = AttrLeaf.validate_config(self.AttrAPI, key)
+        local cfgOk, cfgErr = validate_attr_config(self.AttrAPI, key)
         if not cfgOk then return false, cfgErr end
         if not state.unit then
             local okEx, existing = pcall(self.AttrAPI.Funcs.GetAttrUnit, state.character) -- 兼容测试注入 GetChildren 故障
@@ -106,7 +150,7 @@ function M.new(playerData, multiplier, opts)
             if not okEn or not unit then return false, tostring(okEn and err or unit) end
             state.unit, state.owned = unit, existing == nil
         end
-        return AttrLeaf.project_components(self.AttrAPI, state.character, key, components)
+        return project_attr_components(self.AttrAPI, state.character, key, components)
     end
 
     function mgr:plan(player)
@@ -135,10 +179,10 @@ function M.new(playerData, multiplier, opts)
             self:state(player).pending_speed = true
             return false, speed
         end
-        local okWrite, err = AttrLeaf.apply_walk_speed(player.Character, speed)
+        local okWrite, err = write_walk_speed(player.Character, speed)
         if not okWrite then
             self:state(player).pending_speed = true
-            logFn('[AttrLeaf] 移速写入失败', player.UserId, tostring(err))
+            logFn('[BodyLeaf] 移速写入失败', player.UserId, tostring(err))
             return false, tostring(err)
         end
         self:state(player).pending_speed = nil
@@ -148,8 +192,8 @@ function M.new(playerData, multiplier, opts)
     function mgr:apply_body_scale(player)
         local plan, err = self:body_plan(player)
         if not plan then return { Ok = false, Error = err } end
-        local ok, derivedOrErr = AttrLeaf.apply_body_presentation(player.Character, plan.Scale, plan.capped)
-        if not ok then logFn('[AttrLeaf] 体型写入失败', player.UserId, tostring(derivedOrErr)) end
+        local ok, derivedOrErr = BodyLeaf.apply_body_presentation(player.Character, plan.Scale, plan.capped)
+        if not ok then logFn('[BodyLeaf] 体型写入失败', player.UserId, tostring(derivedOrErr)) end
         return {
             Ok = ok,
             Error = not ok and tostring(derivedOrErr) or nil,

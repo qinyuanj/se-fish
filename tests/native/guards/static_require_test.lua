@@ -13,7 +13,6 @@ local fs = require("tests.support.fs_fixture")
 local Arch = require("tools.arch_policy")
 
 local LOCAL_BEHAVIOR_DIR = "server/ability_behaviors"
-local PACKAGE_ANCHOR_DIR = "server/packages/ability_system/anchors"
 
 local function read_file(path)
   local file = assert(io.open(path, "rb"))
@@ -84,11 +83,8 @@ describe("按名字加载的模块登记", function()
   it("test_anchor_registry_covers_behavior_files_and_config", function()
     local src = read_file("server/ability_api.lua")
     local registry = registry_of(src, "AnchorBehaviorLoaders")
-    -- 本图实现与包内同名时以本图为准（见 AbilityAPI 登记表注释）
+    -- 仅登记本图自研锚点行为（不再静态登记未使用的官方包 anchors）
     local expected = {}
-    for _, name in ipairs(lua_module_names(PACKAGE_ANCHOR_DIR)) do
-      expected[name] = "server.packages.ability_system.anchors." .. name
-    end
     for _, name in ipairs(lua_module_names(LOCAL_BEHAVIOR_DIR)) do
       expected[name] = "server.ability_behaviors." .. name
     end

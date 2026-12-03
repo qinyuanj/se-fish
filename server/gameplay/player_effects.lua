@@ -36,20 +36,25 @@ local function dot_cfg_of(kind)
   return nil
 end
 
+local function finite_non_negative(value)
+  return Number.is_finite_number(value) and value >= 0
+end
+
 local function remaining_of(entry, now)
   if not entry then return 0 end
+  if entry.expires_at == nil then return math.huge end
   if entry.paused_remaining ~= nil then return math.max(0, entry.paused_remaining) end
   return math.max(0, entry.expires_at - now)
 end
 
--- 效果快照：对外只读，不暴露计时相位。
+-- 效果快照：对外只读，不暴露计时相位；永久效果（duration == 0）快照 remaining = 0。
 local function make_snapshot(entry, now)
   if not entry then return nil end
   return {
     kind = entry.kind,
     stacks = entry.stacks,
     duration = entry.duration,
-    remaining = remaining_of(entry, now),
+    remaining = entry.expires_at == nil and 0 or remaining_of(entry, now),
     expires_at = entry.expires_at,
     source = entry.source,
     paused = entry.paused_remaining ~= nil,
@@ -148,7 +153,8 @@ function EffectsBehavior.drain_dot(self, entry, now)
   local env = self.effects_env
   local cfg = dot_cfg_of(entry.kind)
   if not cfg or entry.paused_remaining ~= nil then return end
-  while entry.next_tick_at and entry.next_tick_at <= now and entry.next_tick_at <= entry.expires_at + 1e-9 do
+  while entry.next_tick_at and entry.next_tick_at <= now
+    and (entry.expires_at == nil or entry.next_tick_at <= entry.expires_at + 1e-9) do
     if env.active_effects[entry.kind] ~= entry or EffectsBehavior.is_tree_disposed(self) then return end
     entry.next_tick_at = entry.next_tick_at + cfg.TickSec
     if type(env.opts.on_dot_tick) == "function" then
@@ -162,7 +168,7 @@ function EffectsBehavior.check_advance(self, entry, now)
   if active_effects[entry.kind] ~= entry or entry.paused_remaining ~= nil then return end
   EffectsBehavior.drain_dot(self, entry, now)
   if active_effects[entry.kind] ~= entry then return end
-  if now >= entry.expires_at - 1e-9 then EffectsBehavior.clear_modifier(self, entry.kind) end
+  if entry.expires_at ~= nil and now >= entry.expires_at - 1e-9 then EffectsBehavior.clear_modifier(self, entry.kind) end
 end
 
 function EffectsBehavior.mount_slot(self, kind, entry)
@@ -196,25 +202,32 @@ function EffectsBehavior.apply_modifier(self, kind, apply_opts)
   end
   apply_opts = type(apply_opts) == "table" and apply_opts or {}
   local duration = apply_opts.duration ~= nil and apply_opts.duration or GameCfg.status_duration(kind)
-  if not finite_positive(duration) then return false, "invalid-duration" end
+  if not finite_non_negative(duration) then return false, "invalid-duration" end
 
   local now = clock.now()
   local existing = active_effects[kind]
-  if existing and existing.paused_remaining == nil and now >= existing.expires_at - 1e-9 then
+  if existing and existing.paused_remaining == nil and existing.expires_at ~= nil and now >= existing.expires_at - 1e-9 then
     EffectsBehavior.drain_dot(self, existing, now)
     EffectsBehavior.clear_modifier(self, kind)
     existing = nil
   end
   local source = apply_opts.source
   local max_stacks = max_stacks_of(kind)
+  local is_permanent = duration == 0
 
   if existing then
     existing.stacks = max_stacks > 1 and math.min(max_stacks, existing.stacks + 1) or 1
     existing.duration = duration
     existing.source = source
     existing.revision = existing.revision + 1
-    if existing.paused_remaining ~= nil then existing.paused_remaining = duration
-    else existing.expires_at = now + duration end
+    if is_permanent then
+      existing.expires_at = nil
+      existing.paused_remaining = nil
+    elseif existing.paused_remaining ~= nil then
+      existing.paused_remaining = duration
+    else
+      existing.expires_at = now + duration
+    end
     SpokeRuntime.batch(function()
       EffectsBehavior.sync_flag(self, kind, true)
       EffectsBehavior.emit_signal(self, kind)
@@ -223,14 +236,16 @@ function EffectsBehavior.apply_modifier(self, kind, apply_opts)
   end
 
   local dot_cfg = dot_cfg_of(kind)
-  local paused_rem = (kind == "weak" and apply_opts.pause_when_no_character ~= false and states.character:now() == nil)
+  local paused_rem = (not is_permanent and kind == "weak" and apply_opts.pause_when_no_character ~= false and states.character:now() == nil)
     and duration or nil
+  local expires_at
+  if not is_permanent then expires_at = now + duration end
   local entry = {
     kind = kind,
     stacks = 1,
     duration = duration,
     applied_at = now,
-    expires_at = now + duration,
+    expires_at = expires_at,
     next_tick_at = dot_cfg and (now + dot_cfg.TickSec) or nil,
     source = source,
     paused_remaining = paused_rem,
@@ -305,6 +320,7 @@ local TREE_METHODS = {
 
 -- weak 计时：无角色冻结剩余秒，换人按新角色续算。
 local function sync_weak_window(tree, weak, character, prev_character)
+  if weak.expires_at == nil then return end
   local now = tree.effects_env.clock.now()
   if character == nil then
     if weak.paused_remaining == nil then

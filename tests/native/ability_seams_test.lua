@@ -128,8 +128,6 @@ describe('TestFishAbilitySeams', function()
         package.loaded['server.gameplay.fish_phases.boss'] = nil
         package.loaded['server.gameplay.fish_tree'] = nil
         ctx.mgr = assert(loadfile('server/gameplay/fish_tree.lua'))()
-        -- 目标裁决适配层按生产接线（server/main.lua）注入
-        ctx.mgr.AiTarget = require('server.gameplay.fish_ai_target')
         ctx.mgr.World = _G.game:GetService('World')
         ctx.mgr.Vitals = {
             can_take_damage = function() return true end,
@@ -347,5 +345,78 @@ describe('TestFishAbilitySeams', function()
         assert.is_nil(ctx.mgr:flight_profile('eel'))
         assert.is_true(ctx.mgr:boss_phase_enabled('fish56Boss'))
         assert.is_false(ctx.mgr:boss_phase_enabled('fish47Elite'))
+    end)
+end)
+
+-- 问题 #4 / #8：官方包 RE 直连施法守卫拦截 + 锚点白名单仅保留自研行为
+describe('TestAbilityApiGuardAndAnchors', function()
+    local VENDOR = 'server.packages.ability_system.api'
+    local ANCHOR_LOGIC = 'server.packages.ability_system.anchor_logic'
+    local saved
+    local vendor_stub
+    local raw_cast_calls
+    local api
+
+    before_each(function()
+        saved = {
+            vendor = package.loaded[VENDOR],
+            anchor_logic = package.loaded[ANCHOR_LOGIC],
+            api = package.loaded['server.ability_api'],
+        }
+        raw_cast_calls = {}
+        vendor_stub = {
+            CastAbility = function(unit, idx, pt, dir, target, from_client)
+                raw_cast_calls[#raw_cast_calls + 1] = {
+                    unit = unit, idx = idx, pt = pt, dir = dir, target = target, from_client = from_client,
+                }
+                return true
+            end,
+        }
+        package.loaded[VENDOR] = vendor_stub
+        package.loaded[ANCHOR_LOGIC] = { Attach = function() end }
+        package.loaded['server.ability_api'] = nil
+        api = assert(loadfile('server/ability_api.lua'))()
+    end)
+
+    after_each(function()
+        package.loaded[VENDOR] = saved.vendor
+        package.loaded[ANCHOR_LOGIC] = saved.anchor_logic
+        package.loaded['server.ability_api'] = saved.api
+    end)
+
+    it('test_from_client_package_cast_is_blocked_by_cast_guard_and_extra_guards', function()
+        local unit = { Name = 'PlayerChar' }
+        local allow_base = false
+        local allow_extra = true
+        api.set_cast_guard(function(u, idx) return allow_base and u == unit and idx == 0 end)
+        api.add_cast_guard(function() return allow_extra end)
+
+        -- 模拟官方包 RE 直连：fromClient == true 必须走 castGuard，拒绝时不调用原始包实现
+        assert.is_false(vendor_stub.CastAbility(unit, 0, nil, nil, nil, true))
+        assert.same(0, #raw_cast_calls)
+
+        -- 基础守卫通过但追加守卫拒绝时，同样被拦截
+        allow_base = true
+        allow_extra = false
+        assert.is_false(vendor_stub.CastAbility(unit, 0, nil, nil, nil, true))
+        assert.same(0, #raw_cast_calls)
+
+        -- 两层守卫均放行时透传到原始包实现并保留 fromClient=true
+        allow_extra = true
+        assert.is_true(vendor_stub.CastAbility(unit, 0, nil, nil, nil, true))
+        assert.same(1, #raw_cast_calls)
+        assert.is_true(raw_cast_calls[1].from_client)
+
+        -- AbilityAPI.cast_ability 走守卫后调用原始包实现
+        allow_base = false
+        assert.is_false(api.cast_ability(unit, 0))
+        assert.same(1, #raw_cast_calls)
+    end)
+
+    it('test_removed_unused_package_anchors_are_rejected', function()
+        local anchor = { Name = 'AnchorStub' }
+        assert.has_error(function() api.attach_anchor(anchor, 'active_cd') end)
+        assert.has_error(function() api.attach_anchor(anchor, 'play_sfx') end)
+        assert.has_error(function() api.attach_anchor(anchor, 'speed_add') end)
     end)
 end)

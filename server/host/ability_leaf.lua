@@ -8,6 +8,7 @@
 
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
+local AbilityAssembler = require("server.host.ability_assembler")
 local LeafReport = require("server.host.leaf_report")
 
 local AbilityLeaf = {}
@@ -20,74 +21,20 @@ local function default_ability_api()
   return require("server.packages.ability_system.api")
 end
 
-local function first_asset(create_asset, preset_key)
-  local ok_create, assets = pcall(create_asset, preset_key)
-  return (ok_create and type(assets) == "table") and assets[1] or nil
-end
-
-local function parent_to(asset, parent, opts, user_id, destroy_tag, message)
-  local ok_parent, parent_err = pcall(function() asset.Parent = parent end)
-  if ok_parent then return true end
-  EngineRead.destroy_unit(asset, destroy_tag)
-  LeafReport.report_error(opts, "AbilityLeaf", user_id, message .. tostring(parent_err))
-  return false
-end
-
 local function current_character(player_tree)
   local char_sig = player_tree.states and player_tree.states.character
   return char_sig and char_sig:now() or nil
 end
 
-local function set_script_attribute(script, key, value, opts, user_id)
-  if value == nil then return end
-  local ok_set, err_set = pcall(script.SetAttribute, script, key, value)
-  if not ok_set then
-    LeafReport.report_error(opts, "AbilityLeaf", user_id, "设置 " .. key .. " 失败: " .. tostring(err_set))
-  end
-end
-
-local function create_and_attach_anchor(ability_script, entry, create_asset, opts, user_id)
-  local anchor = first_asset(create_asset, entry.Anchor)
-  if not anchor then
-    LeafReport.report_error(opts, "AbilityLeaf", user_id, "锚点预设创建失败: " .. tostring(entry.Anchor))
-    return nil
-  end
-  if not parent_to(anchor, ability_script, opts, user_id, "AbilityLeaf.create_and_attach_anchor", "锚点挂载失败: ") then
-    return nil
-  end
-  if type(entry.AnchorAttributes) == "table" then
-    for key, value in pairs(entry.AnchorAttributes) do
-      local written_val = type(value) == "table" and Vector3.New(value.x or 0, value.y or 0, value.z or 0) or value
-      local ok, err = pcall(anchor.SetAttribute, anchor, key, written_val)
-      if not ok then
-        LeafReport.report_error(opts, "AbilityLeaf", user_id, "锚点属性覆盖失败: " .. tostring(entry.Anchor) .. " " .. tostring(key) .. " " .. tostring(err))
-        EngineRead.destroy_unit(anchor, "AbilityLeaf.create_and_attach_anchor")
-        return nil
-      end
-    end
-  end
-  if type(opts.attach_anchor) == "function" then
-    local ok_attach, attached = pcall(opts.attach_anchor, anchor, entry.AnchorBehavior)
-    if not ok_attach or attached == false then
-      EngineRead.destroy_unit(anchor, "AbilityLeaf.create_and_attach_anchor")
-      LeafReport.report_error(opts, "AbilityLeaf", user_id, "锚点行为挂接失败: " .. tostring(ok_attach and entry.AnchorBehavior or attached))
-      return nil
-    end
-  end
-  return anchor
-end
-
-local function try_equip_entry(ability_api, character, entry, create_asset, opts, user_id)
-  if not EngineRead.is_object(character) or not pcall(function() return character:GetChildren() end) then -- 兼容引擎 userdata 角色销毁后不可读
-    return false, "character-unreadable"
-  end
-  local ok_add, ability_script = pcall(ability_api.AddAbility, character, entry.AssetId, entry.Index)
-  if not ok_add or not ability_script then return false, "not-ready" end
-  set_script_attribute(ability_script, "CdTime", entry.CdSec, opts, user_id)
-  set_script_attribute(ability_script, "CastTime", entry.CastSec, opts, user_id)
-  local anchor = (entry.Anchor and entry.Anchor ~= "")
-    and create_and_attach_anchor(ability_script, entry, create_asset, opts, user_id) or nil
-  return true, ability_script, anchor
+local function equip_entry_for_leaf(env, character, entry)
+  local ok_eq, res_or_reason = AbilityAssembler.equip_entry(env.ability_api, character, entry, {
+    create_asset = env.create_asset,
+    attach_anchor = env.opts.attach_anchor,
+    destroy_tag = "AbilityLeaf.create_and_attach_anchor",
+    check_character = true,
+    on_error = function(msg) LeafReport.report_error(env.opts, "AbilityLeaf", env.user_id, msg) end,
+  })
+  return ok_eq, res_or_reason
 end
 
 --- 读取 PlayerTree 的 can_act 守卫结果（树已销毁时一律拒绝施法）。
@@ -174,8 +121,8 @@ function AbilityBehavior.equip_initial(self, session)
   local player_tree = env.player_tree
   for _, entry in ipairs(env.initial_abilities) do
     if type(entry) == "table" and type(entry.AssetId) == "string" and entry.AssetId ~= "" then
-      local ok_eq = try_equip_entry(env.ability_api, session.character, entry, env.create_asset, env.opts, env.user_id)
-      if ok_eq then
+      local ok_eq, reason = equip_entry_for_leaf(env, session.character, entry)
+      if ok_eq or reason == "anchor-failed" then
         if entry.Index ~= nil then session.equipped_indices[#session.equipped_indices + 1] = entry.Index end
       else
         local now = player_tree.clock and player_tree.clock.now() or 0
@@ -198,7 +145,8 @@ function AbilityBehavior.retry_pending(self, session, frame)
     if now >= item.next_at - 1e-9 then
       item.attempts = item.attempts + 1
       local done = false
-      if try_equip_entry(env.ability_api, session.character, item.entry, env.create_asset, env.opts, env.user_id) then
+      local ok_eq, reason = equip_entry_for_leaf(env, session.character, item.entry)
+      if ok_eq or reason == "anchor-failed" then
         if item.entry.Index ~= nil then session.equipped_indices[#session.equipped_indices + 1] = item.entry.Index end
         done = true
       elseif item.attempts >= env.retry_count then
@@ -237,14 +185,12 @@ function AbilityBehavior.open_manager_scope(self, cs)
   local character = char_sig and cs:d(char_sig) or nil
   if not EngineRead.is_object(character) then return end
 
-  local manager = first_asset(env.create_asset, env.manager_preset)
-  if not manager then
-    LeafReport.report_error(env.opts, "AbilityLeaf", env.user_id, "技能管理器预设创建失败: " .. tostring(env.manager_preset))
-    return
-  end
-  if not parent_to(manager, character, env.opts, env.user_id, "AbilityLeaf.manager_scope", "技能管理器挂载失败: ") then
-    return
-  end
+  local manager = AbilityAssembler.mount_manager(character, env.manager_preset, {
+    create_asset = env.create_asset,
+    destroy_tag = "AbilityLeaf.manager_scope",
+    on_error = function(msg) LeafReport.report_error(env.opts, "AbilityLeaf", env.user_id, msg) end,
+  })
+  if not manager then return end
 
   local session = { character = character, manager = manager, equipped_indices = {}, pending = {}, cancelled = false }
   self:equip_initial(session)

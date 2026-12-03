@@ -51,16 +51,6 @@ describe("PlayerLife 行为钉", function()
     host = nil
   end)
 
-  it("移速投影被拒时 apply_walk 返回 rejected，不写控制器", function()
-    local _, player, _, tree = fresh()
-    tree.walk_projection_rejected = true
-    local before = player.Character.Controller.WalkSpeed
-    local ok, reason = tree:apply_walk(20)
-    assert.is_false(ok)
-    assert.equals("rejected", reason)
-    assert.equals(before, player.Character.Controller.WalkSpeed)
-  end)
-
   it("扣血时控制器 TakeDamage 未造成变化则不提交状态也不广播", function()
     local host_local, player, _, tree = fresh()
     player.Character.Controller.TakeDamage = function() return true end

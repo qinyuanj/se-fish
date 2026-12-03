@@ -27,7 +27,6 @@ local function serverNow()
     print("[server.main] 读取宿主时钟失败", tostring(now)); return nil
 end
 
-local AttrPackageApi = require("server.packages.attr_rule.api")
 local ModifierPackageApi = require("server.packages.modifier_system.api")
 local AbilityPackageApi = require("server.packages.ability_system.api")
 
@@ -176,7 +175,6 @@ WorldRuntime = ServerRuntime.new({
             applyDotHit(pt.player, damage, source)
         end,
     },
-    attr_leaf = { attr_api = AttrPackageApi },
     modifier_leaf = { modifier_api = ModifierPackageApi },
     ability_leaf = {
         ability_api = AbilityPackageApi,

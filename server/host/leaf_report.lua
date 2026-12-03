@@ -1,6 +1,6 @@
--- 官方包单向输出叶子投影层（ability / attr）共用的小工具：
+-- 服务端单向输出叶子投影层（ability / body）共用的小工具：
 -- 叶子层的错误上报统一成「opts.on_error 优先、否则按模块标签打印玩家标识」，避免每层各写一份。
--- 本模块与 ability_leaf / attr_leaf 同层（L4 server.host），只被叶子层向下复用。
+-- 本模块与 ability_leaf / body_leaf 同层（L4 server.host），只被叶子层向下复用。
 
 local LeafReport = {}
 

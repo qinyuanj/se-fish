@@ -240,8 +240,4 @@ local function disable_core_gui(name)
 end
 disable_core_gui("LiftButton"); disable_core_gui("Health")
 
----@diagnostic disable-next-line: unresolved-require
-local AbilityAPI = require("client.packages.ability_system.api")
-if AbilityAPI then AbilityAPI.StartClientLifecycle() end
-
 host_services.request_initial_sync()

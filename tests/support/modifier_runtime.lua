@@ -3,6 +3,7 @@
 local GameCfg = require('common.game_cfg')
 local SpokeClock = require('common.spoke_clock')
 local PlayerTree = require('server.gameplay.player_tree')
+local EntityEffects = require('server.gameplay.entity_effects')
 local ModifierLeaf = require('server.host.modifier_leaf')
 
 local Runtime = {}
@@ -164,7 +165,7 @@ function Runtime.new(clock)
             end,
         })
 
-        local entity_store = ModifierLeaf.create_entity_store({
+        local entity_store = EntityEffects.create({
             modifier_api = modifierAPI,
             presets = preset_proxy,
             now = function() return e.now end,
