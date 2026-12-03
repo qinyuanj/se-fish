@@ -105,11 +105,13 @@ function MainHudItemBarSlots.place_slot(nodes, cell)
   Layout.apply(nodes.background, cell)
   Layout.apply(nodes.icon, Layout.rect(x, y + Layout.snap4(h * 0.1), Layout.snap4(w * 0.56, 16), Layout.snap4(h * 0.56, 16)))
   Layout.apply(nodes.label, Layout.rect(x, y - Layout.snap4(h * 0.3), Layout.snap4(w - 12, 24), Layout.snap4(h * 0.28, 16)))
+  local count_w = Layout.snap4(w * 0.44, 24)
+  local count_h = 20
   Layout.apply(nodes.count, Layout.rect(
-    x + Layout.snap4(w * 0.22),
-    y - Layout.snap4(h * 0.28),
-    Layout.snap4(w * 0.44, 24),
-    Layout.snap4(h * 0.28, 16)
+    x - w / 2 + 4 + count_w / 2,
+    y + h / 2 - 4 - count_h / 2,
+    count_w,
+    count_h
   ))
   local info_rect = Layout.rect(
     x + w / 2 - INFO_BTN_SIZE / 2 - 4,
@@ -146,9 +148,9 @@ function MainHudItemBarSlots.create_slot_nodes(ctx, cs, init_cell, index)
   label.Visible = false
   local count = HudWidgets.label(ctx, cs, {
     name = "ItemBarAmount" .. tostring(index),
-    x = init_cell.x, y = init_cell.y, w = Layout.snap4(init_cell.w * 0.44, 24), h = Layout.snap4(init_cell.h * 0.28, 16),
+    x = init_cell.x, y = init_cell.y, w = Layout.snap4(init_cell.w * 0.44, 24), h = 20,
     text = "", font_size = Tokens.FONT_SIZE.MICRO, text_color = make_color(COLORS.AMOUNT),
-    align_x = 2, align_y = 1, z_order = Tokens.Z.HUD_ACCENT + 3,
+    align_x = 0, align_y = 1, z_order = Tokens.Z.HUD_ACCENT + 3,
   })
   count.Visible = false
   local info_btn = HudWidgets.button(ctx, cs, {

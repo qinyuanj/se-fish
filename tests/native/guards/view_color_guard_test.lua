@@ -23,7 +23,6 @@ local DIRECT_COLOR_VIEWS = {
   "client/views/main_hud_action_buttons_projection.lua",
   "client/views/main_hud_action_buttons_view.lua",
   "client/views/main_hud_backpack_panel.lua",
-  "client/views/main_hud_backpack_view.lua",
   "client/views/main_hud_equip_popups.lua",
   "client/views/main_hud_item_bar_view.lua",
   "client/views/main_hud_vitals_view.lua",

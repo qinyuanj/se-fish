@@ -177,9 +177,13 @@ function GroundLootView.bubble_spec(options)
         if type(options.send) ~= "function" then return end
         local current = item_signal:now()
         local rows = type(current) == "table" and current.rows or nil
+        local ids = {}
         for _, row in ipairs(rows or {}) do
           local id = row_id(row)
-          if id ~= nil then options.send({ action = "Pickup", value = id }) end
+          if id ~= nil then ids[#ids + 1] = id end
+        end
+        if #ids > 0 then
+          options.send({ action = "PickupAll", ids = ids })
         end
       end
 

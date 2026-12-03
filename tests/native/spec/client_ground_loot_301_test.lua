@@ -143,15 +143,14 @@ describe("地面气泡与瞄准拾取（#301 客户端宿主）", function()
     assert.equals(btn, node_named(env, "BtnPickupCluster"))
     assert.equals("拾取 (2)", button_text(btn))
 
-    -- 长按（>= 0.35s）：按距离由近到远全部拾取
+    -- 长按（>= 0.35s）：单条发送 PickupAll 协议，不再循环连发
     btn.OnTouchBegan:Fire({ BeganPosition = { x = 100, y = 100 } })
     env.writer:advance_clock(0.4)
     btn.OnTouchEnded:Fire({ EndedPosition = { x = 100, y = 100 } })
     Eui.click(btn)
     assert.same({
       { action = "Pickup", value = "near" },
-      { action = "Pickup", value = "mid" },
-      { action = "Pickup", value = "far" },
+      { action = "PickupAll", ids = { "mid", "far" } },
     }, env.sent)
 
     env.view:dispose()

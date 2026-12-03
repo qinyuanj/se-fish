@@ -132,11 +132,32 @@ local function select_tab(ctx, tab_id)
 end
 
 --- 返回统一菜单模态弹窗 spec。
----@param options table|nil { invite_state?, debug_enabled?, get_resolution? }
+---@param options table|nil { invite_state?, debug_enabled?, get_resolution?, backpack_open?, open_popup?, resolve_drop_target?, on_drop_resolver?, on_panel_bounds?, on_open_changed?, send_action?, send_item_bar?, on_use? }
 ---@return fun(scope: table, ctx: table)
 function UnifiedMenuView.modal_spec(options)
   options = type(options) == "table" and options or {}
   return function(scope, ctx)
+    local bridge = type(ctx) == "table" and type(ctx.services) == "table" and ctx.services.hud_bridge or nil
+    local backpack_open = options.backpack_open or (type(bridge) == "table" and bridge.backpack_open or nil)
+    local open_popup = options.open_popup or (type(bridge) == "table" and bridge.open_popup or nil)
+    local resolve_drop_target = options.resolve_drop_target
+      or (type(bridge) == "table" and function(pos)
+        local resolvers = bridge.drop_resolvers
+        return type(resolvers) == "table" and type(resolvers.item_bar) == "function" and resolvers.item_bar(pos) or nil
+      end or nil)
+    local on_drop_resolver = options.on_drop_resolver
+      or (type(bridge) == "table" and function(fn)
+        if type(bridge.drop_resolvers) == "table" then bridge.drop_resolvers.backpack = fn end
+      end or nil)
+    local on_panel_bounds = options.on_panel_bounds
+      or (type(bridge) == "table" and function(bounds)
+        bridge.menu_panel_bounds = bounds
+      end or nil)
+
+    if open_popup ~= nil and type(open_popup.set) == "function" then
+      open_popup:set(nil)
+    end
+
     local res = Primitives.resolution(ctx, options) or { x = 1920, y = 1080 }
     local panel_w, panel_h, panel_y, bottom_safe = compute_panel_geometry(res)
     local shell = Modal.shell(scope, ctx, {
@@ -150,6 +171,15 @@ function UnifiedMenuView.modal_spec(options)
       get_resolution = function() return res end,
     })
     Layout.apply(shell.panel, Layout.rect(res.x / 2, panel_y, panel_w, panel_h))
+    if type(on_panel_bounds) == "function" then
+      on_panel_bounds({
+        left = res.x / 2 - panel_w / 2,
+        right = res.x / 2 + panel_w / 2,
+        bottom = panel_y - panel_h / 2,
+        top = panel_y + panel_h / 2,
+      })
+      scope:on_cleanup(function() on_panel_bounds(nil) end)
+    end
     if shell.backdrop ~= nil and bottom_safe > 0 and bottom_safe < res.y then
       local mask_h = Layout.snap4(res.y - bottom_safe, 64)
       Layout.apply(shell.backdrop, Layout.rect(res.x / 2, bottom_safe + mask_h / 2, res.x, mask_h))
@@ -188,12 +218,17 @@ function UnifiedMenuView.modal_spec(options)
     end
 
     local content_h = Layout.snap4(math.max(240, panel_h - CONTENT_TOP - 8), 240)
+    local content_rect = Layout.from_top_left(panel_h, 0, CONTENT_TOP, panel_w, content_h)
     local content = Primitives.container(scope, ctx, {
       name = "UnifiedMenuContent",
       parent = shell.panel,
-      rect = Layout.from_top_left(panel_h, 0, CONTENT_TOP, panel_w, content_h),
+      rect = content_rect,
       z_order = 1,
     })
+    local content_screen_origin = {
+      left = (res.x / 2 - panel_w / 2) + (content_rect.x - content_rect.w / 2),
+      bottom = (panel_y - panel_h / 2) + (content_rect.y - content_rect.h / 2),
+    }
 
     local active_tab = scope:memo("UnifiedMenuActiveTab", function(ms)
       local tab = ctx.store.menu_tab ~= nil and ms:d(ctx.store.menu_tab) or "backpack"
@@ -222,8 +257,21 @@ function UnifiedMenuView.modal_spec(options)
 
     scope:phase("UnifiedTabBackpack", tab_cond("backpack"), function(ps)
       call_service(ctx, "clear_red_dot", "backpack")
+      if open_popup ~= nil and type(open_popup.set) == "function" then open_popup:set(nil) end
+      if backpack_open ~= nil and type(backpack_open.set) == "function" then backpack_open:set(true) end
+      if type(options.on_open_changed) == "function" then options.on_open_changed(true) end
+      ps:on_cleanup(function()
+        if backpack_open ~= nil and type(backpack_open.set) == "function" then backpack_open:set(false) end
+        if type(options.on_open_changed) == "function" then options.on_open_changed(false) end
+      end)
       UnifiedMenuBackpack.mount_content(ps, ctx, content, {
         width = panel_w, height = content_h, pad = PAD, top_offset = 8, bottom_pad = 16,
+        screen_origin = content_screen_origin,
+        resolve_drop_target = resolve_drop_target,
+        on_drop_resolver = on_drop_resolver,
+        send_action = options.send_action,
+        send_item_bar = options.send_item_bar,
+        on_use = options.on_use,
       })
     end)
 

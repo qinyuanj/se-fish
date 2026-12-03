@@ -1,3 +1,5 @@
+local GameCfg = require("common.game_cfg")
+local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local MessageView = require("client.views.message_view")
@@ -85,35 +87,55 @@ describe("P1 反馈系统：消息队列、渡船挪位、获得提示流与模�
     view:dispose()
   end)
 
-  it("LootFeedView 合并 2 秒内同物品、最多显示 3 条、2.5 秒淡出消失且支持丢弃撤销行", function()
+  it("LootFeedView 对齐真实服务端协议：合并、真实图标、盲盒 draws、钓鱼 landed、批量拾取与丢弃撤销全路径", function()
     local store, writer = ClientStore.new({ initial_now = 100 })
     local root = Eui.node({ Name = "UIRoot", Size = { x = 1920, y = 1080 } })
     local undone_calls = {}
+    local notices = {}
     local view = RootView.mount(root, store, {
       services = {
         get_device_resolution = function() return { x = 1920, y = 1080 } end,
         undo_discard = function(entry) undone_calls[#undone_calls + 1] = entry end,
+        notify = function(msg) notices[#notices + 1] = msg end,
       },
       create_node = make_node_factory(),
       hud = { LootFeedView.spec() },
     })
 
-    -- 同种物品 2 秒内自动合并数量
-    writer:ingest_event("LootResult", { ok = true, item_id = "bass", name = "黄金鲈鱼", count = 1 })
+    -- 常态位于 HUD 层；打开统一菜单等模态时自动抬升高于遮罩与面板，确保菜单内丢弃后撤销条可点
+    assert.equals(Tokens.Z.HUD_CONTENT, child(root, "LootFeedContainer").LocalZOrder)
+    writer:open_modal("menu", { tab = "backpack" })
+    assert.is_true(child(root, "LootFeedContainer").LocalZOrder > Tokens.Z.MODAL_PANEL)
+    writer:close_modal("menu")
+    assert.equals(Tokens.Z.HUD_CONTENT, child(root, "LootFeedContainer").LocalZOrder)
+
+    -- 1. 真实 LootResult 单次拾取 + 2 秒内同种物品自动合并 + 使用物品真实 def.Icon
+    writer:ingest_event("LootResult", { ok = true, action = "Pickup", id = "10", itemId = "bass", count = 1 })
     writer:advance_clock(1.0)
-    writer:ingest_event("LootResult", { ok = true, item_id = "bass", name = "黄金鲈鱼", count = 2 })
+    writer:ingest_event("LootResult", { ok = true, action = "PickupAll", items = { { itemId = "bass", count = 2 } } })
     local row1 = child(root, "LootFeedRow_1")
     local lbl1 = child(root, "LootFeedLabel_1")
+    local icon1 = child(root, "LootFeedIcon_1")
     assert.is_true(row1.Visible)
     assert.is_false(row1.TouchEnabled == true)
     assert.is_false(row1.SwallowTouchEnabled == true)
-    assert.same("黄金鲈鱼 ×3", lbl1.Text)
+    assert.same("鲈鱼 ×3", lbl1.Text)
+    assert.equals(GameCfg.Items.Definitions.bass.Icon, icon1.Image)
     assert.is_false(child(root, "BtnLootFeedUndo_1").Visible)
 
-    -- 最多同时显示 3 条
-    writer:ingest_event("ShopResult", { ok = true, action = "Buy", item_id = "worm", name = "蚯蚓", count = 5 })
-    writer:ingest_event("BlindboxResult", { ok = true, item_id = "carp", name = "鲤鱼", count = 1 })
-    writer:ingest_event("CastState", { phase = "caught", fishId = "catfish", name = "鲶鱼", count = 1 })
+    -- 2. 真实 ShopResult、BlindboxResult(draws/itemKey，忽略 landed=true 与 State 回包) 与 CastState(phase="landed")
+    writer:ingest_event("ShopResult", { ok = true, itemId = "worm", name = "蚯蚓", count = 5 })
+    writer:ingest_event("BlindboxResult", { ok = true, action = "State", pity = 2 })
+    writer:ingest_event("BlindboxResult", {
+      ok = true, action = "Draw", count = 2,
+      draws = {
+        { itemKey = "carp", itemName = "鲤鱼", landed = false },
+        { itemKey = "tilapia", itemName = "罗非鱼", landed = true },
+      },
+    })
+    writer:ingest_event("CastState", { phase = "landed", castId = 7, fishId = "catfish", mult = 1.1 })
+    -- 重复推送同一 castId 的 landed 状态不得重复计数
+    writer:ingest_event("CastState", { phase = "landed", castId = 7, fishId = "catfish", mult = 1.1 })
     assert.is_true(child(root, "LootFeedRow_1").Visible)
     assert.is_true(child(root, "LootFeedRow_2").Visible)
     assert.is_true(child(root, "LootFeedRow_3").Visible)
@@ -123,9 +145,10 @@ describe("P1 反馈系统：消息队列、渡船挪位、获得提示流与模�
     writer:advance_clock(2.6)
     assert.is_false(child(root, "LootFeedRow_1").Visible)
 
-    -- 丢弃撤销行：带 5 秒倒计时、可点击撤销、被拾取变灰
+    -- 3. 丢弃撤销行：LootState{list=...} 先于 LootResult(Drop) 到达，后从地面消失时立即变灰「已被拾取」
+    writer:ingest_event("LootState", { list = { { id = "drop_1", itemId = "bass" }, { id = "drop_2", itemId = "carp" } } })
     writer:ingest_event("LootResult", {
-      ok = true, action = "Drop", drop_id = "drop_1", item_id = "bass", item_name = "黄金鲈鱼", count = 1, undo_sec = 5,
+      ok = true, action = "Drop", drop_id = "drop_1", item_id = "bass", item_name = "鲈鱼", count = 1, undo_sec = 5,
     })
     writer:ingest_event("LootResult", {
       ok = true, action = "Drop", drop_id = "drop_2", item_id = "carp", item_name = "鲤鱼", count = 1, undo_sec = 5,
@@ -133,27 +156,80 @@ describe("P1 反馈系统：消息队列、渡船挪位、获得提示流与模�
     local undo1 = child(root, "BtnLootFeedUndo_1")
     local undo2 = child(root, "BtnLootFeedUndo_2")
     assert.is_true(undo1.Visible and undo1.TouchEnabled)
-    assert.matches("已丢弃 黄金鲈鱼", child(root, "LootFeedLabel_1").Text, 1, true)
+    assert.matches("已丢弃 鲈鱼", child(root, "LootFeedLabel_1").Text, 1, true)
     assert.same("撤销", undo1:FindFirstChild("LabelButtonText", false).Text)
 
-    -- drop_2 标记已被拾取 -> 变灰禁用且显示「已被拾取」
-    writer:ingest_event("LootResult", { ok = false, action = "UndoDiscard", drop_id = "drop_2", reason = "already_picked_up" })
+    -- drop_2 从地面列表 LootState.list 消失 -> 自动标记「已被拾取」变灰禁用
+    writer:ingest_event("LootState", { list = { { id = "drop_1", itemId = "bass" } } })
     assert.is_false(undo2.TouchEnabled)
     assert.same("已被拾取", undo2:FindFirstChild("LabelButtonText", false).Text)
 
-    -- 点击 drop_1 撤销 -> 触发 ctx.services.undo_discard 并进入等待回执状态，待服务端回执后移除
+    -- 4. 点击 drop_1 撤销后收到服务端 ItemBarResult 失败回执（如冷却拦截）-> 按钮立即复位为可点「撤销」
     assert.is_true(Eui.click(undo1))
     assert.same(1, #undone_calls)
-    assert.same("drop_1", undone_calls[1].drop_id)
     assert.is_false(undo1.TouchEnabled)
     assert.same("撤销中", undo1:FindFirstChild("LabelButtonText", false).Text)
-    writer:ingest_event("LootResult", { ok = true, action = "UndoDiscard", drop_id = "drop_1" })
+    writer:ingest_event("ItemBarResult", { ok = false, action = "UndoDiscard", drop_id = "drop_1", reason = "cooldown" })
+    assert.is_true(undo1.TouchEnabled)
+    assert.same("撤销", undo1:FindFirstChild("LabelButtonText", false).Text)
+    assert.equals("操作太快，请稍后再试", notices[#notices])
+
+    -- 5. 再次点击撤销并成功回执 + 紧随其后的 ItemBarState 快照增加该物品 -> 绝不误弹「获得」提示
+    writer:ingest_event("ItemBarState", { slotCount = 4, slots = {}, backpackCount = 5, backpack = {} })
+    assert.is_true(Eui.click(undo1))
+    assert.same(2, #undone_calls)
+    writer:ingest_event("ItemBarResult", { ok = true, action = "UndoDiscard", drop_id = "drop_1", item_id = "bass", count = 1 })
+    writer:ingest_event("ItemBarState", {
+      slotCount = 4, slots = { [1] = { itemId = "bass", count = 1 } }, backpackCount = 5, backpack = {},
+    })
     assert.matches("已丢弃 鲤鱼", child(root, "LootFeedLabel_1").Text, 1, true)
     assert.is_false(child(root, "LootFeedRow_2").Visible)
 
     -- 5 秒后剩余丢弃行自动消失
     writer:advance_clock(5.1)
     assert.is_false(child(root, "LootFeedRow_1").Visible)
+
+    view:dispose()
+  end)
+
+  it("LootFeedView 矮屏 1920x886 容下 3 行、累加去重不重复计数且快照增量读 bait 不翻倍首领饵", function()
+    local store, writer = ClientStore.new({ initial_now = 200 })
+    local root = Eui.node({ Name = "UIRoot", Size = { x = 1920, y = 886 } })
+    local view = RootView.mount(root, store, {
+      services = { get_device_resolution = function() return { x = 1920, y = 886 } end },
+      create_node = make_node_factory(),
+      hud = { LootFeedView.spec() },
+    })
+
+    -- 建立基线快照
+    writer:ingest_event("ItemBarState", {
+      slotCount = 4, slots = {}, backpackCount = 5, backpack = {}, bait = { worm = 1 },
+    })
+
+    -- 连续两次离散同物品事件（累计 +2），紧接快照总增量 +2 -> 合并为 ×2，不得因覆盖去重重复计成 ×4
+    writer:ingest_event("LootResult", { ok = true, action = "Pickup", id = "p1", itemId = "item167", count = 1 })
+    writer:ingest_event("LootResult", { ok = true, action = "Pickup", id = "p2", itemId = "item167", count = 1 })
+    writer:ingest_event("ItemBarState", {
+      slotCount = 4,
+      slots = { [1] = { itemId = "item167", count = 2 } },
+      backpackCount = 5, backpack = {},
+      bait = { worm = 4 },
+    })
+    -- 快照 bait 增量 +3（读 snapshot.bait 而非 snapshot.baits），加上新增首领饵（同时出现在 slots 与 bait）只计 +1 不翻倍
+    writer:ingest_event("ItemBarState", {
+      slotCount = 4,
+      slots = { [1] = { itemId = "item167", count = 2 }, [2] = { itemId = "item121", count = 1 } },
+      backpackCount = 5, backpack = {},
+      bait = { worm = 4, item121 = 1 },
+    })
+
+    assert.is_not_nil(child(root, "LootFeedRow_3"), "1920x886 矮屏必须容下至少 3 行提示流")
+    assert.is_true(child(root, "LootFeedRow_1").Visible)
+    assert.is_true(child(root, "LootFeedRow_2").Visible)
+    assert.is_true(child(root, "LootFeedRow_3").Visible)
+    assert.same(GameCfg.Items.Definitions.item167.Name .. " ×2", child(root, "LootFeedLabel_1").Text)
+    assert.same("蚯蚓 ×3", child(root, "LootFeedLabel_2").Text)
+    assert.same(GameCfg.Items.Definitions.item121.Name .. " ×1", child(root, "LootFeedLabel_3").Text)
 
     view:dispose()
   end)

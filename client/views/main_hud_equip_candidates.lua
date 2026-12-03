@@ -39,21 +39,20 @@ function MainHudEquipCandidates.item_name(id)
   return def and def.Name or tostring(id)
 end
 
---- 某种鱼饵的库存数（合并 state.bait 与快捷栏中的首领饵）；状态非法或缺项按 0。
+--- 某种鱼饵的库存数（服务端快照已将快捷栏首领饵并入 state.bait，缺失时再回退槽位统计）；状态非法按 0。
 ---@param state any
 ---@param id any
 ---@return number
 function MainHudEquipCandidates.bait_stock(state, id)
   local bait = type(state) == "table" and type(state.bait) == "table" and state.bait or nil
   local raw = (bait ~= nil and id ~= nil) and bait[id] or nil
-  local count = type(raw) == "number" and raw or 0
+  if type(raw) == "number" then return raw end
   if is_boss_bait(id) then
     local slot_counts = slot_boss_bait_counts(state)
     local extra = slot_counts[id]
-    if type(extra) == "number" then count = count + extra end
+    if type(extra) == "number" then return extra end
   end
-  ---@cast count number
-  return count
+  return 0
 end
 
 --- 解析武器栏/鱼饵栏当前展示物品的 id 与库存（供长按详情浮窗使用）。
@@ -105,7 +104,11 @@ function MainHudEquipCandidates.build_weapon_candidates(state, send_operate, sen
       enabled = weapons[weapon_id] > 0,
       selected = weapon_id == equipped,
       choose = function()
-        send_operate({ op = "attack", weapon = weapon_id })
+        if type(send_action) == "function" then
+          send_action("EquipWeapon", weapon_id)
+        elseif type(send_operate) == "function" then
+          send_operate({ op = "attack", weapon = weapon_id })
+        end
       end,
     }
   end

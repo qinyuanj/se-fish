@@ -455,7 +455,11 @@ local function new_view(s, ctx, options, resolution)
   view.send_action = options.send_action or function(action, value)
     local services = type(ctx) == "table" and ctx.services or nil
     if type(services) == "table" and type(services.send_item_bar) == "function" then
-      services.send_item_bar({ action = action, value = value })
+      if action == "EquipWeapon" then
+        services.send_item_bar({ action = "EquipWeapon", weapon = value })
+      else
+        services.send_item_bar({ action = action, value = value })
+      end
     end
   end
   view.send_operate = options.send_operate or function(payload) view:emit_operate(payload) end

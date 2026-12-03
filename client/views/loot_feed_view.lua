@@ -14,9 +14,22 @@ local LootFeedView = {}
 
 local ROW_H = 48
 local ROW_GAP = 8
+local COMPACT_ROW_H = 36
+local COMPACT_ROW_GAP = 4
 local ICON_SIZE = 24
 local UNDO_BTN_W = 104
 local UNDO_BTN_H = 44
+local COMPACT_UNDO_BTN_H = 32
+local EVENT_DEDUP_WINDOW_SEC = 0.5
+local UNDO_PENDING_TIMEOUT_SEC = 1.5
+
+local UNDO_FAIL_HINTS = {
+  full = "背包已满，无法撤销",
+  cooldown = "操作太快，请稍后再试",
+  ["cannot-act"] = "当前无法撤销丢弃",
+  ["save-busy"] = "存档同步中，请稍后再试",
+  save_paused = "存档同步中，请稍后再试",
+}
 
 -- 透出纯模型常量与函数，供单测与 Wave 2 直接调用。
 LootFeedView.MAX_VISIBLE = Model.MAX_VISIBLE
@@ -76,7 +89,13 @@ function LootFeedView.mount(scope, ctx, options)
   })
   local feed_rect = layout.rects.loot_feed or Layout.from_bottom_left(20, 388, 360, 168)
   local row_w = Layout.snap4(feed_rect.w, 240)
-  local max_fit = math.max(1, math.floor((feed_rect.h + ROW_GAP) / (ROW_H + ROW_GAP)))
+  local compact_rows = feed_rect.h < (ROW_H * Model.MAX_VISIBLE + ROW_GAP * (Model.MAX_VISIBLE - 1))
+  local row_h = compact_rows and COMPACT_ROW_H or ROW_H
+  local row_gap = compact_rows and COMPACT_ROW_GAP or ROW_GAP
+  local undo_btn_h = compact_rows and COMPACT_UNDO_BTN_H or UNDO_BTN_H
+  local label_h = math.max(24, row_h - 8)
+  local label_fs = compact_rows and Tokens.FONT_SIZE.MICRO or Tokens.FONT_SIZE.CAPTION
+  local max_fit = math.max(1, math.floor((feed_rect.h + row_gap) / (row_h + row_gap)))
   local state = Model.new_state(options)
   local slot_count = math.min(state.max_visible, max_fit)
 
@@ -89,6 +108,13 @@ function LootFeedView.mount(scope, ctx, options)
     touch = false,
     swallow = false,
   })
+  if type(ctx.store) == "table" and ctx.store.active_modal ~= nil then
+    scope:effect("LootFeedZOrderSync", function(es)
+      -- 模态打开（如统一菜单背包页）时抬升至遮罩之上确保左下撤销条可点；常态回落 HUD 层避让左侧 GM 抽屉
+      local modal_open = es:d(ctx.store.active_modal) ~= nil
+      container.LocalZOrder = modal_open and Tokens.Z.LOOT_FEED or Tokens.Z.HUD_CONTENT
+    end)
+  end
 
   local clock = resolve_clock(ctx)
   local function read_now()
@@ -119,6 +145,7 @@ function LootFeedView.mount(scope, ctx, options)
     if ok_undo then
       if type(ctx.store) == "table" and ctx.store.on_server_event ~= nil then
         entry.undo_pending = true
+        entry.undo_sent_at = read_now()
       else
         Model.mark_undone(state, entry.id)
       end
@@ -127,11 +154,11 @@ function LootFeedView.mount(scope, ctx, options)
   end
 
   for i = 1, slot_count do
-    local row_y = ROW_H / 2 + (i - 1) * (ROW_H + ROW_GAP)
+    local row_y = row_h / 2 + (i - 1) * (row_h + row_gap)
     local bg = Primitives.strip(scope, ctx, {
       name = "LootFeedRow_" .. tostring(i),
       parent = container,
-      rect = Layout.rect(row_w / 2, row_y, row_w, ROW_H),
+      rect = Layout.rect(row_w / 2, row_y, row_w, row_h),
       color = Tokens.COLOR.HUD_STRIP,
       opacity = Tokens.OPACITY.HUD_STRIP,
       z_order = 1,
@@ -140,7 +167,7 @@ function LootFeedView.mount(scope, ctx, options)
     local icon = Primitives.image(scope, ctx, {
       name = "LootFeedIcon_" .. tostring(i),
       parent = bg,
-      rect = Layout.rect(12 + ICON_SIZE / 2, ROW_H / 2, ICON_SIZE, ICON_SIZE),
+      rect = Layout.rect(12 + ICON_SIZE / 2, row_h / 2, ICON_SIZE, ICON_SIZE),
       image = Tokens.ASSET.CIRCLE,
       color = Tokens.COLOR.TEXT_GOLD,
       z_order = 1,
@@ -150,9 +177,9 @@ function LootFeedView.mount(scope, ctx, options)
     local label = Primitives.label(scope, ctx, {
       name = "LootFeedLabel_" .. tostring(i),
       parent = bg,
-      rect = Layout.rect(label_left + gain_label_w / 2, ROW_H / 2, gain_label_w, 36),
+      rect = Layout.rect(label_left + gain_label_w / 2, row_h / 2, gain_label_w, label_h),
       text = "",
-      font_size = Tokens.FONT_SIZE.CAPTION,
+      font_size = label_fs,
       bold = true,
       color = Tokens.COLOR.WHITE,
       outline = true,
@@ -164,10 +191,10 @@ function LootFeedView.mount(scope, ctx, options)
     local undo_btn = Controls.button(scope, ctx, {
       name = "BtnLootFeedUndo_" .. tostring(i),
       parent = bg,
-      rect = Layout.rect(row_w - 4 - UNDO_BTN_W / 2, ROW_H / 2, UNDO_BTN_W, UNDO_BTN_H),
+      rect = Layout.rect(row_w - 4 - UNDO_BTN_W / 2, row_h / 2, UNDO_BTN_W, undo_btn_h),
       text = "撤销",
       variant = "hud_gold",
-      font_size = Tokens.FONT_SIZE.CAPTION,
+      font_size = label_fs,
       z_order = 3,
       visible = false,
       on_click = function() handle_undo(i) end,
@@ -177,6 +204,13 @@ function LootFeedView.mount(scope, ctx, options)
 
   render = function()
     local now = read_now()
+    for _, row in ipairs(state.entries) do
+      if row.kind == "discard" and row.undo_pending == true
+          and type(row.undo_sent_at) == "number" and (now - row.undo_sent_at) >= UNDO_PENDING_TIMEOUT_SEC then
+        row.undo_pending = false
+        row.undo_sent_at = nil
+      end
+    end
     Model.prune(state, now)
     local start_idx = math.max(1, #state.entries - slot_count + 1)
     for i = 1, slot_count do
@@ -198,7 +232,7 @@ function LootFeedView.mount(scope, ctx, options)
           slot.label.Text = format_row_text(entry, now)
           local is_discard = entry.kind == "discard"
           local lw = is_discard and discard_label_w or gain_label_w
-          Layout.apply(slot.label, Layout.rect(label_left + lw / 2, ROW_H / 2, lw, 36))
+          Layout.apply(slot.label, Layout.rect(label_left + lw / 2, row_h / 2, lw, label_h))
           slot.undo_btn.Visible = is_discard
           if is_discard then
             if entry.picked_up then
@@ -224,20 +258,84 @@ function LootFeedView.mount(scope, ctx, options)
 
   ---@type table<string, { count: number, at: number }>
   local recent_event_gains = {}
+  local last_landed_cast_id = nil
+
+  local function record_dedup_credit(item_id, count, now)
+    if type(item_id) ~= "string" or item_id == "" then return end
+    local add = math.max(1, math.floor(tonumber(count) or 1))
+    local prev = recent_event_gains[item_id]
+    if prev ~= nil and (now - prev.at) <= EVENT_DEDUP_WINDOW_SEC then
+      prev.count = prev.count + add
+      prev.at = now
+    else
+      recent_event_gains[item_id] = { count = add, at = now }
+    end
+  end
+
+  local function build_ground_present_set(ground)
+    local present = {}
+    if type(ground) ~= "table" then return present end
+    local source = type(ground.list) == "table" and ground.list or ground
+    for key, item in pairs(source) do
+      if type(item) == "table" then
+        local id = item.id or item.Id or item.lootId or item.loot_id or key
+        if id ~= nil then
+          present[id] = true
+          present[tostring(id)] = true
+        end
+      end
+    end
+    return present
+  end
+
   local function apply_action(action, from_server_event)
     if type(action) ~= "table" then return end
     local now = read_now()
     if action.kind == "discard" then
-      Model.push_discard(state, action, now)
+      local row = Model.push_discard(state, action, now)
+      -- 服务端 place_row 会先发 LootState 再发 LootResult(Drop)，推入时立即同步一次在场标记
+      if row ~= nil and row.loot_id ~= nil and type(ctx.store) == "table" and ctx.store.loot ~= nil then
+        local present = build_ground_present_set(ctx.store.loot:now())
+        if present[row.loot_id] or present[tostring(row.loot_id)] then
+          row.seen_on_ground = true
+        end
+      end
       render()
     elseif action.kind == "picked_up" then
       if Model.mark_picked_up(state, action.loot_id or action.id) then render() end
     elseif action.kind == "undone" then
-      if Model.mark_undone(state, action.loot_id or action.id) then render() end
+      local target_id = action.loot_id or action.id
+      local changed, removed = Model.mark_undone(state, target_id)
+      local suppressed_already = false
+      for _, row in ipairs(removed) do
+        if row.undo_gain_suppressed == true then
+          suppressed_already = true
+        elseif type(row.item_id) == "string" and row.item_id ~= "" then
+          record_dedup_credit(row.item_id, row.count, now)
+        end
+      end
+      if #removed == 0 and not suppressed_already and type(action.item_id) == "string" and action.item_id ~= "" then
+        record_dedup_credit(action.item_id, action.count or 1, now)
+      end
+      if changed then render() end
+    elseif action.kind == "undo_expired" then
+      local target_id = action.loot_id or action.id
+      local changed = target_id ~= nil and Model.mark_undone(state, target_id) or Model.reset_undo_pending(state, nil)
+      ViewUtil.notify(ctx, action.message or "撤销已超时")
+      if changed then render() end
+    elseif action.kind == "undo_failed" then
+      local changed = Model.reset_undo_pending(state, action.loot_id or action.id)
+      local hint = action.message or UNDO_FAIL_HINTS[action.reason] or "撤销失败，请重试"
+      ViewUtil.notify(ctx, hint)
+      if changed then render() end
     else
+      if action.cast_id ~= nil then
+        if last_landed_cast_id == action.cast_id then return end
+        last_landed_cast_id = action.cast_id
+      end
       local row = Model.push_gain(state, action, now)
       if row ~= nil and from_server_event and type(row.item_id) == "string" and row.item_id ~= "" then
-        recent_event_gains[row.item_id] = { count = math.max(1, math.floor(tonumber(action.count) or 1)), at = now }
+        record_dedup_credit(row.item_id, action.count or 1, now)
       end
       render()
     end
@@ -280,11 +378,33 @@ function LootFeedView.mount(scope, ctx, options)
       prev_item_bar = cur
       local any = false
       for _, d in ipairs(deltas) do
+        local remaining = d.count
+        -- 1. 抵消同窗口内已由离散服务端事件入账或已撤销归还的数量（累加扣减，防覆盖重复计数）
         local recent = recent_event_gains[d.item_id]
-        if recent ~= nil and (now - recent.at) <= 0.25 and recent.count >= d.count then
-          recent_event_gains[d.item_id] = nil
-        else
-          Model.push_gain(state, { item_id = d.item_id, count = d.count }, now)
+        if recent ~= nil then
+          if (now - recent.at) <= EVENT_DEDUP_WINDOW_SEC then
+            local absorbed = math.min(recent.count, remaining)
+            recent.count = recent.count - absorbed
+            remaining = remaining - absorbed
+            if recent.count <= 0 then recent_event_gains[d.item_id] = nil end
+          else
+            recent_event_gains[d.item_id] = nil
+          end
+        end
+        -- 2. 若 ItemBarState 先于 UndoDiscard 回执到达，抵消正处于撤销中的同物品丢弃行数量
+        if remaining > 0 then
+          for _, row in ipairs(state.entries) do
+            if row.kind == "discard" and row.undo_pending == true and row.undo_gain_suppressed ~= true
+                and row.item_id == d.item_id then
+              local absorbed = math.min(row.count or 1, remaining)
+              remaining = remaining - absorbed
+              row.undo_gain_suppressed = true
+              if remaining <= 0 then break end
+            end
+          end
+        end
+        if remaining > 0 then
+          Model.push_gain(state, { item_id = d.item_id, count = remaining }, now)
           any = true
         end
       end
@@ -296,17 +416,16 @@ function LootFeedView.mount(scope, ctx, options)
     scope:effect("LootFeedGroundWatch", function(es)
       local ground = es:d(ctx.store.loot)
       if type(ground) ~= "table" then return end
-      local present = {}
-      for key, item in pairs(ground) do
-        if type(item) == "table" then present[item.id or item.lootId or key] = true end
-      end
+      local present = build_ground_present_set(ground)
       local changed = false
       for _, row in ipairs(state.entries) do
         if row.kind == "discard" and row.loot_id ~= nil and not row.undone and not row.picked_up then
-          if present[row.loot_id] then
+          if present[row.loot_id] or present[tostring(row.loot_id)] then
             row.seen_on_ground = true
           elseif row.seen_on_ground then
             row.picked_up = true
+            row.undo_pending = false
+            row.undo_sent_at = nil
             changed = true
           end
         end
@@ -342,6 +461,7 @@ function LootFeedView.mount(scope, ctx, options)
   scope:on_cleanup(function()
     state.entries = {}
     recent_event_gains = {}
+    last_landed_cast_id = nil
     if type(ctx.services) == "table" and ctx.services.loot_feed == controller then
       ctx.services.loot_feed = nil
     end
