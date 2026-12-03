@@ -1,5 +1,5 @@
 local GameCfg = require("common.game_cfg")
-local ZoneMarkers = require("common.zone_markers")
+local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local FishermanView = require("client.views.fisherman_view")
@@ -10,19 +10,19 @@ local function model(scale) return { Scale = { x = scale, y = scale, z = scale }
 local function base(scale) return { x = scale, y = scale, z = scale } end
 
 describe("钓鱼佬模型按区脉冲", function()
-  local old_vector, saved_ready, saved_positions
+  local old_vector, saved_snap
   before_each(function()
     old_vector = rawget(_G, "Vector3")
-    saved_ready, saved_positions = ZoneMarkers.ready, ZoneMarkers.anchor_positions
+    saved_snap = InteractPromptArbiter.get_snapshot()
     _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
-    ZoneMarkers.ready = true
-    ZoneMarkers.anchor_positions = {}
+    local positions = {}
     for index, npc in ipairs(GameCfg.Interact.Fishermen) do
-      ZoneMarkers.anchor_positions[npc.AnchorNames[1]] = { x = index * 20, y = 0, z = 0 }
+      positions[npc.AnchorNames[1]] = { x = index * 20, y = 0, z = 0 }
     end
+    InteractPromptArbiter.set_snapshot({ ready = true, AnchorPositions = positions })
   end)
   after_each(function()
-    ZoneMarkers.ready, ZoneMarkers.anchor_positions = saved_ready, saved_positions
+    InteractPromptArbiter.set_snapshot(saved_snap)
     _G.Vector3 = old_vector
   end)
 

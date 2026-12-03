@@ -1,19 +1,24 @@
 local EngineRead = require('common.engine_read')
 local GameCfg = require('common.game_cfg')
+local Protocol = require('common.protocol')
+local WorldSignalRouter = require('server.host.world_signal_router')
 
 ---@class PlatformHost
 ---@field SpokeHost boolean
 ---@field flows table<any, any>
 ---@field next_flow_id integer
 ---@field shop_action (fun(player: any, payload: table): boolean)?
+---@field remote any
 local PlatformHost = { SpokeHost = true, flows = {}, next_flow_id = 0 }
 
 function PlatformHost:now()
     return EngineRead.server_time(self)
 end
 
-function PlatformHost.reply(_self, player, payload)
-    _G.REUtil:get_re('PlatformResult'):FireClient(player, payload)
+function PlatformHost:reply(player, payload)
+    local remote = (self and self.remote) or WorldSignalRouter.default_remote()
+    local re = remote and remote:get_re(Protocol.S2C.PlatformResult)
+    if re then re:FireClient(player, payload) end
 end
 
 ---@return boolean
@@ -237,14 +242,17 @@ function PlatformHost:start()
     else
         print('[PlatformHost] CommodityService 不可用，平台购买入口全部降级为不可用')
     end
-    _G.REUtil:get_re('PlatformAction').OnServerEvent:Connect(function(player, payload)
-        if _G.REUtil:check_recd(player, 'PlatformAction', GameCfg.Platform.ActionCooldownSec) then return end
-        self:handle_action(player, payload)
-    end)
-    _G.REUtil:get_re('PlatformTestAction').OnServerEvent:Connect(function(player, payload)
-        if _G.REUtil:check_recd(player, 'PlatformTestAction', 0.2) then return end
-        self:handle_test_action(player, payload)
-    end)
+    local remote = self.remote or WorldSignalRouter.default_remote()
+    if remote and type(remote.get_re) == 'function' then
+        remote:get_re(Protocol.C2S.PlatformAction).OnServerEvent:Connect(function(player, payload)
+            if remote.check_recd and remote:check_recd(player, Protocol.C2S.PlatformAction, GameCfg.Platform.ActionCooldownSec) then return end
+            self:handle_action(player, payload)
+        end)
+        remote:get_re(Protocol.C2S.PlatformTestAction).OnServerEvent:Connect(function(player, payload)
+            if remote.check_recd and remote:check_recd(player, Protocol.C2S.PlatformTestAction, 0.2) then return end
+            self:handle_test_action(player, payload)
+        end)
+    end
 end
 
 return PlatformHost

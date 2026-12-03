@@ -5,9 +5,6 @@
 local M = {}
 
 local GameCfg = require("common.game_cfg")
-local ZoneFixtures = require("tests.support.zone_fixtures")
-
-ZoneFixtures.apply(GameCfg)
 
 function M.apply()
   GameCfg.Debug = { Enabled = true, InitialGrants = GameCfg.Debug.InitialGrants }

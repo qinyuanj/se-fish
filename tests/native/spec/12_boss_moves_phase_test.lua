@@ -124,7 +124,7 @@ describe('第 12 节 阶段与复合组（沧龙 / 哥斯拉）', function()
     end)
 
     it('条款 12-37：绕岛巡航，咬离岛中心最近的玩家，并叼走入海', function()
-        local scene = Cfg.Zones[7].Scene
+        local scene = env.zone_snapshot.Zones[Cfg.Zones[7].Id]
         local water = scene.Waters[1]
         local fish = env:drop('fish55Elite')
         env:advance(5)
@@ -149,7 +149,7 @@ describe('第 12 节 阶段与复合组（沧龙 / 哥斯拉）', function()
         assert.same(100000 - 35 - 300, peer.Character.Controller.Health)
         local MathWater = require('common.math_water_judge')
         env:advance(30)
-        assert.is_not_nil(MathWater.hit_zone(Cfg.Water.Zones, peer.Character.Position),
+        assert.is_not_nil(MathWater.hit_zone(env.zone_snapshot.Waters, peer.Character.Position),
             '被叼走的玩家没有进入水域')
         dropPeer()
     end)

@@ -1,6 +1,7 @@
-local BodyScale = require("common.body_scale")
+local ClientHostAdapter = require("client.host_adapter")
 local GameCfg = require("common.game_cfg")
 local GrillCurve = require("common.grill_curve")
+local Protocol = require("common.protocol")
 local ZoneMarkers = require("common.zone_markers")
 local Spoke = require("common.packages.spoke.api")
 local Tokens = require("client.ui.tokens")
@@ -31,12 +32,12 @@ end
 
 local function in_grill_range(position, character, anchor_pos)
   if position == nil or anchor_pos == nil then return true end
-  local radius = BodyScale.interaction_radius(character, GameCfg.Grill.Radius)
+  local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Grill.Radius)
   local dist_sq = ViewUtil.distance_sq_xz(position, anchor_pos)
   return dist_sq ~= nil and dist_sq <= radius * radius
 end
 
-local function in_any_grill_range(position, character, anchors)
+local function in_any_grill_range(position, character, anchors, zone_snapshot)
   if position == nil then return true end
   local checked = false
   if type(anchors) == "table" then
@@ -47,9 +48,10 @@ local function in_any_grill_range(position, character, anchors)
       end
     end
   end
-  if ZoneMarkers.ready and type(ZoneMarkers.anchor_positions) == "table" then
+  local snap = zone_snapshot or InteractPromptArbiter.get_snapshot()
+  if type(snap) == "table" and snap.ready then
     for _, point in ipairs((GameCfg.Grill and GameCfg.Grill.Points) or {}) do
-      local pos = ZoneMarkers.anchor_positions[point.AnchorName]
+      local pos = ZoneMarkers.anchor_position_of(snap, point.AnchorName)
       if pos ~= nil then
         checked = true
         if in_grill_range(position, character, pos) then return true end
@@ -304,7 +306,7 @@ local FAIL_HANDLERS = {
 ---@param self GrillHandle
 ---@param event any
 function GrillBehavior.on_server_event(self, event)
-  if type(event) ~= "table" or event.channel ~= "GrillResult" then return end
+  if type(event) ~= "table" or event.channel ~= Protocol.S2C.GrillResult then return end
   local result = event.payload
   if type(result) ~= "table" then return end
   if result.ok then
@@ -357,7 +359,8 @@ function GrillView.mount(scope, ctx, options)
       shared.token_confirm:set(false)
       return
     end
-    if position ~= nil and not in_any_grill_range(position, character, options.anchors) then
+    if position ~= nil and not in_any_grill_range(position, character, options.anchors,
+      ctx.services and ctx.services.zone_snapshot) then
       self.confirm_held_sig = nil
       shared.token_confirm:set(false)
     end
@@ -377,7 +380,7 @@ function GrillView.bubble_spec(options)
       local position, character = es:d(store.position), es:d(store.local_character)
       local list = {}
       if position == nil then return list end
-      local radius = BodyScale.interaction_radius(character, GameCfg.Grill.Radius)
+      local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Grill.Radius)
       local radius_sq = radius * radius
       for index, entry in ipairs(options.anchors or {}) do
         local dist_sq = ViewUtil.distance_sq_xz(position, entry.position)

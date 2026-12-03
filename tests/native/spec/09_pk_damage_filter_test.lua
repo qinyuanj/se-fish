@@ -131,23 +131,23 @@ describe('条款 9 PK 伤害过滤', function()
     _G.REUtil, package.loaded['common.re_util'] = re, re
     -- 真区域解析：鱼塘边界来自与生产同一条 ZoneMarkers 路径，不写死坐标。
     env.zones = assert(loadfile('tests/support/zone_fixtures.lua'))()
-    env.cfg = env.zones.load()
+    env.cfg, env.snap = env.zones.load()
     env.party = {}
     function env.party:same_party(a, b)
       local squad = env.lifeHost and env.lifeHost.runtime.world.squad
       return squad and squad:same_party(a, b) or false
     end
-    env.lifeHost = require('tests.support.life_host').start({ now = 0, remote = re })
+    env.lifeHost = require('tests.support.life_host').start({ now = 0, remote = re, zone_snapshot = env.snap })
     env.vitals = env.lifeHost.runtime.life
     env.players = assert(loadfile('server/host/player_data_host.lua'))()
     env.save = assert(loadfile('server/host/save_host.lua'))()
     env.players.Save, env.save.player_data = env.save, env.players
     env.filter = require('server.gameplay.pk_damage_filter').make({
-      party = env.party, zone_markers = require('common.zone_markers'), zones = env.cfg.Zones,
+      party = env.party, zone_snapshot = env.snap, zones = env.cfg.Zones,
     })
     -- 生产装配：过滤函数与区域真源都经宿主注入，不缓存队伍归属。
     env.vitals.Party = env.party
-    env.vitals.ZoneMarkers = require('common.zone_markers')
+    env.vitals.ZoneMarkers = env.snap
     env.vitals:set_damage_filter(function(hit, target, mgr) return env.filter(hit, target, mgr) end)
     -- 9-12（review #249）：武器管理器照 main.lua 的接线装进同一套环境（伤害仍只经统一入口）。
     -- AbilityAPI 在装载时要引擎的 RemoteEvent 全局：补替身并清模块缓存，避免复用别的用例的上下文。
@@ -237,8 +237,8 @@ describe('条款 9 PK 伤害过滤', function()
   it('9-13 区域快照缺失时非同队互伤放行并留日志，同队仍免伤', function()
     local a = join(1, vec(6.26, 5.01, -0.71))
     local b = join(2, vec(5, 6, -9))
-    local snapshot, scene = env.vitals.ZoneMarkers, env.cfg.Zones[1].Scene
-    env.vitals.ZoneMarkers, env.cfg.Zones[1].Scene = { Zones = {} }, nil
+    local snapshot = env.vitals.ZoneMarkers
+    env.vitals.ZoneMarkers = { Zones = {} }
     local printed, rawPrint = {}, print
     _G.print = function(...)
       local parts = {}
@@ -250,7 +250,7 @@ describe('条款 9 PK 伤害过滤', function()
     -- 同一口径下鱼攻击不受这条兜底影响（9-16）。
     local fishHit = hit({ Id = 91, body = { UnitId = 91 }, receiver = {} }, b, 'fishAttack', 10)
     _G.print = rawPrint
-    env.vitals.ZoneMarkers, env.cfg.Zones[1].Scene = snapshot, scene
+    env.vitals.ZoneMarkers = snapshot
     assert.is_true(ok, '区域未解析不能全局误拒非同队玩家互伤')
     assert.same(45, actual)
     assert.same(255, blockedHealth)

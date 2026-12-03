@@ -145,6 +145,7 @@ function PlayerSession.spawn_player_tree(self, player, data, world, effects_opts
     data = PlayerSession.resolve_tree_data(opts, player, data),
     clock = env.clock,
     world = world,
+    zone_snapshot = env.zone_snapshot,
     logger = opts.logger,
     create_unit = opts.create_unit,
     world_service = opts.world_service,
@@ -166,6 +167,9 @@ function PlayerSession.spawn_player_tree(self, player, data, world, effects_opts
     physics = opts.physics,
     weapon_fish_unit = opts.fish_unit or env.fish_host,
     players_service = opts.players_service,
+    archive_service = opts.archive_service,
+    story_service = opts.story_service,
+    task_service = opts.task_service,
     ability = opts.ability,
     lottery_in_range = opts.lottery_in_range,
     new_hit = function(source, category) return self.life:new_hit(source, category) end,
@@ -289,6 +293,9 @@ function PlayerSession.handoff_leaving(self, player, leaving, user_id, was_activ
     if HostWiring.has_method(env.platform, "on_player_removing") then
       HostWiring.safe_call(opts.logger, "platform_removing", function() env.platform:on_player_removing(player) end)
     end
+  end
+  if HostWiring.has_method(opts.router, "on_player_removing") then
+    HostWiring.safe_call(opts.logger, "router_removing", function() opts.router:on_player_removing(player) end)
   end
 
   local function finish_drain()

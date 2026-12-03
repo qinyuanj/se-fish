@@ -119,7 +119,7 @@ local function mount_dock_specs(bs, ctx, dock_specs, active_docks)
       if type(spec.items) == "function" and type(spec.key_of) == "function" then
         bs:effect("DockSync:" .. dock_id, function(es)
           local seen = {}
-          for _, item in ipairs(spec.items(es, ctx.store) or {}) do
+          for _, item in ipairs(spec.items(es, ctx.store, ctx) or {}) do
             local key = spec.key_of(item)
             if type(key) == "string" and key ~= "" then
               seen[key] = true

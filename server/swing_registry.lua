@@ -12,15 +12,11 @@ local function clock_value_ok(ok, value)
     return ok and type(value) == 'number' and value == value and math.abs(value) < math.huge
 end
 local function swingClock()
-    if clock_now then
-        local ok, now = pcall(clock_now)
-        if clock_value_ok(ok, now) then return now end
+    if not clock_now then
+        print('[SwingRegistry] 未注入服务端时钟')
+        return nil
     end
-    local ok, now = pcall(function()
-        local world = game:GetService('World') ---@cast world World?
-        if not world then error('World service unavailable') end
-        return world:GetServerTime()
-    end)
+    local ok, now = pcall(clock_now)
     if clock_value_ok(ok, now) then return now end
     print('[SwingRegistry] 读取服务端时钟失败', tostring(now))
 end

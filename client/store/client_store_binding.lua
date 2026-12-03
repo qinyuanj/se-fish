@@ -13,9 +13,10 @@ local function ok_or_nil(ok, value)
   return nil
 end
 
-local function default_host()
+local function default_host(opts)
   local REUtil = require("common.re_util")
   local ZoneMarkers = require("common.zone_markers")
+  local zone_snapshot = (type(opts) == "table" and opts.zone_snapshot) or ZoneMarkers.resolve_baked(GameCfg)
   local Players = game:GetService("Players")
   ---@type any
   local RunService = game:GetService("RunService")
@@ -50,7 +51,7 @@ local function default_host()
       return ok_or_nil(EngineRead.call_method(player, "GetAttributeChangedSignal",
         "ClientStore.default_host.get_player_attr_signal", key))
     end,
-    get_zones = function() return ZoneMarkers.Zones end,
+    get_zones = function() return zone_snapshot.Zones end,
   }
 end
 
@@ -184,9 +185,10 @@ end
 ---@param writer table
 ---@param host table|nil
 ---@param default_channels string[]
+---@param opts? table
 ---@return ClientStoreBinding binding
-function ClientStoreBinding.bind_host(writer, host, default_channels)
-  local resolved = host or default_host()
+function ClientStoreBinding.bind_host(writer, host, default_channels, opts)
+  local resolved = host or default_host(opts)
   ---@type ClientStoreBinding
   local binding = {
     writer = writer,

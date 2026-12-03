@@ -2,6 +2,7 @@
 
 local Spoke = require("common.packages.spoke.api")
 local BodyScale = require("common.body_scale")
+local ClientHostAdapter = require("client.host_adapter")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local ViewUtil = require("client.views.view_util")
@@ -23,9 +24,8 @@ end
 
 local function resolve_target_distance(character, preset_distance)
   if is_pos_num(preset_distance) then return preset_distance end
-  if character == nil then return nil end
-  local ok, raw = pcall(function() return character:GetAttribute("CameraDistance") end)
-  if not ok or not is_pos_num(raw) then return nil end
+  local raw = ClientHostAdapter.read_camera_distance(character)
+  if not is_pos_num(raw) then return nil end
   ---@cast raw number
   local base = GameCfg.Ability.BodyScale.CameraDistance
   if not is_pos_num(base) then return nil end

@@ -3,6 +3,7 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local FishTree = require("server.gameplay.fish_tree")
 local HostWiring = require("server.runtime.host_wiring")
 
@@ -199,7 +200,7 @@ function FishSnapshot.publish_fish(self)
     return true
   end
   local ctx = { context = "ServerRuntime._publish_fish", logger = env.opts.logger }
-  local ok_ev, event, reason_ev = EngineRead.call_method(env.opts.remote, "get_re", ctx, "FishCombatState")
+  local ok_ev, event, reason_ev = EngineRead.call_method(env.opts.remote, "get_re", ctx, Protocol.S2C.FishCombatState)
   if not (ok_ev and event) then
     env.fish_dirty = true
     FishSnapshot.report_error(env, "[ServerRuntime] _publish_fish 获取通道失败", tostring(reason_ev or "missing"))

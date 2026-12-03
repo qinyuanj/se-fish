@@ -44,6 +44,7 @@ function M:set_up()
     ctx.applyOk = true
     ctx.sessions, ctx.players = {}, {}
     ctx.save = ctx.opts.save
+    ctx.zone_snapshot = ctx.opts.zone_snapshot or require('tests.support.zone_fixtures').snapshot(GameCfg)
 
     ctx.remote = {
         get_re = function(_, name)
@@ -127,10 +128,7 @@ function M:tear_down()
     self.sessions = {}
     SwingRegistry.set_clock(nil)
     if self.saved_print ~= nil then _G.print = self.saved_print end
-    if self.savedWaterZones ~= nil then
-        GameCfg.Water.Zones = self.savedWaterZones
-        self.savedWaterZones = nil
-    end
+    if self.savedWaterZones ~= nil then self.savedWaterZones = nil end
 end
 
 --- 注册一名玩家会话并挂载真实 PlayerWeapon；data 缺省时按真实存档新建。
@@ -166,6 +164,7 @@ function M:_add(player, data)
             fish_unit = ctx.fish_unit,
             fish_carrier = ctx.fish_carrier,
             world = ctx.world_service,
+            zone_snapshot = ctx.zone_snapshot,
             random = function(a, b)
                 local fn = ctx.random or math.random
                 return fn(a, b)
@@ -298,8 +297,11 @@ end
 
 --- 替换水区表（投掷落水判定与保底鱼来源），tear_down 时恢复。
 function M:set_water_zones(zones)
-    if self.savedWaterZones == nil then self.savedWaterZones = GameCfg.Water.Zones end
-    GameCfg.Water.Zones = zones or {}
+    self.zone_snapshot = {
+        Waters = zones or {},
+        Casting = self.zone_snapshot and self.zone_snapshot.Casting or GameCfg.Casting.Zones,
+    }
+    for _, session in pairs(self.sessions or {}) do session.opts.zone_snapshot = self.zone_snapshot end
 end
 
 function M.last_reply(ctx, player)

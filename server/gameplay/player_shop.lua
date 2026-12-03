@@ -1,9 +1,10 @@
-local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local Spoke = require("common.packages.spoke.api")
 local InteractionPoints = require("server.host.interaction_points")
 local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
+local RemoteSend = require("server.host.remote_send")
 
 local PlayerShop = {}
 local ShopBehavior = {}
@@ -95,8 +96,8 @@ local function settle_purchase(draft, goods, count)
   }
 end
 
-ShopBehavior.reply = EngineRead.client_reply("shop_env", {
-  tag = "PlayerShop", channel = "ShopResult", context = "PlayerShop.reply", field = "action",
+ShopBehavior.reply = RemoteSend.client_reply("shop_env", {
+  tag = "PlayerShop", channel = Protocol.S2C.ShopResult, context = "PlayerShop.reply", field = "action",
 })
 
 function ShopBehavior.fail(self, item_id, reason, number)

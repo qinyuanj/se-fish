@@ -24,13 +24,14 @@ local OFFICIAL_CONTEXT = {
   "effect", "Dock", "export", "import", "Kind", "type", "State", "WeaponAction",
   "reply", "fail", "notify", "record_fact", "callback", "logFailure", "dock",
   "memo", "fire_re", "default_fire_re", "bindRE", "RemoteEvent",
-  "read_attr", "write_attr",
+  "read_attr", "write_attr", "read_attribute", "write_attribute", "read_field", "write_field",
   -- call_method 的入参只放引擎成员名（官方 API），按官方契约原样。
   "call_method",
 }
 -- 直接就是官方属性/服务/节点名的旧名；它们可能出现在数组字面量里，没有调用上下文。
 local OFFICIAL_NAMES = {
   Players = true, Text = true, MaxHealth = true, Health = true, MaxHunger = true, Hunger = true,
+  WeaponAction = true,
 }
 
 -- 协议/展示字段的键名：这些键上的旧名字符串是线上协议或引擎契约，不是方法名。

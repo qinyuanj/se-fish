@@ -113,11 +113,11 @@ describe('TestPrizeGrowthPotion', function()
     local ctx
 
     before_each(function()
-        ctx = { debug = GameCfg.Debug, oldREUtil = _G.REUtil, events = {}, growth = {}, bodyOnly = {} }
+        ctx = { debug = GameCfg.Debug, events = {}, growth = {}, bodyOnly = {} }
         local state = ctx
         ctx.mgr = require('server.host.player_data_host')
         GameCfg.Debug = { Enabled = false }
-        _G.REUtil = { check_recd = function() return false end, get_re = function(_, name)
+        ctx.remote = { check_recd = function() return false end, get_re = function(_, name)
             if not state.events[name] then
                 state.events[name] = {
                     OnServerEvent = signal(),
@@ -126,6 +126,7 @@ describe('TestPrizeGrowthPotion', function()
             end
             return state.events[name]
         end }
+        ctx.mgr.remote = ctx.remote
         local player = { UserId = 13961, Character = { Name = 'Eggy' },
             CharacterAdded = signal(), CharacterRemoving = signal() }
         function player:SetAttribute() end
@@ -145,8 +146,7 @@ describe('TestPrizeGrowthPotion', function()
     after_each(function()
         if not ctx then return end
         if ctx.player then ctx.mgr:on_player_removing(ctx.player) end
-        ctx.mgr.Vitals, ctx.mgr.Save, ctx.mgr.runtime = nil, nil, nil
-        _G.REUtil = ctx.oldREUtil
+        ctx.mgr.Vitals, ctx.mgr.Save, ctx.mgr.runtime, ctx.mgr.remote = nil, nil, nil, nil
         GameCfg.Debug = ctx.debug
     end)
 
@@ -230,7 +230,7 @@ describe('TestPrizeRocketInput', function()
     -- 旧案例在测试体末尾手工还原 game/REUtil；断言失败会跳过还原。
     -- 逐例 before_each/after_each 后，替换的全局无论成败都恢复。
     before_each(function()
-        ctx = { oldGame = _G.game, oldRE = _G.REUtil, now = 0, requests = {}, nodes = {} }
+        ctx = { oldGame = _G.game, now = 0, requests = {}, nodes = {} }
         ctx.heartbeat = signal()
         local state = ctx
         _G.game = { GetService = function(_, name)
@@ -277,7 +277,7 @@ describe('TestPrizeRocketInput', function()
 
     after_each(function()
         if ctx and ctx.view then ctx.view:dispose() end
-        if ctx then _G.game, _G.REUtil = ctx.oldGame, ctx.oldRE end
+        if ctx then _G.game = ctx.oldGame end
     end)
 
     it('test_long_press_rocket_requests_repeated_attacks', function()

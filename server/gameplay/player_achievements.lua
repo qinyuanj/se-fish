@@ -127,12 +127,13 @@ end
 
 function Mgr.mount(scope, player_tree, opts)
     local player = opts.player
-    local ok, archive = pcall(function() return game:GetService('ArchiveService') end)
+    local archive = opts.archive_service
+    if type(archive) == 'function' then archive = archive() end
     local session = setmetatable({
         busy = {}, retry_at = {}, player_data = opts.player_data, Save = opts.save,
         Players = { GetPlayers = function() return { player } end },
         World = { GetServerTime = function() return opts.clock.now() end },
-        archive = ok and archive or nil,
+        archive = archive,
     }, { __index = Mgr })
     player_tree.achievements = session
     scope:subscribe(opts.clock.on_second, function() session:update() end)

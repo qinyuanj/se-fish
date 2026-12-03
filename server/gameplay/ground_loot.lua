@@ -2,6 +2,7 @@ local EngineRead = require("common.engine_read")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local Spoke = require("common.packages.spoke.api")
 local GroundLootInventory = require("server.gameplay.ground_loot_inventory")
 
@@ -70,14 +71,14 @@ end
 local function reply(env, player, payload)
   local remote = remote_of(env)
   if remote == nil then return end
-  local event = remote:get_re("LootResult")
+  local event = remote:get_re(Protocol.S2C.LootResult)
   if event and type(event.FireClient) == "function" then event:FireClient(player, payload) end
 end
 
 local function reply_item_bar(env, player, payload)
   local remote = remote_of(env)
   if remote == nil then return end
-  local event = remote:get_re("ItemBarResult")
+  local event = remote:get_re(Protocol.S2C.ItemBarResult)
   if event and type(event.FireClient) == "function" then event:FireClient(player, payload) end
 end
 
@@ -103,7 +104,7 @@ local function publish(env)
   if remote == nil or env.broadcasting then return end
   local payload = { list = build_loot_list(env, true) }
   env.broadcasting = true
-  local ok, err = pcall(function() remote:get_re("LootState"):FireAllClients(payload) end)
+  local ok, err = pcall(function() remote:get_re(Protocol.S2C.LootState):FireAllClients(payload) end)
   env.broadcasting = false
   if not ok then
     local logger = env.opts.logger
@@ -277,7 +278,7 @@ function GroundLootHost.handle_item_bar_action(self, player, payload, skip_cd)
   if type(payload) ~= "table" then return false end
   local action = payload.action
   if action ~= "Pickup" and action ~= "PickupAll" and action ~= "Drop" and action ~= "UndoDiscard" then return false end
-  local allowed, reason = allow_remote(self.ground_loot_env, player, "ItemBarAction", skip_cd)
+  local allowed, reason = allow_remote(self.ground_loot_env, player, Protocol.C2S.ItemBarAction, skip_cd)
   if not allowed then
     if action == "UndoDiscard" then
       local fail = {
@@ -311,10 +312,10 @@ end
 
 function GroundLootHost.handle_loot_request(self, player, skip_cd)
   local env = self.ground_loot_env
-  if not allow_remote(env, player, "RequestLoot", skip_cd) then return false end
+  if not allow_remote(env, player, Protocol.C2S.RequestLoot, skip_cd) then return false end
   local remote = remote_of(env)
   if remote == nil then return false end
-  local state = remote:get_re("LootState")
+  local state = remote:get_re(Protocol.S2C.LootState)
   if state and type(state.FireClient) == "function" then
     state:FireClient(player, { list = build_loot_list(env, false) })
     return true
@@ -362,7 +363,8 @@ function GroundLoot.mount(world, opts)
   local spots_cfg = opts.bait_spots or GameCfg.BaitSpots
   local env = {
     world = world, opts = opts, scope = scope, clock = world.clock, create_unit = opts.create_unit,
-    zones = world.zones or {}, spots_cfg = spots_cfg, cap = GameCfg.Loot.PerZoneCap,
+    zones = world.zones or {}, spots_cfg = spots_cfg, zone_snapshot = opts.zone_snapshot,
+    cap = GameCfg.Loot.PerZoneCap,
     flash_sec = GameCfg.Loot.FlashBeforeRecycleSec,
     respawn_sec = spots_cfg.RespawnSec or GameCfg.BaitSpots.RespawnSec,
     records = {}, order = {}, spot_state = {}, next_id = 0, broadcasting = false,
@@ -373,7 +375,12 @@ function GroundLoot.mount(world, opts)
   for name, method in pairs(GroundLootHost) do world[name] = method end
 
   if env.spots_cfg.Enabled ~= false then
-    for _, spot in ipairs(env.spots_cfg.Spots or {}) do
+    local spots = opts.bait_spots and opts.bait_spots.Spots or nil
+    if type(spots) ~= "table" and type(env.zone_snapshot) == "table" then
+      spots = env.zone_snapshot.BaitSpots
+    end
+    spots = spots or env.spots_cfg.Spots
+    for _, spot in ipairs(spots or {}) do
       if type(spot) == "table" and type(spot.Id) == "string" then
         env.spot_state[spot.Id] = { cfg = spot, loot_id = nil, respawn_at = nil }
         spawn_spot(env, spot)

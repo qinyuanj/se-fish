@@ -1,9 +1,10 @@
-local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local DeepCopy = require("common.deep_copy")
 local BlindboxDraw = require("common.blindbox_draw")
 local InventoryStack = require("common.inventory_stack")
+local Protocol = require("common.protocol")
 local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
+local RemoteSend = require("server.host.remote_send")
 
 local PlayerBlindbox = {}
 local BlindboxBehavior = {}
@@ -35,8 +36,8 @@ end
 
 function BlindboxBehavior.is_disposed(self) return self.blindbox_env.lifecycle.disposed end
 BlindboxBehavior.sync_frame_active = box.sync_frame_active
-BlindboxBehavior.reply = EngineRead.client_reply("blindbox_env", {
-  tag = "PlayerBlindbox", channel = "BlindboxResult", context = "PlayerBlindbox.reply", field = "action", returns = "status",
+BlindboxBehavior.reply = RemoteSend.client_reply("blindbox_env", {
+  tag = "PlayerBlindbox", channel = Protocol.S2C.BlindboxResult, context = "PlayerBlindbox.reply", field = "action", returns = "status",
 })
 BlindboxBehavior.sync_tree = box.sync_tree
 BlindboxBehavior.current_token = box.current_token

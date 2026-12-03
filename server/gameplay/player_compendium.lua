@@ -1,5 +1,6 @@
 local GameCfg = require('common.game_cfg')
 local FishCatch = require('common.fish_catch')
+local Protocol = require('common.protocol')
 local Records = require('common.records')
 local SignalRouter = require('server.host.world_signal_router')
 
@@ -12,6 +13,7 @@ local SignalRouter = require('server.host.world_signal_router')
 ---@field Save any
 ---@field Quest any
 ---@field Records any
+---@field remote any
 local Mgr = { queues = {}, last_seq = {}, KIND = 'compendium-land', max_queue = 16 }
 local isValidPlayer = SignalRouter.is_valid_player
 
@@ -97,7 +99,8 @@ function Mgr:handle(player, payload)
     ---@type table<string, any>
     local state = self:snapshot(player)
     state.seq = seq
-    _G.REUtil:get_re('CompendiumState'):FireClient(player, state)
+    local re = self.remote and self.remote:get_re(Protocol.S2C.CompendiumState)
+    if re then re:FireClient(player, state) end
 end
 
 function Mgr.weight(_self, fishId, mult)
@@ -289,15 +292,19 @@ end
 
 function Mgr.mount(scope, player_tree, opts)
     local player = opts.player
+    local remote = opts.remote
     local session = setmetatable({
         queues = {}, last_seq = {}, player_data = opts.player_data, Save = opts.save,
-        Quest = player_tree.quest, Records = opts.records,
+        Quest = player_tree.quest, Records = opts.records, remote = remote,
     }, { __index = Mgr })
     player_tree.compendium = session
-    SignalRouter.bind_player(scope, _G.REUtil:get_re('CompendiumRequest').OnServerEvent, player, function(actor, payload)
-        if _G.REUtil:check_recd(actor, 'CompendiumRequest', GameCfg.Compendium.RequestCooldownSec) then return end
-        session:handle(actor, payload)
-    end)
+    local re = remote and remote:get_re(Protocol.C2S.CompendiumRequest)
+    if re and re.OnServerEvent then
+        SignalRouter.bind_player(scope, re.OnServerEvent, player, function(actor, payload)
+            if remote.check_recd and remote:check_recd(actor, Protocol.C2S.CompendiumRequest, GameCfg.Compendium.RequestCooldownSec) then return end
+            session:handle(actor, payload)
+        end)
+    end
     scope:subscribe(opts.clock.on_second, function() session:drain(player) end)
     scope:on_cleanup(function()
         session:on_player_removing(player)

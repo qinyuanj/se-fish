@@ -2,6 +2,7 @@
 local GameCfg = require("common.game_cfg")
 local ServerRuntime = require("server.server_runtime")
 local LotteryEligibility = require("common.lottery_eligibility")
+local ZoneFixtures = require("tests.support.zone_fixtures")
 
 local FISH = "carp"
 local TOKEN = "eelHead"
@@ -21,8 +22,8 @@ local function signal()
   }
 end
 
-local function grill_anchor()
-  for _, entity in ipairs(GameCfg.Zones[3].Scene.Entities) do
+local function grill_anchor(snap)
+  for _, entity in ipairs(snap.Zones[GameCfg.Zones[3].Id].Entities) do
     if entity.role == "Grill" then return entity end
   end
 end
@@ -76,10 +77,12 @@ describe("服务端烧烤点宿主入口（#310）", function()
       values = {}, queue = {}, events = {}, datas = {}, units = {},
       unit_seq = 0, item_bars = {},
     }
-    ctx.old_game, ctx.old_re = _G.game, _G.REUtil
+    ctx.old_game = _G.game
     ctx.old_debug = GameCfg.Debug
     GameCfg.Debug = { Enabled = false }
-    ctx.anchor_entity = grill_anchor()
+    ctx.snap = ZoneFixtures.snapshot(GameCfg)
+    ctx.scene = ctx.snap.Zones[GameCfg.Zones[3].Id]
+    ctx.anchor_entity = grill_anchor(ctx.snap)
     ctx.anchor = ctx.anchor_entity.Position
     ctx.store = {
       GetAsync = function(_, key) return ctx.values[key] end,
@@ -100,7 +103,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
         return {
           GetServerTime = function() return ctx.runtime and ctx.runtime.clock.now() or 1000 end,
           FindFirstChild = function(_, name)
-            if name == ctx.anchor_entity.Name or name == GameCfg.Zones[3].Scene.grill_name then
+            if name == ctx.anchor_entity.Name or name == ctx.scene.grill_name then
               return { Name = name, Position = ctx.anchor, Destroy = function(self) self.Destroyed = true end }
             end
           end,
@@ -129,7 +132,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
         }
       end
     end }
-    _G.REUtil = {
+    ctx.remote = {
       check_recd = function() return false end,
       get_re = function(_, name)
         if not ctx.events[name] then
@@ -156,7 +159,8 @@ describe("服务端烧烤点宿主入口（#310）", function()
     ctx.save = assert(loadfile("server/host/save_host.lua"))()
     ctx.runtime = ServerRuntime.new({
       initial_now = 1000,
-      remote = _G.REUtil,
+      remote = ctx.remote,
+      zone_snapshot = ctx.snap,
       player_data = { get_data_inst = function(_, player) return ctx.datas[player.UserId] end },
       save = ctx.save,
       players_service = _G.game:GetService("Players"),
@@ -165,25 +169,25 @@ describe("服务端烧烤点宿主入口（#310）", function()
         return _G.game:GetService("World"):CreateUnit(kind, props)
       end,
       on_item_bar_state = function(player, snapshot)
-        _G.REUtil:get_re("ItemBarState"):FireClient(player, snapshot)
+        ctx.remote:get_re("ItemBarState"):FireClient(player, snapshot)
       end,
       bind_grill_action = function(dispatch)
-        ctx.events.GrillAction = ctx.events.GrillAction or _G.REUtil:get_re("GrillAction")
+        ctx.events.GrillAction = ctx.events.GrillAction or ctx.remote:get_re("GrillAction")
         ctx.events.GrillAction.OnServerEvent:Connect(function(player, payload)
           dispatch(player, payload)
         end)
       end,
     })
-    _G.REUtil:get_re("GrillAction")
-    _G.REUtil:get_re("GrillResult")
-    _G.REUtil:get_re("GrillState")
+    ctx.remote:get_re("GrillAction")
+    ctx.remote:get_re("GrillResult")
+    ctx.remote:get_re("GrillState")
     ctx.runtime:start()
     ctx.runtime:mark_started()
   end)
 
   after_each(function()
     if ctx.runtime then ctx.runtime:shutdown() end
-    _G.game, _G.REUtil = ctx.old_game, ctx.old_re
+    _G.game = ctx.old_game
     GameCfg.Debug = ctx.old_debug
   end)
 

@@ -26,8 +26,7 @@ describe("持有操作的服务端分发", function()
         ctx = { events = {}, eaten = {} }
         ctx.debug = GameCfg.Debug
         GameCfg.Debug = { Enabled = false }
-        ctx.oldREUtil = _G.REUtil
-        _G.REUtil = { check_recd = function() return false end, get_re = function(_, name)
+        ctx.remote = { check_recd = function() return false end, get_re = function(_, name)
             if not ctx.events[name] then
                 ctx.events[name] = {
                     OnServerEvent = signal(),
@@ -36,6 +35,7 @@ describe("持有操作的服务端分发", function()
             end
             return ctx.events[name]
         end }
+        Mgr.remote = ctx.remote
         ctx.player = { UserId = 34010, Character = { Name = 'Eggy' },
             CharacterAdded = signal(), CharacterRemoving = signal() }
         function ctx.player:SetAttribute() end
@@ -55,7 +55,7 @@ describe("持有操作的服务端分发", function()
         Mgr.Vitals = nil
         Mgr.Save = nil
         Mgr.Loot = nil
-        _G.REUtil = ctx.oldREUtil
+        Mgr.remote = nil
         GameCfg.Debug = ctx.debug
     end)
 

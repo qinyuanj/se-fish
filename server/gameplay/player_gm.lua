@@ -1,5 +1,6 @@
 local GameCfg = require('common.game_cfg')
 local GmFramework = require('common.gm_framework')
+local Protocol = require('common.protocol')
 local GmOps = require('server.gameplay.player_gm_ops')
 local SignalRouter = require('server.host.world_signal_router')
 
@@ -62,21 +63,25 @@ local function isInt(n)
     return type(n) == 'number' and n == math.floor(n)
 end
 
-local function players_service()
-    local host = rawget(_G, 'game')
-    return host and host:GetService('Players') or nil
+function Mgr.reply(self, player, payload)
+    local remote = self and self.remote
+    local re = remote and remote:get_re(Protocol.S2C.GMResult)
+    if re then re:FireClient(player, payload) end
 end
 
-function Mgr.reply(_self, player, payload)
-    _G.REUtil:get_re('GMResult'):FireClient(player, payload)
-end
-
-function Mgr.resolve_target(_self, player, target)
+function Mgr.resolve_target(self, player, target)
     if target == nil then return player end
     if not isInt(target) then return nil end
-    local players = players_service()
+    local players = self and self.players_service
     if not players then return nil end
-    for _, other in ipairs(players:GetPlayers()) do
+    local list
+    if type(players) == 'function' then
+        list = players()
+    elseif type(players.GetPlayers) == 'function' then
+        list = players:GetPlayers()
+    end
+    if type(list) ~= 'table' then return nil end
+    for _, other in ipairs(list) do
         if other.UserId == target then return other end
     end
 end
@@ -396,16 +401,24 @@ function Mgr.configure(opts)
     Mgr.cast = opts.cast
     Mgr.Vitals = opts.vitals
     Mgr.get_tree = opts.get_tree
+    Mgr.remote = opts.remote
+    Mgr.players_service = opts.players_service
 end
 
 function Mgr.mount(scope, player_tree, opts)
     local player = opts.player
+    if opts.remote ~= nil then Mgr.remote = opts.remote end
+    if opts.players_service ~= nil then Mgr.players_service = opts.players_service end
+    local remote = opts.remote or Mgr.remote
     player_tree.gm = Mgr
     active_trees[player.UserId] = player_tree
-    SignalRouter.bind_player(scope, _G.REUtil:get_re('GMAction').OnServerEvent, player, function(actor, payload)
-        if _G.REUtil:check_recd(actor, 'GMAction', GameCfg.Items.ActionCooldownSec) then return end
-        Mgr:handle(actor, payload)
-    end)
+    local re = remote and remote:get_re(Protocol.C2S.GMAction)
+    if re and re.OnServerEvent then
+        SignalRouter.bind_player(scope, re.OnServerEvent, player, function(actor, payload)
+            if remote.check_recd and remote:check_recd(actor, Protocol.C2S.GMAction, GameCfg.Items.ActionCooldownSec) then return end
+            Mgr:handle(actor, payload)
+        end)
+    end
     scope:on_cleanup(function()
         Mgr:on_player_removing(player)
         if active_trees[player.UserId] == player_tree then active_trees[player.UserId] = nil end

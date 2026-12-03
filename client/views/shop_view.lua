@@ -1,5 +1,6 @@
 local GameCfg = require("common.game_cfg")
-local BodyScale = require("common.body_scale")
+local Protocol = require("common.protocol")
+local ClientHostAdapter = require("client.host_adapter")
 local ZoneMarkers = require("common.zone_markers")
 local Spoke = require("common.packages.spoke.api")
 local Tokens = require("client.ui.tokens")
@@ -42,23 +43,21 @@ end
 
 local function in_shop_range(position, character, anchor_pos)
   if position == nil or anchor_pos == nil then return true end
-  local radius = BodyScale.interaction_radius(character, GameCfg.Shop.Radius)
+  local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Shop.Radius)
   local dist_sq = ViewUtil.distance_sq_xz(position, anchor_pos)
   return dist_sq ~= nil and dist_sq <= radius * radius
 end
 
-local function resolve_shop_position(payload)
+local function resolve_shop_position(payload, ctx)
   if type(payload) ~= "table" then return nil end
   if payload.position ~= nil then return payload.position end
   local anchor_name = payload.stand and payload.stand.AnchorName or nil
-  if anchor_name ~= nil and ZoneMarkers.ready and type(ZoneMarkers.anchor_positions) == "table" then
-    return ZoneMarkers.anchor_positions[anchor_name]
-  end
-  return nil
+  local snap = (ctx and ctx.services and ctx.services.zone_snapshot) or InteractPromptArbiter.get_snapshot()
+  return ZoneMarkers.anchor_position_of(snap, anchor_name)
 end
 
 local function watch_shop_range(scope, ctx, modal_id, payload)
-  local anchor_pos = resolve_shop_position(payload)
+  local anchor_pos = resolve_shop_position(payload, ctx)
   if anchor_pos == nil then return end
   scope:effect("ShopRangeGuard:" .. modal_id, function(es)
     local position = es:d(ctx.store.position)
@@ -75,7 +74,7 @@ function ShopView.bubble_spec(options)
     items = function(es, store)
       InteractPromptArbiter.watch(es)
       local position, character = es:d(store.position), es:d(store.local_character)
-      local radius = BodyScale.interaction_radius(character, GameCfg.Shop.Radius)
+      local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Shop.Radius)
       local radius_sq = radius * radius
       local list = {}
       for _, entry in ipairs(options.anchors or {}) do
@@ -435,7 +434,7 @@ function ShopView.presentation_spec()
     name = "ShopPresentation",
     mount = function(scope, ctx)
       scope:subscribe(ctx.store.on_server_event, function(event)
-        if event.channel == "ShopResult" and type(event.payload) == "table" then
+        if event.channel == Protocol.S2C.ShopResult and type(event.payload) == "table" then
           ViewUtil.notify(ctx, shop_result_text(event.payload))
         end
       end)

@@ -1,6 +1,7 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 
 local LifeFacade = {}
 -- 生命行为表：拆分前 LifeFacade.new 体内的闭包，依赖统一从 life.life_env 读取。
@@ -69,7 +70,7 @@ end
 local function rescue_reply(env, player, result)
   local remote = env.opts.remote
   if remote and type(remote.get_re) == "function" then
-    remote:get_re("InteractResult"):FireClient(player, result)
+    remote:get_re(Protocol.S2C.InteractResult):FireClient(player, result)
   end
   return result
 end

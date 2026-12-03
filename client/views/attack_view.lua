@@ -1,6 +1,7 @@
 -- 攻击键、远程弹量 HUD 与伤害飘字视图（L2 client.views）。
 
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local PressGesture = require("client.press_gesture")
 local Spoke = require("common.packages.spoke.api")
 local MainHudLayout = require("client.main_hud_layout")
@@ -314,12 +315,12 @@ end
 function AttackBehavior.on_server_event(self, event)
   if type(event) ~= "table" or type(event.payload) ~= "table" then return end
   local payload = event.payload
-  if event.channel == "WeaponResult" then
+  if event.channel == Protocol.S2C.WeaponResult then
     self:apply_weapon_result(payload)
     if payload.ok == false then
       ViewUtil.notify(self.ctx, HINTS[payload.reason] or ("武器操作失败 " .. tostring(payload.reason)))
     end
-  elseif event.channel == "DamageNotice" then
+  elseif event.channel == Protocol.S2C.DamageNotice then
     local amount = tonumber(payload.amount)
     if not is_num(amount) then return end
     ---@cast amount number

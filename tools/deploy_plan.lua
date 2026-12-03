@@ -54,6 +54,7 @@ M.MANIFEST = {
     { name = "npc_dialogue.lua", dir = false },
     { name = "number.lua", dir = false },
     { name = "packages", dir = true },
+    { name = "protocol.lua", dir = false },
     { name = "quest_steps.lua", dir = false },
     { name = "rate_limit.lua", dir = false },
     { name = "re_util.lua", dir = false },

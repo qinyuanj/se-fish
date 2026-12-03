@@ -1,3 +1,4 @@
+local BodyRead = require("server.host.body_read")
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local GrillCurve = require("common.grill_curve")
@@ -167,7 +168,7 @@ local function request_start(env, payload)
   local s, data, remote, player, seq = env.session, env.data, env.remote, env.player, payload.seq
   if is_servable(s.state) then return fail(remote, player, "busy", seq) end
   if env.tree.memos.can_act:now() ~= true then return fail(remote, player, "not-alive", seq) end
-  local anchor_name, anchor = anchor_in_range(player, s.anchors)
+  local anchor_name, anchor = anchor_in_range(player, s.anchors, s.zone_snapshot)
   if not anchor_name then return fail(remote, player, "out-of-range", seq) end
   local slot, entry = selected_entry(data)
   if not grillable(entry) then return fail(remote, player, "no-fish", seq) end
@@ -203,7 +204,7 @@ local function request_start(env, payload)
       set_cooking(env, true)
     end)
     if not s.visual and type(s.create_unit) == "function" then
-      local visual_props = GrillRules.visual_props(player.UserId, item_id, mult, anchor and anchor.Position)
+      local visual_props = GrillRules.visual_props(player.UserId, item_id, mult, anchor and anchor.Position, BodyRead.make_vec3)
       local ok, unit = pcall(s.create_unit, "WorldUnit", visual_props)
       if ok and unit then s.visual = unit else print("[PlayerGrill] 烤制单位创建失败", tostring(unit)) end
     end
@@ -220,7 +221,7 @@ local function request_takeout(env, payload)
   local s, player, remote, seq = env.session, env.player, env.remote, payload.seq
   if not is_servable(s.state) then return fail(remote, player, "no-session", seq) end
   if env.tree.memos.can_act:now() ~= true then return fail(remote, player, "not-alive", seq) end
-  if not anchor_in_range(player, s.anchors) then return fail(remote, player, "out-of-range", seq) end
+  if not anchor_in_range(player, s.anchors, s.zone_snapshot) then return fail(remote, player, "out-of-range", seq) end
   local now = env.clock.now()
   local rate
   if not (s.state == "cooking" and GrillCurve.is_burnt(now - (s.startedAt or now), cfg())) then
@@ -271,7 +272,7 @@ function PlayerGrill.mount(scope, tree, opts)
   opts = type(opts) == "table" and opts or {}
   local player, clock = tree.player, tree.clock
   ---@type table<string, any>
-  local session = { player = player, state = "idle", anchors = {}, create_unit = opts.create_unit }
+  local session = { player = player, state = "idle", anchors = {}, create_unit = opts.create_unit, zone_snapshot = opts.zone_snapshot }
   local env = {
     tree = tree, opts = opts, player = player, data = tree.data, remote = opts.remote, save = opts.save,
     clock = clock, session = session, cleaned = false, is_cooking = State.new("PlayerGrill.is_cooking", false),

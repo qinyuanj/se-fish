@@ -1,7 +1,7 @@
 local EngineRead = require("common.engine_read")
 local InventoryStack = require("common.inventory_stack")
 local Number = require("common.number")
-local BodyScale = require("common.body_scale")
+local BodyRead = require("server.host.body_read")
 local Spoke = require("common.packages.spoke.api")
 local GroundLootSlots = require("server.gameplay.ground_loot_slots")
 local GroundLootUndo = require("server.gameplay.ground_loot_undo")
@@ -69,7 +69,7 @@ local function try_pickup(helpers, self, player, loot_id)
   if not ok_ch or character == nil then return false, "far" end
   local ok_pos, pos = EngineRead.read_position(character, "GroundLoot.within_reach")
   if not ok_pos or pos == nil then return false, "far" end
-  local radius = BodyScale.interaction_radius(character, loot_cfg.PickupRadius) + (loot_cfg.PickupSlack or 0)
+  local radius = BodyRead.interaction_radius(character, loot_cfg.PickupRadius) + (loot_cfg.PickupSlack or 0)
   if distance(helpers.read_pos, pos, { x = row.x, y = row.y, z = row.z }) > radius then return false, "far" end
   if not GroundLootSlots.can_accept(items_cfg, tree, row.itemId, row.count or 1, row) then
     helpers.reply(env, player, { ok = false, action = "Pickup", id = id, reason = "full" })
@@ -169,7 +169,7 @@ local function try_pickup_all(helpers, self, player, ids)
   if not ok_ch or character == nil then return fail("far") end
   local ok_pos, pos = EngineRead.read_position(character, "GroundLoot.within_reach")
   if not ok_pos or pos == nil then return fail("far") end
-  local radius = BodyScale.interaction_radius(character, loot_cfg.PickupRadius) + (loot_cfg.PickupSlack or 0)
+  local radius = BodyRead.interaction_radius(character, loot_cfg.PickupRadius) + (loot_cfg.PickupSlack or 0)
   local candidates, collect_err = collect_pickup_candidates(helpers, env, pos, radius, ids)
   if candidates == nil then return fail(collect_err or "bad") end
   if #candidates == 0 then return fail("empty") end

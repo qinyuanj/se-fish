@@ -23,15 +23,15 @@ function GameCfg.resolve_zone_id(id)
     return GameCfg.LegacyZoneIdMap[id] or id
 end
 
--- 按钓鱼区 Id 取该区的场景配置。Scene 由 zone_markers 启动时装配，纯配置模块不在加载期取服务。
---- 取分区场景表：Scene 由 zone_markers 启动时装配，SafePoint 等字段是运行时注入的。
+-- 按钓鱼区 Id 从只读 zone_snapshot 取该区的场景几何表。
+--- 取分区场景表：从只读 zone_snapshot 按 zone_id 索引；未传快照时返回 nil。
 ---@param zone_id string?
+---@param zone_snapshot table?
 ---@return table? scene
-function GameCfg.zone_scene(zone_id)
-    for _, zone in ipairs(GameCfg.Zones or {}) do
-        ---@cast zone FishTreeZone
-        if zone.Id == zone_id then return zone.Scene end
-    end
+function GameCfg.zone_scene(zone_id, zone_snapshot)
+    if type(zone_id) ~= 'string' or type(zone_snapshot) ~= 'table' then return nil end
+    local scenes = zone_snapshot.Zones or zone_snapshot
+    return scenes[zone_id]
 end
 
 -- 状态效果默认时长：weak 走生存配置，其余走技能状态表。modifier_leaf 与 player_effects 共用这一份口径。
@@ -463,11 +463,16 @@ GameCfg.Lottery.SpinSec = 3
 GameCfg.Lottery.AxisStopIntervalSec = 0.5
 GameCfg.Lottery.AxisOrder = { 'left', 'right', 'middle' }
 GameCfg.Lottery.ResultTimeoutSec = 5
-function GameCfg.Lottery.machine_anchors()
+---@param zone_snapshot table?
+---@return string[]
+function GameCfg.Lottery.machine_anchors(zone_snapshot)
     local names = {}
+    local scenes = type(zone_snapshot) == 'table' and (zone_snapshot.Zones or zone_snapshot) or nil
+    if not scenes then return names end
     for _, zone in ipairs(GameCfg.Zones) do
         ---@cast zone table<string, any>
-        if zone.Scene and zone.Scene.lottery_name then names[#names + 1] = zone.Scene.lottery_name end
+        local scene = scenes[zone.Id]
+        if scene and scene.lottery_name then names[#names + 1] = scene.lottery_name end
     end
     return names
 end

@@ -2,8 +2,10 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local Spoke = require("common.packages.spoke.api")
 local PlayerLifeController = require("server.gameplay.player_life_controller")
+local RemoteSend = require("server.host.remote_send")
 
 local LifeVitals = {}
 
@@ -58,7 +60,7 @@ end
 
 function LifeVitals.fire_client(self, name, payload)
   local env = self.life_env
-  local ok, _, reason = EngineRead.fire_client(env.remote, name, env.player, payload, "PlayerLife.fire_client")
+  local ok, _, reason = RemoteSend.fire_client(env.remote, name, env.player, payload, "PlayerLife.fire_client")
   if not ok then
     print("[PlayerLife] 下行消息发送失败", env.player and env.player.UserId, tostring(name), tostring(reason))
     return false, reason
@@ -67,7 +69,7 @@ function LifeVitals.fire_client(self, name, payload)
 end
 
 function LifeVitals.reply(self, payload)
-  LifeVitals.fire_client(self, "SurvivalResult", payload)
+  LifeVitals.fire_client(self, Protocol.S2C.SurvivalResult, payload)
 end
 
 function LifeVitals.write_vitals(self)
@@ -108,7 +110,7 @@ function LifeVitals.publish(self)
   local phase = env.states.life_phase:now()
   EngineRead.write_attribute(env.player, "SurvivalPhase", phase, "PlayerLife.write_attr")
   LifeVitals.write_vitals(self)
-  LifeVitals.fire_client(self, "SurvivalState", LifeVitals.phase_payload(self))
+  LifeVitals.fire_client(self, Protocol.S2C.SurvivalState, LifeVitals.phase_payload(self))
   local mark = LifeVitals.mark_table(self)
   if not mark then return end
   local now = env.clock.now()

@@ -3,6 +3,8 @@ local GameCfg = require('common.game_cfg')
 local InventoryStack = require('common.inventory_stack')
 local Records = require('common.records')
 
+---@class PlayerData
+---@field zone_snapshot table?
 local PlayerData = {}
 PlayerData.__index = PlayerData
 
@@ -51,8 +53,8 @@ local function insideBoundary(point, bounds)
         and point.z > bounds.MinZ and point.z < bounds.MaxZ
 end
 
-function PlayerData:resolve_safe_point()
-    local scene = GameCfg.zone_scene(GameCfg.resolve_zone_id(self.data.Zone))
+function PlayerData:resolve_safe_point(zone_snapshot)
+    local scene = GameCfg.zone_scene(GameCfg.resolve_zone_id(self.data.Zone), zone_snapshot or self.zone_snapshot)
     if not scene or not scene.Boundary or not finitePoint(scene.SafePoint) then return nil, false end
     local mark = self.extra.travel.safePoint
     if insideBoundary(mark, scene.Boundary) then
@@ -63,11 +65,12 @@ function PlayerData:resolve_safe_point()
     return fallback, true
 end
 
-function PlayerData:note_safe_point()
+function PlayerData:note_safe_point(zone_snapshot)
     if not self.inited then return end
-    local scene = GameCfg.zone_scene(GameCfg.resolve_zone_id(self.data.Zone))
+    local snap = zone_snapshot or self.zone_snapshot
+    local scene = GameCfg.zone_scene(GameCfg.resolve_zone_id(self.data.Zone), snap)
     if not scene or not scene.Boundary then return end
-    self:resolve_safe_point()
+    self:resolve_safe_point(snap)
     local character = self.Player and self.Player.Character
     local position = character and character.Position
     if position and insideBoundary(position, scene.Boundary) then
@@ -145,8 +148,13 @@ local function initial_grants(items, backpack)
     return bait
 end
 
-function PlayerData.new(player, onItemBarChanged)
-    return setmetatable({ Player = player, inited = false, on_item_bar_changed = onItemBarChanged }, PlayerData)
+function PlayerData.new(player, onItemBarChanged, opts)
+    return setmetatable({
+        Player = player,
+        inited = false,
+        on_item_bar_changed = onItemBarChanged,
+        zone_snapshot = type(opts) == 'table' and opts.zone_snapshot or nil,
+    }, PlayerData)
 end
 
 function PlayerData:init(waitForLoad)

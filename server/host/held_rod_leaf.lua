@@ -1,3 +1,4 @@
+local BodyRead = require("server.host.body_read")
 local BodyScale = require("common.body_scale")
 local EngineRead = require("common.engine_read")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
@@ -139,7 +140,7 @@ function HeldRodLeaf.create_visual(create_unit, user_id, character, item_id, bod
   if not has_socket(item) then return nil, nil, "no-visual" end
   assert(item)
   local cfg, visual = resolve_held_spec(item_id, item)
-  local scale_factor = body_scale ~= nil and BodyScale.sanitize(body_scale) or BodyScale.scale_of(character)
+  local scale_factor = body_scale ~= nil and BodyScale.sanitize(body_scale) or BodyRead.scale_of(character)
   return create_visual_with_spec(create_unit, user_id, character, cfg, visual, scale_factor)
 end
 
@@ -169,7 +170,7 @@ function HeldRodLeaf.mount(s, player_tree, opts)
     assert(item)
     local cfg, visual = resolve_held_spec(item_id, item)
     local body_scale_sig = type(player_tree.memos) == "table" and player_tree.memos.body_scale or nil
-    local initial_scale = BodyScale.read_memo_or_character(player_tree.memos, character)
+    local initial_scale = BodyRead.read_memo_or_character(player_tree.memos, character)
 
     local mount, model, err = create_visual_with_spec(
       opts.create_unit, player_tree.user_id, character, cfg, visual, initial_scale

@@ -24,13 +24,13 @@ describe("道具栏的请求流", function()
         ctx = { events = {}, cooldowns = {}, enableCooldown = false, now = 0 }
         ctx.savedGrantDebug = GameCfg.Debug
         GameCfg.Debug = { Enabled = true, InitialGrants = ctx.savedGrantDebug.InitialGrants }
-        ctx.previousREUtil = _G.REUtil
+        ctx.previousRemote = Mgr.remote
         ctx.previousRuntime = Mgr.runtime
         ctx.previousVitals = Mgr.Vitals
         ctx.previousQuest = Mgr.Quest
         ctx.previousSave = Mgr.Save
         ctx.previousAbility = Mgr.Ability
-        _G.REUtil = { check_recd = function(_, player, name, duration)
+        ctx.remote = { check_recd = function(_, player, name, duration)
             if not ctx.enableCooldown then return false end
             assert.same('ItemBarAction', name)
             assert.same(GameCfg.Items.ActionCooldownSec, duration)
@@ -50,11 +50,13 @@ describe("道具栏的请求流", function()
             end
             return ctx.events[name]
         end }
+        Mgr.remote = ctx.remote
         ctx.runtime = ServerRuntime.new({
+            remote = ctx.remote,
             player_data = Mgr,
             bait_spots = { Enabled = false },
             on_item_bar_state = function(p, snapshot)
-                _G.REUtil:get_re('ItemBarState'):FireClient(p, snapshot)
+                ctx.remote:get_re('ItemBarState'):FireClient(p, snapshot)
             end,
         })
         ctx.runtime:start()
@@ -82,7 +84,7 @@ describe("道具栏的请求流", function()
         Mgr.Quest = ctx.previousQuest
         Mgr.Save = ctx.previousSave
         Mgr.Ability = ctx.previousAbility
-        _G.REUtil = ctx.previousREUtil
+        Mgr.remote = ctx.previousRemote
     end)
 
     it("test_action_rate_limit_and_recovery", function()

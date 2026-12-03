@@ -49,17 +49,17 @@ local function rect_of(node)
 end
 
 describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为回归", function()
-  local old_v2, old_v3, old_v4, old_color, saved_ready, saved_positions
+  local old_v2, old_v3, old_v4, old_color, saved_snap, snap
 
   before_each(function()
     old_v2, old_v3, old_v4, old_color = rawget(_G, "Vector2"), rawget(_G, "Vector3"), rawget(_G, "Vector4"), rawget(_G, "Color")
-    saved_ready, saved_positions = ZoneMarkers.ready, ZoneMarkers.anchor_positions
+    saved_snap = InteractPromptArbiter.get_snapshot()
     _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
     _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
     _G.Vector4 = { New = function(l, t, r, b) return { x = l, y = t, z = r, w = b } end }
     _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
-    ZoneMarkers.ready = true
-    ZoneMarkers.anchor_positions = {}
+    snap = { ready = true, Zones = ZoneMarkers.resolve_baked(GameCfg).Zones, AnchorPositions = {} }
+    InteractPromptArbiter.set_snapshot(snap)
     InteractPromptArbiter.reset_dynamic()
     ReelOverlayView.reset_state()
   end)
@@ -67,7 +67,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
   after_each(function()
     InteractPromptArbiter.reset_dynamic()
     ReelOverlayView.reset_state()
-    ZoneMarkers.ready, ZoneMarkers.anchor_positions = saved_ready, saved_positions
+    InteractPromptArbiter.set_snapshot(saved_snap)
     _G.Vector2, _G.Vector3, _G.Vector4, _G.Color = old_v2, old_v3, old_v4, old_color
   end)
 
@@ -75,7 +75,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     local store, writer = ClientStore.new({ initial_now = 100 })
     local stand = GameCfg.Shop.Stands[1]
     local shop_pos = { x = 0, y = 0, z = 0 }
-    ZoneMarkers.anchor_positions[stand.AnchorName] = shop_pos
+    snap.AnchorPositions[stand.AnchorName] = shop_pos
     local root = Eui.node({ Name = "UIRoot" })
     local view = RootView.mount(root, store, {
       create_node = make_create_node(),
@@ -191,7 +191,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     local npc = GameCfg.Interact.Fishermen[1]
     local anchor_name = npc.AnchorNames[1]
     local npc_pos = { x = 10, y = 0, z = 10 }
-    ZoneMarkers.anchor_positions[anchor_name] = npc_pos
+    snap.AnchorPositions[anchor_name] = npc_pos
     local sent, seq = {}, 0
     local root = Eui.node({ Name = "UIRoot" })
     local view = RootView.mount(root, store, {
@@ -298,9 +298,9 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
 
   it("中低危#2/#11：抽奖机气泡文案为「抽奖机 · 抽奖」，玩家静止时随仲裁让位且不误关已开抽奖窗口", function()
     local store, writer = ClientStore.new({ initial_now = 10 })
-    local anchor_name = GameCfg.Lottery.machine_anchors()[1]
+    local anchor_name = GameCfg.Lottery.machine_anchors(snap)[1]
     local pos = { x = 0, y = 0, z = 0 }
-    ZoneMarkers.anchor_positions[anchor_name] = pos
+    snap.AnchorPositions[anchor_name] = pos
     local root = Eui.node({ Name = "UIRoot" })
     local scene_nodes = {}
     local view = RootView.mount(root, store, {
@@ -403,7 +403,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     local store, writer = ClientStore.new({ initial_now = 1000 })
     local grill_anchor = GameCfg.Grill.Points[1].AnchorName
     local grill_pos = { x = 10, y = 0, z = 10 }
-    ZoneMarkers.anchor_positions[grill_anchor] = grill_pos
+    snap.AnchorPositions[grill_anchor] = grill_pos
     local notices = {}
     local shared = GrillView.new_shared()
     local root = Eui.node({ Name = "UIRoot" })

@@ -388,10 +388,11 @@ end
 
 ---@param self ClientStoreHandle
 ---@param host table|nil
+---@param opts? table
 ---@return table binding
-function WriterBehavior.bind_host(self, host)
+function WriterBehavior.bind_host(self, host, opts)
   self:unbind_host()
-  return ClientStoreBinding.bind_host(self, host, ClientStoreInbound.DEFAULT_CHANNELS)
+  return ClientStoreBinding.bind_host(self, host, ClientStoreInbound.DEFAULT_CHANNELS, opts)
 end
 
 ---@param options table|nil { clock?: table, initial_now?: number }

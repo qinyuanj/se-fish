@@ -46,7 +46,7 @@ end
 
 function M.new()
   local env = setmetatable({}, World)
-  env.oldGame, env.oldRE = _G.game, _G.REUtil
+  env.oldGame = _G.game
   env.oldDebug = GameCfg.Debug
   env.oldPlaceholder = GameCfg.Platform.Placeholder.Enabled
   env.oldAllowPlaceholder = GameCfg.Platform.Placeholder.AllowInPublish
@@ -114,12 +114,15 @@ function M.new()
       end
     end,
   }
-  _G.REUtil = {
+  env.remote = {
     get_re = function(_, name)
       if not env.channels[name] then
         env.channels[name] = {
           FireClient = function(_, player, value)
             env.events[#env.events + 1] = { name = name, player = player, value = value }
+          end,
+          FireAllClients = function(_, value)
+            env.events[#env.events + 1] = { name = name, value = value }
           end,
           OnServerEvent = signal(),
         }
@@ -129,10 +132,17 @@ function M.new()
     check_recd = function() return false end,
   }
 
+  local InteractionPoints = require("server.host.interaction_points")
+  local snap = require("common.zone_markers").resolve_baked(GameCfg)
+  env.oldZoneSnapshot = InteractionPoints.zone_snapshot
+  InteractionPoints.zone_snapshot = snap
+  env.zone_snapshot = snap
   env.save = assert(loadfile("server/host/save_host.lua"))()
   env.players = assert(loadfile("server/host/player_data_host.lua"))()
   env.platform = assert(loadfile("server/host/platform_host.lua"))()
+  env.save.zone_snapshot, env.players.zone_snapshot = snap, snap
   env.players.Save, env.save.player_data = env.save, env.players
+  env.players.remote, env.platform.remote = env.remote, env.remote
   env.platform.Save, env.platform.player_data = env.save, env.players
   env.platform.now = function() return env.now end
 
@@ -142,8 +152,13 @@ function M.new()
   env.runtime = ServerRuntime.new({
     clock = SpokeClock.new(env.now),
     initial_now = env.now,
+    zone_snapshot = snap,
     delivery_epoch = "test-world",
-    remote = _G.REUtil,
+    remote = env.remote,
+    players_service = _G.game:GetService("Players"),
+    task_service = _G.game:GetService("Task"),
+    archive_service = function() return _G.game and _G.game.GetService and _G.game:GetService("ArchiveService") end,
+    story_service = function() return _G.game and _G.game.GetService and _G.game:GetService("StoryService") end,
     save = env.save,
     platform = env.platform,
     player_data = env.players,
@@ -165,7 +180,7 @@ function M.new()
     end,
     bait_spots = { Enabled = false },
     on_item_bar_state = function(player, snapshot)
-      _G.REUtil:get_re("ItemBarState"):FireClient(player, snapshot)
+      env.remote:get_re("ItemBarState"):FireClient(player, snapshot)
     end,
     bind_lottery_action = function(dispatch) env.lotteryDispatch = dispatch end,
     bind_blindbox_action = function(dispatch) env.blindboxDispatch = dispatch end,
@@ -201,7 +216,8 @@ function World:tear_down()
   if self.ServerRuntime and self.ServerRuntime.current() == self.runtime then
     self.ServerRuntime.set_current(nil)
   end
-  _G.game, _G.REUtil = self.oldGame, self.oldRE
+  _G.game = self.oldGame
+  require("server.host.interaction_points").zone_snapshot = self.oldZoneSnapshot
   GameCfg.Debug = self.oldDebug
   GameCfg.Platform.Placeholder.Enabled = self.oldPlaceholder
   GameCfg.Platform.Placeholder.AllowInPublish = self.oldAllowPlaceholder

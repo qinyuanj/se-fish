@@ -64,9 +64,18 @@ local function appendFerryLines(lines, zoneId)
     end
 end
 
+local function has_grill(zone_id, zone_snapshot)
+    local scene = GameCfg.zone_scene(zone_id, zone_snapshot)
+    if scene ~= nil then return scene.grill_name ~= nil end
+    for _, point in ipairs((GameCfg.Grill or {}).Points or {}) do
+        if point.ZoneId == zone_id then return true end
+    end
+    return false
+end
+
 -- 烧烤点提示（拆分前 Lines 里的 if/else）。
-local function grillLine(zone)
-    if zone.Scene.grill_name then
+local function grillLine(zone, zone_snapshot)
+    if has_grill(zone.Id, zone_snapshot) then
         return '本区有烧烤点。烤制后按取出时的程度变现或恢复；烤糊会损毁并伤人。'
     end
     return '本区没有烧烤点，蟹湖起可以烤鱼。'
@@ -80,7 +89,7 @@ local function appendRuleLines(lines)
     lines[#lines + 1] = '满格取不出烤鱼时留在烧烤点，先腾出格位再取。'
 end
 
-function Dialogue.lines(zoneId)
+function Dialogue.lines(zoneId, zone_snapshot)
     local zone = findByZone(GameCfg.Zones, zoneId, 'Id')
     local npc = findByZone(GameCfg.Interact.Fishermen, zoneId, 'ZoneId')
     local chain = findByZone(GameCfg.Content.Exchanges, zoneId, 'ZoneId')
@@ -88,13 +97,13 @@ function Dialogue.lines(zoneId)
     local lines = openingLines(zone, npc, chain)
     lines[#lines + 1] = featureLine(zoneId, chain)
     appendFerryLines(lines, zoneId)
-    lines[#lines + 1] = grillLine(zone)
+    lines[#lines + 1] = grillLine(zone, zone_snapshot)
     appendRuleLines(lines)
     return lines
 end
 
-function Dialogue.describe(zoneId)
-    local lines = Dialogue.lines(zoneId)
+function Dialogue.describe(zoneId, zone_snapshot)
+    local lines = Dialogue.lines(zoneId, zone_snapshot)
     return lines and table.concat(lines, '\n') or nil
 end
 

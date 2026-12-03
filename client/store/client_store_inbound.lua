@@ -2,19 +2,21 @@
 
 local GarBiteNotice = require("common.gar_bite_notice")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local ClientStoreSanitize = require("client.store.client_store_sanitize")
 
 local ClientStoreInbound = {}
 
+local S2C = Protocol.S2C
 local DEFAULT_CHANNELS = {
-  "ItemBarState", "SurvivalState", "PartyState", "CastState", "SpecialItemState",
-  "FishCombatState", "LootState", "QuestState", "StoryState", "FerryState",
-  "GrillState", "CompendiumState", "RecordsState",
-  "ItemBarResult", "SurvivalResult", "PartyResult", "SpecialItemResult",
-  "WeaponResult", "LootResult", "InteractResult", "ShopResult",
-  "FerryResult", "GrillResult", "LotteryResult", "BlindboxResult",
-  "PlatformResult", "GMResult", "DamageNotice", "GarBiteNotice",
-  "StoryNotice", "ReelInRE", "CloseReelIn",
+  S2C.ItemBarState, S2C.SurvivalState, S2C.PartyState, S2C.CastState, S2C.SpecialItemState,
+  S2C.FishCombatState, S2C.LootState, S2C.QuestState, S2C.StoryState, S2C.FerryState,
+  S2C.GrillState, S2C.CompendiumState, S2C.RecordsState,
+  S2C.ItemBarResult, S2C.SurvivalResult, S2C.PartyResult, S2C.SpecialItemResult,
+  S2C.WeaponResult, S2C.LootResult, S2C.InteractResult, S2C.ShopResult,
+  S2C.FerryResult, S2C.GrillResult, S2C.LotteryResult, S2C.BlindboxResult,
+  S2C.PlatformResult, S2C.GMResult, S2C.DamageNotice, S2C.GarBiteNotice,
+  S2C.StoryNotice, S2C.SurvivalHelp, S2C.ReelIn, S2C.CloseReelIn,
 }
 
 ClientStoreInbound.DEFAULT_CHANNELS = DEFAULT_CHANNELS
@@ -197,40 +199,40 @@ local function apply_gar_bite_notice(states, _, payload, now)
 end
 
 local TABLE_SNAPSHOTS = {
-  CastState = "cast", SpecialItemState = "special_item", FishCombatState = "fish_combat",
-  LootState = "loot", FerryState = "ferry", GrillState = "grill",
-  LotteryResult = "lottery_result", BlindboxResult = "blindbox_result",
-  PlatformResult = "platform_result", GMResult = "gm_result",
+  [S2C.CastState] = "cast", [S2C.SpecialItemState] = "special_item", [S2C.FishCombatState] = "fish_combat",
+  [S2C.LootState] = "loot", [S2C.FerryState] = "ferry", [S2C.GrillState] = "grill",
+  [S2C.LotteryResult] = "lottery_result", [S2C.BlindboxResult] = "blindbox_result",
+  [S2C.PlatformResult] = "platform_result", [S2C.GMResult] = "gm_result",
 }
 
 ---@param states table<string, table>
 ---@return table<string, table>
 function ClientStoreInbound.snapshot_handlers_of(states)
   local map = {
-    ItemBarState = {
+    [S2C.ItemBarState] = {
       state = states.item_bar,
       normalize = ClientStoreSanitize.normalize_table_snapshot,
       after = apply_item_bar_snapshot,
     },
-    SurvivalState = { state = states.survival, normalize = ClientStoreSanitize.normalize_survival },
-    PartyState = { state = states.party, normalize = ClientStoreSanitize.normalize_party },
-    QuestState = {
+    [S2C.SurvivalState] = { state = states.survival, normalize = ClientStoreSanitize.normalize_survival },
+    [S2C.PartyState] = { state = states.party, normalize = ClientStoreSanitize.normalize_party },
+    [S2C.QuestState] = {
       state = states.quest,
       normalize = ClientStoreSanitize.normalize_table_snapshot,
       after = apply_quest_snapshot,
     },
-    StoryState = {
+    [S2C.StoryState] = {
       state = states.story,
       normalize = ClientStoreSanitize.normalize_table_snapshot,
       after = apply_story_snapshot,
     },
-    CompendiumState = {
+    [S2C.CompendiumState] = {
       state = states.compendium,
       normalize = ClientStoreSanitize.normalize_compendium,
       after = apply_compendium_snapshot,
       ordered_seq = true,
     },
-    RecordsState = {
+    [S2C.RecordsState] = {
       state = states.records,
       normalize = ClientStoreSanitize.normalize_records,
       ordered_seq = true,
@@ -243,9 +245,9 @@ function ClientStoreInbound.snapshot_handlers_of(states)
 end
 
 ClientStoreInbound.DISCRETE_HANDLERS = {
-  GarBiteNotice = apply_gar_bite_notice,
-  StoryNotice = apply_story_notice,
-  ShopResult = apply_shop_result,
+  [S2C.GarBiteNotice] = apply_gar_bite_notice,
+  [S2C.StoryNotice] = apply_story_notice,
+  [S2C.ShopResult] = apply_shop_result,
 }
 
 return ClientStoreInbound

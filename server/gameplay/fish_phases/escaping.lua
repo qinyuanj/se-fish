@@ -163,9 +163,13 @@ function EscapingBehavior.set_heading(self, fish, x, z)
     return true
 end
 
+local function head_to_water(self, fish, pos)
+    self:set_heading(fish, self.escaping_env.towardWater(pos, self.zone_snapshot))
+end
+
 function EscapingBehavior.release_await_lift(self, fish, reason)
     local env = self.escaping_env
-    local cfg, towardWater = env.cfg, env.towardWater
+    local cfg = env.cfg
     if not in_state(self, fish, self.State.await_lift) then return false end
     local owner = fish.Owner
     disconnect_fish_conns(fish)
@@ -189,7 +193,7 @@ function EscapingBehavior.release_await_lift(self, fish, reason)
         fish.holder = nil
     end
     if pos then
-        self:set_heading(fish, towardWater(pos))
+        head_to_water(self, fish, pos)
     end
     self:enforce_escape_cap(owner, fish)
     if self.cast and owner then self.cast:PushState(owner) end
@@ -247,12 +251,12 @@ local function release_detach_body(self, env, fish, holder, species)
 end
 
 --- 飞行档案分支：起飞失败时回落到普通逃脱。
-local function release_flight(self, env, fish, species, pos, body, now)
+local function release_flight(self, _env, fish, species, pos, body, now)
     fish.flee_at = now + (species.EscapeSec or 180)
     pcall(function() body.LinearVelocity = Vector3.New(0, 0, 0) end)
     if not self:start_flight(fish, now) then
         print('[FishTree] 飞行档案或边界缺失，回落普通逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
-        self:set_heading(fish, env.towardWater(pos))
+        head_to_water(self, fish, pos)
     end
 end
 
@@ -296,7 +300,7 @@ local function release_species_phase(self, env, fish, species, pos, body, now)
     elseif species.Combat then
         release_combat(self, fish, species, pos, body, now)
     elseif not fish.drop_fall and pos then
-        self:set_heading(fish, env.towardWater(pos))
+        head_to_water(self, fish, pos)
     end
 end
 
@@ -315,7 +319,7 @@ end
 --- 'drop' 且不在水里时上报岸边掉落事实。
 local function notify_drop_shore(self, env, fish, holder, pos, reason)
     if reason ~= 'drop' or not holder or not self.Quest then return end
-    if pos and env.inWater(pos) then return end
+    if pos and env.inWater(pos, self.zone_snapshot) then return end
     self.next_fact_id = (self.next_fact_id or 0) + 1
     self.Quest:notify('DropShore', holder, { itemId = fish.fish_id,
         eventId = 'drop:' .. tostring(fish.Id) .. ':' .. tostring(self.next_fact_id) })
@@ -388,7 +392,7 @@ function EscapingBehavior.update_drop_fall(self, fish, now)
         fish.drop_fall = nil
         fish.last_step_at = now
         if fish.State == self.State.escaping then
-            self:set_heading(fish, env.towardWater(to_p))
+            head_to_water(self, fish, to_p)
         end
     end
 end
@@ -455,10 +459,10 @@ local function drop_in_water(self, fish, zone)
 end
 
 --- 到点朝水转向与射线避障：把朝向维护收在一处。
-local function steer_toward_water(self, fish, pos, now, cfg, towardWater)
+local function steer_toward_water(self, fish, pos, now, cfg)
     if now >= fish.turn_at then
         fish.turn_at = now + cfg().TurnSec
-        self:set_heading(fish, towardWater(pos))
+        head_to_water(self, fish, pos)
     end
     if now >= fish.ray_at then
         fish.ray_at = now + 1 / cfg().RayHz
@@ -471,11 +475,11 @@ end
 
 function EscapingBehavior.update_escaping(self, fish, now)
     local env = self.escaping_env
-    local readPosition, inWater, cfg, towardWater = env.readPosition, env.inWater, env.cfg, env.towardWater
+    local readPosition, inWater, cfg = env.readPosition, env.inWater, env.cfg
     if drop_if_expired(self, fish, now) then return end
     local pos = readPosition(fish.carrier.body)
     if drop_bad_position(self, fish, pos) then return end
-    if drop_in_water(self, fish, inWater(pos)) then return end
+    if drop_in_water(self, fish, inWater(pos, self.zone_snapshot)) then return end
     if fish.drop_fall then
         fish.last_step_at = now
         return
@@ -501,7 +505,7 @@ function EscapingBehavior.update_escaping(self, fish, now)
         end
     end
     if fish.straight_escape then return end
-    steer_toward_water(self, fish, pos, now, cfg, towardWater)
+    steer_toward_water(self, fish, pos, now, cfg)
 end
 
 --- 把行为表挂到管理器上；方法名与签名沿用拆分前的 Mgr 方法，依赖从 mgr.escaping_env 读取。

@@ -77,11 +77,10 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
       MgrFishUnit = package.loaded['server.gameplay.fish_tree'],
     }
     env = { replies = {}, sent = {}, seq = 0, now = 0 }
-    env.cfg = require('tests.support.zone_fixtures').load()
-    -- 与 shop_test 同一口径：吃 #49 调试白送的起始库存（鱼竿第 1 格、蚯蚓若干）
+    env.cfg, env.snap = require('tests.support.zone_fixtures').load()
     local initial_grants = env.cfg.Debug.InitialGrants
     local ShopFeedHost = require('tests.support.shop_feed_host')
-    env.host = ShopFeedHost.start({ positions = ANCHORS })
+    env.host = ShopFeedHost.start({ positions = ANCHORS, zone_snapshot = env.snap })
     env.cfg.Debug = { Enabled = true, InitialGrants = initial_grants }
     env.me, env.data = env.host:join(1, 'Z1_Shop')
     env.replies = env.host.results[1].ShopResult
@@ -121,7 +120,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
   end
 
   it('虾池套用统一模板并迁移运行时水域', function()
-    local scene = env.cfg.Zones[2].Scene
+    local scene = env.snap.Zones[env.cfg.Zones[2].Id]
     assert.same('resolved', scene.State)
     assert.same({ MinX = 180, MaxX = 300, MinZ = -70, MaxZ = 50,
       bottom_y = -30, top_y = 40, max_flight_height = 20, can_climb = false,
@@ -143,18 +142,18 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     assert.same(12, scene.Waters[1].HalfZ)
     assert.same(3, scene.Waters[1].SurfaceY)
     assert.same('shrimpPond.water', scene.Waters[1].Id)
-    assert.same('shrimpPond', env.cfg.Water.ZoneIdByWater['shrimpPond.water'])
-    assert.is_not_nil(env.cfg.Casting.Zones['shrimpPond.water'])
-    assert.is_nil(env.cfg.Casting.Zones.ShrimpPool)
-    assert.is_nil(env.cfg.Water.ZoneIdByWater.ShrimpPool)
+    assert.same('shrimpPond', env.snap.ZoneIdByWater['shrimpPond.water'])
+    assert.is_not_nil(env.snap.Casting['shrimpPond.water'])
+    assert.is_nil(env.snap.Casting.ShrimpPool)
+    assert.is_nil(env.snap.ZoneIdByWater.ShrimpPool)
     local runtimeWater
-    for _, water in ipairs(env.cfg.Water.Zones) do
+    for _, water in ipairs(env.snap.Waters) do
       assert.is_not.equal('ShrimpPool', water.Id)
       if water.Id == 'shrimpPond.water' then runtimeWater = water end
     end
     assert.is_not_nil(runtimeWater)
     assert.same(scene.Waters[1].Center, runtimeWater.Center)
-    assert.same(scene.SafePoint, env.cfg.Ferry.Routes[1].Outbound.destination)
+    assert.same(scene.SafePoint, env.snap.ferry_routes[1].Outbound.destination)
   end)
 
   it('test_buy_away_from_all_stands_rejected', function()
@@ -272,7 +271,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
   it('test_shrimp_pool_cast_table_gating', function()
     -- 虾池鱼表：竿 1 不挂饵只有虾米保底（含极品）；竿 1 挂香肠不出竿 2 的虾；
     -- 竿 2 挂香肠六种全可出；每行 Id 都在 GameCfg.Fish
-    local rows = env.cfg.Casting.Zones['shrimpPond.water']
+    local rows = env.snap.Casting['shrimpPond.water']
     assert.is_not_nil(rows)
     assert.same(13, #rows)
     for _, row in ipairs(rows) do

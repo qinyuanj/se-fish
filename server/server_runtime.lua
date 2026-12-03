@@ -31,7 +31,7 @@ end
 local function build_fish_host(env)
   local opts = env.opts
   ---@type table<string, any>
-  local fish_host = FishTree.new({ clock = env.clock })
+  local fish_host = FishTree.new({ clock = env.clock, zone_snapshot = env.zone_snapshot })
   -- clock 已在构造期显式注入
   fish_host.ai_projection = opts.ai
   fish_host.logger = opts.logger
@@ -48,6 +48,7 @@ local function build_fish_host(env)
   fish_host.ability_api = opts.ability_api
   fish_host.Ability = opts.fish_ability
   fish_host.Modifier = env.modifier_service
+  fish_host.remote = opts.remote
   fish_host.now = function() return env.clock.now() end
   fish_host.players = function() return HostWiring.active_player_list(env) end
   return fish_host
@@ -350,6 +351,9 @@ function RuntimeBehavior.shutdown(self)
   if self.world then
     self.world:dispose()
   end
+  if env.opts.router and type(env.opts.router.shutdown) == "function" then
+    env.opts.router:shutdown()
+  end
   HostWiring.reset_state(self)
   if current_runtime == self then
     current_runtime = nil
@@ -369,6 +373,8 @@ local function wire_hooks(runtime, env)
   PlayerGM.configure({
     player_data = opts.player_data,
     save = opts.save,
+    remote = opts.remote,
+    players_service = opts.players_service or function() return HostWiring.active_player_list(env) end,
     get_tree = function(user_id) return runtime:get_player_tree(user_id) end,
     cast = { set_next_fish = function(_, target, fishId) return runtime:set_next_fish(target, fishId) end },
     vitals = {
@@ -424,6 +430,7 @@ local function wire_services(runtime, env)
           return squad and squad:same_party(source, target) or false
         end,
       },
+      zone_snapshot = env.zone_snapshot,
       zone_markers = opts.zone_markers,
       zones = opts.zones,
     })

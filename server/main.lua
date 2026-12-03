@@ -1,11 +1,13 @@
 local RunService = game:GetService("RunService") ---@cast RunService RunService?
 local Players = game:GetService("Players") ---@cast Players Players?
 local WorldService = game:GetService("World") ---@cast WorldService World?
-require("common.re_util")
-local ZoneMarkers = require("common.zone_markers")
-ZoneMarkers.start()
-local Number = require("common.number")
+local REUtil = require("common.re_util")
+local Protocol = require("common.protocol")
+local SpokeClock = require("common.spoke_clock")
 local GameCfg = require("common.game_cfg")
+local ZoneMarkers = require("common.zone_markers")
+local zone_snapshot = ZoneMarkers.resolve_baked(GameCfg)
+local Number = require("common.number")
 local AbilityAPI = require("server.ability_api")
 local ServerRuntime = require("server.server_runtime")
 local PlayerDataHost = require("server.host.player_data_host")
@@ -15,6 +17,10 @@ local FishCarrier = require("server.host.fish_carrier")
 local FishAi = require("server.host.fish_ai")
 local FishAbility = require("server.fish_ability")
 local InteractionPoints = require("server.host.interaction_points")
+InteractionPoints.zone_snapshot = zone_snapshot
+PlayerDataHost.zone_snapshot = zone_snapshot
+SaveHost.zone_snapshot = zone_snapshot
+local WorldSignalRouter = require("server.host.world_signal_router")
 ---@type any
 local WorldRuntime
 
@@ -53,17 +59,29 @@ local function applyDotHit(target, damage, source)
     end
 end
 
+local function safeService(name)
+    if not game or type(game.GetService) ~= "function" then return nil end
+    local ok, svc = pcall(game.GetService, game, name) -- 启动期探测可选服务（Task/ArchiveService/StoryService），不可用按 nil 降级
+    return ok and svc or nil
+end
+
+local server_clock = SpokeClock.new(serverNow())
+local server_remote = type(REUtil.new) == "function" and REUtil.new() or REUtil
+local router = WorldSignalRouter.new({ clock = server_clock, remote = server_remote })
+WorldSignalRouter.set_default(router)
+
 local function bindRE(name, cooldown, handler, requireTable)
-    _G.REUtil:get_re(name).OnServerEvent:Connect(function(player, payload)
+    router.remote:get_re(name).OnServerEvent:Connect(function(player, payload)
         if requireTable and type(payload) ~= "table" then return end
-        if cooldown and _G.REUtil:check_recd(player, name, cooldown) then return end
+        if cooldown and router:check_recd(player, name, cooldown) then return end
         handler(player, payload)
     end)
 end
 
 WorldRuntime = ServerRuntime.new({
-    initial_now = serverNow(),
-    remote = _G.REUtil,
+    clock = server_clock,
+    router = router,
+    remote = router.remote,
     player_data = PlayerDataHost,
     save = SaveHost,
     platform = PlatformHost,
@@ -77,7 +95,7 @@ WorldRuntime = ServerRuntime.new({
     lottery_in_range = function(player)
         local cfg = GameCfg.Lottery
         return InteractionPoints:in_range(player, {
-            AnchorNames = cfg.machine_anchors(), Radius = cfg.Radius, Slack = cfg.Slack,
+            AnchorNames = cfg.machine_anchors(zone_snapshot), Radius = cfg.Radius, Slack = cfg.Slack,
         })
     end,
     fish_units = function()
@@ -86,62 +104,65 @@ WorldRuntime = ServerRuntime.new({
     physics = game:GetService("PhysicsService"),
     players_service = Players,
     world_service = WorldService,
-    zone_markers = ZoneMarkers,
+    task_service = safeService("Task"),
+    archive_service = safeService("ArchiveService"),
+    story_service = safeService("StoryService"),
+    zone_snapshot = zone_snapshot,
     bind_weapon_action = function(dispatch)
-        bindRE("WeaponAction", GameCfg.Ability.GunShared.ActionCooldownSec, dispatch)
+        bindRE(Protocol.C2S.WeaponAction, GameCfg.Ability.GunShared.ActionCooldownSec, dispatch)
     end,
     bind_party_action = function(dispatch)
-        bindRE("PartyAction", GameCfg.Party.ActionCooldownSec, dispatch)
+        bindRE(Protocol.C2S.PartyAction, GameCfg.Party.ActionCooldownSec, dispatch)
     end,
     bind_party_state_request = function(dispatch)
-        bindRE("PartyStateRequest", GameCfg.Party.StateCooldownSec, dispatch)
+        bindRE(Protocol.C2S.PartyStateRequest, GameCfg.Party.StateCooldownSec, dispatch)
     end,
     bind_ferry_action = function(dispatch)
-        bindRE("FerryAction", GameCfg.Items.ActionCooldownSec, dispatch, true)
+        bindRE(Protocol.C2S.FerryAction, GameCfg.Items.ActionCooldownSec, dispatch, true)
     end,
     bind_grill_action = function(dispatch)
-        bindRE("GrillAction", GameCfg.Items.ActionCooldownSec, dispatch, true)
+        bindRE(Protocol.C2S.GrillAction, GameCfg.Items.ActionCooldownSec, dispatch, true)
     end,
     bind_shop_action = function(dispatch)
-        bindRE("ShopAction", GameCfg.Items.ActionCooldownSec, dispatch)
+        bindRE(Protocol.C2S.ShopAction, GameCfg.Items.ActionCooldownSec, dispatch)
     end,
     bind_interact_action = function(dispatch)
-        bindRE("InteractAction", GameCfg.Items.ActionCooldownSec, dispatch)
+        bindRE(Protocol.C2S.InteractAction, GameCfg.Items.ActionCooldownSec, dispatch)
     end,
     bind_survival_action = function(dispatch)
-        bindRE("SurvivalAction", GameCfg.Items.ActionCooldownSec, dispatch, true)
+        bindRE(Protocol.C2S.SurvivalAction, GameCfg.Items.ActionCooldownSec, dispatch, true)
     end,
     bind_special_item_action = function(onAction, onQuery)
-        bindRE("SpecialItemAction", nil, onAction, true)
-        bindRE("SpecialItemStateRequest", nil, onQuery)
+        bindRE(Protocol.C2S.SpecialItemAction, nil, onAction, true)
+        bindRE(Protocol.C2S.SpecialItemStateRequest, nil, onQuery)
     end,
     bind_loot_request = function(dispatch)
-        bindRE("RequestLoot", GameCfg.Items.ActionCooldownSec, dispatch)
+        bindRE(Protocol.C2S.RequestLoot, GameCfg.Items.ActionCooldownSec, dispatch)
     end,
     bind_item_bar_action = false,
     bind_lottery_action = function(dispatch)
-        bindRE("LotteryAction", GameCfg.Lottery.ActionCooldownSec, dispatch)
-        bindRE("LotteryStateRequest", GameCfg.Lottery.ActionCooldownSec, function(player)
+        bindRE(Protocol.C2S.LotteryAction, GameCfg.Lottery.ActionCooldownSec, dispatch)
+        bindRE(Protocol.C2S.LotteryStateRequest, GameCfg.Lottery.ActionCooldownSec, function(player)
             if WorldRuntime then WorldRuntime:lottery_state(player) end
         end)
     end,
     bind_blindbox_action = function(dispatch)
-        bindRE("BlindboxAction", GameCfg.Blindbox.ActionCooldownSec, dispatch)
-        bindRE("BlindboxStateRequest", GameCfg.Blindbox.ActionCooldownSec, function(player)
+        bindRE(Protocol.C2S.BlindboxAction, GameCfg.Blindbox.ActionCooldownSec, dispatch)
+        bindRE(Protocol.C2S.BlindboxStateRequest, GameCfg.Blindbox.ActionCooldownSec, function(player)
             if WorldRuntime then WorldRuntime:blindbox_state(player) end
         end)
     end,
     bind_cast_action = function(dispatch)
-        bindRE("CastAction", nil, dispatch, true)
-        bindRE("RequestCastState", GameCfg.Items.ActionCooldownSec, function(player)
+        bindRE(Protocol.C2S.CastAction, nil, dispatch, true)
+        bindRE(Protocol.C2S.RequestCastState, GameCfg.Items.ActionCooldownSec, function(player)
             dispatch(player, { action = "Request" })
         end)
     end,
     bind_reel_action = function(dispatch)
-        bindRE("ReelInRE", GameCfg.Items.ActionCooldownSec, function(player, payload)
+        bindRE(Protocol.C2S.ReelIn, GameCfg.Items.ActionCooldownSec, function(player, payload)
             dispatch(player, "click", payload)
         end, true)
-        bindRE("CloseReelIn", GameCfg.Items.ActionCooldownSec, function(player, payload)
+        bindRE(Protocol.C2S.CloseReelIn, GameCfg.Items.ActionCooldownSec, function(player, payload)
             dispatch(player, "close", payload)
         end, true)
     end,
@@ -168,7 +189,7 @@ WorldRuntime = ServerRuntime.new({
         end,
     },
     on_item_bar_state = function(player, snapshot)
-        _G.REUtil:get_re('ItemBarState'):FireClient(player, snapshot)
+        router.remote:send(player, Protocol.S2C.ItemBarState, snapshot)
     end,
     player_effects = {
         on_dot_tick = function(pt, _kind, damage, source)

@@ -1,5 +1,6 @@
-local BodyScale = require("common.body_scale")
+local ClientHostAdapter = require("client.host_adapter")
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local MainHudLayout = require("client.main_hud_layout")
 local PressGesture = require("client.press_gesture")
 local Tokens = require("client.ui.tokens")
@@ -49,7 +50,7 @@ local function rows_near(position, loot, radius)
 end
 
 local function effective_radius(options, character, base_radius)
-  return options.radius or BodyScale.interaction_radius(character, base_radius)
+  return options.radius or ClientHostAdapter.interaction_radius(character, base_radius)
 end
 
 local function slice_now(store, key)
@@ -97,7 +98,7 @@ function GroundLootView.pick_nearest(store, radius)
   if type(store) ~= "table" then return nil end
   local position = slice_now(store, "position")
   if position == nil then return nil end
-  local effective = BodyScale.interaction_radius(slice_now(store, "local_character"), radius or GameCfg.Loot.PickupRadius)
+  local effective = ClientHostAdapter.interaction_radius(slice_now(store, "local_character"), radius or GameCfg.Loot.PickupRadius)
   local ordered = rows_near(position, slice_now(store, "loot"), effective)
   return ordered[1] ~= nil and row_id(ordered[1]) or nil
 end
@@ -280,7 +281,7 @@ function GroundLootView.aim_toggle_spec(options)
       end)
 
       scope:subscribe(ctx.store.on_server_event, function(event)
-        if type(event) == "table" and event.channel == "LootResult"
+        if type(event) == "table" and event.channel == Protocol.S2C.LootResult
           and type(event.payload) == "table" and event.payload.reason == "full" then
           ViewUtil.notify(ctx, "背包已满")
         end

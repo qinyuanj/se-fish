@@ -1,10 +1,11 @@
 local GameCfg = require('common.game_cfg')
-local AiTargetPolicy = require('common.ai_target_policy')
 local GarBiteNotice = require('common.gar_bite_notice')
+local AiTargetPolicy = require('common.ai_target_policy')
 local BossMoves = require('common.cfg.boss_moves')
 local FishBehaviors = require('server.fish_behaviors')
 local FishBehaviorKit = require('server.fish_behaviors.kit')
 local MoveWarning = require('server.gameplay.fish_phases.move_warning')
+local RemoteSend = require('server.host.remote_send')
 
 local CombatPhase = {}
 local CombatBehavior = {}
@@ -89,8 +90,8 @@ function CombatBehavior.choose_target(self, fish, pos, params)
     return top and top.player or nil, top and top.pos or nil
 end
 
-function CombatBehavior.publish_bite(_, payload)
-    GarBiteNotice.publish(payload)
+function CombatBehavior.publish_bite(self, payload)
+    RemoteSend.publish_gar_bite(payload, self.remote)
 end
 
 function CombatBehavior.face(_, fish, fx, fz, params)
@@ -218,12 +219,12 @@ local function ground_escape_body(fish, body, pos, readPosition)
 end
 
 --- 是否该转入逃脱：到点必逃；腾空中先落地；未入水不逃；已在水相不逃。
-local function escape_due(fish, pos, now, inWater)
+local function escape_due(fish, pos, now, inWater, zone_snapshot)
     if now >= fish.flee_at then return true end
     local moveName = fish.Move and fish.Move.Name
     local airborne = (moveName == 'dive' or moveName == 'jump') and pos.y > fish.Move.Center.y + 0.1
     if airborne then return false end
-    if not inWater(pos) then return false end
+    if not inWater(pos, zone_snapshot) then return false end
     return not (fish.Phase and fish.Phase.Phase == 'water')
 end
 
@@ -241,7 +242,7 @@ local function begin_escape(self, fish, body, pos, now, readPosition)
     self:set_state(fish, self.State.escaping)
     fish.straight_escape = true
     if fish.combat_rotation then body.Rotation = fish.combat_rotation end
-    self:set_heading(fish, env.towardWater(pos))
+    self:set_heading(fish, env.towardWater(pos, self.zone_snapshot))
     print('[FishTree] 精英开始逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
     self:publish_combat(fish)
     self:update_escaping(fish, now)
@@ -264,7 +265,7 @@ function CombatBehavior.update_combat(self, fish, now)
         self:remove(fish)
         return
     end
-    if escape_due(fish, pos, now, inWater) then
+    if escape_due(fish, pos, now, inWater, self.zone_snapshot) then
         begin_escape(self, fish, body, pos, now, readPosition)
         return
     end

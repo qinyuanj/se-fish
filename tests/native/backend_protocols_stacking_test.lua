@@ -331,15 +331,13 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
 end)
 
 describe("P2 满栏互换、武器卸下与一键整理背包", function()
-  local saved_debug, saved_re
+  local saved_debug
   before_each(function()
     saved_debug = GameCfg.Debug
-    saved_re = _G.REUtil
     GameCfg.Debug = { Enabled = false, InitialGrants = {} }
   end)
   after_each(function()
     GameCfg.Debug = saved_debug
-    _G.REUtil = saved_re
   end)
 
   it("MoveToItemBar 满栏时与指定格或当前手持格原子互换", function()
@@ -407,7 +405,7 @@ describe("P2 满栏互换、武器卸下与一键整理背包", function()
 
   it("PlayerDataHost 经 ItemBarAction 正确派发 UnequipWeapon / SortBackpack / SplitStack / MoveToItemBar", function()
     local remote = make_remote()
-    _G.REUtil = remote
+    PlayerDataHost.remote = remote
     local player = make_player(304)
     local clock = SpokeClock.new(10)
     local tree = nil

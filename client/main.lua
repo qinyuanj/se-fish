@@ -1,8 +1,8 @@
+local GameCfg = require("common.game_cfg")
 local ZoneMarkers = require("common.zone_markers")
-ZoneMarkers.start()
+local zone_snapshot = ZoneMarkers.resolve_baked(GameCfg)
 
 local Number = require("common.number")
-local GameCfg = require("common.game_cfg")
 local SpokeClock = require("common.spoke_clock")
 local Spoke = require("common.packages.spoke.api")
 local ClientStore = require("client.store.client_store")
@@ -20,6 +20,8 @@ local MessageView = require("client.views.message_view"); local StoryView = requ
 local HudMenuView = require("client.views.hud_menu_view")
 local UnifiedMenuView = require("client.views.unified_menu_view")
 local LootFeedView = require("client.views.loot_feed_view")
+local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
+InteractPromptArbiter.set_snapshot(zone_snapshot)
 local SquadView = require("client.views.squad_view"); local GameUI = require("client.game_ui"); local ClientHostAdapter = require("client.host_adapter")
 local Task = game:GetService("Task") ---@cast Task Task
 local World = game:GetService("World") ---@cast World World
@@ -29,12 +31,12 @@ local RunService = game:GetService("RunService") ---@type any
 local ok_now, initial_now = pcall(function() return World:GetServerTime() end) ---@cast initial_now any
 if not ok_now or not Number.is_finite_number(initial_now) then print("[client.main] 启动读取宿主时钟失败", tostring(initial_now)); initial_now = nil end; local client_clock = SpokeClock.new(initial_now)
 local client_store, client_store_writer = ClientStore.new({ clock = client_clock })
-client_store_writer:bind_host()
+client_store_writer:bind_host(nil, { zone_snapshot = zone_snapshot })
 local fisherman_shared = {}
 local grill_shared = GrillView.new_shared()
 local host_services = ClientHostAdapter.new({
     store_writer = client_store_writer, game_ui = GameUI, players = Players,
-    world = World, zone_markers = ZoneMarkers, grill_shared = grill_shared,
+    world = World, zone_snapshot = zone_snapshot, grill_shared = grill_shared,
 })
 _G.GM = {
     coin = function(amount, target) host_services.send_gm({ action = "Coin", amount = amount, target = target }) end,
@@ -84,7 +86,7 @@ local squad_rescue_view_state = SquadView.rescue_state({ get_players = get_playe
 local squad_invite_view_state = SquadView.invite_state({ get_players = get_players, get_local_player = get_local_player })
 
 local function collect_anchors(rows, name, extra)
-    local position = ZoneMarkers.anchor_position(name)
+    local position = ZoneMarkers.anchor_position_of(zone_snapshot, name)
     if position then
         extra.name, extra.position = name, position
         rows[#rows + 1] = extra
@@ -236,7 +238,7 @@ Task:Spawn(function()
             squad_rescue = SquadView.rescue_bubble_spec(squad_rescue_view_state),
             squad_invite = SquadView.invite_bubble_spec(squad_invite_view_state),
             ground_loot = GroundLootView.bubble_spec({ send = host_services.send_item_bar }),
-            ferry = FerryView.legs_spec(),
+            ferry = FerryView.legs_spec({ zone_snapshot = zone_snapshot }),
             fish_combat = FishCombatView.bar_spec(),
             fish_warning = FishCombatView.warning_spec(),
         },

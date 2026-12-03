@@ -1,8 +1,10 @@
 -- 特殊道具相位入口（L2 server.gameplay）：协调选中道具、占位兜底与 Spoke 相位生命周期。
+local BodyRead = require("server.host.body_read")
 local BodyScale = require("common.body_scale")
 local EngineRead = require("common.engine_read")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local SpecialItem = require("common.special_item")
 local SpecialItemGodzilla = require("server.gameplay.special_item_godzilla")
 local SpecialItemShared = require("server.gameplay.special_item_shared")
@@ -93,7 +95,7 @@ end
 local function apply_placeholder(env, character, desired)
   local visual = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Special and GameCfg.PlaceholderAssets.Special[desired]
   if not visual or type(env.create_unit) ~= "function" then return true end
-  local scale_factor = BodyScale.read_memo_or_character(env.memos, character)
+  local scale_factor = BodyRead.read_memo_or_character(env.memos, character)
   local off, sc, yaw = resolve_placeholder_transform(desired, visual, scale_factor)
   local mount_props = {
     Name = "SpecialPlaceholderMount_" .. tostring(env.player.UserId),
@@ -259,6 +261,7 @@ local function make_env(player_tree, opts)
     player = player_tree.player, states = player_tree.states, memos = player_tree.memos,
     clock = player_tree.clock, remote = opts.remote, create_unit = opts.create_unit,
     fish_units = opts.fish_units, fish_carrier = opts.fish_carrier, online_players = opts.players,
+    zone_snapshot = opts.zone_snapshot,
     effect = nil, holding = false, airborne = false, flight_y = nil, flight_ground_y = nil,
     gravity_off = false, gravity_character = nil, wing_bind_id = nil, skin_applied = false,
     appearance = nil, placeholder_mount = nil, placeholder_model = nil,
@@ -289,14 +292,14 @@ function SpecialItemPhase.mount(ps, player_tree, opts)
     if payload.action == "fly" then
       return SpecialItemWings.handle_fly(env, payload)
     elseif payload.action == "breath" then
-      if rate_limited(env, "SpecialItemAction") then return end
+      if rate_limited(env, Protocol.C2S.SpecialItemAction) then return end
       return SpecialItemGodzilla.cast_breath(env)
     end
   end
 
   function player_tree:handle_special_item_query()
     if not env.mounted or (self.tree and self.tree.is_detached == true) or self.session_alive:now() == false then return false end
-    if rate_limited(env, "SpecialItemStateRequest") then return false end
+    if rate_limited(env, Protocol.C2S.SpecialItemStateRequest) then return false end
     publish(env)
     return true
   end

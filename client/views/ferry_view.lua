@@ -1,5 +1,6 @@
 local GameCfg = require("common.game_cfg")
-local BodyScale = require("common.body_scale")
+local Protocol = require("common.protocol")
+local ClientHostAdapter = require("client.host_adapter")
 local Spoke = require("common.packages.spoke.api")
 local MainHudLayout = require("client.main_hud_layout")
 local Tokens = require("client.ui.tokens")
@@ -125,7 +126,7 @@ function FerryView.mount(scope, ctx)
 
   scope:subscribe(ctx.store.on_server_event, function(event)
     if type(event) ~= "table" then return end
-    if event.channel == "FerryState" then
+    if event.channel == Protocol.S2C.FerryState then
       local snapshot = event.payload
       if type(snapshot) ~= "table" or type(snapshot.route_id) ~= "string" then return end
       local route_id = snapshot.route_id
@@ -139,7 +140,7 @@ function FerryView.mount(scope, ctx)
           sync_phase(view, ctx)
         end
       end
-    elseif event.channel == "FerryResult" then
+    elseif event.channel == Protocol.S2C.FerryResult then
       on_result(ctx, event.payload)
     end
   end)
@@ -171,7 +172,17 @@ function FerryView.spec()
   return ViewUtil.hud_spec("Ferry", FerryView.mount)
 end
 
-local function anchor_of(anchor_name)
+local function anchor_of(anchor_name, zone_snapshot)
+  local zones = type(zone_snapshot) == "table" and zone_snapshot.Zones or nil
+  if type(zones) == "table" then
+    local pos = zone_snapshot.AnchorPositions and zone_snapshot.AnchorPositions[anchor_name]
+    if pos ~= nil then return pos end
+    for _, scene in pairs(zones) do
+      for _, entity in ipairs(scene and scene.Entities or {}) do
+        if entity.role == "Ferry" and entity.Name == anchor_name then return entity.Position end
+      end
+    end
+  end
   for _, zone in ipairs(GameCfg.Zones) do
     ---@cast zone table
     for _, entity in ipairs(zone.Scene and zone.Scene.Entities or {}) do
@@ -181,13 +192,16 @@ local function anchor_of(anchor_name)
   return nil
 end
 
-function FerryView.legs_spec()
+function FerryView.legs_spec(options)
+  options = type(options) == "table" and options or {}
   local seq = 0
   return {
-    items = function(es, store)
+    items = function(es, store, ctx)
       InteractPromptArbiter.watch(es)
       local position, character = es:d(store.position), es:d(store.local_character)
       if not position then return {} end
+      local snap = options.zone_snapshot or (ctx and ctx.services and ctx.services.zone_snapshot)
+        or InteractPromptArbiter.get_snapshot()
       local list = {}
       for index, route in ipairs(GameCfg.Ferry.Routes) do
         for _, leg in ipairs({
@@ -195,11 +209,11 @@ function FerryView.legs_spec()
           { point = route.Return, action = "Return", text = InteractPromptArbiter.facility_prompt("ferry_return") },
         }) do
           local point = leg.point
-          local center = anchor_of(point.AnchorName)
-          local radius = BodyScale.interaction_radius(character, point.Radius)
+          local center = anchor_of(point.AnchorName, snap)
+          local radius = ClientHostAdapter.interaction_radius(character, point.Radius)
           local dist_sq = ViewUtil.distance_sq_xz(position, center)
           if dist_sq ~= nil and dist_sq <= radius * radius
-            and InteractPromptArbiter.is_exclusive(position, character, point.AnchorName) then
+            and InteractPromptArbiter.is_exclusive(position, character, point.AnchorName, snap) then
             list[#list + 1] = {
               key = "ferry:" .. index .. ":" .. leg.action, route_id = route.Id,
               action = leg.action, text = leg.text, point = point, center = center,

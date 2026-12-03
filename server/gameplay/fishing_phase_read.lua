@@ -57,8 +57,9 @@ function FishingPhaseRead.selected_rod(tree, payload)
 end
 
 -- 落点所在水域：取第一个命中的水域配置。
-local function water_zone(x, z)
-  local zones = GameCfg.Water and GameCfg.Water.Zones or {}
+local function water_zone(x, z, zone_snapshot)
+  local zones = (type(zone_snapshot) == "table" and zone_snapshot.Waters)
+    or (GameCfg.Water and GameCfg.Water.Zones) or {}
   for _, candidate in ipairs(zones) do
     if MathWaterJudge.in_zone(candidate, { x = x, y = candidate.SurfaceY, z = z }) then
       return candidate
@@ -78,7 +79,7 @@ local function forward_vector(character)
 end
 
 -- 抛竿落点：角色朝向水平单位向量外推施法距离，返回落点与所在水域。
-function FishingPhaseRead.cast_landing(character)
+function FishingPhaseRead.cast_landing(character, zone_snapshot)
   local origin = character and character.Position
   if not origin then return nil end
   local forward = forward_vector(character)
@@ -87,7 +88,7 @@ function FishingPhaseRead.cast_landing(character)
   if length < 0.01 then return nil end
   local x = origin.x + GameCfg.Casting.Distance * forward.x / length
   local z = origin.z + GameCfg.Casting.Distance * forward.z / length
-  local zone = water_zone(x, z)
+  local zone = water_zone(x, z, zone_snapshot)
   return { x = x, y = zone and zone.SurfaceY or origin.y, z = z }, zone
 end
 

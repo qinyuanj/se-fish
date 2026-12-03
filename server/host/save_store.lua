@@ -149,7 +149,7 @@ end
 ---@param session table
 function SaveStore.restore_landing(host, userId, player, data, session)
     if not host:is_current(userId, session, data) then return end
-    local point, corrected = data:resolve_safe_point()
+    local point, corrected = data:resolve_safe_point(host.zone_snapshot)
     if not corrected or not point then return end
     local function teleport(character)
         local ok, err = pcall(function()
@@ -192,7 +192,9 @@ local function run_load(host, userId, player, data, s)
 
     local candidate, reason
     if loaded == nil then
-        local fresh = player_data_cls(host).new({ UserId = userId, SetAttribute = function() end })
+        local fresh = player_data_cls(host).new({ UserId = userId, SetAttribute = function() end }, nil, {
+            zone_snapshot = host.zone_snapshot,
+        })
         fresh:init()
         candidate = fresh:serialize()
     else

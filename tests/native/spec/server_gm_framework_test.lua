@@ -63,7 +63,7 @@ describe("服务端开发 GM 框架（属性锁、战斗生存、清包、存档
     world = EconomyWorld.new()
     _, ctrl = attach_full_character(world, world.player)
     -- 补发 DamageNotice 通道的 FireAllClients，避免 apply_damage 广播报错干扰。
-    local notice = _G.REUtil:get_re("DamageNotice")
+    local notice = world.remote:get_re("DamageNotice")
     notice.FireAllClients = function(_, payload)
       world.events[#world.events + 1] = { name = "DamageNotice", value = payload }
     end

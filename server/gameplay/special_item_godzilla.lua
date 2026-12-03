@@ -2,6 +2,7 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local SpecialItem = require("common.special_item")
 local SpecialItemShared = require("server.gameplay.special_item_shared")
 
@@ -36,7 +37,7 @@ end
 ---@param payload table<string, any>
 local function publish_breath_notice(env, payload)
   if not env.remote then return end
-  local ok_ev, ev, reason_ev = EngineRead.call_method(env.remote, "get_re", "SpecialItemPhase.publish_breath_notice", "GarBiteNotice")
+  local ok_ev, ev, reason_ev = EngineRead.call_method(env.remote, "get_re", "SpecialItemPhase.publish_breath_notice", Protocol.S2C.GarBiteNotice)
   if not ok_ev or not ev then
     print("[SpecialItemPhase] GarBiteNotice 获取通道失败", tostring(env.player and env.player.UserId), tostring(reason_ev or "missing"))
     return
@@ -280,7 +281,7 @@ function SpecialItemGodzilla.cast_breath(env)
     range = bc.Range, halfAngleDeg = 0, duration = math.max(bc.WindupSec or 0, bc.DurationSec or 0, 1.2),
     shape = "line", width = bc.Width, move = "playerBreath", notice = "playerBreath",
   })
-  fire_client(env, "SpecialItemResult", { ok = true, action = "breath", endsAt = current + bc.DurationSec })
+  fire_client(env, Protocol.S2C.SpecialItemResult, { ok = true, action = "breath", endsAt = current + bc.DurationSec })
   publish(env)
   return true
 end

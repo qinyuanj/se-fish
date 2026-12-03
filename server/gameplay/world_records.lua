@@ -1,4 +1,5 @@
 local GameCfg = require('common.game_cfg')
+local Protocol = require('common.protocol')
 local Records = require('common.records')
 local Adapter = require('server.data.records_adapter')
 local SignalRouter = require('server.host.world_signal_router')
@@ -12,16 +13,14 @@ local SignalRouter = require('server.host.world_signal_router')
 ---@field last_seq_players table
 ---@field stats table
 ---@field player_data any
+---@field remote any
+---@field task_service any
 local Mgr = {
     adapter = Adapter, cache = {}, pending = {}, reading = {}, last_seq = {}, last_seq_players = {},
     stats = { writes = 0, merged = 0, failures = 0, retries = 0, dropped = 0, rejected = 0 },
 }
 
 local isValidPlayer = SignalRouter.is_valid_player
-local function service(name)
-    local host = rawget(_G, 'game')
-    return host and host:GetService(name) or nil
-end
 local function validPlayerId(player) return Records.valid_user_id(isValidPlayer(player) and player.UserId or nil) end
 local function is_finite(value) return type(value) == 'number' and value == value and math.abs(value) ~= math.huge end
 
@@ -98,7 +97,7 @@ function Mgr:flush(fishId)
         self.pending[fishId] = nil
         return
     end
-    local task = service('Task')
+    local task = self.task_service
     if not task then return end
     pending.entry = nil
     pending.writing = true
@@ -159,7 +158,7 @@ function Mgr:read(fishId, done)
         if done then waiting[#waiting + 1] = done end
         return
     end
-    local task = service('Task')
+    local task = self.task_service
     if not task then
         if done then done({ state = 'unavailable', fishId = fishId, error = 'missing-task' }) end
         return
@@ -217,7 +216,7 @@ function Mgr:handle(player, payload)
     self:read(fishId, function(state)
         state.seq = seq
         self:reconcile(player, state)
-        local re = _G.REUtil and _G.REUtil:get_re('RecordsState')
+        local re = self.remote and self.remote:get_re(Protocol.S2C.RecordsState)
         if re then re:FireClient(player, state) end
     end)
 end
@@ -236,17 +235,21 @@ function Mgr.mount(scope, world, opts)
     if type(clock) ~= 'table' or type(clock.now) ~= 'function' or type(clock.on_second) ~= 'table' then
         error('[WorldRecords] mount 需要注入有效的 clock（含 now 与 on_second）', 2)
     end
+    local remote = opts.remote
     local session = setmetatable({
         adapter = setmetatable({ checked = false, holder = nil }, { __index = Adapter }),
         cache = {}, pending = {}, reading = {}, last_seq = {}, last_seq_players = {},
         stats = { writes = 0, merged = 0, failures = 0, retries = 0, dropped = 0, rejected = 0 },
-        player_data = opts.player_data, clock = clock,
+        player_data = opts.player_data, clock = clock, remote = remote, task_service = opts.task_service,
     }, { __index = Mgr })
     world.records = session
-    SignalRouter.bind_world(scope, _G.REUtil:get_re('RecordsRequest').OnServerEvent, session, function(player, payload)
-        if _G.REUtil:check_recd(player, 'RecordsRequest', GameCfg.Records.RequestCooldownSec) then return end
-        session:handle(player, payload)
-    end)
+    local re = remote and remote:get_re(Protocol.C2S.RecordsRequest)
+    if re and re.OnServerEvent then
+        SignalRouter.bind_world(scope, re.OnServerEvent, session, function(player, payload)
+            if remote.check_recd and remote:check_recd(player, Protocol.C2S.RecordsRequest, GameCfg.Records.RequestCooldownSec) then return end
+            session:handle(player, payload)
+        end)
+    end
     scope:subscribe(clock.on_second, function() session:update() end)
     scope:on_cleanup(function()
         session.last_seq, session.last_seq_players = {}, {}

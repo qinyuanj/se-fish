@@ -1,5 +1,6 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local Spoke = require("common.packages.spoke.api")
 local FerryRouteTravel = require("server.gameplay.ferry_route_travel")
 
@@ -25,7 +26,7 @@ local reset_route_states = FerryRouteTravel.reset_route_states
 local drop_stale_watch = FerryRouteTravel.drop_stale_watch
 
 function FerryBehavior.reply(self, player, payload)
-  local channel, err = event(self.ferry_env, "FerryResult")
+  local channel, err = event(self.ferry_env, Protocol.S2C.FerryResult)
   if not channel then return false, err end
   local ok, _, reason = EngineRead.call_method(channel, "FireClient", "FerryRoute.reply", player, payload)
   if not ok then log("FerryResult 下发失败", player and player.UserId, tostring(reason)); return false, reason end
@@ -33,7 +34,7 @@ function FerryBehavior.reply(self, player, payload)
 end
 
 function FerryBehavior.broadcast(self, payload)
-  local channel, err = event(self.ferry_env, "FerryState")
+  local channel, err = event(self.ferry_env, Protocol.S2C.FerryState)
   if not channel then return false, err end
   local ok, _, reason = EngineRead.call_method(channel, "FireAllClients", "FerryRoute.broadcast", payload)
   if not ok then log("FerryState 广播失败", tostring(reason)); return false, reason end
@@ -118,7 +119,7 @@ function FerryBehavior.on_player_added(self, player)
   for _, route in ipairs(GameCfg.Ferry.Routes) do
     local flight = self.flights[route.Id]
     if flight and flight.depart_at and now < flight.depart_at then
-      if channel == nil and ch_err == nil then channel, ch_err = event(env, "FerryState") end
+      if channel == nil and ch_err == nil then channel, ch_err = event(env, Protocol.S2C.FerryState) end
       if channel then
         local ok_send, _, reason_send = EngineRead.call_method(channel, "FireClient", "FerryRoute.on_player_added",
           player, { phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = flight.depart_at - now })
@@ -216,6 +217,7 @@ function FerryRoute.mount(world, opts)
   handle.ferry_env = {
     world = world, opts = opts, game_cfg = GameCfg, remote = opts.remote, player_data = opts.player_data, save = opts.save,
     interact = opts.interact, players_service = opts.players_service, lookup_tree = opts.lookup_tree,
+    zone_snapshot = opts.zone_snapshot,
     route_states = {}, route_sailing = {}, left_players = setmetatable({}, { __mode = "v" }),
     recovery_watch_users = {}, recovery_watch_active = State.new("FerryRoute.recovery_watch", false),
   }

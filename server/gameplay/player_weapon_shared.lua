@@ -1,6 +1,8 @@
 -- 玩家武器共用辅助（L2 server.gameplay）：引擎对象读取、朝向、动画、伤害倍率与范围结算。
 local EngineRead = require("common.engine_read")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
+local RemoteSend = require("server.host.remote_send")
 
 local PlayerWeaponShared = {}
 
@@ -38,8 +40,8 @@ local finite = Number.is_finite_number
 ---@field cleaned? boolean
 ---@field create_throw_visual? fun(opts: table<string, any>, player: any, seq: integer, pos: { x: number, y: number, z: number }, item_id?: string): any
 
-local send_reply = EngineRead.client_sender({
-  tag = "PlayerWeapon", channel = "WeaponResult", context = "PlayerWeapon.reply", field = "action",
+local send_reply = RemoteSend.client_sender({
+  tag = "PlayerWeapon", channel = Protocol.S2C.WeaponResult, context = "PlayerWeapon.reply", field = "action",
 })
 
 --- 构造引擎 Vector3，不可用时返回 nil。

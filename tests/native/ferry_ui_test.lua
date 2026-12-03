@@ -36,15 +36,18 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     _G.Vector3 = { New = vec }
     _G.Color = { New = function(...) return { ... } end }
     env = { sent = {}, notices = {}, created = {} }
-    env.cfg = require('tests.support.zone_fixtures').load()
+    env.cfg, env.zone_snapshot = require('tests.support.zone_fixtures').load()
     env.routes = env.cfg.Ferry.Routes
     env.route = env.routes[1]
     env.anchor_positions = {}
-    for _, zone in ipairs(env.cfg.Zones) do
-      for _, entity in ipairs(zone.Scene.Entities) do
+    for _, scene in pairs(env.zone_snapshot.Zones) do
+      for _, entity in ipairs(scene.Entities) do
         if entity.role == 'Ferry' then env.anchor_positions[entity.Name] = entity.Position end
       end
     end
+    local InteractPromptArbiter = require('client.views.interact_prompt_arbiter')
+    restore.snap = InteractPromptArbiter.get_snapshot()
+    InteractPromptArbiter.set_snapshot(env.zone_snapshot)
     local ClientStore = require('client.store.client_store')
     local RootView = require('client.views.root_view')
     local FerryView = require('client.views.ferry_view')
@@ -52,7 +55,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     env.root = Eui.node({ Name = 'UIRoot' })
     env.view = RootView.mount(env.root, env.store, {
       hud = { FerryView.spec() },
-      docks = { ferry = FerryView.legs_spec() },
+      docks = { ferry = FerryView.legs_spec({ zone_snapshot = env.zone_snapshot }) },
       services = {
         get_device_resolution = function() return { x = 1920, y = 1080 } end,
         send_ferry = function(payload) env.sent[#env.sent + 1] = payload end,
@@ -79,6 +82,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
 
   after_each(function()
     if env and env.view and not env.root.Destroyed then env.view:dispose() end
+    require('client.views.interact_prompt_arbiter').set_snapshot(restore.snap)
     for name, value in pairs(restore.modules) do package.loaded[name] = value end
     _G.Vector2, _G.Vector3, _G.Color = restore.Vector2, restore.Vector3, restore.Color
     env = nil

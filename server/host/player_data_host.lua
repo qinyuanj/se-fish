@@ -2,11 +2,15 @@ local PlayerData = require('server.data.player_data')
 local PlayerDataActions = require('server.host.player_data_actions')
 local GameCfg = require('common.game_cfg')
 local Number = require('common.number')
+local Protocol = require('common.protocol')
+local WorldSignalRouter = require('server.host.world_signal_router')
 ---@class PlayerDataHost
 ---@field SpokeHost boolean
 ---@field Vitals any
 ---@field runtime any
 ---@field Save any
+---@field remote any
+---@field zone_snapshot table?
 local PlayerDataHost = { SpokeHost = true }
 local DataMap = {}
 
@@ -40,7 +44,7 @@ function PlayerDataHost:on_player_added(player)
     if current then self:on_player_removing(current.Player) end
     local data = PlayerData.new(player, function(owner, source)
         if self:get_data_inst(owner) == source then self:send_item_bar(owner) end
-    end)
+    end, { zone_snapshot = self.zone_snapshot })
     DataMap[player.UserId] = data
     data:init(self.Save ~= nil)
     if self.Save then self.Save:load_into(player, data) end
@@ -92,7 +96,9 @@ local function eatSlot(mgr, player, data, value)
 end
 
 local function finish(ctx, result)
-    _G.REUtil:get_re('ItemBarResult'):FireClient(ctx.player, result)
+    local remote = (ctx.host and ctx.host.remote) or WorldSignalRouter.default_remote()
+    local re = remote and remote:get_re(Protocol.S2C.ItemBarResult)
+    if re then re:FireClient(ctx.player, result) end
 end
 
 local function deny(ctx, reason)
@@ -315,7 +321,8 @@ local function handle_item_bar_payload(host, player, payload)
     if not data then
         local raw = player and DataMap[player.UserId]
         local reason = (raw and raw.load_state == 'ready') and 'save-busy' or 'not-ready'
-        local event = _G.REUtil and _G.REUtil:get_re('ItemBarResult')
+        local remote = host.remote or WorldSignalRouter.default_remote()
+        local event = remote and remote:get_re(Protocol.S2C.ItemBarResult)
         if event and type(event.FireClient) == 'function' then
             if PlayerDataActions.EXTENDED_ACTIONS[action] then
                 event:FireClient(player, { ok = false, action = action, reason = reason })
@@ -327,13 +334,13 @@ local function handle_item_bar_payload(host, player, payload)
     end
     if PlayerDataActions.handle_extended_action(host, player, data, action, payload) then return end
     if action == 'Operate' then
-        if item_bar_recd_ok(player) then host:operate(player, data, payload) end
+        if item_bar_recd_ok(host, player) then host:operate(player, data, payload) end
         return
     end
     local method = ITEM_BAR_ACTIONS[action]
     if not method or save_paused(host, player) then return end
     local value = payload.value
-    if not validActionValue(action, value, data) or not item_bar_recd_ok(player) then return end
+    if not validActionValue(action, value, data) or not item_bar_recd_ok(host, player) then return end
     local revision_before = data.revision
     local setter = ITEM_BAR_SETTERS[method]
     if setter then
@@ -351,11 +358,13 @@ local function handle_item_bar_payload(host, player, payload)
 end
 
 function PlayerDataHost:start()
-    _G.REUtil:get_re('RequestItemBar').OnServerEvent:Connect(function(player)
-        if _G.REUtil:check_recd(player, 'RequestItemBar', GameCfg.Items.ActionCooldownSec) then return end
+    local remote = self.remote or WorldSignalRouter.default_remote()
+    if not remote or type(remote.get_re) ~= 'function' then return end
+    remote:get_re(Protocol.C2S.RequestItemBar).OnServerEvent:Connect(function(player)
+        if remote.check_recd and remote:check_recd(player, Protocol.C2S.RequestItemBar, GameCfg.Items.ActionCooldownSec) then return end
         self:send_item_bar(player, true)
     end)
-    _G.REUtil:get_re('ItemBarAction').OnServerEvent:Connect(function(player, payload)
+    remote:get_re(Protocol.C2S.ItemBarAction).OnServerEvent:Connect(function(player, payload)
         handle_item_bar_payload(self, player, payload)
     end)
 end

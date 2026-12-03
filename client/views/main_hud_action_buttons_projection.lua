@@ -2,6 +2,7 @@
 -- 版面投影、主动作键分支文案、点击 / 按住上行与服务端动作失败回执提示。
 
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local MainHudLayout = require("client.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
@@ -267,9 +268,9 @@ function ProjectionBehavior.on_action_result(self, event)
   if type(result) ~= "table" or result.ok ~= false then return end
   local notify = self.ctx.services and self.ctx.services.notify
   if type(notify) ~= "function" then return end
-  if event.channel == "SpecialItemResult" then
+  if event.channel == Protocol.S2C.SpecialItemResult then
     notify(SPECIAL_ITEM_HINTS[result.reason] or ("操作失败 " .. tostring(result.reason)))
-  elseif event.channel == "ItemBarResult" and ITEM_BAR_HINTS[result.reason] ~= nil then
+  elseif event.channel == Protocol.S2C.ItemBarResult and ITEM_BAR_HINTS[result.reason] ~= nil then
     notify(ITEM_BAR_HINTS[result.reason])
   end
 end

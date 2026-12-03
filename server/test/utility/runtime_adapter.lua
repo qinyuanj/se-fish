@@ -310,8 +310,8 @@ function RuntimeAdapter.find_shop_stand_position(level)
     for _, stand in ipairs(stands) do
         if (stand.Level or 1) == want_level then
             local anchor_name = stand.AnchorName or stand.Anchor
-            if anchor_name and type(ZoneMarkers.anchor_position) == "function" then
-                local pos = ZoneMarkers.anchor_position(anchor_name)
+            if anchor_name and type(ZoneMarkers.anchor_position_of) == "function" then
+                local pos = ZoneMarkers.anchor_position_of(ZoneMarkers.resolve_baked(GameCfg), anchor_name)
                 if pos then return clone_position(pos) end
             end
             if stand.Position then return clone_position(stand.Position) end

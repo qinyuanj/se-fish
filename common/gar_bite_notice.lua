@@ -1,4 +1,5 @@
-local GarBiteNotice = { event_name = 'GarBiteNotice' }
+local Protocol = require('common.protocol')
+local GarBiteNotice = { event_name = Protocol.S2C.GarBiteNotice }
 
 local function finite(v)
     return type(v) == 'number' and v == v and math.abs(v) < math.huge
@@ -61,10 +62,6 @@ function GarBiteNotice.valid(payload)
     if kind ~= 'lock' then return false end
     if not valid_width(payload.width) then return false end
     return valid_lock(payload)
-end
-
-function GarBiteNotice.publish(payload)
-    require('common.re_util'):get_re(GarBiteNotice.event_name):FireAllClients(payload)
 end
 
 return GarBiteNotice

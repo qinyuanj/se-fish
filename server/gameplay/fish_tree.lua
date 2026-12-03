@@ -33,6 +33,7 @@ local FishBehaviorKit = require('server.fish_behaviors.kit')
 ---@field links table
 ---@field clock table
 ---@field World? table
+---@field zone_snapshot? table
 ---@field CreateUnit? function
 ---@field ability_api? table
 ---@field ai? table
@@ -109,11 +110,13 @@ function Mgr:now()
     return world:GetServerTime()
 end
 
-local function towardWater(pos)
-    local waters = GameCfg.Water.Zones
+local function towardWater(pos, zone_snapshot)
+    local snap = zone_snapshot or Mgr.zone_snapshot
+    local waters = (type(snap) == 'table' and snap.Waters) or GameCfg.Water.Zones
+    local scenes = type(snap) == 'table' and snap.Zones or nil
     for _, zone in ipairs(GameCfg.Zones) do
         ---@cast zone FishTreeZone
-        local scene = zone.Scene
+        local scene = (scenes and scenes[zone.Id]) or zone.Scene
         local bounds = scene and scene.Boundary
         if scene and bounds and scene.Waters and #scene.Waters > 0
             and pos.x > bounds.MinX and pos.x < bounds.MaxX and pos.z > bounds.MinZ and pos.z < bounds.MaxZ then
@@ -124,8 +127,9 @@ local function towardWater(pos)
     return MathWaterJudge.toward(waters, pos)
 end
 
-local function inWater(pos)
-    for _, zone in ipairs(GameCfg.Water.Zones) do
+local function inWater(pos, zone_snapshot)
+    local snap = zone_snapshot or Mgr.zone_snapshot
+    for _, zone in ipairs((type(snap) == 'table' and snap.Waters) or GameCfg.Water.Zones) do
         if MathWaterJudge.in_zone(zone, { x = pos.x, y = zone.SurfaceY, z = pos.z }) then return zone end
     end
 end
@@ -420,7 +424,10 @@ end
 function Mgr.new(opts)
     local clock = type(opts) == 'table' and opts.clock or nil
     validate_clock(clock, 'FishTree.new')
-    return setmetatable({ Fish = {}, next_id = 0, held = {}, links = {}, clock = clock }, { __index = Mgr })
+    return setmetatable({
+        Fish = {}, next_id = 0, held = {}, links = {}, clock = clock,
+        zone_snapshot = type(opts) == 'table' and opts.zone_snapshot or nil,
+    }, { __index = Mgr })
 end
 
 function Mgr:fault(fish, reason)

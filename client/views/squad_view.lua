@@ -1,4 +1,5 @@
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
@@ -101,11 +102,11 @@ end
 local function notice_from_event(ctx, event)
   if type(event) ~= "table" or type(event.payload) ~= "table" then return end
   local payload = event.payload
-  if event.channel == "PartyResult" then
+  if event.channel == Protocol.S2C.PartyResult then
     if payload.ok then return end
     local field = REASON_TEXT[payload.reason]
     if field then ViewUtil.notify(ctx, GameCfg.Party.HUD[field]) end
-  elseif event.channel == "PartyState" then
+  elseif event.channel == Protocol.S2C.PartyState then
     local field = NOTICE_TEXT[payload.notice]
     if field then ViewUtil.notify(ctx, GameCfg.Party.HUD[field] or "") end
   end

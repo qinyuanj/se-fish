@@ -4,6 +4,7 @@
 local GameCfg = require("common.game_cfg")
 local InventoryStack = require("common.inventory_stack")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
@@ -178,7 +179,7 @@ function Behavior.tick_pending_use(self)
 end
 
 function Behavior.on_server_event(self, event)
-  if type(event) ~= "table" or event.channel ~= "ItemBarResult" or type(event.payload) ~= "table" then
+  if type(event) ~= "table" or event.channel ~= Protocol.S2C.ItemBarResult or type(event.payload) ~= "table" then
     return
   end
   local result = event.payload

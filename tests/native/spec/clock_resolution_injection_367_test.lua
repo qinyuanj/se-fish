@@ -121,7 +121,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
         return now_val
       end,
     }
-    _G.REUtil = {
+    local remote = {
       get_re = function()
         return { OnServerEvent = { Connect = function() return { Disconnect = function() end } end } }
       end,
@@ -129,7 +129,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     }
     local world = { clock = test_clock }
     local tree = Spoke.SpokeTree.spawn("TestWorldRecords", Spoke.Effect.new("Root", function(s)
-      WorldRecords.mount(s, world, { clock = test_clock, player_data = {} })
+      WorldRecords.mount(s, world, { clock = test_clock, player_data = {}, remote = remote })
     end))
     local session = world.records
     assert.is_not_nil(session)
@@ -357,7 +357,8 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     for _, name in ipairs({
       "common.re_util", "server.MgrUtil", "common.zone_markers", "server.packages.attr_rule.api",
       "server.packages.modifier_system.api", "server.packages.ability_system.api",
-      "server.host.save_host", "server.host.player_data_host", "server.host.platform_host", "server.fish_ability",
+      "server.host.save_host", "server.host.player_data_host", "server.host.platform_host",
+      "server.host.world_signal_router", "server.host.remote_send", "server.fish_ability",
       "server.server_runtime",
     }) do
       saved_loaded[name] = package.loaded[name]
@@ -395,13 +396,11 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
       get_re = function() return { OnServerEvent = sig(), FireClient = function() end, FireAllClients = function() end } end,
       check_recd = function() return false end,
     }
-    _G.REUtil = re_util_stub
     _G.RemoteEvent = {
       New = function()
         return { OnServerEvent = sig(), OnClientEvent = sig(), FireServer = function() end, FireClient = function() end, FireAllClients = function() end }
       end,
     }
-    package.loaded["common.re_util"] = re_util_stub
 
     local server_logs = {}
     local sandbox = setmetatable({
@@ -412,7 +411,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
       end,
       require = function(path)
         if path == "common.re_util" then return re_util_stub end
-        if path == "common.zone_markers" then return { start = function() end } end
+        if path == "common.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
         if path == "server.packages.attr_rule.api" then return { Enums = { AttrComponentType = {} }, Funcs = {} } end
         if path == "server.packages.modifier_system.api" then return { Enums = { CreateResult = {} } } end
         if path == "server.packages.ability_system.api" then return {} end
@@ -474,7 +473,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
       end,
     }
     local re_stub = { get_re = function() return { OnClientEvent = Eui.Signal(), FireServer = noop } end }
-    package.loaded["common.zone_markers"] = { start = noop, Zones = {}, anchor_position = function() return nil end }
+    package.loaded["common.zone_markers"] = { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = noop }
     package.loaded["common.re_util"] = re_stub
     for _, name in ipairs({ "client.LocalMgrUtil", "client.LocalMotorUnitCtrl", "client.LocalLoot", "client.views.GarBiteWarning" }) do
       package.loaded[name] = { Start = noop }

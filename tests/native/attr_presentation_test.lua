@@ -39,13 +39,17 @@ describe('TestAttrPresentation', function()
     -- 交互半径按体型派生缩放，非法属性回落基础半径
     it('test_interaction_radius_scales_and_falls_back_for_invalid_attributes', function()
         local body = require('common.body_scale')
+        local body_read = require('server.host.body_read')
         local value = body.derive(3).InteractRange
         local character = { GetAttribute = function() return value end }
-        assert.same(12, body.interaction_radius(character, 4))
+        assert.same(12, body.interaction_radius_from_range(value, 4))
+        assert.same(12, body_read.interaction_radius(character, 4))
         value = math.huge
-        assert.same(4, body.interaction_radius(character, 4))
+        assert.same(4, body.interaction_radius_from_range(value, 4))
+        assert.same(4, body_read.interaction_radius(character, 4))
         value = body.derive(100).InteractRange
-        assert.same(12, body.interaction_radius(character, 4))
+        assert.same(12, body.interaction_radius_from_range(value, 4))
+        assert.same(12, body_read.interaction_radius(character, 4))
     end)
 
     -- 服务端判定按体型缩放半径，同时保留 slack；没有角色时拒绝

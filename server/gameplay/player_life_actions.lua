@@ -2,6 +2,7 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local Vitals = require("common.vitals")
 local LifeVitals = require("server.gameplay.player_life_vitals")
 local LifeCombat = require("server.gameplay.player_life_combat")
@@ -222,7 +223,7 @@ function LifeActions.on_call_help(self, _payload)
   env.last_help_at = now
   env.help_index = (env.help_index % #survival_cfg.HelpCries) + 1
   if type(env.opts.players) ~= "function" then return end
-  local ok, event, reason_ev = EngineRead.call_method(env.remote, "get_re", "PlayerLife.CallHelp", "SurvivalHelp")
+  local ok, event, reason_ev = EngineRead.call_method(env.remote, "get_re", "PlayerLife.CallHelp", Protocol.S2C.SurvivalHelp)
   local origin = position_of(player)
   if not ok or not event then
     print("[PlayerLife] SurvivalHelp 通道获取失败", player and player.UserId, tostring(reason_ev or "missing"))
@@ -266,7 +267,7 @@ function LifeActions.handle_survival_action(self, payload, skip_cd)
   local env = self.life_env
   if env.tree:is_disposed() or type(payload) ~= "table" then return false end
   if not skip_cd and env.remote and type(env.remote.check_recd) == "function"
-      and env.remote:check_recd(env.player, "SurvivalAction", GameCfg.Items.ActionCooldownSec) then
+      and env.remote:check_recd(env.player, Protocol.C2S.SurvivalAction, GameCfg.Items.ActionCooldownSec) then
     return false
   end
   LifeActions.on_action(self, payload)

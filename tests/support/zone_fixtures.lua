@@ -2,6 +2,7 @@
 -- 节点与坐标由严格引擎替身 engine_double 提供，越出真引擎能力的访问直接报错。
 local M = {}
 local ZoneMarkers = require('common.zone_markers')
+local ZoneScanner = require('server.host.zone_scanner')
 local Engine = require('tests.support.engine_double')
 
 local centers = {
@@ -97,15 +98,19 @@ function M.World()
 end
 
 local apply_world
-function M.apply(cfg)
+function M.snapshot(cfg)
   apply_world = apply_world or M.World()
-  ZoneMarkers.resolve(apply_world, cfg)
-  return cfg
+  return ZoneMarkers.resolve_from_catalog(ZoneScanner.scan(apply_world), cfg or require('common.game_cfg'))
+end
+
+function M.apply(cfg)
+  return M.snapshot(cfg)
 end
 
 function M.load()
   package.loaded['common.game_cfg'] = nil
-  return M.apply(require('common.game_cfg'))
+  local cfg = require('common.game_cfg')
+  return cfg, M.snapshot(cfg)
 end
 
 return M

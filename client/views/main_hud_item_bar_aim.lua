@@ -10,6 +10,7 @@ local Primitives = require("client.ui.primitives")
 local ViewUtil = require("client.views.view_util")
 
 local MainHudItemBarAim = {}
+local finite = Number.is_finite_number
 
 local AIM_HINT_TEXT = "拖动调整落点，松开手指投掷"
 local LANDING_LABEL_TEXT = "爆炸落点"
@@ -21,6 +22,10 @@ local RAYCAST_MAX_DIST = 200
 
 local Behavior = {}
 
+local function get_service(name)
+  return game ~= nil and game:GetService(name) or nil
+end
+
 local function make_vec3(x, y, z)
   return (Vector3 ~= nil and type(Vector3.New) == "function") and Vector3.New(x, y, z) or { x = x, y = y, z = z }
 end
@@ -30,7 +35,7 @@ local function read_upper(v, has_z)
   local ok, r = pcall(function() return { v.X, v.Y, has_z and v.Z or 0 } end)
   if not ok or type(r) ~= "table" then return nil end
   local x, y, z = r[1], r[2], r[3]
-  if not (Number.is_finite_number(x) and Number.is_finite_number(y) and Number.is_finite_number(z)) then return nil end
+  if not (finite(x) and finite(y) and finite(z)) then return nil end
   ---@cast x number
   ---@cast y number
   ---@cast z number
@@ -58,12 +63,21 @@ local function read_vec3(v)
   return { x = x, y = y, z = z }
 end
 
-local function water_zone_at(x, z)
-  for _, zone in ipairs(GameCfg.Water and GameCfg.Water.Zones or {}) do
-    local center = zone.Center
-    local hx, hz = zone.HalfX or zone.HalfXZ, zone.HalfZ or zone.HalfXZ
-    if center ~= nil and Number.is_finite_number(center.x) and Number.is_finite_number(center.z)
-        and Number.is_finite_number(hx) and Number.is_finite_number(hz)
+local function services_of(self)
+  return type(self.ctx) == "table" and self.ctx.services or nil
+end
+
+local function clear_aim(self)
+  if self.aim_slot:now() ~= nil then self.aim_slot:set(nil) end
+  if self.aim_target:now() ~= nil then self.aim_target:set(nil) end
+end
+
+local function water_zone_at(x, z, zone_snapshot)
+  local waters = (type(zone_snapshot) == "table" and zone_snapshot.Waters)
+    or (GameCfg.Water and GameCfg.Water.Zones) or {}
+  for _, zone in ipairs(waters) do
+    local center, hx, hz = zone.Center, zone.HalfX or zone.HalfXZ, zone.HalfZ or zone.HalfXZ
+    if center ~= nil and finite(center.x) and finite(center.z) and finite(hx) and finite(hz)
         and math.abs(x - center.x) <= hx and math.abs(z - center.z) <= hz then
       return zone
     end
@@ -71,16 +85,12 @@ local function water_zone_at(x, z)
   return nil
 end
 
----@param target any
----@param origin_pos any
----@param range number
----@return { x: number, y: number, z: number }|nil
 local function clamp_throw_landing(target, origin_pos, range)
   local p = read_vec3(target)
   if p == nil then return nil end
   local tx, ty, tz = p.x, p.y, p.z
   local origin = read_vec3(origin_pos)
-  if origin ~= nil and Number.is_finite_number(range) and range > 0 then
+  if origin ~= nil and finite(range) and range > 0 then
     local dx, dz = tx - origin.x, tz - origin.z
     local dist = math.sqrt(dx * dx + dz * dz)
     if dist > range then
@@ -88,8 +98,6 @@ local function clamp_throw_landing(target, origin_pos, range)
       tx, tz = origin.x + dx * scale, origin.z + dz * scale
     end
   end
-  local zone = water_zone_at(tx, tz)
-  if zone ~= nil and Number.is_finite_number(zone.SurfaceY) then ty = zone.SurfaceY end
   return { x = tx, y = ty, z = tz }
 end
 
@@ -103,22 +111,22 @@ local function raycast_target(ray, ground_y)
     if origin == nil or direction == nil then return nil end
     local d = read_vec3(direction)
     ---@type any
-    local physics = game ~= nil and game:GetService("PhysicsService") or nil
+    local physics = get_service("PhysicsService")
     if physics ~= nil and physics.Raycast and d ~= nil then
       local len = math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
-      if Number.is_finite_number(len) and len > 1e-6 then
+      if finite(len) and len > 1e-6 then
         local scale = RAYCAST_MAX_DIST / len
         local hit = physics:Raycast(origin, make_vec3(d.x * scale, d.y * scale, d.z * scale), nil) or nil
         local pos = hit ~= nil and read_vec3(hit.Position) or nil
         if pos ~= nil then return pos end
       end
     end
-    if not Number.is_finite_number(ground_y) then return nil end
+    if not finite(ground_y) then return nil end
     ---@cast ground_y number
     local o = read_vec3(origin)
     if o == nil or d == nil or d.y >= -1e-4 then return nil end
     local t = (ground_y - o.y) / d.y
-    if not Number.is_finite_number(t) or t <= 0 then return nil end
+    if not finite(t) or t <= 0 then return nil end
     return { x = o.x + d.x * t, y = ground_y, z = o.z + d.z * t }
   end) -- 宿主 PhysicsService 射线检测失败时安全回退
   return (ok and type(target) == "table") and read_vec3(target) or nil
@@ -157,9 +165,9 @@ local function read_eui_size()
     local game_ui = rawget(_G, "GameUI")
     local root = (type(game_ui) == "table" and type(game_ui.get_ui_root) == "function")
       and game_ui:get_ui_root() or nil
-    if root == nil and game ~= nil then
+    if root == nil then
       ---@type any
-      local players = game:GetService("Players")
+      local players = get_service("Players")
       local lp = players and players.LocalPlayer or nil
       local pg = lp and lp.PlayerGui or nil
       local mgr = pg and pg.EuiManager or nil
@@ -172,30 +180,22 @@ local function read_eui_size()
   return sz
 end
 
----@param origin { x: number, y: number, z: number }
----@param direction any
----@param range number
----@return { x: number, y: number, z: number }|nil
 local function landing_from_horizontal_direction(origin, direction, range)
   local dir = read_vec3(direction)
   if dir == nil then return nil end
   local hlen = math.sqrt(dir.x * dir.x + dir.z * dir.z)
-  if not Number.is_finite_number(hlen) or hlen < 1e-6 then return nil end
+  if not finite(hlen) or hlen < 1e-6 then return nil end
   return clamp_throw_landing({
     x = origin.x + (dir.x / hlen) * range, y = origin.y, z = origin.z + (dir.z / hlen) * range,
   }, origin, range)
 end
 
----@param origin_pos any
----@param character any
----@param range number
----@return { x: number, y: number, z: number }|nil
 local function fallback_throw_target(origin_pos, character, range)
   local origin = read_vec3(origin_pos)
   if origin == nil then return nil end
   local ok_cam, cam_ray = pcall(function()
     ---@type any
-    local camera = game ~= nil and game:GetService("CameraService") or nil
+    local camera = get_service("CameraService")
     if camera == nil then return nil end
     local live_pos, live_dir = read_live_camera_pose(camera)
     if live_pos ~= nil and live_dir ~= nil then return { Origin = live_pos, Direction = live_dir } end
@@ -218,7 +218,7 @@ function MainHudItemBarAim.default_resolve_aim_target(pos, ground_y)
   if p == nil then return nil end
   local ok_ray, ray = pcall(function() -- 宿主 CameraService 未就绪或射线转换失败时安全回退
     ---@type any
-    local camera = game ~= nil and game:GetService("CameraService") or nil
+    local camera = get_service("CameraService")
     if camera == nil then return nil end
     local x_px, y_px = p.x, p.y
     local vp, eui = read_viewport_size(camera), read_eui_size()
@@ -249,8 +249,9 @@ function Behavior.read_player_origin(self)
   local store = self.ctx.store
   local pos = store.position and store.position:now() or nil
   local character = store.local_character and store.local_character:now() or nil
-  if character == nil and self.ctx.services and type(self.ctx.services.local_character) == "function" then
-    character = self.ctx.services.local_character()
+  local services = services_of(self)
+  if character == nil and services and type(services.local_character) == "function" then
+    character = services.local_character()
   end
   if pos == nil and character ~= nil then
     local ok, raw = pcall(function() return character.Position end) -- 角色对象可能已销毁
@@ -268,10 +269,18 @@ function Behavior.resolve_landing_target(self, screen_pos)
   local raw = (screen_pos ~= nil and type(self.resolve_aim_target) == "function")
     and self.resolve_aim_target(screen_pos, origin_pos and origin_pos.y or nil) or nil
   local valid = read_vec3(raw)
+  local res
   if valid ~= nil then
-    return origin_pos ~= nil and clamp_throw_landing(valid, origin_pos, range) or valid
+    res = origin_pos ~= nil and clamp_throw_landing(valid, origin_pos, range) or valid
+  elseif origin_pos ~= nil then
+    res = fallback_throw_target(origin_pos, character, range)
   end
-  return origin_pos ~= nil and fallback_throw_target(origin_pos, character, range) or nil
+  if res ~= nil and (valid ~= nil or origin_pos ~= nil) then
+    local services = services_of(self)
+    local zone = water_zone_at(res.x, res.z, services and services.zone_snapshot)
+    if zone ~= nil and finite(zone.SurfaceY) then res.y = zone.SurfaceY end
+  end
+  return res
 end
 
 ---@param self MainHudItemBarHandle
@@ -301,7 +310,7 @@ end
 ---@param slot number
 ---@param target table|nil
 function Behavior.emit_throw(self, slot, target)
-  local services = type(self.ctx) == "table" and self.ctx.services or nil
+  local services = services_of(self)
   if type(services) ~= "table" or type(services.send_weapon) ~= "function" then return end
   self.weapon_seq = self.weapon_seq + 1
   local payload = { action = "throw", slot = slot, seq = self.weapon_seq }
@@ -363,8 +372,7 @@ function Behavior.finish_aim_throw(self, slot_index, ended)
     self:refresh_aim_target(ended)
   end
   local target = self.aim_target:now()
-  self.aim_slot:set(nil)
-  self.aim_target:set(nil)
+  clear_aim(self)
   self.throw_handled = { index = slot_index, valid = true }
   self.send_throw(slot_index, target)
   return true
@@ -397,8 +405,7 @@ function Behavior.refresh_aim_state(self, hud_visible, bp_open)
     if not hud_visible then self.drag_source = nil end
     self.slot_press = nil
     if self.press_active:now() then self.press_active:set(false) end
-    if self.aim_slot:now() ~= nil then self.aim_slot:set(nil) end
-    if self.aim_target:now() ~= nil then self.aim_target:set(nil) end
+    clear_aim(self)
   end
 end
 
@@ -415,24 +422,30 @@ function Behavior.create_landing_indicator(self, ps, initial_target)
   return Primitives.scene_node_at(ps, self.ctx, pos, "ThrowLandingIndicator")
 end
 
+local function landing_dot(ps, ctx, parent, name, size, color, opacity, z_order)
+  Primitives.image(ps, ctx, {
+    name = name, parent = parent, rect = Layout.rect(0, 0, size, size),
+    image = Tokens.ASSET.CIRCLE, color = color, opacity = opacity, z_order = z_order,
+  })
+end
+
+local function aim_label(ps, ctx, parent, name, rect, text, color, z_order)
+  Primitives.label(ps, ctx, {
+    name = name, parent = parent, rect = rect, text = text,
+    font_size = Tokens.FONT_SIZE.BODY, bold = true, color = color,
+    outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = z_order,
+  })
+end
+
 function Behavior.mount_aim_overlay(self, ps)
   if self.resolution == nil then return end
   local w, h, ctx = self.resolution.x, self.resolution.y, self.ctx
   local indicator = self:create_landing_indicator(ps, self.aim_target:now())
   if indicator ~= nil then
-    Primitives.image(ps, ctx, {
-      name = "ThrowLandingRing", parent = indicator, rect = Layout.rect(0, 0, RING_SIZE, RING_SIZE),
-      image = Tokens.ASSET.CIRCLE, color = Tokens.COLOR.DANGER, opacity = 0.72, z_order = 1,
-    })
-    Primitives.image(ps, ctx, {
-      name = "ThrowLandingCenter", parent = indicator, rect = Layout.rect(0, 0, CENTER_SIZE, CENTER_SIZE),
-      image = Tokens.ASSET.CIRCLE, color = Tokens.COLOR.TEXT_GOLD, opacity = 0.95, z_order = 2,
-    })
-    Primitives.label(ps, ctx, {
-      name = "ThrowLandingLabel", parent = indicator, rect = Layout.rect(0, 48, LABEL_W, LABEL_H),
-      text = LANDING_LABEL_TEXT, font_size = Tokens.FONT_SIZE.BODY, bold = true,
-      color = Tokens.COLOR.TEXT_GOLD, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 3,
-    })
+    landing_dot(ps, ctx, indicator, "ThrowLandingRing", RING_SIZE, Tokens.COLOR.DANGER, 0.72, 1)
+    landing_dot(ps, ctx, indicator, "ThrowLandingCenter", CENTER_SIZE, Tokens.COLOR.TEXT_GOLD, 0.95, 2)
+    aim_label(ps, ctx, indicator, "ThrowLandingLabel", Layout.rect(0, 48, LABEL_W, LABEL_H),
+      LANDING_LABEL_TEXT, Tokens.COLOR.TEXT_GOLD, 3)
   end
   local cur_layout = self.layout_sig ~= nil and self.layout_sig:now() or nil
   local hint_rect = cur_layout and cur_layout.rects and cur_layout.rects.hint_secondary or nil
@@ -444,11 +457,8 @@ function Behavior.mount_aim_overlay(self, ps)
     opacity = Tokens.OPACITY.HUD_SURFACE, z_order = Tokens.Z.HUD_POPUP_BG,
   })
   Primitives.tween_fade_in(banner, Tokens.OPACITY.HUD_SURFACE, Tokens.ANIM.FAST)
-  Primitives.label(ps, ctx, {
-    name = "ThrowAimBannerLabel", parent = ctx.root_node, rect = banner_rect,
-    text = AIM_HINT_TEXT, font_size = Tokens.FONT_SIZE.BODY, bold = true,
-    color = Tokens.COLOR.WHITE, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = Tokens.Z.HUD_POPUP_LABEL,
-  })
+  aim_label(ps, ctx, ctx.root_node, "ThrowAimBannerLabel", banner_rect,
+    AIM_HINT_TEXT, Tokens.COLOR.WHITE, Tokens.Z.HUD_POPUP_LABEL)
   ps:effect("ThrowLandingSync", function(es)
     local target = es:d(self.aim_target)
     if indicator ~= nil and target ~= nil then

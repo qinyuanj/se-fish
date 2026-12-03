@@ -19,6 +19,13 @@ local ferry_record = FerryRouteTravel.ferry_record
 
 local function mark_arrival(draft, zone) local arrived = draft.extra.travel.arrived; arrived[zone] = (arrived[zone] or 0) + 1 end
 
+local function destination_of(env, route, leg_key, point)
+  local dests = env.zone_snapshot and env.zone_snapshot.FerryDestinations
+  local route_dest = dests and dests[route.Id]
+  if route_dest and route_dest[leg_key] then return route_dest[leg_key] end
+  return point and point.destination or nil
+end
+
 function FerryRouteTravel.event(env, name)
   local remote = env.remote
   if not EngineRead.is_object(remote) or type(remote.get_re) ~= "function" then
@@ -166,7 +173,7 @@ function TravelBehavior.return_back(self, player, data, route, operation)
       return
     end
     sync_tree(env, player, data)
-    local delivered = self:teleport(player, point.destination)
+    local delivered = self:teleport(player, destination_of(env, route, "Return", point))
     outcome = delivered
     self:finish_travel(player, data, record, delivered, "teleport", function(written, final)
       if self.return_pending[player.UserId] ~= record then return end
@@ -231,7 +238,7 @@ function TravelBehavior.depart(self, route, flight)
       if not data_err and data and data.inited and not is_paused(env, player.UserId) then
         local pos = player.Character and player.Character.Position
         local aboard = pos and Number.flat_distance(pos, center) <= point.BoatRange
-        local delivered = aboard and self:teleport(player, point.destination)
+        local delivered = aboard and self:teleport(player, destination_of(env, route, "Outbound", point))
         if player == payer and data.extra.recovery.ferry then
           local record = data.extra.recovery.ferry
           if delivered then record.zone = point.Zone end

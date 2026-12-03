@@ -1,10 +1,11 @@
-local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local InventoryStack = require("common.inventory_stack")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local Spoke = require("common.packages.spoke.api")
 local InteractionPoints = require("server.host.interaction_points")
 local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
+local RemoteSend = require("server.host.remote_send")
 
 local PlayerFisherman = {}
 local FishermanBehavior = {}
@@ -209,9 +210,9 @@ end
 -- FishermanBehavior 是交互实例的方法表，方法名、参数顺序与返回值与拆分前的闭包一致；
 -- 拆分前从 mount 的 upvalue 读取的依赖统一放进 fisherman.fisherman_env。
 
---- 结果下发（拆分前 mount 体内的 reply）：失败打印带模块标签，逻辑见 EngineRead.client_sender。
-FishermanBehavior.reply = EngineRead.client_reply("fisherman_env", {
-  tag = "PlayerFisherman", channel = "InteractResult", context = "PlayerFisherman.reply", field = "action",
+--- 结果下发（拆分前 mount 体内的 reply）：失败打印带模块标签，逻辑见 RemoteSend.client_reply。
+FishermanBehavior.reply = RemoteSend.client_reply("fisherman_env", {
+  tag = "PlayerFisherman", channel = Protocol.S2C.InteractResult, context = "PlayerFisherman.reply", field = "action",
 })
 
 --- 解析幂等请求（拆分前 mount 体内的 resolve）：重放命中时回放结果，逻辑见 PlayerBehaviorKit.resolve_fn。

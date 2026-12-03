@@ -1,5 +1,5 @@
 local GameCfg = require("common.game_cfg")
-local BodyScale = require("common.body_scale")
+local ClientHostAdapter = require("client.host_adapter")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
@@ -40,7 +40,7 @@ end
 function LotteryBehavior.update(self, stored_pos, stored_character)
   local current = self:resolve_character(stored_character)
   local pos = stored_pos or (current and current.Position or nil)
-  local radius = BodyScale.interaction_radius(current, GameCfg.Lottery.Radius)
+  local radius = ClientHostAdapter.interaction_radius(current, GameCfg.Lottery.Radius)
   local radius_sq = radius * radius
   local in_range_machine = nil
   for _, bubble in ipairs(self.bubbles) do
@@ -96,7 +96,8 @@ end
 ---@param self LotteryInteractionHandle
 function LotteryBehavior.mount_bubbles(self)
   local find = self.services.find_lottery_anchor
-  for _, name in ipairs(GameCfg.Lottery.machine_anchors()) do
+  local snap = self.services.zone_snapshot or InteractPromptArbiter.get_snapshot()
+  for _, name in ipairs(GameCfg.Lottery.machine_anchors(snap)) do
     local anchor = type(find) == "function" and find(name) or nil
     if not anchor or not anchor.Position then
       print("[LotteryInteraction] 找不到抽奖机锚点", name)

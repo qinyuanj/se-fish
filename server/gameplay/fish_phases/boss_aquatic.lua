@@ -19,7 +19,7 @@ function BossAquatic.start_aquatic(self, fish, now)
     local env = self.boss_env
     local pos = env.readPosition(fish.carrier.body)
     ---@type table?
-    local scene = pos and env.scene_at(pos) or nil
+    local scene = pos and env.scene_at(pos, self.zone_snapshot) or nil
     local water = scene and (scene.cruise_water or (scene.Waters and scene.Waters[1])) or nil
     if not water then return false end
     fish.Aquatic = { Scene = scene, Water = water, last_at = now, next_leap_at = now + env.game_cfg.Ability.Aquatic.LeapIntervalSec, Angle = 0 }
@@ -51,7 +51,7 @@ function BossAquatic.update_aquatic(self, fish, now)
         p = move_toward(p, { x = w.Center.x, y = w.SurfaceY, z = w.Center.z }, speed, dt)
         body.Position = Vector3.New(p.x, p.y, p.z)
         self:update_carry(fish, now)
-        if env.inWater(p) then self:release_carried(fish, { x = p.x, y = w.SurfaceY, z = p.z }, 'water') end
+        if env.inWater(p, self.zone_snapshot) then self:release_carried(fish, { x = p.x, y = w.SurfaceY, z = p.z }, 'water') end
     elseif state.leap then
         local leap = state.leap
         ---@type number

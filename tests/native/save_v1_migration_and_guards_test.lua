@@ -58,7 +58,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
    end,
    check_recd = function() return false end,
   }
-  package.loaded["common.re_util"], _G.REUtil = re, re
+  env.remote = re
   _G.game = {
    GetService = function(_, n)
     if n == "Task" then return { Spawn = function(_, fn) env.queue[#env.queue + 1] = fn end, Wait = function() end }
@@ -71,6 +71,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   package.loaded["server.data.player_data"] = nil
   env.PlayerData = require("server.data.player_data")
   env.save, env.player_data = assert(loadfile("server/host/save_host.lua"))(), assert(loadfile("server/host/player_data_host.lua"))()
+  env.player_data.remote = re
   env.save.player_data, env.player_data.Save = env.player_data, env.save
   function env:drain() for _ = 1, 500 do if #self.queue == 0 then return end; table.remove(self.queue, 1)() end; error("Task 队列未收敛") end
   return env
@@ -241,7 +242,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   world:request("ItemBarAction", { action = "Pickup", value = d2.drop_id })
   ok(world:last_result("LootResult").ok); assert_k(bar()[2])
 
-  local fp = assert(require("common.zone_markers").anchor_position("Z1_Fisherman"))
+  local fp = assert(require("common.zone_markers").anchor_position_of(world.zone_snapshot, "Z1_Fisherman"))
   world.player.Character.Position = { x = fp.x, y = fp.y, z = fp.z }
   ok(world.data:select_slot(2)); world:persist_ready()
   local cp = GameCfg.Items.sale_price("bass", 1.2, 1.5); ok(cp > GameCfg.Items.sale_price("bass", 1.2, nil))
@@ -254,7 +255,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   defer(function() world:tear_down() end)
   local ground, recd, pos = world.runtime:get_world(), {}, world.player.Character.Position
   eq(world.save, ground.ground_loot_env.opts.save)
-  _G.REUtil.check_recd = function(_, a, k, cd)
+  world.remote.check_recd = function(_, a, k, cd)
    if not cd or cd <= 0 then return false end
    local uid = a and a.UserId or 0; recd[uid] = recd[uid] or {}
    local last = recd[uid][k]; if last ~= nil and (world.now - last) < cd then return true end

@@ -1,12 +1,16 @@
 -- 服务端运行时共享辅助与宿主装配：提供运行期环境构造、修饰器路由、世界启停与信号清理（L1 server.runtime.host_wiring）。
 
+local GameCfg = require("common.game_cfg")
 local EngineRead = require("common.engine_read")
+local ZoneMarkers = require("common.zone_markers")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local SpokeClock = require("common.spoke_clock")
 local EntityEffects = require("server.gameplay.entity_effects")
 local SharedWorldTree = require("server.gameplay.shared_world_tree")
 local WorldRecords = require("server.gameplay.world_records")
 local ModifierLeaf = require("server.host.modifier_leaf")
+local SwingRegistry = require("server.swing_registry")
 
 local HostWiring = {}
 
@@ -173,6 +177,7 @@ function HostWiring.build_env(opts)
   local env = {
     opts = opts,
     clock = opts.clock or SpokeClock.new(initial_now),
+    zone_snapshot = opts.zone_snapshot or ZoneMarkers.resolve_baked(GameCfg),
     player_data = opts.player_data,
     save = opts.save,
     platform = opts.platform,
@@ -206,16 +211,20 @@ function HostWiring.spawn_world(self)
   return SharedWorldTree.spawn({
     clock = env.clock,
     zones = opts.zones,
+    zone_snapshot = env.zone_snapshot,
     logger = opts.logger,
     on_mount_zone = opts.on_mount_zone,
     on_mount_world = function(scope, world)
-      if _G.REUtil then
-        WorldRecords.mount(scope, world, { player_data = opts.player_data })
-      end
+      WorldRecords.mount(scope, world, {
+        player_data = opts.player_data,
+        remote = opts.remote,
+        task_service = opts.task_service,
+      })
       if type(opts.on_mount_world) == "function" then opts.on_mount_world(scope, world) end
     end,
     create_unit = opts.create_unit,
     remote = opts.remote,
+    task_service = opts.task_service,
     bait_spots = opts.bait_spots,
     player_data = opts.player_data,
     save = opts.save,
@@ -305,7 +314,7 @@ function HostWiring.bind_core_actions(self)
   self._core_re_bound = true
   local env = self.runtime_env
   local opts = env.opts
-  bind_opt_or_re(self, "bind_survival_action", "SurvivalAction", function(skip_cd, actor, payload)
+  bind_opt_or_re(self, "bind_survival_action", Protocol.C2S.SurvivalAction, function(skip_cd, actor, payload)
     return guard_actor_tree(self, actor, "handle_survival_action", payload, skip_cd)
   end, true)
   local on_special_action = function(actor, ...) return guard_actor_tree(self, actor, "handle_special_item_action", ...) end
@@ -313,13 +322,13 @@ function HostWiring.bind_core_actions(self)
   if type(opts.bind_special_item_action) == "function" then
     opts.bind_special_item_action(on_special_action, on_special_query)
   else
-    HostWiring.connect_re(self, "SpecialItemAction", on_special_action)
-    HostWiring.connect_re(self, "SpecialItemStateRequest", on_special_query)
+    HostWiring.connect_re(self, Protocol.C2S.SpecialItemAction, on_special_action)
+    HostWiring.connect_re(self, Protocol.C2S.SpecialItemStateRequest, on_special_query)
   end
-  bind_opt_or_re(self, "bind_loot_request", "RequestLoot", function(skip_cd, actor)
+  bind_opt_or_re(self, "bind_loot_request", Protocol.C2S.RequestLoot, function(skip_cd, actor)
     return guard_world_action(self, actor, "handle_loot_request", skip_cd)
   end, true)
-  bind_opt_or_re(self, "bind_item_bar_action", "ItemBarAction", function(skip_cd, actor, payload)
+  bind_opt_or_re(self, "bind_item_bar_action", Protocol.C2S.ItemBarAction, function(skip_cd, actor, payload)
     return guard_world_action(self, actor, "handle_item_bar_action", payload, skip_cd)
   end, opts.bind_item_bar_action ~= false and not HostWiring.has_method(env.player_data, "start"))
 end
@@ -402,15 +411,23 @@ function HostWiring.wire_hosts(runtime, env)
     player_data.runtime = runtime
     player_data.Save = env.save
     player_data.Vitals = runtime.life
+    if env.opts.remote ~= nil then player_data.remote = env.opts.remote end
     player_data.Quest = { notify = function(_, kind, owner, fact) return runtime:notify_quest(kind, owner, fact) end }
   end
+  if type(env.opts.fish_carrier) == "table" and env.opts.remote ~= nil then
+    env.opts.fish_carrier.remote = env.opts.remote
+  end
+  SwingRegistry.set_clock(function() return env.clock.now() end)
   local save = env.save
   if HostWiring.has_method(save, "load_into") or HostWiring.has_method(save, "start") then
     if HostWiring.has_method(player_data, "send_item_bar") then save.player_data = player_data end
+    save.clock = env.clock
+    save.get_players = function() return HostWiring.active_player_list(env) end
     save.on_ready = function(player, data) runtime:on_save_ready(player, data) end
   end
   local platform = env.platform
   if type(platform) == "table" then
+    if env.opts.remote ~= nil then platform.remote = env.opts.remote end
     if HostWiring.has_method(platform, "start") then
       if type(env.save) == "table" then platform.Save = env.save end
       if type(player_data) == "table" then platform.player_data = player_data end

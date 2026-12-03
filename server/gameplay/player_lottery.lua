@@ -1,7 +1,9 @@
-local EngineRead = require("common.engine_read"); local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.game_cfg")
 local DeepCopy = require("common.deep_copy")
 local Eligibility = require("common.lottery_eligibility")
 local Draw = require("common.lottery_draw")
+local Protocol = require("common.protocol")
+local RemoteSend = require("server.host.remote_send")
 
 local PlayerLottery = {}
 local LotteryBehavior = {}
@@ -110,10 +112,10 @@ end
 -- 拆分前从 mount 的 upvalue 读取的依赖统一放进 lottery.lottery_env。
 
 --- 结果下发（拆分前 mount 体内的 reply）。
---- 结果下发：已销毁直接拒绝，失败打印并返回 ok, reason（生成器见 EngineRead.client_reply）。
+--- 结果下发：已销毁直接拒绝，失败打印并返回 ok, reason（生成器见 RemoteSend.client_reply）。
 --- 抽奖环境的销毁态直接挂在 env.disposed 上（与盲盒/平台商店的 lifecycle 不同）。
-LotteryBehavior.reply = EngineRead.client_reply("lottery_env", {
-  tag = "PlayerLottery", channel = "LotteryResult", context = "PlayerLottery.reply", field = "action",
+LotteryBehavior.reply = RemoteSend.client_reply("lottery_env", {
+  tag = "PlayerLottery", channel = Protocol.S2C.LotteryResult, context = "PlayerLottery.reply", field = "action",
   returns = "status", disposed_on = "env",
 })
 

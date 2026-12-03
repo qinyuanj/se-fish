@@ -35,23 +35,14 @@ local FORBIDDEN_GLOBAL_PATTERNS = {
   { id = "RunService", pattern = "%f[%w_]RunService%f[^%w_]" },
   { id = "LocalPlayer", pattern = "%f[%w_]LocalPlayer%f[^%w_]" },
 }
--- L2/L3/L5/L6 引擎全局符号只减不增基线（实测 15 文件 62 处；新模块默认 0，清零后须删基线项）
+-- L2/L3/L5/L6 引擎全局符号只减不增基线（实测 6 文件 27 处；新模块默认 0，清零后须删基线项）
 local ENGINE_GLOBAL_BASELINE = {
   ["client/store/client_store_binding.lua"] = 8,
   ["client/views/camera_zoom_view.lua"] = 2,
   ["client/views/main_hud_item_bar_aim.lua"] = 10,
   ["server/gameplay/fish_tree.lua"] = 2,
-  ["server/gameplay/grill_rules.lua"] = 1,
   ["server/gameplay/life_facade.lua"] = 3,
-  ["server/gameplay/player_achievements.lua"] = 2,
-  ["server/gameplay/player_compendium.lua"] = 3,
   ["server/gameplay/player_fisherman.lua"] = 2,
-  ["server/gameplay/player_gm.lua"] = 5,
-  ["server/gameplay/player_quest.lua"] = 3,
-  ["server/gameplay/player_story.lua"] = 12,
-  ["server/gameplay/player_tree_stages.lua"] = 1,
-  ["server/gameplay/world_records.lua"] = 6,
-  ["server/swing_registry.lua"] = 2,
 }
 local REENTRANT_ENTRIES = {
   mount = true,
@@ -633,6 +624,33 @@ describe("三端源码守卫", function()
         end
       end
       return bad
+    end)
+  end)
+
+  it("test_client_avoids_hardcoded_protocol_channel_literals", function()
+    local Protocol = require("common.protocol")
+    local channel_set = {}
+    for _, tbl in ipairs({ Protocol.C2S, Protocol.S2C }) do
+      for _, name in pairs(tbl) do channel_set[name] = true end
+    end
+    local function find_literals(src)
+      local bad, ln = {}, 0
+      for line in (src .. "\n"):gmatch("([^\n]*)\n") do
+        ln = ln + 1
+        local no_comment = line:gsub("%-%-.*$", "")
+        for lit in no_comment:gmatch("[\"']([%w_]+)[\"']") do
+          if channel_set[lit] then bad[#bad + 1] = ln .. ":" .. lit end
+        end
+      end
+      return bad
+    end
+    assert.same({ "1:ShopAction", "2:ItemBarState" }, find_literals('send("ShopAction")\nif ch == \'ItemBarState\' then end'))
+    assert.same({}, find_literals('send(Protocol.C2S.ShopAction) -- "ItemBarState"'))
+    scan(business_files(), function(path, src)
+      if not path:match("^client/") or path:match("^client/test/") then return {} end
+      local out = {}
+      for _, hit in ipairs(find_literals(src)) do out[#out + 1] = path .. ":" .. hit end
+      return out
     end)
   end)
 end)

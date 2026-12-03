@@ -2,6 +2,7 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local Vitals = require("common.vitals")
 local LifeVitals = require("server.gameplay.player_life_vitals")
 
@@ -15,7 +16,7 @@ function LifeCombat.publish_notice(self, actual, hit)
   local player = env.player
   if not (actual > 0) then return false, "non-positive" end
   local _, uid = EngineRead.read_user_id(player, "PlayerLife.publish_notice")
-  local ok_ev, event, reason_ev = EngineRead.call_method(env.remote, "get_re", "PlayerLife.publish_notice", "DamageNotice")
+  local ok_ev, event, reason_ev = EngineRead.call_method(env.remote, "get_re", "PlayerLife.publish_notice", Protocol.S2C.DamageNotice)
   if not ok_ev or not event then
     print("[PlayerLife] DamageNotice 通道获取失败", uid, tostring(reason_ev or "missing"))
     return false, reason_ev or "missing"

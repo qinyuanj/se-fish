@@ -1,7 +1,7 @@
 local GameCfg = require("common.game_cfg")
 local ServerRuntime = require("server.server_runtime")
 local SpokeClock = require("common.spoke_clock")
-local ZoneMarkers = require("common.zone_markers")
+local InteractionPoints = require("server.host.interaction_points")
 
 local Host = {}
 
@@ -35,8 +35,6 @@ function Host.start(options)
     queue = {}, values = {}, results = {}, snapshots = {}, sync_counts = {}, seq = {}, anchors = {},
     saved = {
       game = rawget(_G, "game"),
-      REUtil = rawget(_G, "REUtil"),
-      reutil = package.loaded["common.re_util"],
       debug = GameCfg.Debug,
     },
   }
@@ -51,11 +49,11 @@ function Host.start(options)
         options.positions and options.positions[name] or { x = 10000 + (index - 1) * 1000, y = 0, z = 0 })
     end
   end
-  -- #410：交互点运行期只读编辑态导出几何；夹具把假锚点坐标注入同一快照入口。
-  host.saved.anchor_positions = ZoneMarkers.anchor_positions
+  host.saved.zone_snapshot = InteractionPoints.zone_snapshot
   local anchor_positions = {}
   for name, value in pairs(host.anchors) do anchor_positions[name] = value.Position end
-  ZoneMarkers.anchor_positions = anchor_positions
+  host.zone_snapshot = { AnchorPositions = anchor_positions, ready = true }
+  InteractionPoints.zone_snapshot = host.zone_snapshot
   host.clock = options.clock or SpokeClock.new(options.now or 100)
   host.now = host.clock.now()
   local events = {}
@@ -79,8 +77,6 @@ function Host.start(options)
     get_re = function(_, name) return event(name) end,
     check_recd = function() return false end,
   }
-  package.loaded["common.re_util"] = host.remote
-  _G.REUtil = host.remote
   _G.game = {
     GetService = function(_, name)
       if name == "Task" then
@@ -112,11 +108,15 @@ function Host.start(options)
   package.loaded["server.data.player_data"] = nil
   host.save = assert(loadfile("server/host/save_host.lua"))()
   host.player_data = assert(loadfile("server/host/player_data_host.lua"))()
+  host.player_data.remote = host.remote
   host.save.player_data = host.player_data
   host.player_data.Save = host.save
+  host.save.zone_snapshot = host.zone_snapshot
+  host.player_data.zone_snapshot = host.zone_snapshot
   host.runtime = ServerRuntime.new({
     clock = host.clock,
     remote = host.remote,
+    zone_snapshot = host.zone_snapshot,
     on_item_bar_state = function(player, snapshot)
       host.snapshots[player.UserId] = snapshot
       host.sync_counts = host.sync_counts or {}
@@ -240,10 +240,8 @@ function Host.start(options)
 
   function host:shutdown()
     self.runtime:shutdown()
-    ZoneMarkers.anchor_positions = self.saved.anchor_positions
+    InteractionPoints.zone_snapshot = self.saved.zone_snapshot
     _G.game = self.saved.game
-    _G.REUtil = self.saved.REUtil
-    package.loaded["common.re_util"] = self.saved.reutil
     GameCfg.Debug = self.saved.debug
   end
 

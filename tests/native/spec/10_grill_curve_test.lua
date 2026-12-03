@@ -13,6 +13,7 @@
 --   3. 4.5 秒不烤糊、烤糊后物品还在、3 米内的玩家没吃伤害、操作者收不到烤糊提示；
 --   4. 非鱼获或烤过的鱼获也能投入。
 local GameCfg = require('common.game_cfg')
+local ZoneFixtures = require('tests.support.zone_fixtures')
 
 local FISH = 'carp'      -- 普通鱼获：可烤
 local NOT_FISH = 'item126' -- 核废料桶：不是鱼获
@@ -33,17 +34,19 @@ describe('条款 10：烧烤倍率与会话规则', function()
 
   local function drain() while #ctx.queue > 0 do table.remove(ctx.queue, 1)() end end
 
-  local function grillAnchor()
-    for _, entity in ipairs(GameCfg.Zones[3].Scene.Entities) do
+  local function grillAnchor(snap)
+    for _, entity in ipairs(snap.Zones[GameCfg.Zones[3].Id].Entities) do
       if entity.role == 'Grill' then return entity end
     end
   end
 
   before_each(function()
     ctx = { values = {}, queue = {}, now = 1000, events = {}, hits = {}, seq = 0, list = {} }
-    ctx.oldGame, ctx.oldRE = _G.game, _G.REUtil
+    ctx.oldGame = _G.game
     ctx.oldDebug = GameCfg.Debug
     GameCfg.Debug = { Enabled = false }
+    ctx.snap = ZoneFixtures.snapshot(GameCfg)
+    ctx.scene = ctx.snap.Zones[GameCfg.Zones[3].Id]
     ctx.store = {
       GetAsync = function(_, key) return ctx.values[key] end,
       UpdateAsync = function(_, key, transform)
@@ -53,7 +56,7 @@ describe('条款 10：烧烤倍率与会话规则', function()
       end,
       SetAsync = function(_, key, value) ctx.values[key] = value end,
     }
-    ctx.anchorPos = grillAnchor().Position
+    ctx.anchorPos = grillAnchor(ctx.snap).Position
     _G.game = { GetService = function(_, name)
       if name == 'Task' then
         return { Spawn = function(_, fn) ctx.queue[#ctx.queue + 1] = fn end, Wait = function() end }
@@ -62,7 +65,7 @@ describe('条款 10：烧烤倍率与会话规则', function()
       if name == 'World' then return { GetServerTime = function() return ctx.now end } end
       if name == 'Players' then return { GetPlayers = function() return ctx.list end } end
     end }
-    _G.REUtil = { check_recd = function() return false end, get_re = function(_, name)
+    ctx.remote = { check_recd = function() return false end, get_re = function(_, name)
       if not ctx.events[name] then
         ctx.events[name] = { OnServerEvent = signal(),
           FireClient = function(_, player, payload)
@@ -83,13 +86,14 @@ describe('条款 10：烧烤倍率与会话规则', function()
     ctx.datas = {}
     ctx.runtime = ctx.ServerRuntime.new({
       initial_now = ctx.now,
-      remote = _G.REUtil,
+      remote = ctx.remote,
+      zone_snapshot = ctx.snap,
       player_data = { get_data_inst = function(_, player) return ctx.datas[player.UserId] end },
       save = ctx.save,
       players_service = { GetPlayers = function() return ctx.list end },
       world_service = {
         FindFirstChild = function(_, name)
-          if name == GameCfg.Zones[3].Scene.grill_name then
+          if name == ctx.scene.grill_name then
             return { Name = name, Position = ctx.anchorPos }
           end
         end,
@@ -113,7 +117,7 @@ describe('条款 10：烧烤倍率与会话规则', function()
   end)
 
   after_each(function()
-    _G.game, _G.REUtil = ctx.oldGame, ctx.oldRE
+    _G.game = ctx.oldGame
     GameCfg.Debug = ctx.oldDebug
   end)
 

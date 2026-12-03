@@ -75,6 +75,7 @@ local function ground_loot_opts(opts, scope)
     create_unit = opts.create_unit,
     remote = opts.remote,
     bait_spots = opts.bait_spots,
+    zone_snapshot = opts.zone_snapshot,
     player_data = opts.player_data,
     save = opts.save,
     logger = opts.logger,
@@ -112,6 +113,7 @@ local function mount_shared_docks(world, opts)
     player_data = opts.player_data,
     save = opts.save,
     interact = opts.interact,
+    zone_snapshot = opts.zone_snapshot,
     players_service = opts.players_service,
     lookup_tree = opts.lookup_tree,
   })

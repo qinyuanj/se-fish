@@ -51,7 +51,7 @@
 
 **项目规则**（依据 [S8]）：
 
-- 通过 [REUtil](common/re_util.lua) 获取已有事件，双端共用事件名与协议定义；改旧的多实参消息时同时迁移收发两端。
+- 通过 [REUtil](common/re_util.lua) 获取已有事件（仅负责事件定位）；频道常量真源在 [Protocol](common/protocol.lua)，服务端入站冷却、防误连与出站路由统一走 [WorldSignalRouter](server/host/world_signal_router.lua)；改旧的多实参消息时同时迁移收发两端。
 - 服务端按五层校验：身份 → 类型 → 频率 → 业务条件 → 结果下发，全部通过后才改权威状态；[RateLimit](common/rate_limit.lua) 管滑动窗，`CheckRECD` 是每通道固定窗口的粗拦截，限频不替代其他校验。数值字段须经 [Number.IsFiniteNumber](common/number.lua) 排除 `NaN` 与 `±math.huge`，再判整数、范围。
 - 客户端先监听响应再发请求，收到快照先校验结构再更新显示；要覆盖迟加入或重连时，提供只读、幂等的 ready / snapshot 握手。
 - 玩家离开时清理按玩家保存的限频表与临时请求状态。

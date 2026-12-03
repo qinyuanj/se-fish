@@ -168,6 +168,7 @@ describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function(
     runtime = ServerRuntime.new({
       damage_filter = function() return true end,
       initial_now = 1000,
+      zone_snapshot = require("tests.support.zone_fixtures").snapshot(GameCfg),
       remote = re,
       player_data = {
         get_data_inst = function(_, target)

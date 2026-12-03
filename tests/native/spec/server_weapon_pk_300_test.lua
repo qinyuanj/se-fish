@@ -164,7 +164,7 @@ describe("武器攻击换弹与 PK 过滤宿主入口（#300）", function()
           return 0
         end,
       },
-      zone_markers = require("common.zone_markers"),
+      zone_snapshot = require("tests.support.zone_fixtures").snapshot(GameCfg),
       bind_party_action = function(dispatch)
         events.PartyAction.OnServerEvent:Connect(function(actor, payload) dispatch(actor, payload) end)
       end,

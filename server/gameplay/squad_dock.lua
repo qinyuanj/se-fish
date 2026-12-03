@@ -1,6 +1,7 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local State = require("common.packages.spoke.api").State
 
 local SquadDock = {}
@@ -105,7 +106,7 @@ function SquadDockBehavior.saved_party(self, player)
 end
 
 function SquadDockBehavior.push(self, player, notice)
-  fire(self, player, "PartyState", self:snapshot_of(player, notice))
+  fire(self, player, Protocol.S2C.PartyState, self:snapshot_of(player, notice))
 end
 
 function SquadDockBehavior.push_party(self, party, notice)
@@ -119,7 +120,7 @@ function SquadDockBehavior.push_party(self, party, notice)
 end
 
 function SquadDockBehavior.reply(self, player, action, ok, reason)
-  fire(self, player, "PartyResult", { action = action, ok = ok == true, reason = reason })
+  fire(self, player, Protocol.S2C.PartyResult, { action = action, ok = ok == true, reason = reason })
 end
 
 function SquadDockBehavior.mount_member(self, party, user_id)

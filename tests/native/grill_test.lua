@@ -80,10 +80,9 @@ describe("吃通道传递烤制倍率", function()
 
     before_each(function()
         ctx = { events = {}, eaten = {} }
-        ctx.oldRE = _G.REUtil
         ctx.oldDebug = GameCfg.Debug
         GameCfg.Debug = { Enabled = false }
-        _G.REUtil = { check_recd = function() return false end, get_re = function(_, name)
+        ctx.remote = { check_recd = function() return false end, get_re = function(_, name)
             if not ctx.events[name] then
                 ctx.events[name] = { OnServerEvent = signal(),
                     FireClient = function(_, player, payload) player.last_result = payload end }
@@ -93,6 +92,7 @@ describe("吃通道传递烤制倍率", function()
         ctx.player = { UserId = 9102, Character = { Name = 'Eggy' },
             CharacterAdded = signal(), CharacterRemoving = signal(), SetAttribute = function() end }
         ctx.mgr = assert(loadfile('server/host/player_data_host.lua'))()
+        ctx.mgr.remote = ctx.remote
         ctx.mgr.Vitals = { can_eat = function() return true end,
             eat = function(_, player, itemId, rate)
                 ctx.eaten[#ctx.eaten + 1] = { itemId = itemId, rate = rate }
@@ -109,7 +109,6 @@ describe("吃通道传递烤制倍率", function()
             if ctx.player then ctx.mgr:on_player_removing(ctx.player) end
             ctx.mgr.Vitals = nil
         end
-        _G.REUtil = ctx.oldRE
         GameCfg.Debug = ctx.oldDebug
     end)
 

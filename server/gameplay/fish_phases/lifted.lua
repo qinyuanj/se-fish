@@ -1,3 +1,4 @@
+local BodyRead = require('server.host.body_read')
 local BodyScale = require('common.body_scale')
 local EngineRead = require('common.engine_read')
 local GameCfg = require('common.game_cfg')
@@ -37,7 +38,7 @@ end
 ---在当前抓举者身上建顶鱼挂点；失败返回 nil 与错误（pcall 失败时是原始错误对象）
 local function create_mount(self, fish, character, holder_tree)
     local cfg, create_unit = self.lifted_env.cfg, self.lifted_env.createUnit
-    local scale_factor = BodyScale.read_memo_or_character(holder_tree and holder_tree.memos, character)
+    local scale_factor = BodyRead.read_memo_or_character(holder_tree and holder_tree.memos, character)
     local offset = BodyScale.scale_offset(cfg().LiftSocketOffset, scale_factor)
     local ok, mount = pcall(create_unit, self, 'SkeletalSocketMount', {
         Name = 'FishMount_' .. tostring(fish.Id),

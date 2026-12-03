@@ -1,4 +1,5 @@
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local RateLimit = require("common.rate_limit")
 local ReelDisplay = require("common.reel_display")
 local Spoke = require("common.packages.spoke.api")
@@ -312,9 +313,9 @@ end
 ---@param event any
 function ReelBehavior.on_server_event(self, event)
   if type(event) ~= "table" then return end
-  if event.channel == "CastState" then
+  if event.channel == Protocol.S2C.CastState then
     self:apply_cast_state(event.payload)
-  elseif event.channel == "ReelInRE" then
+  elseif event.channel == Protocol.S2C.ReelIn then
     self:apply_reel_payload(event.payload)
   end
 end

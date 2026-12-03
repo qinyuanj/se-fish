@@ -2,14 +2,7 @@ local GameCfg = require('common.game_cfg')
 local SceneGeometry = require('common.cfg.scene_geometry')
 local SceneWaterGeometry = require('common.cfg.scene_water_geometry')
 
-local ZoneMarkers = {
-    ---@type boolean
-    ready = false,
-    ---@type table<string, any>
-    Zones = {},
-    ---@type table<string, any>
-    anchor_positions = {},
-}
+local ZoneMarkers = {}
 
 local zoneNames = { '01 鱼塘', '02 虾池', '03 蟹湖', '04 树林岛', '05 沙滩岛', '06 礁石岛', '07 火山岛' }
 
@@ -58,35 +51,13 @@ local function make_catalog_api(zones, counts)
         Zones = zones,
         Unit = function(zoneIndex, name)
             unique(name)
-            local unit = zones[zoneIndex].by_name[name]
+            local zone = zones[zoneIndex]
+            local unit = zone and zone.by_name and zone.by_name[name] or nil
             if not unit then error('区域标记不在所属区: ' .. zoneNames[zoneIndex] .. '/' .. name) end
             return unit
         end,
         unique = unique,
     }
-end
-
-local function catalog(world)
-    ---@type table<string, integer>
-    local counts = {}
-    for _, unit in ipairs(world:GetDescendants()) do
-        counts[unit.Name] = (counts[unit.Name] or 0) + 1
-    end
-    local api = make_catalog_api({}, counts)
-    for index, zoneName in ipairs(zoneNames) do
-        api.unique(zoneName)
-        local folder = world:FindFirstChild(zoneName)
-        if not folder then error('区域目录缺失: ' .. zoneName) end
-        local prefix = 'Z' .. index .. '_Water'
-        local byName, waters = {}, {}
-        for _, unit in ipairs(folder:GetDescendants()) do
-            byName[unit.Name] = unit
-            if is_water_name(unit.Name, prefix) then waters[#waters + 1] = unit end
-        end
-        sort_waters(waters, prefix)
-        api.Zones[index] = { Name = zoneName, by_name = byName, Waters = waters }
-    end
-    return api
 end
 
 local function catalogBaked(geom, waterGeom)
@@ -270,10 +241,29 @@ local function resolveZone(markers, cfg, index, snapshot)
     snapshot.ContentWaterIds[zone.WaterId] = zone.Id
 end
 
+local function normalize_catalog(catalog)
+    if type(catalog) ~= 'table' then error('区域目录缺失或非法') end
+    if type(catalog.Unit) == 'function' and type(catalog.unique) == 'function' and type(catalog.Zones) == 'table' then
+        return catalog
+    end
+    if type(catalog.zones) == 'table' and type(catalog.counts) == 'table' then
+        local api = make_catalog_api(catalog.zones, catalog.counts)
+        for index, zoneName in ipairs(zoneNames) do
+            api.unique(zoneName)
+            if not api.Zones[index] then error('区域目录缺失: ' .. zoneName) end
+        end
+        return api
+    end
+    error('区域目录格式非法')
+end
+
 local function resolveFromCatalog(markers, cfg)
-    ZoneMarkers.ready, ZoneMarkers.Zones, ZoneMarkers.anchor_positions = false, {}, {}
     ---@type table<string, any>
-    local snapshot = { Zones = {}, Waters = {}, BaitSpots = {}, ZoneIdByWater = {}, ContentWaterIds = {}, Casting = {}, AnchorPositions = {} }
+    local snapshot = {
+        Zones = {}, Waters = {}, BaitSpots = {}, ZoneIdByWater = {},
+        ContentWaterIds = {}, Casting = {}, AnchorPositions = {},
+        FerryDestinations = {}, ferry_routes = {},
+    }
     for index = 1, #cfg.Zones do resolveZone(markers, cfg, index, snapshot) end
     for index, route in ipairs(cfg.Ferry.Routes) do
         local from, to = cfg.Zones[index], cfg.Zones[index + 1]
@@ -288,27 +278,30 @@ local function resolveFromCatalog(markers, cfg)
         toScene.Entities[#toScene.Entities + 1] = { Name = backName, role = 'Ferry', Position = returning, State = 'observed' }
     end
     local scenes = snapshot.Zones
-    for _, zone in ipairs(cfg.Zones) do zone.Scene = scenes[zone.Id] end
-    cfg.Water.Zones = snapshot.Waters
-    cfg.Water.ZoneIdByWater = snapshot.ZoneIdByWater
-    cfg.Water.ContentWaterIds = snapshot.ContentWaterIds
-    cfg.BaitSpots.Spots = snapshot.BaitSpots
-    for waterId, casting in pairs(snapshot.Casting) do cfg.Casting.Zones[waterId] = casting end
     local fallback = scenes[cfg.Zones[1].Id].Boundary
-    cfg.Ability.Flight.FallbackBounds = {
+    snapshot.FallbackBounds = {
         MinX = fallback.MinX, MaxX = fallback.MaxX, MinZ = fallback.MinZ, MaxZ = fallback.MaxZ,
         bottom_y = fallback.bottom_y, top_y = fallback.top_y, max_flight_height = fallback.max_flight_height,
     }
-    snapshot.ferry_routes = {}
     for index, route in ipairs(cfg.Ferry.Routes) do
-        route.Outbound.destination = scenes[route.ToZoneId].SafePoint
-        route.Return.destination = scenes[route.FromZoneId].SafePoint
+        local outDest = copyPoint(scenes[route.ToZoneId].SafePoint)
+        local retDest = copyPoint(scenes[route.FromZoneId].SafePoint)
+        snapshot.FerryDestinations[route.Id] = { Outbound = outDest, Return = retDest }
         snapshot.ferry_routes[index] = {
+            Id = route.Id,
             State = 'resolved', FromZoneId = route.FromZoneId, ToZoneId = route.ToZoneId,
-            Outbound = route.Outbound, Return = route.Return,
+            Outbound = {
+                AnchorName = route.Outbound.AnchorName,
+                Label = route.Outbound.Label,
+                destination = outDest,
+            },
+            Return = {
+                AnchorName = route.Return.AnchorName,
+                Label = route.Return.Label,
+                destination = retDest,
+            },
         }
     end
-    cfg.Ferry.planned_routes = snapshot.ferry_routes
     for _, scene in pairs(snapshot.Zones) do
         for _, entity in ipairs(scene.Entities or {}) do
             if entity.Name and entity.Position then
@@ -317,34 +310,33 @@ local function resolveFromCatalog(markers, cfg)
         end
     end
     snapshot.ready = true
-    ZoneMarkers.ready = true
-    ZoneMarkers.Zones = snapshot.Zones
-    ZoneMarkers.anchor_positions = snapshot.AnchorPositions
     return snapshot
 end
 
-function ZoneMarkers.resolve(world, config)
-    local cfg = config or GameCfg
-    if not world then error('ZoneMarkers.Resolve 需要 World') end
-    return resolveFromCatalog(catalog(world), cfg)
+---@param catalog table
+---@param config? table
+---@return table
+function ZoneMarkers.resolve_from_catalog(catalog, config)
+    return resolveFromCatalog(normalize_catalog(catalog), config or GameCfg)
 end
 
+---@param config? table
+---@param geom? table
+---@param waterGeom? table
+---@return table
 function ZoneMarkers.resolve_baked(config, geom, waterGeom)
     local cfg = config or GameCfg
     return resolveFromCatalog(catalogBaked(geom or SceneGeometry, waterGeom or SceneWaterGeometry), cfg)
 end
 
-function ZoneMarkers.anchor_position(name)
-    if type(name) ~= 'string' or name == '' then return nil end
-    local pos = ZoneMarkers.anchor_positions[name]
+---@param snapshot table|nil
+---@param name string|nil
+---@return { x: number, y: number, z: number }|nil
+function ZoneMarkers.anchor_position_of(snapshot, name)
+    if type(snapshot) ~= 'table' or type(name) ~= 'string' or name == '' then return nil end
+    local anchors = snapshot.AnchorPositions
+    local pos = anchors and anchors[name] or nil
     return pos and copyPoint(pos) or nil
-end
-
-function ZoneMarkers.start()
-    local snapshot = ZoneMarkers.resolve_baked(GameCfg)
-    print('[ZoneMarkers] ready', 'source=baked', 'waters=' .. #snapshot.Waters,
-        'baits=' .. #snapshot.BaitSpots, 'routes=' .. #snapshot.ferry_routes)
-    return snapshot
 end
 
 return ZoneMarkers

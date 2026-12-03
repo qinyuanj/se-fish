@@ -118,7 +118,9 @@ function SaveOps.execute(host, player, data, operation, transform, done)
     host:after_idle(userId, function()
         if not host:is_current(userId, s, data) then return end
         local snapshot = data:serialize()
-        local draft = player_data_cls(host).new({ UserId = userId, SetAttribute = function() end })
+        local draft = player_data_cls(host).new({ UserId = userId, SetAttribute = function() end }, nil, {
+            zone_snapshot = host.zone_snapshot,
+        })
         draft:init()
         draft:apply_save(snapshot)
         local ok, result, reason = pcall(transform, draft)

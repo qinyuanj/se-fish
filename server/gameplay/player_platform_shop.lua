@@ -1,7 +1,8 @@
-local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local DeepCopy = require("common.deep_copy")
+local Protocol = require("common.protocol")
 local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
+local RemoteSend = require("server.host.remote_send")
 
 local PlayerPlatformShop = {}
 local PlatformShopBehavior = {}
@@ -37,8 +38,8 @@ local sorted_keys = PlayerBehaviorKit.sorted_keys
 
 function PlatformShopBehavior.is_disposed(self) return self.platform_shop_env.lifecycle.disposed end
 PlatformShopBehavior.sync_frame_active = box.sync_frame_active
-local reply = EngineRead.client_reply("platform_shop_env", {
-  tag = "PlayerPlatformShop", channel = "PlatformResult", context = "PlayerPlatformShop.reply", field = "action", returns = "status",
+local reply = RemoteSend.client_reply("platform_shop_env", {
+  tag = "PlayerPlatformShop", channel = Protocol.S2C.PlatformResult, context = "PlayerPlatformShop.reply", field = "action", returns = "status",
 })
 PlatformShopBehavior.reply = reply
 PlatformShopBehavior.sync_tree = box.sync_tree

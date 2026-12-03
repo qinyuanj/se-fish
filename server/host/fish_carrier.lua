@@ -5,6 +5,7 @@ local Number = require("common.number")
 local DamageNotice = require("common.damage_notice")
 local CarryMount = require("common.carry_mount")
 local FishAnimation = require("server.host.fish_animation")
+local RemoteSend = require("server.host.remote_send")
 
 ---@class FishCarrierHost
 ---@field RECEIVER_NAME string
@@ -17,6 +18,7 @@ local FishAnimation = require("server.host.fish_animation")
 ---@field subscribers table<any, any>
 ---@field damage_publisher any
 ---@field damage_listener (fun(carrier: any, actual: number, hit: any))?
+---@field remote any
 local Mgr = {}
 
 Mgr.RECEIVER_NAME = "FishHitReceiver"
@@ -104,12 +106,16 @@ local function safe_destroy(unit)
 	return true
 end
 
+local function body_id(carrier)
+	return carrier and carrier.body and carrier.body.UnitId
+end
+
 local function sync_prime_vfx(carrier, pos)
 	local vfx = carrier and carrier.prime_vfx
 	if not vfx or not pos then return end
 	local ok, err = pcall(set_unit_pos, vfx, pos)
 	if not ok then
-		print('[FishCarrier] 极品特效位置同步失败', carrier.body and carrier.body.UnitId, tostring(err))
+		print('[FishCarrier] 极品特效位置同步失败', body_id(carrier), tostring(err))
 	end
 end
 
@@ -119,7 +125,7 @@ local function destroy_prime_vfx(carrier)
 	carrier.prime_vfx = nil
 	local ok, err = safe_destroy(vfx)
 	if not ok then
-		print('[FishCarrier] 极品特效销毁失败', carrier.body and carrier.body.UnitId, tostring(err))
+		print('[FishCarrier] 极品特效销毁失败', body_id(carrier), tostring(err))
 	end
 end
 
@@ -129,13 +135,21 @@ local function read_positive(obj, key)
 	return 1
 end
 
+local function read_xyz_positive(obj)
+	if obj == nil then return 1, 1, 1 end
+	return read_positive(obj, 'x'), read_positive(obj, 'y'), read_positive(obj, 'z')
+end
+
+local function add_no_collision(body, receiver)
+	if body and receiver and body.AddNoCollisionPairWithUnit then
+		pcall(body.AddNoCollisionPairWithUnit, body, receiver)
+	end
+end
+
 local function apply_calibration_scale(base_scale, entry)
 	local cal = entry and entry.Calibration and entry.Calibration.Scale
 	if cal == nil then return base_scale end
-	local bx, by, bz = 1, 1, 1
-	if base_scale ~= nil then
-		bx, by, bz = read_positive(base_scale, 'x'), read_positive(base_scale, 'y'), read_positive(base_scale, 'z')
-	end
+	local bx, by, bz = read_xyz_positive(base_scale)
 	local sx, sy, sz = FishCustomAssets.apply_calibration_scale(entry, bx, by, bz)
 	return Vector3.New(sx, sy, sz)
 end
@@ -222,7 +236,7 @@ function Mgr.sync_ai_position(_self, carrier)
 	end)
 	if not ok then
 		carrier.ai_owns_movement = false
-		print('[FishCarrier] operation=SyncAiPosition', carrier.body and carrier.body.UnitId, tostring(err))
+		print('[FishCarrier] operation=SyncAiPosition', body_id(carrier), tostring(err))
 	end
 	return ok
 end
@@ -257,7 +271,7 @@ function Mgr:record_health(carrier)
 	if payload == nil then return end
 	print('[FishCarrier] 实际扣血', payload.target_id, previous, health, payload.amount)
 	if FishAnimation.trigger_hit then pcall(FishAnimation.trigger_hit, carrier) end
-	local sent, err = pcall(self.damage_publisher or DamageNotice.publish, payload)
+	local sent, err = pcall(self.damage_publisher or RemoteSend.publish_damage, payload, self.remote)
 	if not sent then print('[FishCarrier] 伤害通知失败', carrier.body.UnitId, tostring(err)) end
 end
 
@@ -340,16 +354,14 @@ function Mgr:attach(body, opts)
 		if carrier.Health <= 0 then Mgr:notify_died(carrier) end
 	end)
 	carrier.died_conn = controller.Died:Connect(function() Mgr:notify_died(carrier) end)
-	if body.AddNoCollisionPairWithUnit then pcall(body.AddNoCollisionPairWithUnit, body, receiver) end
+	add_no_collision(body, receiver)
 	if FishCustomAssets.should_attach_prime_vfx(opts.fish_id, GameCfg.Fish) then
 		local ok_s, bs = pcall(function() return body.Scale end) -- 销毁态安全读取
-		local s = ok_s and bs or nil
-		local vfx_scale = FishCustomAssets.resolve_prime_vfx_scale("live",
-			s and read_positive(s, "x") or 1, s and read_positive(s, "y") or 1, s and read_positive(s, "z") or 1)
+		local sx, sy, sz = read_xyz_positive(ok_s and bs or nil)
+		local vfx_scale = FishCustomAssets.resolve_prime_vfx_scale("live", sx, sy, sz)
 		local vfx_props = FishCustomAssets.build_prime_vfx_props(
 			Mgr.PRIME_VFX_NAME .. "_" .. tostring(body.UnitId), pos, vfx_scale)
-		local vs = vfx_props.Scale
-		vfx_props.Scale = Vector3.New(vs.x, vs.y, vs.z)
+		vfx_props.Scale = to_vec3(vfx_props.Scale)
 		local vfx_ok, vfx = pcall(createUnit, "EffectUnit", vfx_props)
 		if vfx_ok and vfx then carrier.prime_vfx = vfx
 		elseif not vfx_ok then print("[FishCarrier] 极品特效创建失败: " .. tostring(body.UnitId), tostring(vfx)) end
@@ -427,9 +439,7 @@ function Mgr:replace_body(carrier, position, overrides)
 	carrier.body = new_body
 	local new_id = read_prop(new_body, 'UnitId')
 	if new_id ~= nil then self.carriers[new_id] = carrier end
-	if carrier.receiver and new_body.AddNoCollisionPairWithUnit then
-		pcall(new_body.AddNoCollisionPairWithUnit, new_body, carrier.receiver)
-	end
+	add_no_collision(new_body, carrier.receiver)
 	if FishAnimation.rebind then pcall(FishAnimation.rebind, carrier) end
 	if old_body and old_body ~= new_body then safe_destroy(old_body) end
 	local synced_pos = readPosition(new_body) or new_pos
@@ -472,7 +482,8 @@ function Mgr:despawn(carrier)
 	destroy_prime_vfx(carrier)
 	if carrier.health_conn then carrier.health_conn:Disconnect() end
 	if carrier.died_conn then carrier.died_conn:Disconnect() end
-	if carrier.body and carrier.body.UnitId then self.carriers[carrier.body.UnitId] = nil end
+	local uid = body_id(carrier)
+	if uid then self.carriers[uid] = nil end
 	safe_destroy(carrier.receiver)
 	safe_destroy(carrier.body)
 	carrier.body, carrier.receiver, carrier.Controller = nil, nil, nil
@@ -481,7 +492,7 @@ end
 function Mgr.attach_to_socket(world, unit, host, socketName, offset, rotation)
 	if not host then return { Ok = false, Error = 'no-host' } end
 	if not is_non_empty_str(socketName) then return { Ok = false, Error = 'no-socket' } end
-	world = world or game:GetService('World')
+	world = world or resolve_world()
 	---@type { x: number, y: number, z: number }
 	local pos = CarryMount.safe_offset(offset or { x = 0, y = 0, z = 0 }, 0, 0).Offset
 	local options = {

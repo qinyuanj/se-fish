@@ -30,7 +30,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
       game = _G.game,
       Vector3 = _G.Vector3,
       Color = _G.Color,
-      REUtil = _G.REUtil,
+      remote = Mgr.remote,
     }
     env = { failKind = nil, created = {}, events = {} }
     require('common.game_cfg').Debug = { Enabled = true, InitialGrants = restore.GrantDebug.InitialGrants }
@@ -46,7 +46,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
     -- 鱼竿模型带 ModelColor1，服务端要 Color.New；原生逐例隔离后不能再蹭别的套件的残留全局。
     _G.Color = { New = function(...) return { ... } end }
-    _G.REUtil = { check_recd = function() return false end, get_re = function(_, name)
+    env.remote = { check_recd = function() return false end, get_re = function(_, name)
       if not env.events[name] then
         env.events[name] = {
           OnServerEvent = signal(),
@@ -55,17 +55,19 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
       end
       return env.events[name]
     end }
+    Mgr.remote = env.remote
     env.player = { UserId = 34001, Character = { Name = 'Eggy' },
       CharacterAdded = signal(), CharacterRemoving = signal() }
     function env.player:SetAttribute() end
     env.runtime = ServerRuntime.new({
+      remote = env.remote,
       player_data = Mgr,
       bait_spots = { Enabled = false },
       create_unit = function(kind, props)
         return world:CreateUnit(kind, props)
       end,
       on_item_bar_state = function(p, snapshot)
-        _G.REUtil:get_re('ItemBarState'):FireClient(p, snapshot)
+        env.remote:get_re('ItemBarState'):FireClient(p, snapshot)
       end,
     })
     env.runtime:start()
@@ -96,7 +98,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
       _G.game = restore.game
       _G.Vector3 = restore.Vector3
       _G.Color = restore.Color
-      _G.REUtil = restore.REUtil
+      Mgr.remote = restore.remote
     end
     env = nil
     restore = nil

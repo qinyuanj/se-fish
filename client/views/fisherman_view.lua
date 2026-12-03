@@ -1,5 +1,6 @@
 local GameCfg = require("common.game_cfg")
-local BodyScale = require("common.body_scale")
+local Protocol = require("common.protocol")
+local ClientHostAdapter = require("client.host_adapter")
 local Dialogue = require("common.npc_dialogue")
 local InventoryStack = require("common.inventory_stack")
 local ZoneMarkers = require("common.zone_markers")
@@ -60,25 +61,24 @@ end
 
 local function in_fisherman_range(position, character, anchor_pos)
   if position == nil or anchor_pos == nil then return true end
-  local radius = BodyScale.interaction_radius(character, GameCfg.Interact.Fisherman.Radius)
+  local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Interact.Fisherman.Radius)
   local dist_sq = ViewUtil.distance_sq_xz(position, anchor_pos)
   return dist_sq ~= nil and dist_sq <= radius * radius
 end
 
-local function resolve_fisherman_position(payload)
+local function resolve_fisherman_position(payload, ctx)
   if type(payload) ~= "table" then return nil end
   if payload.position ~= nil then return payload.position end
   if type(payload.bubbleKey) == "string" then
     local anchor_name = payload.bubbleKey:match("^fisherman:%d+:(.+)$")
-    if anchor_name ~= nil and ZoneMarkers.ready and type(ZoneMarkers.anchor_positions) == "table" then
-      return ZoneMarkers.anchor_positions[anchor_name]
-    end
+    local snap = (ctx and ctx.services and ctx.services.zone_snapshot) or InteractPromptArbiter.get_snapshot()
+    return ZoneMarkers.anchor_position_of(snap, anchor_name)
   end
   return nil
 end
 
 local function watch_fisherman_range(scope, ctx, modal_id, payload)
-  local anchor_pos = resolve_fisherman_position(payload)
+  local anchor_pos = resolve_fisherman_position(payload, ctx)
   if anchor_pos == nil then return end
   scope:effect("FishermanRangeGuard:" .. modal_id, function(es)
     local position = es:d(ctx.store.position)
@@ -148,7 +148,7 @@ function FishermanView.bubble_spec(options)
     items = function(es, store)
       InteractPromptArbiter.watch(es)
       local position, character = es:d(store.position), es:d(store.local_character)
-      local radius = BodyScale.interaction_radius(character, GameCfg.Interact.Fisherman.Radius)
+      local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Interact.Fisherman.Radius)
       local radius_sq = radius * radius
       local list = {}
       for _, entry in ipairs(options.anchors or {}) do
@@ -250,7 +250,8 @@ end
 function FishermanView.modal_spec()
   return function(scope, ctx)
     local payload = ctx.store.modal_payload:now() or {}
-    local lines = Dialogue.lines(payload.zoneId) or { GameCfg.Interact.Fisherman.DialogText }
+    local snap = (ctx.services and ctx.services.zone_snapshot) or InteractPromptArbiter.get_snapshot()
+    local lines = Dialogue.lines(payload.zoneId, snap) or { GameCfg.Interact.Fisherman.DialogText }
     local consumable = FishermanView.selected_consumable(ctx.store.item_bar:now())
     ---@type any
     local box
@@ -419,7 +420,7 @@ function FishermanView.presentation_spec(options)
     mount = function(scope, ctx)
       local pulse_active = State.new("FishermanView.pulse_active", false)
       scope:subscribe(ctx.store.on_server_event, function(event)
-        if event.channel ~= "InteractResult" or type(event.payload) ~= "table" then return end
+        if event.channel ~= Protocol.S2C.InteractResult or type(event.payload) ~= "table" then return end
         notify_feeding_result(ctx, event.payload)
         if event.payload.ok then
           local index = shared.last_feed_index

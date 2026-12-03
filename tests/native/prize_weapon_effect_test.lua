@@ -263,6 +263,7 @@ describe('TestSwingEffectPassthrough', function()
             return nil
         end }
         ctx.api = assert(loadfile('server/swing_registry.lua'))()
+        ctx.api.set_clock(function() return ctx.now end)
     end)
     after_each(function()
         _G.game = saved.game

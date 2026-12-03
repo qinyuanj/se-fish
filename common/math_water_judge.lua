@@ -90,7 +90,7 @@ local function axis_ok(actual, expected)
     return true
 end
 
-function MathWaterJudge.inspect_scene(zones, snapshot)
+function MathWaterJudge.inspect_scene(zones, snapshot, zone_snapshot)
     local byName = {}
     for _, entity in ipairs(snapshot) do
         local matches = byName[entity.Name] or {}
@@ -100,8 +100,9 @@ function MathWaterJudge.inspect_scene(zones, snapshot)
     local report = { entities_match = true, issues = {}, pending_zones = {}, verification = {
         saved = 'unverified', synced = 'unverified', collision = 'unverified', playtested = 'unverified',
     } }
+    local scenes = type(zone_snapshot) == 'table' and (zone_snapshot.Zones or zone_snapshot) or nil
     for _, zone in ipairs(zones) do
-        local scene = zone.Scene
+        local scene = (scenes and scenes[zone.Id]) or zone.Scene
         if not scene or scene.State ~= 'resolved' then
             report.pending_zones[#report.pending_zones + 1] = zone.Id
         end

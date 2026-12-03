@@ -36,9 +36,11 @@ local function same_party_blocked(party, source, target)
   return ok and same and true or false
 end
 
--- 鱼塘区域：优先快照里的实时几何，其次配置里的场景区域。
+-- 鱼塘区域：优先只读快照里的几何，其次配置里的场景区域（兼容旧测试夹具）。
 local function pond_zone(config, snapshot)
-  return snapshot and snapshot[config.Id] or config.Scene
+  if type(snapshot) ~= "table" then return config.Scene end
+  local zones = snapshot.Zones or snapshot
+  return zones[config.Id] or config.Scene
 end
 
 -- 区域表里找鱼塘配置；没有就返回 nil。
@@ -83,12 +85,12 @@ local function context_party(context, opts)
   return (context and context.Party) or opts.party
 end
 
--- 判决用的鱼塘几何快照表：context.ZoneMarkers 优先，其次构造期 opts.zone_markers；
+-- 判决用的鱼塘几何快照表：context.zone_snapshot / context.ZoneMarkers 优先，其次构造期 opts；
 -- 两者都没有时返回 nil（pond_zone 会回落到 config.Scene）。
 local function context_zones(context, opts)
-  local markers = (context and context.ZoneMarkers) or opts.zone_markers
-  if not markers then return nil end
-  return markers.Zones
+  local source = (context and (context.zone_snapshot or context.ZoneMarkers)) or opts.zone_snapshot or opts.zone_markers
+  if type(source) ~= "table" then return nil end
+  return source.Zones or source
 end
 
 -- 鱼塘配置：构造期 opts.zones 优先，其次全局配置，最后空表；没有鱼塘配置时返回 nil。

@@ -654,7 +654,7 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
       end,
     }
     local scope = Spoke.SpokeTree.spawn("TestGMSync", Spoke.Effect.new("Root", function(s)
-      PlayerGM.mount(s, tree, { player = target })
+      PlayerGM.mount(s, tree, { player = target, remote = world.remote })
     end))
     local ok, err = pcall(function()
       PlayerGM.player_data = { get_data_inst = function() return data end }

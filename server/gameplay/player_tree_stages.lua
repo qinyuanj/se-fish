@@ -95,6 +95,7 @@ function TreeStages.alive_phase(env, ps)
     players = opts.players,
     fish_units = opts.fish_units,
     fish_carrier = opts.fish_carrier,
+    zone_snapshot = opts.zone_snapshot,
   })
   handle.fishing = FishingPhase.mount(ps, handle, {
     remote = opts.remote,
@@ -104,6 +105,7 @@ function TreeStages.alive_phase(env, ps)
     compendium = opts.compendium or handle.compendium,
     quest = opts.quest or handle.quest,
     random = opts.random,
+    zone_snapshot = opts.zone_snapshot,
   })
   ---@type any
   local weapon = PlayerWeapon.mount(ps, handle, {
@@ -119,6 +121,7 @@ function TreeStages.alive_phase(env, ps)
     new_hit = opts.new_hit,
     apply_hit = opts.apply_hit,
     apply_effect = opts.apply_effect,
+    zone_snapshot = opts.zone_snapshot,
   })
   local weapon_guard = function(unit, index) return weapon:guard(unit, index) end
   handle.weapon_cast_guard = weapon_guard
@@ -133,6 +136,7 @@ function TreeStages.alive_phase(env, ps)
     players = opts.players,
     new_hit = opts.new_hit,
     apply_hit = opts.apply_hit,
+    zone_snapshot = opts.zone_snapshot,
   })
   PlayerShop.mount(ps, handle, {
     remote = opts.remote,
@@ -198,10 +202,12 @@ function TreeStages.stage1(env, s1)
   end)
 
   docks.save_inventory = s1:dock("SaveInventoryDock")
-  if opts.save and opts.player_data and _G.REUtil then
+  if opts.save and opts.player_data then
     local session_opts = {
       player = player, clock = clock, save = opts.save, player_data = opts.player_data,
-      records = opts.records,
+      records = opts.records, remote = opts.remote,
+      archive_service = opts.archive_service, story_service = opts.story_service,
+      task_service = opts.task_service, players_service = opts.players_service or opts.players,
     }
     PlayerQuest.mount(s1, handle, session_opts)
     PlayerCompendium.mount(s1, handle, session_opts)
