@@ -282,6 +282,12 @@ function TreeBehavior.get_item_bar_snapshot(self)
   return DeepCopy.copy(memos.item_bar_snapshot:now())
 end
 
+function TreeBehavior.get_item_bar_seq(self)
+  local env = self.tree_env
+  local seq = env and env.item_bar_seq or 0
+  return seq > 0 and seq or nil
+end
+
 function TreeBehavior.push_item_bar_state(self)
   local env = self.tree_env
   local memos, session_alive = self.memos, self.session_alive

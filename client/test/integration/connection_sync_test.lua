@@ -100,7 +100,7 @@ end
 ---@return integer
 function ConnectionSyncTest.CaseCountForTest()
     ensure_studio()
-    return 4
+    return 6
 end
 
 ---@param ctx table
@@ -151,6 +151,8 @@ function ConnectionSyncTest.RunForTest(ctx, runtime_ctx)
         -- 意图包被拦截并弹出提示，只读拉取放行
         services.send_shop({ action = "Buy", number = 13, seq = 1 })
         services.send_item_bar({ action = "SelectSlot", value = 1 })
+        local undo_blocked = services.undo_discard({ drop_id = 42 })
+        fx:AssertForTest("undo_discard_blocked_when_disconnected", "未同步前 undo_discard 返回 false", undo_blocked == false)
         fx:AssertEqualForTest("intent_blocked", "未同步前拦截意图发包", #sent, 0)
         local msg = store.message:now()
         fx:AssertEqualForTest("sync_notice", "拦截后展示同步提示", msg and msg.text, "数据同步中，请稍候")
@@ -230,6 +232,63 @@ function ConnectionSyncTest.RunForTest(ctx, runtime_ctx)
         fx:AssertForTest("survival_stale_rejected", "SurvivalState 旧 seq=4 丢弃", writer:ingest_event(Protocol.S2C.SurvivalState, { seq = 4, phase = "alive" }) == false)
         fx:AssertEqualForTest("survival_kept", "SurvivalState 保持 downed", store.survival:now().phase, "downed")
     end, { scope = "shop_overwrite_and_ordered_seq" })
+
+    Framework.CaseForTest(ctx, SUITE_ID, "cross_channel_newer_item_bar_blocks_stale_shop_result", "先到新 ItemBarState 时滞后 ShopResult 不得回退商店与金币", function()
+        local fx = Fixtures.NewForTest(ctx, { scope = "case" })
+        local store, writer = ClientStore.new({ initial_now = 100 })
+        fx:AssertForTest("newer_item_bar_accepted", "先到 seq=12 ItemBarState 落账", writer:ingest_event(Protocol.S2C.ItemBarState, {
+            seq = 12,
+            slots = {},
+            coin = 480,
+            shopPurchases = { ["13"] = 4 },
+        }))
+        fx:AssertForTest("stale_shop_result_ingested", "滞后 itemBarSeq=11 ShopResult 入站不报错", writer:ingest_event(Protocol.S2C.ShopResult, {
+            ok = true,
+            itemBarSeq = 11,
+            number = "13",
+            coinAfter = 490,
+            purchaseTotal = 3,
+        }))
+        local shop = store.shop:now()
+        fx:AssertEqualForTest("purchases_kept_at_4", "商店限购保持新快照 4", shop.purchases[13], 4)
+        fx:AssertForTest("no_string_key_13", "未产生字符串键 '13'", shop.purchases["13"] == nil)
+        fx:AssertEqualForTest("coin_kept_at_480", "金币保持新快照 480", store.coin:now(), 480)
+
+        -- 无 itemBarSeq（重放或旧桩）但 purchaseTotal 低于已落账值时同样不回退
+        fx:AssertForTest("nil_seq_stale_purchase_total", "无 itemBarSeq 的旧 purchaseTotal 回包入站不报错", writer:ingest_event(Protocol.S2C.ShopResult, {
+            ok = true,
+            number = "13",
+            coinAfter = 495,
+            purchaseTotal = 2,
+        }))
+        fx:AssertEqualForTest("purchases_still_4_after_nil_seq", "无 itemBarSeq 旧 purchaseTotal 未回退限购", store.shop:now().purchases[13], 4)
+        fx:AssertEqualForTest("coin_still_480_after_nil_seq", "无 itemBarSeq 旧 purchaseTotal 未回退金币", store.coin:now(), 480)
+    end, { scope = "cross_channel_newer_item_bar_blocks_stale_shop_result" })
+
+    Framework.CaseForTest(ctx, SUITE_ID, "cross_channel_newer_shop_result_blocks_stale_item_bar", "先到新 ShopResult 时旧 ItemBarState 不得回退商店与金币", function()
+        local fx = Fixtures.NewForTest(ctx, { scope = "case" })
+        local store, writer = ClientStore.new({ initial_now = 100 })
+        fx:AssertForTest("newer_shop_result_accepted", "先到 itemBarSeq=12 ShopResult 落账", writer:ingest_event(Protocol.S2C.ShopResult, {
+            ok = true,
+            itemBarSeq = 12,
+            number = "13",
+            coinAfter = 480,
+            purchaseTotal = 4,
+        }))
+        fx:AssertEqualForTest("shop_key_normalized_after_result", "字符串 number='13' 归一化为数字键 13", store.shop:now().purchases[13], 4)
+        fx:AssertForTest("shop_no_string_key_after_result", "ShopResult 未写入字符串键 '13'", store.shop:now().purchases["13"] == nil)
+
+        fx:AssertForTest("stale_item_bar_arrives", "买前旧 seq=11 ItemBarState 晚到", writer:ingest_event(Protocol.S2C.ItemBarState, {
+            seq = 11,
+            slots = {},
+            coin = 500,
+            shopPurchases = { ["13"] = 2 },
+        }))
+        local shop = store.shop:now()
+        fx:AssertEqualForTest("purchases_not_reverted_by_item_bar", "旧 ItemBarState 未回退 purchases[13]", shop.purchases[13], 4)
+        fx:AssertForTest("no_string_key_after_stale_bar", "旧 ItemBarState 未写入字符串键 '13'", shop.purchases["13"] == nil)
+        fx:AssertEqualForTest("coin_not_reverted_by_item_bar", "旧 ItemBarState 未回退金币", store.coin:now(), 480)
+    end, { scope = "cross_channel_newer_shop_result_blocks_stale_item_bar" })
 end
 
 return ConnectionSyncTest

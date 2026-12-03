@@ -109,6 +109,32 @@ end
 
 ShopBehavior.resolve = PlayerBehaviorKit.resolve_fn(ShopBehavior, { env_field = "shop_env", kind = "shop" })
 
+local function current_item_bar_seq(tree)
+  if type(tree) ~= "table" then return nil end
+  local seq
+  if type(tree.get_item_bar_seq) == "function" then
+    seq = tree:get_item_bar_seq()
+  elseif type(tree.tree_env) == "table" then
+    seq = tree.tree_env.item_bar_seq
+  else
+    seq = tree.item_bar_seq
+  end
+  if Number.is_finite_number(seq) and seq > 0 then
+    return math.floor(seq)
+  end
+  return nil
+end
+
+local function reply_payload(result, operation, tree)
+  local payload = {}
+  for k, v in pairs(result) do
+    payload[k] = v
+  end
+  payload.operation = operation
+  payload.itemBarSeq = current_item_bar_seq(tree)
+  return payload
+end
+
 local function commit_tx(env, operation, transform, on_done)
   if env.tree and type(env.tree.execute_tx) == "function" then
     return env.tree:execute_tx(env.save, operation, transform, on_done)
@@ -144,9 +170,8 @@ function ShopBehavior.upgrade_storage(self, operation)
   end, function(written, result)
     if env.cleaned then return end
     if not written then self:fail(nil, result); return end
-    result.operation = operation
     result_value = result
-    self:reply(result)
+    self:reply(reply_payload(result, operation, env.tree))
   end)
   if accepted ~= true then return false end
   return result_value ~= nil or true
@@ -212,8 +237,7 @@ function ShopBehavior.handle(self, actor, payload)
     if env.cleaned then return end
     if not written then self:fail(payload.itemId, result, payload.number); return end
     result_value = result
-    result.operation = operation
-    self:reply(result)
+    self:reply(reply_payload(result, operation, env.tree))
     if opts.quest and opts.quest.record_fact then
       if opts.quest.refresh_committed then opts.quest:refresh_committed(player, data) end
     elseif opts.quest and opts.quest.notify then

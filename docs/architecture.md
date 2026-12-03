@@ -10,10 +10,10 @@
 |---|---|---|
 | L0 Studio 运行时测试层 | `client.test`、`common.test`、`server.test` | 物理同树、门禁隔离的 SE Studio 运行时测试框架（仅 `INTEGRATION` 与 `E2E`，单向依赖正式层；[ADR-0047](adr/0047-adopt-studio-runtime-test-framework.md)） |
 | L1 组合根与运行时编排 | `client.main`、`server.main`、`server.server_runtime`、`server.runtime` | 唯一组合根与服务端运行时编排器：启动、宿主适配器与玩法树装配、离场三步协议、引擎事件翻译与依赖注入 |
-| L2 Spoke 树与视图层 | `server.gameplay`；`client.views` | 服务端 Spoke 世界/玩家/活鱼树与相位状态机；客户端 Spoke 视图树与输入、交互流程 |
+| L2 Spoke 树与视图层 | `server.gameplay`（含 `server.gameplay.player_inventory_actions` 等）；`client.views` | 服务端 Spoke 世界/玩家/活鱼树与相位状态机；客户端 Spoke 视图树与输入、交互流程 |
 | L3 响应式状态与物种行为 | `client.store`；`server.fish_behaviors` | 客户端只读响应式状态仓库；按 `Combat` 键注册的全部物种战斗行为，经战斗原语回调上层 |
-| L4 宿主适配层（Host Adapters & Leaf Sinks） | `server.host`、`server.ability_behaviors`、`server.ability_api`、`server.fish_ability`、`server.data.records_adapter`；`client.ui`、`client.game_ui`、`client.host_adapter`、`client.weapon_aim`；`common.engine_read_core`、`common.engine_read`、`common.re_util`、`common.util`、`common.damage_notice`、`common.gar_bite_notice`、`common.host_signal`、`common.store_handle` | 独立宿主适配器与官方包叶子投影层（存档、平台、玩家数据、能力/属性/效果/手持鱼竿叶子、AI/载体/信号路由/交互点、客户端出站协议与 EUI 原语、引擎/协议适配） |
-| L5 纯领域规则与状态模型 | `server.data.player_data`、`server.swing_registry`；`client.press_gesture`、`client.main_hud_layout`；`common.spoke_clock`、`common.game_cfg`、`AttrModel`、`FishCatch`、`Vitals` 等纯规则模块 | 零引擎 I/O 的纯领域规则、存档数据模型、一次性挥砍登记、主界面布局/手势计算、消费方确定性时钟、配置解析与共享玩法计算 |
+| L4 宿主适配层（Host Adapters & Leaf Sinks） | `server.host`（含 `server.host.remote_send`、`server.host.world_query`、`server.host.zone_scanner`、`server.host.body_read` 等）、`server.ability_behaviors`、`server.ability_api`、`server.fish_ability`、`server.data.records_adapter`；`client.ui`、`client.game_ui`、`client.host_adapter`、`client.weapon_aim`；`common.engine_read_core`、`common.engine_read`、`common.re_util`、`common.host_signal`、`common.store_handle` | 独立宿主适配器与官方包叶子投影层（存档、平台、玩家数据、能力/属性/效果/手持鱼竿叶子、AI/载体/信号路由/交互点、客户端出站协议与 EUI 原语、引擎/协议适配） |
+| L5 纯领域规则与状态模型 | `server.data.*`（`player_data`、`player_data_growth`、`player_data_inventory`、`player_data_migration`；注 `records_adapter` 在 L4）、`server.swing_registry`；`client.press_gesture`、`client.main_hud_layout`；`common.spoke_clock`、`common.game_cfg`、`common.damage_notice`、`common.gar_bite_notice`、`common.protocol`、`AttrModel`、`FishCatch`、`Vitals` 等纯规则模块 | 零引擎 I/O 的纯领域规则、存档数据模型、一次性挥砍登记、主界面布局/手势计算、消费方确定性时钟、配置解析、通知协议与共享玩法计算 |
 | L6 配置内容 | `common.cfg` | 鱼、物品、商店、抽奖、盲盒与占位资产数据 |
 | L7 包 | `client.packages`、`server.packages`、`common.packages` | 整包交付的库：**官方包**与**自研包**。包内模块纳入架构图与质量度量，门禁仍要求可分类（[ADR-0043](adr/0043-packages-inside-business-scope.md)） |
 
@@ -23,7 +23,7 @@
 
 - 三端 `packages` 同属 L7，包内模块直接建类并进入质量度量，业务与包之间的 `require` 显示为真实依赖边。门禁继续扫描包源码并保留原有规则：包不得依赖包外业务，包与包外业务共同形成的循环依赖同样被拒绝（[ADR-0043](adr/0043-packages-inside-business-scope.md)）。
 - `client` 与 `server` 互不加载，`common` 不依赖任一端专属模块。
-- `common.util`、`common.host_signal`、`common.store_handle`、`server.data.records_adapter` 均含引擎/宿主 I/O，不是纯规则模块；它们统一归属 L4 宿主适配层，与零引擎 I/O 的 L5 纯规则层物理隔离。
+- `common.host_signal`、`common.store_handle`、`server.data.records_adapter` 均含引擎/宿主 I/O，不是纯规则模块；它们统一归属 L4 宿主适配层，与零引擎 I/O 的 L5 纯规则层物理隔离。
 - `common.game_cfg` 含配置解析与玩法计算，归 L5；纯配置内容归 L6 的 `common.cfg`。
 - `server.ability_api`、`server.ability_behaviors`、`server.fish_ability` 与 `server.host` 同属 L4 宿主适配层。行为需要的宿主能力经 `AbilityAPI.behavior_services` 注入（由 `ServerRuntime` 经 `FishAbility` 装配），行为不得反向加载上层 Spoke 树或组合根。
 - `server.fish_behaviors`（L3）注册表在加载时拒绝已配置未注册、配置未知和重复的 `Combat` 键；`FishTree` 与 `CombatPhase`（L2 `server.gameplay`）只保留生命周期、状态优先级、战斗原语、协议和资源清理。对 `GameCfg.FishCombat` 注册行为（含电鳗在内的十个键），宿主不持有物种键字面量或物种招式本体。物种模块不得静态依赖 `server.gameplay` 或 `server.server_runtime`。

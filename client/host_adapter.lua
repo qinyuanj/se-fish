@@ -248,8 +248,7 @@ function ClientHostAdapter.new(opts)
     undo_discard = function(entry)
       local drop_id = type(entry) == "table" and (entry.drop_id or entry.loot_id) or nil
       if drop_id == nil then return false end
-      fire_re(state, Protocol.C2S.ItemBarAction, { action = "UndoDiscard", drop_id = drop_id })
-      return true
+      return fire_re(state, Protocol.C2S.ItemBarAction, { action = "UndoDiscard", drop_id = drop_id })
     end,
     send_grill = function(payload)
       if type(payload) ~= "table" then return end

@@ -36,7 +36,17 @@ describe('TestEconomyPersistence', function()
 
     local function messages(name)
         local values = {}
-        for _, event in ipairs(env.events) do if event.name == name then values[#values + 1] = event.value end end
+        for _, event in ipairs(env.events) do
+            if event.name == name then
+                local v = event.value
+                if type(v) == 'table' then
+                    local copy = {}
+                    for k, val in pairs(v) do if k ~= 'itemBarSeq' then copy[k] = val end end
+                    v = copy
+                end
+                values[#values + 1] = v
+            end
+        end
         return values
     end
 
@@ -348,7 +358,7 @@ describe('TestEconomyPersistence', function()
         assert.is_true(env.data:add_item('bass', 1.99))
         assert.is_true(env.data:select_slot(1))
         persistSetup()
-        -- 当前基线从 Serialize 恢复选中态；cherry-pick impl-123 的选择态持久化提交后仍由真实入口重选，公开入口不变。
+        -- 选中态重选保持一致
         if env.data.data.selected_slot ~= 1 then env.data:select_slot(1) end
         clear_events()
         local request = { target = 'fisherman', action = 'Feed', seq = 1 }
@@ -442,9 +452,7 @@ describe('TestEconomyPersistence', function()
         assert.same('full', messages('ShopResult')[1].reason)
         env.shop:handle(env.player, { action = 'UpgradeStorage', seq = 2 })
         assert.same('coin', messages('ShopResult')[2].reason)
-        -- #127 起满格不再是喂食的业务拒绝：信物兑换先交付选中格、再按交付后的容量校验，
-        -- 满格也能用本次交付释放出的格位成交；钓鱼佬侧仍然真实的业务拒绝是「选中格为空」。
-        -- 取消选中是本次用例的输入，不算「被拒绝的请求改动了数据」。
+        -- #127 满格可先交信物再收产物，真正拒绝的是选中格为空
         env.data.data.selected_slot = nil
         before.selectedSlot = nil
         env.interact:handle(env.player, { target = 'fisherman', action = 'Feed', seq = 1 })

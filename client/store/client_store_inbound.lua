@@ -115,55 +115,63 @@ end
 ---@param normalized table
 ---@param payload any
 ---@param prev any
-local function apply_item_bar_snapshot(states, normalized, payload, prev)
-  if type(payload) == "table" and Number.is_finite_number(payload.coin) then
-    states.coin:set(math.floor(payload.coin))
-  end
-  if type(payload) == "table" and (payload.shopPurchases ~= nil or payload.shopUpgrades ~= nil) then
-    local cur_shop = states.shop:now()
-    local purchases = {}
-    if type(payload.shopPurchases) == "table" then
-      for k, v in pairs(payload.shopPurchases) do
-        if Number.is_finite_number(v) then
-          local nk = tonumber(k) or k
-          purchases[nk] = math.floor(v)
-        end
-      end
-    elseif type(cur_shop) == "table" and type(cur_shop.purchases) == "table" then
-      for k, v in pairs(cur_shop.purchases) do purchases[k] = v end
+---@param snapshot_seq? table<string, number>
+local function apply_item_bar_snapshot(states, normalized, payload, prev, snapshot_seq)
+  local payload_seq = type(payload) == "table" and ClientStoreSanitize.finite_or(payload.seq) or nil
+  local shop_result_seq = type(snapshot_seq) == "table" and snapshot_seq._shop_result_seq or nil
+  local stale_shop_coin = payload_seq ~= nil
+    and Number.is_finite_number(shop_result_seq)
+    and payload_seq < shop_result_seq
+  if not stale_shop_coin then
+    if type(payload) == "table" and Number.is_finite_number(payload.coin) then
+      states.coin:set(math.floor(payload.coin))
     end
-    local upgrade_levels = {}
-    if type(payload.shopUpgrades) == "table" then
-      for k, v in pairs(payload.shopUpgrades) do
-        if Number.is_finite_number(v) then
-          upgrade_levels[k] = math.floor(v)
+    if type(payload) == "table" and (payload.shopPurchases ~= nil or payload.shopUpgrades ~= nil) then
+      local cur_shop = states.shop:now()
+      local purchases = {}
+      if type(payload.shopPurchases) == "table" then
+        for k, v in pairs(payload.shopPurchases) do
+          if Number.is_finite_number(v) then
+            local nk = tonumber(k) or k
+            purchases[nk] = math.floor(v)
+          end
         end
+      elseif type(cur_shop) == "table" and type(cur_shop.purchases) == "table" then
+        for k, v in pairs(cur_shop.purchases) do purchases[k] = v end
       end
-    elseif type(cur_shop) == "table" and type(cur_shop.upgrade_levels) == "table" then
-      for k, v in pairs(cur_shop.upgrade_levels) do upgrade_levels[k] = v end
-    end
-    local upgrade_level = Number.is_finite_number(payload.upgrade_level) and math.floor(payload.upgrade_level)
-      or (type(cur_shop) == "table" and cur_shop.upgrade_level or 0)
-    states.shop:set(ClientStoreSanitize.freeze_snapshot({
-      purchases = purchases,
-      upgrade_levels = upgrade_levels,
-      upgrade_level = upgrade_level,
-    }, 0, "ClientStore.shop"))
-  elseif type(payload) == "table" and Number.is_finite_number(payload.upgrade_level) then
-    local cur_shop = states.shop:now()
-    local cur_lvl = type(cur_shop) == "table" and cur_shop.upgrade_level or 0
-    local next_lvl = math.floor(payload.upgrade_level)
-    if next_lvl ~= cur_lvl then
-      local purchases, upgrade_levels = {}, {}
-      if type(cur_shop) == "table" then
-        for k, v in pairs(cur_shop.purchases or {}) do purchases[k] = v end
-        for k, v in pairs(cur_shop.upgrade_levels or {}) do upgrade_levels[k] = v end
+      local upgrade_levels = {}
+      if type(payload.shopUpgrades) == "table" then
+        for k, v in pairs(payload.shopUpgrades) do
+          if Number.is_finite_number(v) then
+            upgrade_levels[k] = math.floor(v)
+          end
+        end
+      elseif type(cur_shop) == "table" and type(cur_shop.upgrade_levels) == "table" then
+        for k, v in pairs(cur_shop.upgrade_levels) do upgrade_levels[k] = v end
       end
+      local upgrade_level = Number.is_finite_number(payload.upgrade_level) and math.floor(payload.upgrade_level)
+        or (type(cur_shop) == "table" and cur_shop.upgrade_level or 0)
       states.shop:set(ClientStoreSanitize.freeze_snapshot({
         purchases = purchases,
         upgrade_levels = upgrade_levels,
-        upgrade_level = next_lvl,
+        upgrade_level = upgrade_level,
       }, 0, "ClientStore.shop"))
+    elseif type(payload) == "table" and Number.is_finite_number(payload.upgrade_level) then
+      local cur_shop = states.shop:now()
+      local cur_lvl = type(cur_shop) == "table" and cur_shop.upgrade_level or 0
+      local next_lvl = math.floor(payload.upgrade_level)
+      if next_lvl ~= cur_lvl then
+        local purchases, upgrade_levels = {}, {}
+        if type(cur_shop) == "table" then
+          for k, v in pairs(cur_shop.purchases or {}) do purchases[k] = v end
+          for k, v in pairs(cur_shop.upgrade_levels or {}) do upgrade_levels[k] = v end
+        end
+        states.shop:set(ClientStoreSanitize.freeze_snapshot({
+          purchases = purchases,
+          upgrade_levels = upgrade_levels,
+          upgrade_level = next_lvl,
+        }, 0, "ClientStore.shop"))
+      end
     end
   end
   if has_new_inventory_item(prev, normalized) then
@@ -194,8 +202,23 @@ end
 ---@param states table<string, table>
 ---@param _ any
 ---@param payload any
-local function apply_shop_result(states, _, payload)
+---@param _now any
+---@param snapshot_seq? table<string, number>
+local function apply_shop_result(states, _, payload, _now, snapshot_seq)
   if type(payload) ~= "table" then return end
+  local item_bar_seq = Number.is_finite_number(payload.itemBarSeq) and math.floor(payload.itemBarSeq) or nil
+  local last_bar_seq = type(snapshot_seq) == "table" and snapshot_seq[S2C.ItemBarState] or nil
+  local last_shop_seq = type(snapshot_seq) == "table" and snapshot_seq._shop_result_seq or nil
+  local latest_seq = math.max(
+    Number.is_finite_number(last_bar_seq) and last_bar_seq or 0,
+    Number.is_finite_number(last_shop_seq) and last_shop_seq or 0
+  )
+  if item_bar_seq ~= nil and latest_seq > 0 and item_bar_seq < latest_seq then
+    return
+  end
+  if item_bar_seq ~= nil and type(snapshot_seq) == "table" then
+    snapshot_seq._shop_result_seq = math.max(snapshot_seq._shop_result_seq or 0, item_bar_seq)
+  end
   local previous = states.shop:now()
   local purchases, upgrade_levels = {}, {}
   for k, v in pairs(previous.purchases or {}) do purchases[k] = v end
@@ -205,16 +228,23 @@ local function apply_shop_result(states, _, payload)
     local delta = (Number.is_finite_number(payload.count) and payload.count >= 1)
       and math.floor(payload.count) or 1
     if payload.number then
+      local num_key = tonumber(payload.number) or payload.number
       if Number.is_finite_number(payload.purchaseTotal) then
-        purchases[payload.number] = math.floor(payload.purchaseTotal)
+        local next_total = math.floor(payload.purchaseTotal)
+        if (purchases[num_key] or 0) > next_total then
+          return
+        end
+        purchases[num_key] = next_total
       else
-        purchases[payload.number] = (purchases[payload.number] or 0) + delta
+        purchases[num_key] = (purchases[num_key] or 0) + delta
       end
     end
     if payload.kind and payload.level then
       upgrade_levels[payload.kind] = math.max(upgrade_levels[payload.kind] or 0, payload.level)
     end
-    if payload.action == "UpgradeStorage" and payload.level then upgrade_level = payload.level end
+    if payload.action == "UpgradeStorage" and Number.is_finite_number(payload.level) then
+      upgrade_level = math.max(upgrade_level, math.floor(payload.level))
+    end
   end
   states.shop:set(ClientStoreSanitize.freeze_snapshot({
     purchases = purchases, upgrade_levels = upgrade_levels, upgrade_level = upgrade_level,

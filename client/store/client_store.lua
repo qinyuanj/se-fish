@@ -140,7 +140,7 @@ function WriterBehavior.ingest_event(self, channel, payload)
     Spoke.batch(function()
       states.connected:set(true)
       entry.state:set(normalized)
-      if entry.after ~= nil then entry.after(states, normalized, payload, prev) end
+      if entry.after ~= nil then entry.after(states, normalized, payload, prev, self.snapshot_seq) end
       self.on_server_event:invoke({ channel = channel, payload = normalized })
     end)
     return true
@@ -148,7 +148,7 @@ function WriterBehavior.ingest_event(self, channel, payload)
   local cloned = ClientStoreSanitize.freeze_snapshot(payload, 0, "ClientStore.Snapshot")
   local discrete = ClientStoreInbound.DISCRETE_HANDLERS[channel]
   Spoke.batch(function()
-    if discrete ~= nil then discrete(states, cloned, payload, self.clock.now()) end
+    if discrete ~= nil then discrete(states, cloned, payload, self.clock.now(), self.snapshot_seq) end
     self.on_server_event:invoke({ channel = channel, payload = cloned })
   end)
   return true
