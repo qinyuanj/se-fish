@@ -31,13 +31,17 @@ end
 local function persist_player_inventory(helpers, env, player, reason)
   local save, uid = env.opts.save, player and player.UserId
   if save == nil or uid == nil or type(save.save) ~= "function" then return end
+  local tree = helpers.lookup_tree(env, player)
   local pd = env.opts.player_data
   local data = pd ~= nil and type(pd.get_data_inst) == "function" and pd:get_data_inst(player) or nil
   if data == nil then
-    local tree = helpers.lookup_tree(env, player)
     data = tree and tree.data or nil
   end
   if data == nil or not data.inited or type(data.serialize) ~= "function" then return end
+  -- 外层 Spoke batch/trigger 未退出时 reaction 尚未 flush，序列化前显式镜像最新状态
+  if tree ~= nil and type(tree.mirror_to_data) == "function" then
+    tree:mirror_to_data()
+  end
   save:save(uid, data:serialize(), reason)
 end
 
@@ -67,7 +71,10 @@ local function try_pickup(helpers, self, player, loot_id)
   if not ok_pos or pos == nil then return false, "far" end
   local radius = BodyScale.interaction_radius(character, loot_cfg.PickupRadius) + (loot_cfg.PickupSlack or 0)
   if distance(helpers.read_pos, pos, { x = row.x, y = row.y, z = row.z }) > radius then return false, "far" end
-  if not GroundLootSlots.can_accept(items_cfg, tree, row.itemId, row.count or 1, row) then return false, "full" end
+  if not GroundLootSlots.can_accept(items_cfg, tree, row.itemId, row.count or 1, row) then
+    helpers.reply(env, player, { ok = false, action = "Pickup", id = id, reason = "full" })
+    return false, "full"
+  end
 
   local committed = false
   SpokeRuntime.batch(function()

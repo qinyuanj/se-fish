@@ -20,7 +20,6 @@ local ICON_SIZE = 24
 local UNDO_BTN_W = 104
 local UNDO_BTN_H = 44
 local COMPACT_UNDO_BTN_H = 32
-local EVENT_DEDUP_WINDOW_SEC = 0.5
 local UNDO_PENDING_TIMEOUT_SEC = 1.5
 
 local UNDO_FAIL_HINTS = {
@@ -138,19 +137,20 @@ function LootFeedView.mount(scope, ctx, options)
     local entry = slot and slot.bound_entry or nil
     if entry == nil or entry.kind ~= "discard" or entry.picked_up or entry.undone or entry.undo_pending then return end
     local cb = options.on_undo_discard or (ctx.services and ctx.services.undo_discard)
-    local ok_undo = true
-    if type(cb) == "function" then
-      if cb(entry) == false then ok_undo = false end
+    local async_mode = type(ctx.store) == "table" and ctx.store.on_server_event ~= nil
+    if async_mode then
+      entry.undo_pending = true
+      entry.undo_sent_at = read_now()
     end
-    if ok_undo then
-      if type(ctx.store) == "table" and ctx.store.on_server_event ~= nil then
-        entry.undo_pending = true
-        entry.undo_sent_at = read_now()
-      else
-        Model.mark_undone(state, entry.id)
+    if type(cb) == "function" and cb(entry) == false then
+      if async_mode then
+        entry.undo_pending = false
+        entry.undo_sent_at = nil
       end
-      render()
+      return
     end
+    if not async_mode then Model.mark_undone(state, entry.id) end
+    render()
   end
 
   for i = 1, slot_count do
@@ -256,20 +256,25 @@ function LootFeedView.mount(scope, ctx, options)
     end
   end
 
-  ---@type table<string, { count: number, at: number }>
-  local recent_event_gains = {}
+  local dedup = Model.new_dedup_tracker()
+  local recent_event_gains = dedup.event_gains
+  local recent_snapshot_gains = dedup.snapshot_gains
+  ---@type table<string, { kind: string, at: number }>
+  local recent_undo_results = {}
   local last_landed_cast_id = nil
 
-  local function record_dedup_credit(item_id, count, now)
-    if type(item_id) ~= "string" or item_id == "" then return end
-    local add = math.max(1, math.floor(tonumber(count) or 1))
-    local prev = recent_event_gains[item_id]
-    if prev ~= nil and (now - prev.at) <= EVENT_DEDUP_WINDOW_SEC then
-      prev.count = prev.count + add
-      prev.at = now
-    else
-      recent_event_gains[item_id] = { count = add, at = now }
+  local function try_record_undo(target_id, kind, dedup_window, now, force_allow)
+    if target_id == nil then return true end
+    local key = tostring(target_id)
+    local prev = recent_undo_results[key]
+    if not force_allow and prev ~= nil and prev.kind == kind and (now - prev.at) <= dedup_window then
+      return false
     end
+    for k, v in pairs(recent_undo_results) do
+      if (now - v.at) > Model.EVENT_DEDUP_WINDOW_SEC then recent_undo_results[k] = nil end
+    end
+    recent_undo_results[key] = { kind = kind, at = now }
+    return true
   end
 
   local function build_ground_present_set(ground)
@@ -305,37 +310,66 @@ function LootFeedView.mount(scope, ctx, options)
       if Model.mark_picked_up(state, action.loot_id or action.id) then render() end
     elseif action.kind == "undone" then
       local target_id = action.loot_id or action.id
+      if not try_record_undo(target_id, "undone", Model.EVENT_DEDUP_WINDOW_SEC, now, false) then
+        return
+      end
       local changed, removed = Model.mark_undone(state, target_id)
       local suppressed_already = false
       for _, row in ipairs(removed) do
         if row.undo_gain_suppressed == true then
           suppressed_already = true
         elseif type(row.item_id) == "string" and row.item_id ~= "" then
-          record_dedup_credit(row.item_id, row.count, now)
+          Model.record_credit(recent_event_gains, row.item_id, row.count, now)
         end
       end
       if #removed == 0 and not suppressed_already and type(action.item_id) == "string" and action.item_id ~= "" then
-        record_dedup_credit(action.item_id, action.count or 1, now)
+        Model.record_credit(recent_event_gains, action.item_id, action.count or 1, now)
       end
       if changed then render() end
     elseif action.kind == "undo_expired" then
       local target_id = action.loot_id or action.id
-      local changed = target_id ~= nil and Model.mark_undone(state, target_id) or Model.reset_undo_pending(state, nil)
-      ViewUtil.notify(ctx, action.message or "撤销已超时")
+      local changed
+      if target_id ~= nil then
+        changed = Model.mark_undone(state, target_id)
+      else
+        changed = Model.reset_undo_pending(state, nil)
+      end
+      if try_record_undo(target_id, "undo_expired", Model.UNDO_NOTIFY_DEDUP_SEC, now, changed) then
+        ViewUtil.notify(ctx, action.message or "撤销已超时")
+      end
       if changed then render() end
     elseif action.kind == "undo_failed" then
-      local changed = Model.reset_undo_pending(state, action.loot_id or action.id)
-      local hint = action.message or UNDO_FAIL_HINTS[action.reason] or "撤销失败，请重试"
-      ViewUtil.notify(ctx, hint)
+      local target_id = action.loot_id or action.id
+      local changed = Model.reset_undo_pending(state, target_id)
+      if try_record_undo(target_id, "undo_failed", Model.UNDO_NOTIFY_DEDUP_SEC, now, changed) then
+        ViewUtil.notify(ctx, action.message or UNDO_FAIL_HINTS[action.reason] or "撤销失败，请重试")
+      end
       if changed then render() end
     else
       if action.cast_id ~= nil then
         if last_landed_cast_id == action.cast_id then return end
         last_landed_cast_id = action.cast_id
+        Model.push_gain(state, action, now)
+        render()
+        return
       end
-      local row = Model.push_gain(state, action, now)
+      local entry = action
+      ---@type number
+      local req_count = math.max(1, math.floor(tonumber(action.count) or 1))
+      if from_server_event then
+        local item_id = action.item_id or action.itemId or action.fish_id or action.fishId
+        local remaining = Model.consume_credit(recent_snapshot_gains, item_id, req_count, now)
+        if remaining <= 0 then return end
+        if remaining ~= req_count then
+          entry = {}
+          for k, v in pairs(action) do entry[k] = v end
+          entry.count = remaining
+        end
+        req_count = remaining
+      end
+      local row = Model.push_gain(state, entry, now)
       if row ~= nil and from_server_event and type(row.item_id) == "string" and row.item_id ~= "" then
-        record_dedup_credit(row.item_id, action.count or 1, now)
+        Model.record_credit(recent_event_gains, row.item_id, req_count, now)
       end
       render()
     end
@@ -378,19 +412,8 @@ function LootFeedView.mount(scope, ctx, options)
       prev_item_bar = cur
       local any = false
       for _, d in ipairs(deltas) do
-        local remaining = d.count
         -- 1. 抵消同窗口内已由离散服务端事件入账或已撤销归还的数量（累加扣减，防覆盖重复计数）
-        local recent = recent_event_gains[d.item_id]
-        if recent ~= nil then
-          if (now - recent.at) <= EVENT_DEDUP_WINDOW_SEC then
-            local absorbed = math.min(recent.count, remaining)
-            recent.count = recent.count - absorbed
-            remaining = remaining - absorbed
-            if recent.count <= 0 then recent_event_gains[d.item_id] = nil end
-          else
-            recent_event_gains[d.item_id] = nil
-          end
-        end
+        local remaining = Model.consume_credit(recent_event_gains, d.item_id, d.count, now)
         -- 2. 若 ItemBarState 先于 UndoDiscard 回执到达，抵消正处于撤销中的同物品丢弃行数量
         if remaining > 0 then
           for _, row in ipairs(state.entries) do
@@ -405,6 +428,7 @@ function LootFeedView.mount(scope, ctx, options)
         end
         if remaining > 0 then
           Model.push_gain(state, { item_id = d.item_id, count = remaining }, now)
+          Model.record_credit(recent_snapshot_gains, d.item_id, remaining, now)
           any = true
         end
       end
@@ -459,8 +483,10 @@ function LootFeedView.mount(scope, ctx, options)
 
   if type(ctx.services) == "table" then ctx.services.loot_feed = controller end
   scope:on_cleanup(function()
-    state.entries = {}
-    recent_event_gains = {}
+    for i = #state.entries, 1, -1 do state.entries[i] = nil end
+    for k in pairs(recent_event_gains) do recent_event_gains[k] = nil end
+    for k in pairs(recent_snapshot_gains) do recent_snapshot_gains[k] = nil end
+    for k in pairs(recent_undo_results) do recent_undo_results[k] = nil end
     last_landed_cast_id = nil
     if type(ctx.services) == "table" and ctx.services.loot_feed == controller then
       ctx.services.loot_feed = nil

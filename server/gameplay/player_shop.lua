@@ -19,6 +19,7 @@ local function item_count(data, item_id)
   return data:item_count(item_id)
 end
 
+---@return integer?
 local function resolve_buy_count(raw)
   if raw == nil then return 1 end
   if not Number.is_finite_number(raw) or raw ~= math.floor(raw) or raw < 1 or raw > MAX_BUY_COUNT then
@@ -153,8 +154,9 @@ function ShopBehavior.handle(self, actor, payload)
     elseif not valid_int_seq(payload.number) then
       return false
     end
-    buy_count = resolve_buy_count(payload.count)
-    if buy_count == nil then return false end
+    local resolved_count = resolve_buy_count(payload.count)
+    if resolved_count == nil then return false end
+    buy_count = resolved_count
   end
 
   local operation, replayed = self:resolve(payload)

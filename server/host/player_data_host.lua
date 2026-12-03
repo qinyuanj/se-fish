@@ -312,7 +312,19 @@ local function handle_item_bar_payload(host, player, payload)
         return
     end
     local data = host:get_data_inst(player)
-    if not data then return end
+    if not data then
+        local raw = player and DataMap[player.UserId]
+        local reason = (raw and raw.load_state == 'ready') and 'save-busy' or 'not-ready'
+        local event = _G.REUtil and _G.REUtil:get_re('ItemBarResult')
+        if event and type(event.FireClient) == 'function' then
+            if PlayerDataActions.EXTENDED_ACTIONS[action] then
+                event:FireClient(player, { ok = false, action = action, reason = reason })
+            elseif action == 'Operate' then
+                event:FireClient(player, { ok = false, action = 'Operate', op = payload.op, reason = reason })
+            end
+        end
+        return
+    end
     if PlayerDataActions.handle_extended_action(host, player, data, action, payload) then return end
     if action == 'Operate' then
         if item_bar_recd_ok(player) then host:operate(player, data, payload) end

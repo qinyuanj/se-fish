@@ -87,6 +87,7 @@ local function mount_overlay_specs(bs, ctx, overlay_specs)
   for _, overlay_id in ipairs(sorted_keys(overlay_specs)) do
     local spec = overlay_specs[overlay_id]
     if type(spec) == "table" and type(spec.mount) == "function" then
+      if type(spec.bind_root) == "function" then spec.bind_root(bs, ctx) end
       local cond
       if type(spec.when) == "function" then
         cond = bs:memo("OverlayWhen:" .. overlay_id, function(ms) return spec.when(ms, store) == true end)

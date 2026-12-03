@@ -151,12 +151,16 @@ local function handle_undo_discard(host, player, raw, payload)
         reply_undo_fail(player, drop_id, 'not-ready', '存档尚未就绪')
         return
     end
+    if type(drop_id) ~= 'string' or drop_id == '' then
+        reply_undo_fail(player, drop_id, 'bad', '撤销丢弃失败')
+        return
+    end
     if not player_can_act(host, player) then
         reply_undo_fail(player, drop_id, 'cannot-act', '当前无法撤销丢弃')
         return
     end
-    if not item_bar_recd_ok(player) then
-        reply_undo_fail(player, drop_id, 'cooldown', '操作过快，请稍后再试')
+    if save_paused(host, player) or not raw.inited then
+        reply_undo_fail(player, drop_id, 'save-busy', '存档同步中，请稍后再试')
         return
     end
     local world = world_of(host)
@@ -164,8 +168,8 @@ local function handle_undo_discard(host, player, raw, payload)
         reply_undo_fail(player, drop_id, 'unavailable', '当前无法撤销丢弃')
         return
     end
-    if save_paused(host, player) or not raw.inited then
-        reply_undo_fail(player, drop_id, 'save-busy', '存档同步中，请稍后再试')
+    if not item_bar_recd_ok(player) then
+        reply_undo_fail(player, drop_id, 'cooldown', '操作过快，请稍后再试')
         return
     end
     if supports_save_tx(host.Save) and type(world.begin_undo_discard) == 'function'
@@ -181,7 +185,8 @@ local function handle_undo_discard(host, player, raw, payload)
         end, function(written, res)
             if not written then
                 local reason = tostring(res or 'rejected')
-                local msg = reason == 'full' and '背包已满' or '撤销丢弃失败'
+                local msg = reason == 'full' and '背包已满'
+                    or ((reason == 'save-busy' or reason == 'pending') and '存档同步中，请稍后再试' or '撤销丢弃失败')
                 world:abort_undo_discard(player, drop_id, reason, msg)
                 return
             end
@@ -211,6 +216,11 @@ local function handle_drop(host, player, raw, payload)
         reply_item_bar(player, { ok = false, action = 'Drop', index = index, reason = 'not-ready' })
         return
     end
+    local container_id = InventoryStack.normalize_container_id(payload.container)
+    if not container_id or not is_positive_int(index) then
+        reply_item_bar(player, { ok = false, action = 'Drop', index = index, reason = 'bad' })
+        return
+    end
     if not player_can_act(host, player) then
         reply_item_bar(player, { ok = false, action = 'Drop', index = index, reason = 'cannot-act' })
         return
@@ -219,21 +229,16 @@ local function handle_drop(host, player, raw, payload)
         reply_item_bar(player, { ok = false, action = 'Drop', index = index, reason = 'save-busy' })
         return
     end
-    if not item_bar_recd_ok(player) then
-        reply_item_bar(player, { ok = false, action = 'Drop', index = index, reason = 'cooldown' })
-        return
-    end
     local world = world_of(host)
     if not world then
         reply_item_bar(player, { ok = false, action = 'Drop', index = index, reason = 'unavailable' })
         return
     end
+    if not item_bar_recd_ok(player) then
+        reply_item_bar(player, { ok = false, action = 'Drop', index = index, reason = 'cooldown' })
+        return
+    end
     if supports_save_tx(host.Save) and type(world.try_drop) == 'function' then
-        local container_id = InventoryStack.normalize_container_id(payload.container)
-        if not container_id or not is_positive_int(index) then
-            reply_item_bar(player, { ok = false, action = 'Drop', index = index, reason = 'bad' })
-            return
-        end
         execute_tx(host, player, raw, payload.action, payload, function(draft)
             local taken, cid_or_err = draft:take_container_slot(container_id, index, payload.count, payload.all)
             if not taken then return nil, cid_or_err or 'empty' end
@@ -259,7 +264,10 @@ local function handle_drop(host, player, raw, payload)
                 local ok_back, dst_c, dst_s = draft:restore_item(res.taken, res.container, res.index)
                 if not ok_back then return nil, dst_c or 'rollback-failed' end
                 return { ok = true, container = dst_c, slot = dst_s }
-            end, function()
+            end, function(rb_written, rb_res)
+                if not rb_written then
+                    print('[PlayerDataActions] DropRollback 失败', player and player.UserId, tostring(rb_res))
+                end
                 reply_item_bar(player, { ok = false, action = 'Drop', index = res.index, reason = 'drop-rejected' })
             end)
         end)
@@ -302,6 +310,10 @@ local WORLD_DIRECT_HANDLERS = {
 }
 
 PlayerDataActions.WORLD_ITEM_ACTIONS = { Pickup = true, PickupAll = true, Drop = true, UndoDiscard = true }
+PlayerDataActions.EXTENDED_ACTIONS = {
+    MoveToItemBar = true, MoveSlot = true, UnequipWeapon = true,
+    EquipWeapon = true, SortBackpack = true, SplitStack = true,
+}
 
 function PlayerDataActions.handle_world_item_action(host, player, raw, action, payload)
     local direct = WORLD_DIRECT_HANDLERS[action]
@@ -318,8 +330,11 @@ function PlayerDataActions.handle_world_item_action(host, player, raw, action, p
         fail_pickup_all('not-ready')
         return
     end
-    if not item_bar_recd_ok(player) then
-        fail_pickup_all('cooldown')
+    if action == 'Pickup' and type(payload.value) ~= 'string' and type(payload.value) ~= 'number' then
+        return
+    end
+    if action == 'PickupAll' and payload.ids ~= nil and type(payload.ids) ~= 'table' then
+        fail_pickup_all('bad')
         return
     end
     local world = world_of(host)
@@ -329,8 +344,18 @@ function PlayerDataActions.handle_world_item_action(host, player, raw, action, p
     end
     local env = world.ground_loot_env
     local world_save = env and env.opts and env.opts.save
-    if world_save ~= host.Save and (not raw.inited or save_paused(host, player)) then
+    if not raw.inited or save_paused(host, player) then
         fail_pickup_all('save-busy')
+        if action == 'Pickup' then
+            local id = tostring(payload.value)
+            if world_save ~= host.Save or (env and env.records and env.records[id] ~= nil) then
+                reply_loot(player, { ok = false, action = 'Pickup', id = id, reason = 'save-busy' })
+            end
+        end
+        return
+    end
+    if not item_bar_recd_ok(player) then
+        fail_pickup_all('cooldown')
         return
     end
     local ok
@@ -346,10 +371,7 @@ function PlayerDataActions.handle_world_item_action(host, player, raw, action, p
 end
 
 function PlayerDataActions.handle_extended_action(host, player, data, action, payload)
-    local is_ext = action == 'MoveToItemBar' or action == 'MoveSlot'
-        or action == 'UnequipWeapon' or action == 'EquipWeapon'
-        or action == 'SortBackpack' or action == 'SplitStack'
-    if not is_ext then return false end
+    if not PlayerDataActions.EXTENDED_ACTIONS[action] then return false end
 
     if not player_can_act(host, player) then
         reply_item_bar(player, { ok = false, action = action, reason = 'cannot-act' })
@@ -387,10 +409,7 @@ function PlayerDataActions.handle_extended_action(host, player, data, action, pa
             if written then reply_item_bar(player, res)
             else reply_item_bar(player, { ok = false, action = action, reason = tostring(res or 'full') }) end
         end)
-        return true
-    end
-
-    if action == 'MoveSlot' then
+    elseif action == 'MoveSlot' then
         local from = InventoryStack.normalize_container_id(payload.from)
         local target = InventoryStack.normalize_container_id(payload.target)
         local index, slot = payload.index, payload.slot
@@ -405,10 +424,7 @@ function PlayerDataActions.handle_extended_action(host, player, data, action, pa
             if written then reply_item_bar(player, res)
             else reply_item_bar(player, { ok = false, action = action, reason = tostring(res or 'bad') }) end
         end)
-        return true
-    end
-
-    if action == 'UnequipWeapon' or action == 'EquipWeapon' then
+    elseif action == 'UnequipWeapon' or action == 'EquipWeapon' then
         local weapon = action == 'UnequipWeapon' and nil or payload.weapon
         if weapon ~= nil and type(weapon) ~= 'string' then
             reply_item_bar(player, { ok = false, action = action, reason = 'bad-weapon' })
@@ -422,10 +438,7 @@ function PlayerDataActions.handle_extended_action(host, player, data, action, pa
             if written then reply_item_bar(player, res)
             else reply_item_bar(player, { ok = false, action = action, reason = tostring(res or 'bad-weapon') }) end
         end)
-        return true
-    end
-
-    if action == 'SortBackpack' then
+    elseif action == 'SortBackpack' then
         execute_tx(host, player, data, action, payload, function(draft)
             local ok, count_or_err = draft:sort_backpack()
             if not ok then return nil, tostring(count_or_err) end
@@ -434,33 +447,31 @@ function PlayerDataActions.handle_extended_action(host, player, data, action, pa
             if written then reply_item_bar(player, res)
             else reply_item_bar(player, { ok = false, action = action, reason = tostring(res or 'rejected') }) end
         end)
-        return true
+    elseif action == 'SplitStack' then
+        local slot = payload.slot ~= nil and payload.slot or payload.index
+        if not is_positive_int(slot) or not is_positive_int(payload.count) then
+            reply_item_bar(player, { ok = false, action = action, reason = 'bad' })
+            return true
+        end
+        if payload.target_slot ~= nil and not is_positive_int(payload.target_slot) then
+            reply_item_bar(player, { ok = false, action = action, reason = 'bad-target' })
+            return true
+        end
+        execute_tx(host, player, data, action, payload, function(draft)
+            local ok, info = draft:split_stack(payload.container, slot, payload.count, payload.target_container, payload.target_slot)
+            if not ok then return nil, tostring(info) end
+            return {
+                ok = true, action = action,
+                from_container = info.from_container, from_source = InventoryStack.source_label(info.from_container),
+                from_slot = info.from_slot, to_container = info.to_container,
+                to_source = InventoryStack.source_label(info.to_container), to_slot = info.to_slot,
+                item_id = info.item_id, count = info.count, remaining = info.remaining,
+            }
+        end, function(written, res)
+            if written then reply_item_bar(player, res)
+            else reply_item_bar(player, { ok = false, action = action, reason = tostring(res or 'rejected') }) end
+        end)
     end
-
-    -- SplitStack
-    local slot = payload.slot ~= nil and payload.slot or payload.index
-    if not is_positive_int(slot) or not is_positive_int(payload.count) then
-        reply_item_bar(player, { ok = false, action = action, reason = 'bad' })
-        return true
-    end
-    if payload.target_slot ~= nil and not is_positive_int(payload.target_slot) then
-        reply_item_bar(player, { ok = false, action = action, reason = 'bad-target' })
-        return true
-    end
-    execute_tx(host, player, data, action, payload, function(draft)
-        local ok, info = draft:split_stack(payload.container, slot, payload.count, payload.target_container, payload.target_slot)
-        if not ok then return nil, tostring(info) end
-        return {
-            ok = true, action = action,
-            from_container = info.from_container, from_source = InventoryStack.source_label(info.from_container),
-            from_slot = info.from_slot, to_container = info.to_container,
-            to_source = InventoryStack.source_label(info.to_container), to_slot = info.to_slot,
-            item_id = info.item_id, count = info.count, remaining = info.remaining,
-        }
-    end, function(written, res)
-        if written then reply_item_bar(player, res)
-        else reply_item_bar(player, { ok = false, action = action, reason = tostring(res or 'rejected') }) end
-    end)
     return true
 end
 

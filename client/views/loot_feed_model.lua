@@ -12,6 +12,8 @@ LootFeedModel.MERGE_WINDOW_SEC = 2.0
 LootFeedModel.GAIN_DURATION_SEC = 2.5
 LootFeedModel.DISCARD_DURATION_SEC = 5.0
 LootFeedModel.FADE_OUT_SEC = 0.35
+LootFeedModel.EVENT_DEDUP_WINDOW_SEC = 0.5
+LootFeedModel.UNDO_NOTIFY_DEDUP_SEC = 0.05
 
 --- 解析物品显示名称：优先显式名称 → GameCfg.Items.Definitions → GameCfg.Fish → 原始 ID。
 ---@param item_id any
@@ -135,6 +137,12 @@ function LootFeedModel.push_gain(state, entry, now)
   return row
 end
 
+local function row_matches_id(row, target_id)
+  if target_id == nil then return false end
+  if row.loot_id == target_id or row.id == target_id then return true end
+  return row.loot_id ~= nil and tostring(row.loot_id) == tostring(target_id)
+end
+
 --- 推入一条丢弃撤销行（带 5 秒倒计时与可点击撤销按钮）。
 ---@param state table
 ---@param entry table
@@ -146,9 +154,20 @@ function LootFeedModel.push_discard(state, entry, now)
   LootFeedModel.prune(state, ts)
   local item_id = entry.item_id or entry.itemId
   local loot_id = entry.drop_id or entry.loot_id or entry.lootId
+  local duration = (type(entry.undo_sec) == "number" and entry.undo_sec > 0) and entry.undo_sec or state.discard_duration
+  if loot_id ~= nil then
+    for _, existing in ipairs(state.entries) do
+      if existing.kind == "discard" and not existing.undone and row_matches_id(existing, loot_id) then
+        existing.updated_at = ts
+        existing.expires_at = ts + duration
+        state.seq = state.seq + 1
+        existing.rev = state.seq
+        return existing
+      end
+    end
+  end
   local name = LootFeedModel.resolve_item_name(item_id, entry.item_name or entry.name)
   local count = math.max(1, math.floor(tonumber(entry.count) or 1))
-  local duration = (type(entry.undo_sec) == "number" and entry.undo_sec > 0) and entry.undo_sec or state.discard_duration
   local icon, color = LootFeedModel.resolve_icon(item_id, "discard")
 
   state.seq = state.seq + 1
@@ -162,12 +181,6 @@ function LootFeedModel.push_discard(state, entry, now)
   state.entries[#state.entries + 1] = row
   trim_to_limit(state)
   return row
-end
-
-local function row_matches_id(row, target_id)
-  if target_id == nil then return false end
-  if row.loot_id == target_id or row.id == target_id then return true end
-  return row.loot_id ~= nil and tostring(row.loot_id) == tostring(target_id)
 end
 
 --- 标记对应丢弃行已被拾取。
@@ -372,6 +385,62 @@ function LootFeedModel.extract_server_event(event)
     return { { kind = "gain", item_id = p.fishId, name = item_name, count = 1, cast_id = p.castId } }
   end
   return nil
+end
+
+--- 创建双向短窗去重追踪器（event_gains 与 snapshot_gains 分桶）。
+---@return { event_gains: table<string, { count: number, at: number }>, snapshot_gains: table<string, { count: number, at: number }> }
+function LootFeedModel.new_dedup_tracker()
+  return { event_gains = {}, snapshot_gains = {} }
+end
+
+--- 记录短窗去重额度（供离散事件与 ItemBarState 双向抵扣）。
+---@param bucket table<string, { count: number, at: number }>
+---@param item_id any
+---@param count any
+---@param now number
+---@param window_sec number|nil
+function LootFeedModel.record_credit(bucket, item_id, count, now, window_sec)
+  if type(bucket) ~= "table" or type(item_id) ~= "string" or item_id == "" then return end
+  local ts = type(now) == "number" and now or 0
+  local win = type(window_sec) == "number" and window_sec or LootFeedModel.EVENT_DEDUP_WINDOW_SEC
+  local add = math.max(1, math.floor(tonumber(count) or 1))
+  local prev = bucket[item_id]
+  if prev ~= nil and (ts - prev.at) <= win then
+    prev.count = prev.count + add
+    prev.at = ts
+  else
+    for k, v in pairs(bucket) do
+      if (ts - v.at) > win then bucket[k] = nil end
+    end
+    bucket[item_id] = { count = add, at = ts }
+  end
+end
+
+--- 从短窗去重额度中抵扣指定数量，返回尚未被抵扣的剩余数量。
+---@param bucket table<string, { count: number, at: number }>
+---@param item_id any
+---@param amount any
+---@param now number
+---@param window_sec number|nil
+---@return number remaining
+function LootFeedModel.consume_credit(bucket, item_id, amount, now, window_sec)
+  ---@type number
+  local req = math.max(0, math.floor(tonumber(amount) or 0))
+  if req <= 0 or type(bucket) ~= "table" or type(item_id) ~= "string" or item_id == "" then return req end
+  local ts = type(now) == "number" and now or 0
+  local win = type(window_sec) == "number" and window_sec or LootFeedModel.EVENT_DEDUP_WINDOW_SEC
+  local recent = bucket[item_id]
+  if recent ~= nil then
+    if (ts - recent.at) <= win then
+      local absorbed = math.min(recent.count, req)
+      recent.count = recent.count - absorbed
+      req = req - absorbed
+      if recent.count <= 0 then bucket[item_id] = nil end
+    else
+      bucket[item_id] = nil
+    end
+  end
+  return req
 end
 
 return LootFeedModel

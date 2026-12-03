@@ -76,9 +76,11 @@ function PlayerData:note_safe_point()
 end
 
 local function defaults(zone)
+    ---@type { kind: 'slot'|'weapon'|nil, id: string?, slot: integer? }
+    local held = { kind = nil, id = nil, slot = nil }
     return {
         inventory = { weapons = {}, magazines = {}, selection = { slot = nil, bait = nil,
-            weapon = nil, held = { kind = nil, id = nil, slot = nil } } },
+            weapon = nil, held = held } },
         growth = { upgrades = {}, purchases = {}, potions = {} },
         survival = { health = GameCfg.Vitals.MaxHealth, hunger = GameCfg.Vitals.MaxHunger,
             weakRemaining = 0, dyingRemaining = 0, deadRemaining = 0, dying = false, dead = false },
@@ -376,6 +378,7 @@ function PlayerData:apply_save(snapshot)
     self.data.selected_bait = self.extra.inventory.selection.bait
     self.data.selected_weapon = self.extra.inventory.selection.weapon
     self.data.weapons = DeepCopy.copy(self.extra.inventory.weapons)
+    ---@type { slot: integer, itemId: string, mult: number?, cooked: number? }?
     self._held_slot_meta = nil
     self:sanitize_held()
     self.revision = (self.revision or 0) + 1
@@ -506,12 +509,14 @@ local function entry_cooked(entry)
 end
 
 local function clear_held_state(self)
+    ---@type { kind: 'slot'|'weapon'|nil, id: string?, slot: integer? }
     local held = self.extra.inventory.selection.held
     held.kind, held.id, held.slot = nil, nil, nil
     self._held_slot_meta = nil
 end
 
 local function set_held_slot_state(self, index, entry)
+    ---@type { kind: 'slot'|'weapon'|nil, id: string?, slot: integer? }
     local held = self.extra.inventory.selection.held
     held.kind, held.id, held.slot = 'slot', entry.itemId, index
     self._held_slot_meta = {
@@ -530,8 +535,9 @@ end
 function PlayerData:select_slot(index)
     if not valid_slot(self, index, self:item_bar_capacity()) then return false end
     local entry = self.data.containers[GameCfg.Items.ContainerId.ItemBar][index]
+    ---@type { kind: 'slot'|'weapon'|nil, id: string?, slot: integer? }
     local held = self.extra.inventory.selection.held
-    local held_conflict = held.kind == 'weapon' or (held.kind == 'slot' and held.slot ~= index)
+    local held_conflict = held.kind ~= 'slot' or held.slot ~= index
     local should_select = (held_conflict or self.data.selected_slot ~= index) and entry and (entry.count or 0) > 0
     if should_select then
         -- 选中即手持：同步选中槽位与手持状态，并与武器装备互斥
@@ -562,25 +568,29 @@ function PlayerData:hold_slot(index)
 end
 
 function PlayerData:sanitize_held()
+    ---@type { kind: 'slot'|'weapon'|nil, id: string?, slot: integer? }
     local held = self.extra.inventory.selection.held
     local item_bar_id = GameCfg.Items.ContainerId.ItemBar
     if self.data.selected_weapon ~= nil and self:weapon_count(self.data.selected_weapon) < 1 then
         self.data.selected_weapon = nil
     end
     if held.kind == 'slot' then
-        local slot_valid = integer(held.slot, 1, self:item_bar_capacity())
-        local entry = slot_valid and self.data.containers[item_bar_id][held.slot] or nil
+        local slot_index = type(held.slot) == 'number' and held.slot or nil
+        local slot_valid = slot_index ~= nil and integer(slot_index, 1, self:item_bar_capacity())
+        local entry = (slot_valid and slot_index ~= nil) and self.data.containers[item_bar_id][slot_index] or nil
+        local item_id = entry and type(entry.itemId) == 'string' and entry.itemId or nil
         local wrong_container = entry and entry.containerId ~= nil and entry.containerId ~= item_bar_id
+        ---@type { slot: integer, itemId: string, mult: number?, cooked: number? }?
         local meta = self._held_slot_meta
-        local meta_mismatch = meta ~= nil and meta.slot == held.slot
-            and (entry == nil or entry.itemId ~= meta.itemId or entry.mult ~= meta.mult or entry_cooked(entry) ~= meta.cooked)
-        if not entry or (entry.count or 0) <= 0 or entry.itemId ~= held.id
+        local meta_mismatch = meta ~= nil and meta.slot == slot_index
+            and (entry == nil or item_id ~= meta.itemId or entry.mult ~= meta.mult or entry_cooked(entry) ~= meta.cooked)
+        if not entry or item_id == nil or (entry.count or 0) <= 0 or item_id ~= held.id
             or wrong_container or meta_mismatch then
             clear_held_state(self)
-        else
+        elseif slot_index ~= nil then
             self._held_slot_meta = {
-                slot = held.slot,
-                itemId = entry.itemId,
+                slot = slot_index,
+                itemId = item_id,
                 mult = entry.mult,
                 cooked = entry_cooked(entry),
             }
@@ -1244,6 +1254,7 @@ function PlayerData:take_container_slot(container, index, count, take_all)
     local cap = container_id and current_capacity(self, container_id) or nil
     if not container_id or not cap or not integer(index, 1, cap) then return nil, 'bad' end
     local items = self.data.containers[container_id]
+    if type(items) ~= 'table' then return nil, 'bad' end
     local entry = items[index]
     if type(entry) ~= 'table' or (entry.count or 0) <= 0 or type(entry.itemId) ~= 'string' then
         return nil, 'empty'
@@ -1293,22 +1304,24 @@ function PlayerData:restore_item(spec, preferred_container, preferred_slot)
         local remaining = amount
         if pref_id and pref_cap and integer(preferred_slot, 1, pref_cap) then
             local items = self.data.containers[pref_id]
-            local cur = items[preferred_slot]
-            if not cur or (cur.count or 0) <= 0 then
-                local chunk = stackable and math.min(max_stack, remaining) or 1
-                items[preferred_slot] = {
-                    itemId = spec.itemId, count = chunk, containerId = pref_id,
-                    mult = spec.mult, cooked = cooked, saved = cooked ~= nil and { k = cooked } or nil,
-                }
-                remaining = remaining - chunk
-                placed_container, placed_slot = pref_id, preferred_slot
-            elseif stackable and cur.itemId == spec.itemId and InventoryStack.is_stackable(spec.itemId, cur) then
-                local space = max_stack - (cur.count or 1)
-                if space > 0 then
-                    local add = math.min(space, remaining)
-                    cur.count = (cur.count or 1) + add
-                    remaining = remaining - add
+            if type(items) == 'table' then
+                local cur = items[preferred_slot]
+                if not cur or (cur.count or 0) <= 0 then
+                    local chunk = stackable and math.min(max_stack, remaining) or 1
+                    items[preferred_slot] = {
+                        itemId = spec.itemId, count = chunk, containerId = pref_id,
+                        mult = spec.mult, cooked = cooked, saved = cooked ~= nil and { k = cooked } or nil,
+                    }
+                    remaining = remaining - chunk
                     placed_container, placed_slot = pref_id, preferred_slot
+                elseif stackable and cur.itemId == spec.itemId and InventoryStack.is_stackable(spec.itemId, cur) then
+                    local space = max_stack - (cur.count or 1)
+                    if space > 0 then
+                        local add = math.min(space, remaining)
+                        cur.count = (cur.count or 1) + add
+                        remaining = remaining - add
+                        placed_container, placed_slot = pref_id, preferred_slot
+                    end
                 end
             end
         end

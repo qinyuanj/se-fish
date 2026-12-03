@@ -61,8 +61,8 @@ local function bind_compendium_sync(s, ctx)
 
   local function read_now()
     if type(ctx.clock) == "table" and type(ctx.clock.now) == "function" then
-      local ok, t = pcall(ctx.clock.now)
-      if ok and Number.is_finite_number(t) then return t end
+      local t = ctx.clock.now()
+      if Number.is_finite_number(t) then return t end
     end
     return nil
   end

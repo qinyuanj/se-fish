@@ -7,7 +7,7 @@ local ServerRuntime = require("server.server_runtime")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
-local MainHudBackpackView = require("client.views.main_hud_backpack_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
 local Eui = require("tests.support.eui_double")
 local SpecFixture = require("tests.support.spec_player_fixture")
 
@@ -477,7 +477,9 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       local ClientHostAdapter = require("client.host_adapter")
       local sent = {}
       local notices = {}
+      local store, writer = ClientStore.new({ initial_now = 100 })
       local services = ClientHostAdapter.new({
+        store_writer = writer,
         remote = {
           get_re = function(_, name)
             return {
@@ -494,8 +496,6 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       services.notify = function(msg)
         notices[#notices + 1] = msg
       end
-
-      local store, writer = ClientStore.new({ initial_now = 100 })
       local root_node = Eui.node({ Name = "UIRoot" })
       local nodes = {}
       local backpack_open = Spoke.State.new("Spec211.backpack_open", false)
@@ -525,7 +525,9 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         services = services,
         hud = {
           MainHudActionButtonsView.spec({ backpack_open = backpack_open }),
-          MainHudBackpackView.spec({ backpack_open = backpack_open }),
+        },
+        modals = {
+          menu = UnifiedMenuView.modal_spec({ backpack_open = backpack_open }),
         },
       })
       assert.is_nil(view.root.fault)
@@ -544,7 +546,8 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         },
       })
 
-      backpack_open:set(true)
+      writer:open_modal("menu", { tab = "backpack" })
+      assert.is_true(backpack_open:now())
       assert.is_true(Eui.click(nodes.BackpackSlot1))
       assert.is_true(nodes.BtnMoveToItemBar.TouchEnabled)
       assert.is_true(Eui.click(nodes.BtnMoveToItemBar))
@@ -552,7 +555,9 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         name = "ItemBarAction",
         payload = { action = "MoveToItemBar", value = 1, swap_if_full = true },
       }, sent[1])
-      assert.is_true(Eui.click(nodes.BtnBackpackClose))
+      assert.is_true(Eui.click(nodes.BtnUnifiedMenuClose))
+      assert.is_nil(store.active_modal:now())
+      assert.is_false(backpack_open:now())
 
       -- 转入道具栏槽位 1 并手持：主动作键一步直达「使用变大药水」
       writer:ingest_event("ItemBarState", {
@@ -585,7 +590,7 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         backpackCount = 5,
         backpack = { [1] = { itemId = POTION_BIG, count = 1 } },
       })
-      backpack_open:set(true)
+      writer:open_modal("menu", { tab = "backpack" })
       assert.is_true(Eui.click(nodes.BackpackSlot1))
       assert.is_true(Eui.click(nodes.BtnBackpackDrop))
       assert.equals("ItemBarAction", sent[3].name)
