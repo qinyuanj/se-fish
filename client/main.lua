@@ -8,7 +8,7 @@ local Spoke = require("common.packages.spoke.api")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local CameraZoomView = require("client.views.camera_zoom_view")
-local MainHudVitalsView = require("client.views.main_hud_vitals_view"); local MainHudEquipPopups = require("client.views.main_hud_equip_popups"); local MainHudBackpackView = require("client.views.main_hud_backpack_view")
+local MainHudVitalsView = require("client.views.main_hud_vitals_view"); local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
 local MainHudItemBarView = require("client.views.main_hud_item_bar_view"); local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view"); local AttackView = require("client.views.attack_view")
 local SurvivalOverlayView = require("client.views.survival_overlay_view"); local GroundLootView = require("client.views.ground_loot_view")
 local FishCombatView = require("client.views.fish_combat_view"); local GrillView = require("client.views.grill_view"); local LotteryView = require("client.views.lottery_view")
@@ -148,8 +148,20 @@ Task:Spawn(function()
             local hud_backpack_open = Spoke.State.new("ClientMain.hud_backpack_open", false)
             local hud_open_popup = Spoke.State.new("ClientMain.hud_open_popup", nil)
             local hud_reel, hud_drop_resolvers = {}, {}
+            local hud_bridge = {
+                backpack_open = hud_backpack_open,
+                open_popup = hud_open_popup,
+                drop_resolvers = hud_drop_resolvers,
+                menu_panel_bounds = nil,
+            }
             ctx.services.reel = hud_reel
-            scope:on_cleanup(function() ctx.services.reel = nil end)
+            ctx.services.hud_bridge = hud_bridge
+            scope:on_cleanup(function()
+                ctx.services.reel = nil
+                ctx.services.hud_bridge = nil
+                hud_backpack_open:set(false)
+                hud_open_popup:set(nil)
+            end)
             return {
                 CameraZoomView.spec(),
                 ShopView.presentation_spec(),
@@ -168,12 +180,16 @@ Task:Spawn(function()
                 MainHudVitalsView.spec(),
                 MainHudEquipPopups.spec({
                     open_popup = hud_open_popup, backpack_open = hud_backpack_open,
-                    send_operate = host_services.send_hud_operate,
                 }),
                 MainHudItemBarView.spec({
                     backpack_open = hud_backpack_open,
                     resolve_drop_target = function(pos) return hud_drop_resolvers.backpack and hud_drop_resolvers.backpack(pos) or nil end,
                     on_drop_resolver = function(fn) hud_drop_resolvers.item_bar = fn end,
+                    is_in_drop_panel = function(pos)
+                        local b = hud_bridge.menu_panel_bounds
+                        return type(pos) == "table" and type(b) == "table"
+                            and pos.x >= b.left and pos.x <= b.right and pos.y >= b.bottom and pos.y <= b.top
+                    end,
                 }),
                 AttackView.spec({ backpack_open = hud_backpack_open }),
                 GuideView.spec(),
@@ -185,15 +201,10 @@ Task:Spawn(function()
                 FerryView.spec(),
                 CastSourceView.spec(),
                 MainHudActionButtonsView.spec({
-                    backpack_open = hud_backpack_open, send_operate = host_services.send_hud_operate,
+                    backpack_open = hud_backpack_open,
                     on_reel_click = function(session_id)
                         if type(hud_reel.click) == "function" then hud_reel.click(session_id) end
                     end,
-                }),
-                MainHudBackpackView.spec({
-                    backpack_open = hud_backpack_open, open_popup = hud_open_popup,
-                    resolve_drop_target = function(pos) return hud_drop_resolvers.item_bar and hud_drop_resolvers.item_bar(pos) or nil end,
-                    on_drop_resolver = function(fn) hud_drop_resolvers.backpack = fn end,
                 }),
             }
         end,

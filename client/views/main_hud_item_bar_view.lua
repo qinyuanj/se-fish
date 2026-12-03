@@ -163,7 +163,34 @@ function SlotBehavior.apply_drag_drop(self, source, slot_index, ended)
     return true
   end
   if source.has_item and self.bar_bounds ~= nil and not MainHudItemBarSlots.point_in_bounds(ended, self.bar_bounds) then
+    if type(self.is_in_drop_panel) == "function" and self.is_in_drop_panel(ended) then
+      self.press_handled = { index = slot_index, valid = true }
+      return true
+    end
     self.press_handled = { index = slot_index, valid = true }
+    local entry, def = self:slot_entry_def(slot_index)
+    local is_protected = entry ~= nil and (InventoryStack.is_token(entry.itemId) or InventoryStack.is_rare_fish(entry.itemId))
+    if is_protected then
+      local open_modal = type(self.ctx) == "table" and type(self.ctx.services) == "table" and self.ctx.services.open_modal or nil
+      if type(open_modal) == "function" then
+        local name = (type(def) == "table" and type(def.Name) == "string" and def.Name ~= "") and def.Name or tostring(entry.itemId)
+        open_modal("confirm", {
+          title = "确认丢弃稀有物品",
+          msg = string.format("确定要丢弃 %s 吗？", name),
+          yes_text = "确认丢弃",
+          no_text = "取消",
+          backdrop_dismiss = false,
+          call_back = function(yes)
+            if yes == true then
+              self.send_item_bar({ action = "Drop", container = "hotbar", index = slot_index, slot = slot_index, count = 1 })
+            end
+          end,
+        })
+      else
+        self:open_slot_detail(slot_index, true)
+      end
+      return true
+    end
     self.send_item_bar({ action = "Drop", container = "hotbar", index = slot_index, slot = slot_index, count = 1 })
     return true
   end
@@ -340,6 +367,7 @@ local function new_view(s, ctx, options, resolution, clock_now)
     s = s, ctx = ctx, options = options, resolution = resolution, clock_now = clock_now,
     weapon_seq = 0, on_aim_begin = options.on_aim_begin,
     resolve_drop_target = options.resolve_drop_target, on_drop_resolver = options.on_drop_resolver,
+    is_in_drop_panel = options.is_in_drop_panel,
     resolve_aim_target = options.resolve_aim_target or MainHudItemBarAim.default_resolve_aim_target,
     backpack_open = options.backpack_open or State.new("MainHudItemBarView.backpack_open", false),
     press_active = State.new("MainHudItemBarView.press_active", false),

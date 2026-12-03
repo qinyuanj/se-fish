@@ -230,15 +230,12 @@ describe("Spoke 主 HUD 武器栏/鱼饵栏与展开浮层视图（#297-B3a）",
       assert.is_false(Eui.click(env.nodes["WeaponPopupCell_" .. WEAPON_PISTOL]))
       assert.equals(0, #sent)
 
-      -- 点击可用武器：发送 operate / op = attack / weapon = Knife 并自动关闭浮层
+      -- 点击可用武器：发送 EquipWeapon（与 selected_weapon/held 对齐）并自动关闭浮层
       local weapon_dismiss = env.nodes.PopupDismiss
       assert.is_true(Eui.click(env.nodes["WeaponPopupCell_" .. WEAPON_KNIFE]))
       assert.equals(1, #sent)
       assert.equals("ItemBarAction", sent[1].name)
-      assert.equals("Operate", sent[1].payload.action)
-      assert.equals("attack", sent[1].payload.op)
-      assert.equals(WEAPON_KNIFE, sent[1].payload.weapon)
-      assert.equals(1, sent[1].payload.seq)
+      assert.same({ action = "EquipWeapon", weapon = WEAPON_KNIFE }, sent[1].payload)
       assert.is_true(weapon_dismiss.Destroyed)
 
       -- 展开鱼饵浮层，点击鸭肉 -> SelectBait(Duck)

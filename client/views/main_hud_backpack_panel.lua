@@ -78,10 +78,23 @@ local function resolve_screen_offset(parent, ctx, opts)
   if type(opts) == "table" and type(opts.screen_origin) == "table" then
     return opts.screen_origin.left or 0, opts.screen_origin.bottom or 0
   end
-  if parent == nil or parent == ctx.root_node then return 0, 0 end
-  local pos, sz = ViewUtil.read_xy(parent.Position), ViewUtil.read_xy(parent.Size)
-  if pos ~= nil and sz ~= nil then return pos.x - sz.x / 2, pos.y - sz.y / 2 end
-  return 0, 0
+  ---@type number, number
+  local ox, oy = 0.0, 0.0
+  local cur = parent
+  local root = type(ctx) == "table" and ctx.root_node or nil
+  local guard = 0
+  while cur ~= nil and cur ~= root and guard < 16 do
+    local pos, sz = ViewUtil.read_xy(cur.Position), ViewUtil.read_xy(cur.Size)
+    if pos ~= nil and sz ~= nil then
+      ox = ox + (pos.x - sz.x / 2)
+      oy = oy + (pos.y - sz.y / 2)
+    end
+    local ok_p, next_parent = pcall(function() return cur.Parent end) -- 离线替身可能无 Parent
+    if not ok_p then break end
+    cur = next_parent
+    guard = guard + 1
+  end
+  return ox, oy
 end
 
 local function create_senders(ctx, opts)
@@ -185,15 +198,23 @@ end
 
 local function render_slot(nodes, rs, item_state)
   local data = rs:d(item_state)
-  nodes.btn.Position, nodes.lbl.Position = Tokens.vec2(data.x, data.y), Tokens.vec2(data.x, data.y)
-  nodes.count.Position = Tokens.vec2(data.x + Layout.snap4(SLOT_W * 0.2), data.y - Layout.snap4(SLOT_H * 0.28))
+  local show_count = data.has_item and type(data.count_text) == "string" and data.count_text ~= ""
+  nodes.btn.Position = Tokens.vec2(data.x, data.y)
+  if show_count then
+    -- 堆叠物品名称上移至上半区，右下数量角标置于下半区，保证两者 AABB 零重叠
+    nodes.lbl.Position = Tokens.vec2(data.x, data.y + 10)
+    nodes.lbl.Size = Tokens.vec2(SLOT_W - SLOT_LABEL_PAD * 2, 44)
+  else
+    nodes.lbl.Position = Tokens.vec2(data.x, data.y)
+    nodes.lbl.Size = Tokens.vec2(SLOT_W - SLOT_LABEL_PAD * 2, SLOT_H - SLOT_LABEL_PAD * 2)
+  end
+  nodes.count.Position = Tokens.vec2(data.x, data.y - 24)
   nodes.btn.Visible, nodes.btn.TouchEnabled = true, (data.has_item == true)
   nodes.btn.ButtonNormalColor = make_color(
     data.selected and COLORS.SELECTED or data.has_item and COLORS.SLOT_ITEM or COLORS.SLOT_NORMAL
   )
   nodes.lbl.Visible, nodes.lbl.Text = true, data.text
   nodes.lbl.TextColor = make_color((data.selected or data.has_item) and COLORS.WHITE or COLORS.DISABLED)
-  local show_count = data.has_item and type(data.count_text) == "string" and data.count_text ~= ""
   nodes.count.Visible, nodes.count.Text = show_count, data.count_text or ""
 end
 
@@ -211,7 +232,7 @@ function ContentBehavior.mount_slot_node(self, cs, dock_key, item_state)
   })
   local count_lbl = HudWidgets.label(ctx, cs, {
     name = "BackpackAmount" .. tostring(init.index), parent = self.grid_content,
-    x = init.x, y = init.y, w = Layout.snap4(SLOT_W * 0.48, 24), h = 20,
+    x = init.x, y = init.y - 24, w = SLOT_W - SLOT_LABEL_PAD * 2, h = 20,
     text = "", font_size = Tokens.FONT_SIZE.MICRO, text_color = make_color(COLORS.AMOUNT),
     align_x = 2, align_y = 1, z_order = self.z_base + 3, visible = false,
   })
@@ -256,6 +277,7 @@ function ContentBehavior.create_content_nodes(self)
     Name = "BackpackGridScroll", Parent = self.left_box,
     Position = Tokens.vec2(self.scroll_rect.x, self.scroll_rect.y),
     Size = Tokens.vec2(self.scroll_rect.w, self.scroll_rect.h),
+    Direction = 1,
     BackgroundImage = Tokens.ASSET.BLOCK, BackgroundOpacity = 0,
     TouchEnabled = true, SwallowTouchEnabled = false, LocalZOrder = 1,
   })
@@ -326,7 +348,7 @@ function ContentBehavior.release(self)
   if type(self.on_drop_resolver) == "function" then self.on_drop_resolver(nil) end
   self.slot_entries = {}
   for k in pairs(self.active_slot_rects) do self.active_slot_rects[k] = nil end
-  self.drag_source, self.drag_handled, self.armed_drop = nil, nil, nil
+  self.drag_source, self.drag_handled, self.armed_drop, self.pending_use = nil, nil, nil, nil
   self.selected_slot:set(nil)
 end
 
@@ -349,12 +371,19 @@ function MainHudBackpackPanel.mount_content(scope, ctx, parent, rect, opts)
     send_item_bar = send_item_bar, send_action = send_action, custom_send_action = type(opts.send_action) == "function",
     z_base = opts.z_base or Tokens.Z.BACKPACK_CONTENT,
     slot_dock = nil, slot_entries = {}, drag_source = nil, drag_handled = nil, armed_drop = nil,
+    pending_use = nil, use_op_seq = 0,
   }
   ViewUtil.merge_methods(handle, ContentBehavior)
   ViewUtil.merge_methods(handle, MainHudBackpackDetail.Behavior)
   handle.resolve_own_slot_fn = function(pos) return handle:resolve_own_slot(pos) end
   handle:create_content_nodes()
   if type(handle.on_drop_resolver) == "function" then handle.on_drop_resolver(handle.resolve_own_slot_fn) end
+  if type(ctx.store) == "table" and ctx.store.on_server_event ~= nil then
+    scope:subscribe(ctx.store.on_server_event, function(event) handle:on_server_event(event) end)
+  end
+  if type(ctx.clock) == "table" and ctx.clock.on_frame ~= nil then
+    scope:subscribe(ctx.clock.on_frame, function() handle:tick_pending_use() end)
+  end
   scope:on_cleanup(function() handle:release() end)
   scope:effect("BackpackContentSync", function(es) handle:sync(es) end)
   return handle

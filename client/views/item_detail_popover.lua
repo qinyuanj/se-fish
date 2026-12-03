@@ -207,7 +207,7 @@ function ItemDetailPopover.mount(ps, ctx, spec)
     name = "ItemDetailDismiss",
     width = res.x,
     height = res.y,
-    z_order = Tokens.Z.HUD_POPUP_MASK,
+    z_order = spec.z_mask or Tokens.Z.POPOVER_MASK,
     on_click = close_fn,
   })
   local panel = Primitives.hud_panel(ps, ctx, {
@@ -215,7 +215,7 @@ function ItemDetailPopover.mount(ps, ctx, spec)
     parent = ctx.root_node,
     rect = rect,
     opacity = Tokens.OPACITY.HUD_SURFACE,
-    z_order = Tokens.Z.HUD_POPUP_BG,
+    z_order = spec.z_panel or Tokens.Z.POPOVER_PANEL,
     touch = true,
     swallow = true,
   })
