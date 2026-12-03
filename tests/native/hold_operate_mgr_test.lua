@@ -216,8 +216,7 @@ describe("持有操作的服务端分发", function()
         assert.same(GameCfg.Items.PotionLimits.item167, ctx.data:potion_count('item167'))
     end)
 
-    -- 真实玩家路径：先经 SelectSlot 选中食物/药水格，再两步 Operate（手持 → 吃掉）；
-    -- 防止 transform 内部误调 toggle 语义的 select_slot 将已选中格反选为 nil，导致 eat_slot 失败返回 empty。
+    -- 真实玩家路径（选中即手持）：先经 SelectSlot 选中食物/药水格（同步置 held），点一次 Operate 直接吃掉，不再需两步点击。
     it("test_operate_eat_succeeds_after_selecting_slot_first", function()
         local entries = {
             { name = 'direct', persistent = false },
@@ -243,14 +242,10 @@ describe("持有操作的服务端分发", function()
             assert.is_true(ctx.data:add_item('carp', 1.2))
             ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player, { action = 'SelectSlot', value = 1 })
             assert.same(1, ctx.data:get_item_bar_snapshot().selectedSlot)
-
-            local first = operate({ action = 'Operate', op = 'eat', slot = 1 })
-            assert.same({ ok = true, op = 'eat', held = true }, first)
-            assert.same(1, ctx.data:get_item_bar_snapshot().selectedSlot)
             assert.same({ kind = 'slot', id = 'carp', slot = 1 }, ctx.data:get_item_bar_snapshot().held)
 
-            local second = operate({ action = 'Operate', op = 'eat', slot = 1 })
-            assert.same({ ok = true, op = 'eat', held = false, itemId = 'carp' }, second)
+            local eaten = operate({ action = 'Operate', op = 'eat', slot = 1 })
+            assert.same({ ok = true, op = 'eat', held = false, itemId = 'carp' }, eaten)
             assert.same(eaten_before + 1, #ctx.eaten)
             assert.same('carp', ctx.eaten[#ctx.eaten].itemId)
             local after = ctx.data:get_item_bar_snapshot()
@@ -260,11 +255,11 @@ describe("持有操作的服务端分发", function()
             Mgr.Save = nil
         end
 
-        -- 药水经同样先选中再两步使用路径后，槽位、选中态与手持态应一并清干净
-        assert.is_true(ctx.data:add_item('item167', 1.0))
+        -- 药水经同样「选中即手持 → 一步使用」路径后，槽位、选中态与手持态应一并清干净
+        assert.is_true(ctx.data:add_item('item167'))
         ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player, { action = 'SelectSlot', value = 1 })
         assert.same(1, ctx.data:get_item_bar_snapshot().selectedSlot)
-        assert.same({ ok = true, op = 'eat', held = true }, operate({ action = 'Operate', op = 'eat', slot = 1 }))
+        assert.same({ kind = 'slot', id = 'item167', slot = 1 }, ctx.data:get_item_bar_snapshot().held)
         assert.same({ ok = true, op = 'eat', held = false, itemId = 'item167', action = 'potion' },
             operate({ action = 'Operate', op = 'eat', slot = 1 }))
         local after_potion = ctx.data:get_item_bar_snapshot()

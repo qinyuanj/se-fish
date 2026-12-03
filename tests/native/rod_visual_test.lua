@@ -279,7 +279,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     assert.same('official://mesh/50450', rod_model2.RenderMeshId)
     assert.are.equal(rod_model2, tree.held_visual_model)
     assert.are.equal(rod_model2, tree.held_rod_model)
-    assert.is_nil(data.extra.inventory.selection.held.kind)
+    assert.same({ kind = 'slot', id = GameCfg.Items.Id.StarterRod, slot = 1 }, data.extra.inventory.selection.held)
 
     -- 4. 鱼竿 -> 自定义鱼获（槽 2 tilapia）：custom:// 网格且不写 ModelColor1
     select(2)

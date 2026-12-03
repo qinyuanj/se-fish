@@ -2,10 +2,18 @@ local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local DeepCopy = require("common.deep_copy")
 local BlindboxDraw = require("common.blindbox_draw")
+local InventoryStack = require("common.inventory_stack")
 local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
 
 local PlayerBlindbox = {}
 local BlindboxBehavior = {}
+
+-- 仅对具备独立个体倍率的鱼类附带 mult=1；消耗品与普通物品不得打 m=1，避免破坏堆叠。
+local function blindbox_item_mult(item_id)
+  if InventoryStack.is_stackable(item_id) then return nil end
+  if GameCfg.Fish and GameCfg.Fish[item_id] ~= nil then return 1 end
+  return nil
+end
 
 local box, bag = PlayerBehaviorKit.methods(BlindboxBehavior, { env_field = "blindbox_env", bag_key = "lottery" })
 local sorted_keys = PlayerBehaviorKit.sorted_keys
@@ -61,7 +69,7 @@ function BlindboxBehavior.settle(self, draft, count, key)
         if drop.ItemId == draw.itemKey then draft.extra.collection.unlocked[fishId] = true end
       end
     end
-    draw.landed = not draft:add_item(draw.itemKey, 1)
+    draw.landed = not draft:add_item(draw.itemKey, blindbox_item_mult(draw.itemKey), nil, 1)
     if draw.landed then
       grounded = grounded + 1
       value.deliveries[key .. ":" .. index] = { itemId = draw.itemKey, epoch = env.opts.delivery_epoch, intent = key }
@@ -117,7 +125,8 @@ function BlindboxBehavior.pump(self)
       print("[PlayerBlindbox] 跳过缺少 epoch 的遗留待交付", env.player.UserId, key)
     elseif delivery.epoch == env.opts.delivery_epoch then
       local receipt, reason = world:place_delivery(key, "fishPond", {
-        kind = "item", itemId = delivery.itemId, count = 1, mult = 1, x = origin.x, y = origin.y, z = origin.z + 2,
+        kind = "item", itemId = delivery.itemId, count = 1, mult = blindbox_item_mult(delivery.itemId),
+        x = origin.x, y = origin.y, z = origin.z + 2,
       })
       if not receipt then
         print("[PlayerBlindbox] 待交付保留", env.player.UserId, key, tostring(reason))

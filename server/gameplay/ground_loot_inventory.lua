@@ -4,6 +4,7 @@ local Number = require("common.number")
 local BodyScale = require("common.body_scale")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local GroundLootSlots = require("server.gameplay.ground_loot_slots")
+local GroundLootUndo = require("server.gameplay.ground_loot_undo")
 
 local GroundLootInventory = {}
 
@@ -40,6 +41,11 @@ local function persist_player_inventory(helpers, env, player, reason)
   save:save(uid, data:serialize(), reason)
 end
 
+local function is_undoing(env, id)
+  local undo = env.undo_records and env.undo_records[id] or nil
+  return undo ~= nil and undo.undoing == true
+end
+
 local function try_pickup(helpers, self, player, loot_id)
   local env, game_cfg = self.ground_loot_env, helpers.game_cfg
   local items_cfg, loot_cfg = game_cfg.Items, game_cfg.Loot
@@ -48,6 +54,7 @@ local function try_pickup(helpers, self, player, loot_id)
   local id = tostring(loot_id)
   local row = env.records[id]
   if row == nil then return false, "missing" end
+  if is_undoing(env, id) then return false, "busy" end
   local tree = helpers.lookup_tree(env, player)
   if not player_can_act(tree) then return false, "cannot-act" end
   if save_busy(env, player) then
@@ -65,7 +72,7 @@ local function try_pickup(helpers, self, player, loot_id)
   local committed = false
   SpokeRuntime.batch(function()
     local current = env.records[id]
-    if current == nil or not player_can_act(tree) or save_busy(env, player) then return end
+    if current == nil or is_undoing(env, id) or not player_can_act(tree) or save_busy(env, player) then return end
     if not GroundLootSlots.can_accept(items_cfg, tree, current.itemId, current.count or 1, current) then return end
     if not GroundLootSlots.grant(items_cfg, tree, current) then return end
     local zone = helpers.zone_of(env.zones, current.zoneId)
@@ -90,8 +97,141 @@ local function try_pickup(helpers, self, player, loot_id)
     })
   end
   helpers.publish(env)
-  helpers.reply(env, player, { ok = true, action = "Pickup", id = id })
+  helpers.reply(env, player, {
+    ok = true,
+    action = "Pickup",
+    id = id,
+    itemId = row.itemId,
+    count = row.count or 1,
+  })
   return true
+end
+
+local function collect_pickup_candidates(helpers, env, pos, radius, ids)
+  local candidates = {}
+  if ids ~= nil then
+    if type(ids) ~= "table" then return nil, "bad" end
+    local seen = {}
+    for _, raw_id in ipairs(ids) do
+      if type(raw_id) == "string" or type(raw_id) == "number" then
+        local id = tostring(raw_id)
+        if not seen[id] then
+          seen[id] = true
+          local row = env.records[id]
+          if row ~= nil and not is_undoing(env, id) then
+            local dist = distance(helpers.read_pos, pos, { x = row.x, y = row.y, z = row.z })
+            if dist <= radius then
+              candidates[#candidates + 1] = { id = id, dist = dist, order = #candidates + 1 }
+            end
+          end
+        end
+      end
+    end
+    return candidates, nil
+  end
+  for order_idx, id in ipairs(env.order) do
+    local row = env.records[id]
+    if row ~= nil and not is_undoing(env, id) then
+      local dist = distance(helpers.read_pos, pos, { x = row.x, y = row.y, z = row.z })
+      if dist <= radius then
+        candidates[#candidates + 1] = { id = id, dist = dist, order = order_idx }
+      end
+    end
+  end
+  table.sort(candidates, function(a, b)
+    if a.dist ~= b.dist then return a.dist < b.dist end
+    return a.order < b.order
+  end)
+  return candidates, nil
+end
+
+local function try_pickup_all(helpers, self, player, ids)
+  local env, game_cfg = self.ground_loot_env, helpers.game_cfg
+  local items_cfg, loot_cfg = game_cfg.Items, game_cfg.Loot
+  local function fail(reason)
+    helpers.reply(env, player, {
+      ok = false, action = "PickupAll", reason = reason, pickedCount = 0, items = {},
+    })
+    return false, reason
+  end
+  if self:is_disposed() then return fail("disposed") end
+  local tree = helpers.lookup_tree(env, player)
+  if not player_can_act(tree) then return fail("cannot-act") end
+  if save_busy(env, player) then return fail("save-busy") end
+  local ok_ch, character = EngineRead.read_character(player, "GroundLoot.within_reach")
+  if not ok_ch or character == nil then return fail("far") end
+  local ok_pos, pos = EngineRead.read_position(character, "GroundLoot.within_reach")
+  if not ok_pos or pos == nil then return fail("far") end
+  local radius = BodyScale.interaction_radius(character, loot_cfg.PickupRadius) + (loot_cfg.PickupSlack or 0)
+  local candidates, collect_err = collect_pickup_candidates(helpers, env, pos, radius, ids)
+  if candidates == nil then return fail(collect_err or "bad") end
+  if #candidates == 0 then return fail("empty") end
+
+  local picked_rows = {}
+  local any_full = false
+  SpokeRuntime.batch(function()
+    if not player_can_act(tree) or save_busy(env, player) then return end
+    for _, cand in ipairs(candidates) do
+      local id = cand.id
+      local current = env.records[id]
+      if current ~= nil and not is_undoing(env, id) then
+        if GroundLootSlots.can_accept(items_cfg, tree, current.itemId, current.count or 1, current) then
+          if GroundLootSlots.grant(items_cfg, tree, current) then
+            local zone = helpers.zone_of(env.zones, current.zoneId)
+            if zone and zone.ground_loot then zone.ground_loot:drop(current.key) end
+            if env.records[id] == nil then
+              picked_rows[#picked_rows + 1] = current
+              local undo = env.undo_records and env.undo_records[id] or nil
+              if undo ~= nil then
+                undo.picked_up = true
+                undo.picked_up_by = player.UserId
+              end
+            end
+          end
+        else
+          any_full = true
+        end
+      end
+    end
+  end)
+
+  if #picked_rows == 0 then
+    return fail(any_full and "full" or "rejected")
+  end
+  persist_player_inventory(helpers, env, player, "loot:pickup_all")
+  local aggregated, index_by_item, picked_ids, total_count = {}, {}, {}, 0
+  for _, row in ipairs(picked_rows) do
+    local cnt = row.count or 1
+    total_count = total_count + cnt
+    picked_ids[#picked_ids + 1] = row.id
+    local idx = index_by_item[row.itemId]
+    if idx == nil then
+      idx = #aggregated + 1
+      index_by_item[row.itemId] = idx
+      aggregated[idx] = { itemId = row.itemId, count = cnt }
+    else
+      aggregated[idx].count = aggregated[idx].count + cnt
+    end
+    if row.kind == "bait" and tree.quest then
+      tree.quest:notify("PickBait", player, {
+        itemId = row.itemId,
+        count = cnt,
+        eventId = "loot:" .. row.id,
+      })
+    end
+  end
+  helpers.publish(env)
+  local payload = {
+    ok = true,
+    action = "PickupAll",
+    items = aggregated,
+    pickedCount = #picked_rows,
+    totalCount = total_count,
+    ids = picked_ids,
+    partial = any_full == true,
+  }
+  helpers.reply(env, player, payload)
+  return true, payload
 end
 
 local function resolve_drop_count(entry, drop_opts)
@@ -141,17 +281,34 @@ local function try_drop(helpers, self, player, container, index, pre_taken, drop
   local drop_id, dropped_spec = nil, nil
   SpokeRuntime.batch(function()
     if not player_can_act(tree) or (pre_taken == nil and save_busy(env, player)) then return end
+    local prev_items, prev_selected, prev_held
+    if pre_taken == nil then
+      prev_items = state:now()
+      prev_selected = tree.states.selected_slot and tree.states.selected_slot:now() or nil
+      prev_held = tree.states.held and tree.states.held:now() or nil
+    end
     local taken = pre_taken or GroundLootSlots.take_slot(items_cfg, tree, container_id, index, drop_count)
     if taken == nil then return end
     drop_id = helpers.place_row(env, zone_id, {
       kind = "item", itemId = taken.itemId, count = taken.count or 1, mult = taken.mult,
       cooked = taken.cooked, x = x + loot_cfg.DropOffset, y = y, z = z,
     })
-    if drop_id ~= nil then dropped_spec = taken end
+    if drop_id ~= nil then
+      dropped_spec = taken
+    elseif pre_taken == nil then
+      -- 地面落点失败时回滚已扣除的容器格位与选中/手持状态，杜绝吞物
+      if container_id == container_ids.Backpack then
+        tree:set_backpack(prev_items or {})
+      else
+        tree:set_item_bar(prev_items or {})
+        tree:set_selected_slot(prev_selected)
+        tree:set_held(prev_held)
+      end
+    end
   end)
   if drop_id == nil or dropped_spec == nil then
-    helpers.reply(env, player, { ok = false, action = "Drop", index = index, slot = index })
-    return false
+    helpers.reply(env, player, { ok = false, action = "Drop", index = index, slot = index, reason = "place-failed" })
+    return false, "place-failed"
   end
   if pre_taken == nil then persist_player_inventory(helpers, env, player, "loot:drop") end
   local undo_sec = env.undo_sec or 5
@@ -197,89 +354,44 @@ local function try_drop(helpers, self, player, container, index, pre_taken, drop
   return true, drop_info
 end
 
-local function undo_fail(helpers, env, player, drop_id, reason, message)
-  helpers.reply(env, player, {
-    ok = false, action = "UndoDiscard", drop_id = drop_id, reason = reason, message = message,
-  })
-  return false, reason
-end
-
-local function try_undo_discard(helpers, self, player, drop_id)
-  local env, game_cfg = self.ground_loot_env, helpers.game_cfg
-  local items_cfg = game_cfg.Items
-  if self:is_disposed() then return false, "disposed" end
-  if type(drop_id) ~= "string" or drop_id == "" then
-    return undo_fail(helpers, env, player, drop_id, "bad", "无效的丢弃编号")
-  end
-  local tree = helpers.lookup_tree(env, player)
-  if not player_can_act(tree) then
-    return undo_fail(helpers, env, player, drop_id, "cannot-act", "当前无法撤销丢弃")
-  end
-  if save_busy(env, player) then
-    return undo_fail(helpers, env, player, drop_id, "save-busy", "存档同步中，请稍后再试")
-  end
-  local rec = env.undo_records and env.undo_records[drop_id] or nil
-  if rec == nil or rec.user_id ~= player.UserId then
-    return undo_fail(helpers, env, player, drop_id, "expired", "撤销已超时")
-  end
-  if env.clock.now() > rec.expires_at then
-    env.undo_records[drop_id] = nil
-    return undo_fail(helpers, env, player, drop_id, "expired", "撤销已超时")
-  end
-  local row = env.records[drop_id]
-  if rec.picked_up == true or row == nil then
-    env.undo_records[drop_id] = nil
-    return undo_fail(helpers, env, player, drop_id, "already_picked_up", "已被拾取")
-  end
-  if not GroundLootSlots.can_accept(items_cfg, tree, row.itemId, row.count or 1, row) then
-    return undo_fail(helpers, env, player, drop_id, "full", "背包已满")
-  end
-
-  local committed, placed_container, placed_slot = false, nil, nil
-  SpokeRuntime.batch(function()
-    local current = env.records[drop_id]
-    if current == nil or not player_can_act(tree) or save_busy(env, player) then return end
-    if not GroundLootSlots.can_accept(items_cfg, tree, current.itemId, current.count or 1, current) then return end
-    local ok_grant, dst_container, dst_slot = GroundLootSlots.grant(items_cfg, tree, current, rec.container, rec.slot)
-    if not ok_grant then return end
-    local zone = helpers.zone_of(env.zones, current.zoneId)
-    if zone and zone.ground_loot then zone.ground_loot:drop(current.key) end
-    committed = env.records[drop_id] == nil
-    placed_container, placed_slot = dst_container, dst_slot
-  end)
-  if not committed then
-    return undo_fail(helpers, env, player, drop_id, "already_picked_up", "已被拾取")
-  end
-  env.undo_records[drop_id] = nil
-  persist_player_inventory(helpers, env, player, "loot:undo_discard")
-  helpers.publish(env)
-  helpers.reply(env, player, {
-    ok = true,
-    action = "UndoDiscard",
-    drop_id = drop_id,
-    item_id = rec.item_id,
-    item_name = rec.item_name,
-    count = rec.count,
-    container = placed_container,
-    source = InventoryStack.source_label(placed_container),
-    slot = placed_slot,
-  })
-  return true
-end
-
 function GroundLootInventory.install(host, helpers)
   for _, key in ipairs({ "read_pos", "zone_of", "lookup_tree", "reply", "publish", "place_row" }) do
     assert(type(helpers[key]) == "function", "GroundLootInventory.install: 缺少 " .. key)
   end
   assert(type(helpers.game_cfg) == "table", "GroundLootInventory.install: 缺少 game_cfg")
+  local undo_helpers = {
+    zone_of = helpers.zone_of,
+    lookup_tree = helpers.lookup_tree,
+    reply = helpers.reply,
+    reply_item_bar = helpers.reply_item_bar,
+    publish = helpers.publish,
+    game_cfg = helpers.game_cfg,
+    player_can_act = player_can_act,
+    save_busy = save_busy,
+    persist_player_inventory = function(env, player, reason)
+      persist_player_inventory(helpers, env, player, reason)
+    end,
+  }
   function host.try_pickup(self, player, loot_id)
     return try_pickup(helpers, self, player, loot_id)
+  end
+  function host.try_pickup_all(self, player, ids)
+    return try_pickup_all(helpers, self, player, ids)
   end
   function host.try_drop(self, player, container, index, pre_taken, drop_opts)
     return try_drop(helpers, self, player, container, index, pre_taken, drop_opts)
   end
+  function host.begin_undo_discard(self, player, drop_id)
+    return GroundLootUndo.begin_undo_discard(undo_helpers, self, player, drop_id)
+  end
+  function host.abort_undo_discard(self, player, drop_id, reason, message)
+    return GroundLootUndo.abort_undo_discard(undo_helpers, self, player, drop_id, reason, message)
+  end
+  function host.commit_undo_discard(self, player, drop_id, placed_container, placed_slot)
+    return GroundLootUndo.commit_undo_discard(undo_helpers, self, player, drop_id, placed_container, placed_slot)
+  end
   function host.try_undo_discard(self, player, drop_id)
-    return try_undo_discard(helpers, self, player, drop_id)
+    return GroundLootUndo.try_undo_discard(undo_helpers, self, player, drop_id)
   end
 end
 
