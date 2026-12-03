@@ -446,7 +446,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     local saved_loaded = {}
     local to_restore = {
       "common.zone_markers", "common.re_util", "client.game_ui", "client.packages.ability_system.api",
-      "client.store.client_store", "client.views.root_view", "common.util",
+      "client.store.client_store", "client.views.root_view",
       "client.LocalMgrUtil", "client.LocalMotorUnitCtrl", "client.LocalLoot", "client.views.GarBiteWarning",
       "client.views.grill_view",
     }
@@ -456,7 +456,6 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     local saved_client_spoke = rawget(_G, "ClientSpoke")
     local saved_platform_shop = rawget(_G, "PlatformShop")
     local saved_gm = rawget(_G, "GM")
-    local saved_notice = rawget(_G, "local_msg_notice")
     local saved_mgr_game_ui = rawget(_G, "MgrGameUI")
 
     local ui_root = Eui.node({ Name = "UIRoot" })
@@ -477,7 +476,6 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     local re_stub = { get_re = function() return { OnClientEvent = Eui.Signal(), FireServer = noop } end }
     package.loaded["common.zone_markers"] = { start = noop, Zones = {}, anchor_position = function() return nil end }
     package.loaded["common.re_util"] = re_stub
-    package.loaded["common.util"] = nil
     for _, name in ipairs({ "client.LocalMgrUtil", "client.LocalMotorUnitCtrl", "client.LocalLoot", "client.views.GarBiteWarning" }) do
       package.loaded[name] = { Start = noop }
     end
@@ -510,7 +508,6 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     _G.ClientSpoke = saved_client_spoke
     _G.PlatformShop = saved_platform_shop
     _G.GM = saved_gm
-    _G.local_msg_notice = saved_notice
     _G.MgrGameUI = saved_mgr_game_ui
 
     assert.is_true(ok, tostring(err))

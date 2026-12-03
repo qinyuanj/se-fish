@@ -580,7 +580,6 @@ describe("客户端 Spoke 主干契约（#296）", function()
       local stub_modules = {
         "common.zone_markers",
         "common.re_util",
-        "common.util",
         "client.game_ui",
         "client.LocalMgrUtil",
         "client.LocalMotorUnitCtrl",
@@ -671,7 +670,6 @@ describe("客户端 Spoke 主干契约（#296）", function()
         package.loaded["client.packages.ability_system.api"] = {
           StartClientLifecycle = function() ability_client_started = ability_client_started + 1 end,
         }
-        package.loaded["common.util"] = nil
         for _, name in ipairs({
           "client.LocalMgrUtil", "client.LocalMotorUnitCtrl",
           "client.LocalLoot",

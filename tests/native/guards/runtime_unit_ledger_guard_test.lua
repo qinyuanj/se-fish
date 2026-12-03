@@ -9,7 +9,6 @@ local LuaSourceStrip = require('tests.support.lua_source_strip')
 local LEDGER = {
     ['client/main.lua'] = { count = 1, reason = 'RootView 统一注入的客户端 EUI 节点工厂' },
     ['client/views/cast_source_view.lua'] = { count = 1, reason = '抛竿源点视图 EUI 节点回退建点' },
-    ['client/views/root_view.lua'] = { count = 1, reason = 'Spoke 根视图树默认 EUI 节点建点' },
     ['server/ability_behaviors/melee_hit.lua'] = { count = 2, reason = '近战挂点 SkeletalSocketMount 与命中检测 TriggerUnit' },
     ['server/main.lua'] = { count = 1, reason = 'ServerRuntime 统一注入的服务端建点工厂（活鱼/鱼饵点/浮漂/武器）' },
     ['server/host/fish_carrier.lua'] = { count = 2, reason = '活鱼载体与受击体动态创建（共用回退默认工厂）及骨骼挂点 SkeletalSocketMount' },

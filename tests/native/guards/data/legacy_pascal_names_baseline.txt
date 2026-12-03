@@ -1,4 +1,4 @@
-# L3 命名基线：ADR-0034 口径下保留的 42 个 GameCfg 集中配置段名（`cfg <段名>`）。
+# L3 命名基线：ADR-0034 口径下保留的 41 个 GameCfg 集中配置段名（`cfg <段名>`）。
 # L3 全部 `method *` 存量已归零，naming_guard_test.lua 禁止新增 `method *` 或死条目；包内接口实现（Attach）在守卫里点名放行。
 cfg Ability
 cfg AchievementDelivery
@@ -24,7 +24,6 @@ cfg HookAlert
 cfg Interact
 cfg InteractionBubble
 cfg Items
-cfg LegacyFishIdMap
 cfg LegacyZoneIdMap
 cfg Loot
 cfg Lottery

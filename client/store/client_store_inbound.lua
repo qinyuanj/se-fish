@@ -1,5 +1,6 @@
 -- ClientStore 入站通道清单与快照/离散事件处理器（归属 L3 client.store，由 client_store 单向引用）。
 
+local GarBiteNotice = require("common.gar_bite_notice")
 local Number = require("common.number")
 local ClientStoreSanitize = require("client.store.client_store_sanitize")
 
@@ -13,7 +14,7 @@ local DEFAULT_CHANNELS = {
   "WeaponResult", "LootResult", "InteractResult", "ShopResult",
   "FerryResult", "GrillResult", "LotteryResult", "BlindboxResult",
   "PlatformResult", "GMResult", "DamageNotice", "GarBiteNotice",
-  "StoryNotice", "ReelInRE", "CloseReelIn", "OpenScreenRE", "CloseScreenRE",
+  "StoryNotice", "ReelInRE", "CloseReelIn",
 }
 
 ClientStoreInbound.DEFAULT_CHANNELS = DEFAULT_CHANNELS
@@ -173,7 +174,7 @@ end
 ---@param payload any
 ---@param now any
 local function apply_gar_bite_notice(states, _, payload, now)
-  if not ClientStoreSanitize.valid_notice(payload) then return end
+  if not GarBiteNotice.valid(payload) then return end
   local cur = states.world_warnings:now()
   local key = tostring(payload.fishId)
   if payload.kind == "clear" and cur[key] == nil then return end

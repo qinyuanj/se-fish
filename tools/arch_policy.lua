@@ -35,7 +35,7 @@ M.policy = {
       modules = {
         'server.ability_api', 'server.fish_ability', 'server.data.records_adapter',
         'client.game_ui', 'client.host_adapter', 'client.weapon_aim',
-        'common.engine_read_core', 'common.engine_read', 'common.re_util', 'common.util',
+        'common.engine_read_core', 'common.engine_read', 'common.re_util',
         'common.damage_notice', 'common.gar_bite_notice',
         'common.host_signal', 'common.store_handle',
       },

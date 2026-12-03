@@ -597,7 +597,41 @@ describe("UI 契约与全态几何守卫", function()
       -- 逐一打开全部互斥弹窗并验证零残留切换
       local modal_cases = {
         { id = "compendium", setup = function() w:ingest_event("CompendiumState", { unlocked = {}, total = 10 }) end },
-        { id = "shop", setup = function() w:ingest_event("ShopState", { standId = "stand_1", tab = "sell", items = {} }) end },
+        {
+          id = "shop",
+          setup = function()
+            w:ingest_event("ItemBarState", {
+              slotCount = 4,
+              selectedSlot = 1,
+              slots = {
+                [1] = { itemId = "starterRod", count = 1 },
+                [2] = { itemId = "item167", count = 3 },
+                [3] = { itemId = "item144", count = 2 },
+              },
+              weapons = { item135 = 1, item137 = 1 },
+              selectedWeapon = "item135",
+              bait = { worm = 5 },
+              selectedBait = "worm",
+              held = { kind = "weapon", id = "item135" },
+              backpackCount = 8,
+              backpack = {
+                [1] = { itemId = "item167", count = 4 },
+                [2] = { itemId = "tilapia", count = 1 },
+              },
+              upgrade_level = 0,
+              coin = 990,
+            })
+            w:ingest_event("ShopResult", {
+              ok = true,
+              number = 1,
+              itemId = "item119",
+              name = "科技假饵",
+              price = 7,
+              count = 1,
+              coinAfter = 990,
+            })
+          end,
+        },
         { id = "blindbox", setup = function() w:ingest_event("BlindboxState", { pity = 2, freeDraw = false }) end },
         { id = "platform", setup = function() end },
         { id = "lottery", setup = function() end },

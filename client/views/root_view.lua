@@ -179,10 +179,11 @@ function RootView.mount(root_node, store, options)
   if type(store) ~= "table" then error("RootView.mount 需要只读 ClientStore", 2) end
 
   options = options or {}
-  local node_factory = options.create_node or function(kind, props)
-    local world = game:GetService("World")
-    ---@cast world World
-    return world:CreateUnit(kind, props)
+  if options.create_node ~= nil and type(options.create_node) ~= "function" then
+    error("RootView.mount 的 options.create_node 必须为函数", 2)
+  end
+  local node_factory = options.create_node or function(kind)
+    error("RootView.mount 缺少 options.create_node 建点工厂，无法创建节点: " .. tostring(kind), 2)
   end
   local active_docks = {}
   local services = {}

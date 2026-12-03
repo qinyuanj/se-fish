@@ -661,9 +661,8 @@ describe('条款 11 广告复活入口（客户端）', function()
     ctx = { now = 1000, nodes = {}, requests = {}, events = {}, notices = {},
       heartbeats = signal(), saved = {
         game = rawget(_G, 'game'), Vector2 = rawget(_G, 'Vector2'), Color = rawget(_G, 'Color'),
-        local_msg_notice = rawget(_G, 'LocalMsgNotice'), reutil = package.loaded['common.re_util'] } }
+        reutil = package.loaded['common.re_util'] } }
     local env = ctx
-    _G.local_msg_notice = function(msg) env.notices[#env.notices + 1] = msg end
     _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
     _G.Color = { New = function(...) return { ... } end }
     local world = {
@@ -716,7 +715,6 @@ describe('条款 11 广告复活入口（客户端）', function()
     _G.game = saved.game
     _G.Vector2 = saved.Vector2
     _G.Color = saved.Color
-    _G.local_msg_notice = saved.local_msg_notice
     ctx = nil
   end)
 

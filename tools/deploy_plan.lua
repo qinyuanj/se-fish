@@ -64,7 +64,6 @@ M.MANIFEST = {
     { name = "spoke_clock.lua", dir = false },
     { name = "store_handle.lua", dir = false },
     { name = "test", dir = true },
-    { name = "util.lua", dir = false },
     { name = "vitals.lua", dir = false },
     { name = "zone_markers.lua", dir = false },
   },

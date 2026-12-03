@@ -188,7 +188,6 @@ GameCfg.Debug = {
 
 GameCfg.Fish = ContentFish.Definitions
 GameCfg.FishSourceIdMap = ContentFish.SourceIdMap
-GameCfg.LegacyFishIdMap = ContentFish.LegacyIdMap
 
 GameCfg.FishUnit = {
     LiftSocket = 'origin',

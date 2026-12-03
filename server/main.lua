@@ -1,7 +1,7 @@
 local RunService = game:GetService("RunService") ---@cast RunService RunService?
 local Players = game:GetService("Players") ---@cast Players Players?
 local WorldService = game:GetService("World") ---@cast WorldService World?
-require("common.util")
+require("common.re_util")
 local ZoneMarkers = require("common.zone_markers")
 ZoneMarkers.start()
 local Number = require("common.number")

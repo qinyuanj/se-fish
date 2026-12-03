@@ -13,7 +13,7 @@ local MainHudItemBarView = require("client.views.main_hud_item_bar_view"); local
 local SurvivalOverlayView = require("client.views.survival_overlay_view"); local GroundLootView = require("client.views.ground_loot_view")
 local FishCombatView = require("client.views.fish_combat_view"); local GrillView = require("client.views.grill_view"); local LotteryView = require("client.views.lottery_view")
 local BlindboxView = require("client.views.blindbox_view"); local PlatformShopView = require("client.views.platform_shop_view"); local LotteryInteraction = require("client.views.lottery_interaction")
-require("common.util"); local FerryView = require("client.views.ferry_view")
+local FerryView = require("client.views.ferry_view")
 local ReelOverlayView = require("client.views.reel_overlay_view"); local CastSourceView = require("client.views.cast_source_view"); local ShopView = require("client.views.shop_view")
 local FishermanView = require("client.views.fisherman_view"); local CompendiumView = require("client.views.compendium_view"); local GuideView = require("client.views.guide_view")
 local MessageView = require("client.views.message_view"); local StoryView = require("client.views.story_view"); local GMView = require("client.views.gm_view")
@@ -30,7 +30,6 @@ local ok_now, initial_now = pcall(function() return World:GetServerTime() end) -
 if not ok_now or not Number.is_finite_number(initial_now) then print("[client.main] 启动读取宿主时钟失败", tostring(initial_now)); initial_now = nil end; local client_clock = SpokeClock.new(initial_now)
 local client_store, client_store_writer = ClientStore.new({ clock = client_clock })
 client_store_writer:bind_host()
-_G.local_msg_notice = function(text, _duration, _text_color) client_store_writer:show_notice(text) end
 local fisherman_shared = {}
 local grill_shared = GrillView.new_shared()
 local host_services = ClientHostAdapter.new({
