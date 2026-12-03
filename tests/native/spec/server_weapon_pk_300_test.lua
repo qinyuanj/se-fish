@@ -87,7 +87,7 @@ end
 
 local function hold(runtime, player, data, weapon_id)
   data.extra.inventory.selection.held = { kind = "weapon", id = weapon_id }
-  runtime:get_player_tree(player.UserId):sync_from_data(data)
+  runtime:get_player_tree(player.UserId):apply_save_snapshot(data)
 end
 
 describe("武器攻击换弹与 PK 过滤宿主入口（#300）", function()
@@ -377,7 +377,7 @@ describe("武器攻击换弹与 PK 过滤宿主入口（#300）", function()
     boot({ px = 10, pz = 20 })
     data.data.containers[GameCfg.Items.ContainerId.ItemBar][1] = { itemId = "item144", count = 2 }
     data.data.selected_slot = 1
-    runtime:get_player_tree(player.UserId):sync_from_data(data)
+    runtime:get_player_tree(player.UserId):apply_save_snapshot(data)
 
     -- 射程内（距角色 10m <= 20m）：实际落点与传入 target 完全一致
     events.WeaponAction.OnServerEvent:Fire(player, {

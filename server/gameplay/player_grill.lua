@@ -28,12 +28,12 @@ local function set_cooking(env, active)
   if not env.cleaned and env.is_cooking:now() ~= active then env.is_cooking:set(active) end
 end
 
-local function sync_tree(env)
-  if type(env.tree.sync_from_data) == "function" then env.tree:sync_from_data(env.data) end
+local function apply_tree_snapshot(env)
+  if type(env.tree.apply_save_snapshot) == "function" then env.tree:apply_save_snapshot(env.data) end
 end
 
 local function sync_done(env)
-  return function(written) if written then sync_tree(env) end end
+  return function(written) if written then apply_tree_snapshot(env) end end
 end
 
 local function publish(env)
@@ -75,9 +75,16 @@ local function execute(env, kind, seq, transform, done)
     if mode == "replay" then return true, "replay" end
     return false, tostring(mode or "invalid")
   end
-  local accepted = save:execute(player, data, operation, transform, function(written, result)
-    if done then done(written == true, result) end
-  end)
+  local accepted
+  if env.tree and type(env.tree.execute_tx) == "function" then
+    accepted = env.tree:execute_tx(save, operation, transform, function(written, result)
+      if done then done(written == true, result) end
+    end)
+  else
+    accepted = save:execute(player, data, operation, transform, function(written, result)
+      if done then done(written == true, result) end
+    end)
+  end
   return accepted == true, accepted == true and "accepted" or "rejected"
 end
 
@@ -198,7 +205,7 @@ local function request_start(env, payload)
     if env.cleaned then return end
     box.result = value
     Spoke.batch(function()
-      sync_tree(env)
+      apply_tree_snapshot(env)
       s.state, s.itemId, s.mult, s.startedAt, s.rate, s.anchorName, s.anchor, s.exploded =
         "cooking", item_id, mult, started_at, nil, anchor_name, anchor, nil
       set_cooking(env, true)
@@ -248,7 +255,7 @@ local function request_takeout(env, payload)
       fail(remote, player, tostring(value or "rejected"), seq)
       return
     end
-    Spoke.batch(function() sync_tree(env); clear_memory(env) end)
+    Spoke.batch(function() apply_tree_snapshot(env); clear_memory(env) end)
     reply(remote, player, value); publish(env)
     print("[PlayerGrill] 取出", player.UserId, item_id, "rate=" .. tostring(rate))
   end)

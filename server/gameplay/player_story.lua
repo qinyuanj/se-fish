@@ -1,6 +1,7 @@
 local EngineRead = require('common.engine_read')
 local GameCfg = require('common.game_cfg')
 local Protocol = require('common.protocol')
+local RemoteSend = require('server.host.remote_send')
 local SignalRouter = require('server.host.world_signal_router')
 
 ---@class PlayerStoryHost
@@ -20,8 +21,7 @@ local function cfg()
 end
 
 local function fire_client(self, channel, player, payload)
-    local re = self.remote and self.remote:get_re(channel)
-    if re then re:FireClient(player, payload) end
+    RemoteSend.fire_client(self.remote, channel, player, payload, 'PlayerStory.fire_client')
 end
 
 function Mgr:fallback(player, state, reason)
@@ -74,7 +74,10 @@ local function story_start(self, player, state)
     if story_id == nil or story_id == '' then return self:fallback(player, state, '未配置 storyID') end
     if not self.service then return self:fallback(player, state, 'StoryService 不可用') end
     local ok, err = pcall(function() self.service:StartStory(player, story_id) end)
-    if not ok then return self:fallback(player, state, 'StartStory 报错 ' .. tostring(err)) end
+    if not ok then
+        print('[PlayerStory] StartStory 失败', player.UserId, tostring(err))
+        return self:fallback(player, state, 'StartStory 报错 ' .. tostring(err))
+    end
     print('[PlayerStory] StartStory', player.UserId, story_id)
     if state.phase == 'pending' then state.deadline = EngineRead.server_time(self) + cfg().StartTimeoutSec end
 end
@@ -325,7 +328,7 @@ local function new_session(opts)
     if type(svc) == 'function' then svc = svc() end
     return setmetatable({
         States = {}, requested = {}, player_data = opts.player_data, Save = opts.save,
-        remote = opts.remote, task_service = opts.task_service, players_service = opts.players_service,
+        remote = opts.remote, router = opts.router, task_service = opts.task_service, players_service = opts.players_service,
         service = svc,
         World = { GetServerTime = function() return opts.clock.now() end },
     }, { __index = Mgr })
@@ -343,35 +346,35 @@ local function mount_story_signals(scope, player, session)
     end
 end
 
---- 校验 StoryRead 载荷；类型不对或限流命中都返回 nil（mount 的读请求段）。
-local function story_read_payload(session, actor, payload)
+--- 校验 StoryRead 载荷（mount 的读请求段）。
+local function story_read_payload(payload)
     if type(payload) ~= 'table' or payload.action ~= 'read' then return nil end
     if type(payload.read_key) ~= 'string' then return nil end
-    if session.remote and session.remote.check_recd and session.remote:check_recd(actor, Protocol.C2S.StoryRead, 0.5) then
-        return nil
-    end
     return payload
 end
 
 --- 接 RequestStory 与 StoryRead 两条遥控（mount 的入口段）。
 local function mount_read_signals(scope, player, session)
     local remote = session.remote
-    if not remote or type(remote.get_re) ~= 'function' then return end
-    local req_re = remote:get_re(Protocol.C2S.RequestStory)
-    if req_re and req_re.OnServerEvent then
-        SignalRouter.bind_player(scope, req_re.OnServerEvent, player, function(actor)
-            if remote.check_recd and remote:check_recd(actor, Protocol.C2S.RequestStory, 0.5) then return end
-            session:begin(actor)
-        end)
-    end
-    local read_re = remote:get_re(Protocol.C2S.StoryRead)
-    if read_re and read_re.OnServerEvent then
-        SignalRouter.bind_player(scope, read_re.OnServerEvent, player, function(actor, payload)
-            local request = story_read_payload(session, actor, payload)
-            if not request then return end
-            session:complete(actor, request.read_key, 'read')
-        end)
-    end
+    SignalRouter.bind_re(scope, Protocol.C2S.RequestStory, {
+        remote = remote,
+        router = session.router,
+        player = player,
+        cooldown = 0.5,
+    }, function(actor)
+        session:begin(actor)
+    end)
+    SignalRouter.bind_re(scope, Protocol.C2S.StoryRead, {
+        remote = remote,
+        router = session.router,
+        player = player,
+        cooldown = 0.5,
+        require_table = true,
+    }, function(actor, payload)
+        local request = story_read_payload(payload)
+        if not request then return end
+        session:complete(actor, request.read_key, 'read')
+    end)
 end
 
 function Mgr.mount(scope, player_tree, opts)

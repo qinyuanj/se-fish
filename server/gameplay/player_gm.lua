@@ -2,6 +2,7 @@ local GameCfg = require('common.game_cfg')
 local GmFramework = require('common.gm_framework')
 local Protocol = require('common.protocol')
 local GmOps = require('server.gameplay.player_gm_ops')
+local RemoteSend = require('server.host.remote_send')
 local SignalRouter = require('server.host.world_signal_router')
 
 local Mgr = { attack_bonuses = {} }
@@ -18,14 +19,13 @@ local function push_item_bar(player_data, target)
 end
 
 local function sync_target(self, target, data)
-    if push_item_bar(self.player_data, target) then return true end
     local tree = isValidPlayer(target) and active_trees[target.UserId] or nil
-    if type(tree) ~= 'table' or tree.player ~= target then return false end
-    if type(tree.is_disposed) == 'function' and tree:is_disposed() then return false end
-    if type(tree.sync_from_data) == 'function' then
-        return tree:sync_from_data(data, { force_push = true })
+    if type(tree) == 'table' and tree.player == target
+        and not (type(tree.is_disposed) == 'function' and tree:is_disposed())
+        and type(tree.apply_save_snapshot) == 'function' then
+        return tree:apply_save_snapshot(data, { force_push = true })
     end
-    return false
+    return push_item_bar(self.player_data, target)
 end
 
 local AttackStep = 25
@@ -64,9 +64,7 @@ local function isInt(n)
 end
 
 function Mgr.reply(self, player, payload)
-    local remote = self and self.remote
-    local re = remote and remote:get_re(Protocol.S2C.GMResult)
-    if re then re:FireClient(player, payload) end
+    RemoteSend.fire_client(self and self.remote, Protocol.S2C.GMResult, player, payload, 'PlayerGM.reply')
 end
 
 function Mgr.resolve_target(self, player, target)
@@ -412,13 +410,14 @@ function Mgr.mount(scope, player_tree, opts)
     local remote = opts.remote or Mgr.remote
     player_tree.gm = Mgr
     active_trees[player.UserId] = player_tree
-    local re = remote and remote:get_re(Protocol.C2S.GMAction)
-    if re and re.OnServerEvent then
-        SignalRouter.bind_player(scope, re.OnServerEvent, player, function(actor, payload)
-            if remote.check_recd and remote:check_recd(actor, Protocol.C2S.GMAction, GameCfg.Items.ActionCooldownSec) then return end
-            Mgr:handle(actor, payload)
-        end)
-    end
+    SignalRouter.bind_re(scope, Protocol.C2S.GMAction, {
+        remote = remote,
+        router = opts.router,
+        player = player,
+        cooldown = GameCfg.Items.ActionCooldownSec,
+    }, function(actor, payload)
+        Mgr:handle(actor, payload)
+    end)
     scope:on_cleanup(function()
         Mgr:on_player_removing(player)
         if active_trees[player.UserId] == player_tree then active_trees[player.UserId] = nil end

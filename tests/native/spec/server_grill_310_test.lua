@@ -211,7 +211,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
       if ctx.datas[player.UserId] == data then owner = player break end
     end
     tree = owner and ctx.runtime:get_player_tree(owner.UserId)
-    if tree then tree:sync_from_data(data) end
+    if tree then tree:apply_save_snapshot(data) end
   end
 
   local function act(player, payload)
@@ -368,14 +368,14 @@ describe("服务端烧烤点宿主入口（#310）", function()
     advance(2)
     while full_data:add_item("tilapia") do end
     local tree = ctx.runtime:get_player_tree(full_player.UserId)
-    tree:sync_from_data(full_data)
+    tree:apply_save_snapshot(full_data)
     local full = act(full_player, { action = "Takeout" })
     assert.is_false(full.ok)
     assert.same("full", full.reason)
     assert.same(0, count_item(full_data, FISH))
     advance(1.5)
     full_data.data.containers[BACKPACK][1] = nil
-    tree:sync_from_data(full_data)
+    tree:apply_save_snapshot(full_data)
     local retry = act(full_player, { action = "Takeout" })
     assert.is_true(retry.ok)
     assert.near(1.5, retry.rate, 0.001)
@@ -415,7 +415,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
     assert.is_true(act(blocked, { action = "Start" }).ok)
     advance(2)
     while blocked_data:add_item("tilapia") do end
-    ctx.runtime:get_player_tree(blocked.UserId):sync_from_data(blocked_data)
+    ctx.runtime:get_player_tree(blocked.UserId):apply_save_snapshot(blocked_data)
     ctx.runtime:on_player_removing(blocked)
     drain()
     assert.same(0, count_item(blocked_data, FISH))
@@ -522,12 +522,12 @@ describe("服务端烧烤点宿主入口（#310）", function()
 
     advance(2)
     while data:add_item("tilapia") do end
-    ctx.runtime:get_player_tree(player.UserId):sync_from_data(data)
+    ctx.runtime:get_player_tree(player.UserId):apply_save_snapshot(data)
     assert.is_false(act(player, { action = "Takeout" }).ok)
     assert.same(baseline, active_frame_subs, "满格冻结为 ready 后须退出烤制活跃相位并退订 on_frame")
 
     data.data.containers[BACKPACK][1] = nil
-    ctx.runtime:get_player_tree(player.UserId):sync_from_data(data)
+    ctx.runtime:get_player_tree(player.UserId):apply_save_snapshot(data)
     assert.is_true(act(player, { action = "Takeout" }).ok)
     assert.same(baseline, active_frame_subs)
 

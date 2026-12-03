@@ -150,7 +150,7 @@ describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function(
     local bar = record.data.containers[GameCfg.Items.ContainerId.ItemBar]
     bar[1] = item_id and { itemId = item_id, count = 1 } or nil
     record.data.selected_slot = item_id and 1 or nil
-    runtime:get_player_tree(target.UserId):sync_from_data(record)
+    runtime:get_player_tree(target.UserId):apply_save_snapshot(record)
   end
 
   local function act(target, payload)
@@ -526,7 +526,7 @@ describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function(
     runtime.clock:step(1)
     assert.is_false(player.Character.Controller.GravityEnabled)
     data.data.Zone = "coralCoast"
-    runtime:get_player_tree(player.UserId):sync_from_data(data)
+    runtime:get_player_tree(player.UserId):apply_save_snapshot(data)
     assert.is_true(player.Character.Controller.GravityEnabled)
     assert.is_true(has_call(player.Character, "unbind"))
     assert.is_nil(last_state(events, player).effect)

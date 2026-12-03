@@ -2,6 +2,7 @@ local GameCfg = require('common.game_cfg')
 local FishCatch = require('common.fish_catch')
 local Protocol = require('common.protocol')
 local Records = require('common.records')
+local RemoteSend = require('server.host.remote_send')
 local SignalRouter = require('server.host.world_signal_router')
 
 ---@class PlayerCompendiumHost
@@ -99,8 +100,7 @@ function Mgr:handle(player, payload)
     ---@type table<string, any>
     local state = self:snapshot(player)
     state.seq = seq
-    local re = self.remote and self.remote:get_re(Protocol.S2C.CompendiumState)
-    if re then re:FireClient(player, state) end
+    RemoteSend.fire_client(self.remote, Protocol.S2C.CompendiumState, player, state, 'PlayerCompendium.handle')
 end
 
 function Mgr.weight(_self, fishId, mult)
@@ -298,13 +298,14 @@ function Mgr.mount(scope, player_tree, opts)
         Quest = player_tree.quest, Records = opts.records, remote = remote,
     }, { __index = Mgr })
     player_tree.compendium = session
-    local re = remote and remote:get_re(Protocol.C2S.CompendiumRequest)
-    if re and re.OnServerEvent then
-        SignalRouter.bind_player(scope, re.OnServerEvent, player, function(actor, payload)
-            if remote.check_recd and remote:check_recd(actor, Protocol.C2S.CompendiumRequest, GameCfg.Compendium.RequestCooldownSec) then return end
-            session:handle(actor, payload)
-        end)
-    end
+    SignalRouter.bind_re(scope, Protocol.C2S.CompendiumRequest, {
+        remote = remote,
+        router = opts.router,
+        player = player,
+        cooldown = GameCfg.Compendium.RequestCooldownSec,
+    }, function(actor, payload)
+        session:handle(actor, payload)
+    end)
     scope:subscribe(opts.clock.on_second, function() session:drain(player) end)
     scope:on_cleanup(function()
         session:on_player_removing(player)

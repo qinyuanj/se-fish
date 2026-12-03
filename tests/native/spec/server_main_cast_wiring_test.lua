@@ -105,7 +105,7 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
       anchor_position_of = function() end,
     }
     package.loaded["server.ability_api"] = {
-      add_cast_guard = function() end,
+      set_cast_guard = function() end,
       cast_ability = function() return true end,
       attach_anchor = function() return true end,
     }
@@ -142,7 +142,6 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
     local pd_host = require("server.host.player_data_host")
     pd_host.get_data_inst = function(_, target) if target == player then return data end end
     pd_host.send_item_bar = function() end
-    pd_host.sync_player_tree = function() end
 
     local runtime = dofile("server/main.lua")
     runtime:on_player_added(player)

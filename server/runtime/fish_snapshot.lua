@@ -5,6 +5,7 @@ local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local Protocol = require("common.protocol")
 local FishTree = require("server.gameplay.fish_tree")
+local RemoteSend = require("server.host.remote_send")
 local HostWiring = require("server.runtime.host_wiring")
 
 local FishSnapshot = {}
@@ -89,6 +90,21 @@ local function quantize_coord(value, scale)
   return Number.is_finite_number(value) and tostring(math.floor(value * scale + 0.5)) or ""
 end
 
+local function resolve_boss_phase(fish_id, ratio)
+  local boss_cfg = GameCfg.Ability and GameCfg.Ability.BossPhase
+  if not (boss_cfg and boss_cfg.Species and boss_cfg.Species[fish_id]) then
+    return nil
+  end
+  local phase = "land"
+  local percent = ratio * 100
+  for _, entry in ipairs(boss_cfg.Thresholds or {}) do
+    if percent <= (entry.Percent or 0) and entry.Phase then
+      phase = entry.Phase
+    end
+  end
+  return phase
+end
+
 ---@param fish table
 ---@param logger any
 ---@return table
@@ -101,10 +117,7 @@ function FishSnapshot.fish_row(fish, logger)
   if health == nil then health = species.Health end
   local max_health = species.Health or 0
   local ratio = (max_health > 0) and ((health or 0) / max_health) or 0
-  local boss_phase = nil
-  if fish.fish_id == "fish56Boss" then
-    boss_phase = ratio > 0.6 and "land" or (ratio > 0.2 and "water" or "enraged")
-  end
+  local boss_phase = resolve_boss_phase(fish.fish_id, ratio)
   local flee_at = (not lifted and phase ~= "escape" and FLEE_GRADES[species.Grade]
     and Number.is_finite_number(fish.flee_at)) and fish.flee_at or nil
   local flee_sec = (flee_at ~= nil and Number.is_finite_number(species.EscapeSec)
@@ -173,7 +186,7 @@ end
 function FishSnapshot.report_error(env, label, text)
   local logger = env.opts.logger
   if logger and type(logger.error) == "function" then
-    pcall(logger.error, logger, label .. ": " .. text)
+    pcall(logger.error, logger, label .. ": " .. text) -- logger 异常不得中断快照错误上报
   else
     print(label, text)
   end
@@ -200,21 +213,16 @@ function FishSnapshot.publish_fish(self)
     return true
   end
   local ctx = { context = "ServerRuntime._publish_fish", logger = env.opts.logger }
-  local ok_ev, event, reason_ev = EngineRead.call_method(env.opts.remote, "get_re", ctx, Protocol.S2C.FishCombatState)
-  if not (ok_ev and event) then
-    env.fish_dirty = true
-    FishSnapshot.report_error(env, "[ServerRuntime] _publish_fish 获取通道失败", tostring(reason_ev or "missing"))
-    return false
-  end
+  local remote = env.ports and env.ports.net.remote or env.opts.remote
   env.fish_state_seq = (env.fish_state_seq or 0) + 1
-  local ok_send, _, reason_send = EngineRead.call_method(event, "FireAllClients", ctx, {
+  local ok_send, _, reason_send = RemoteSend.broadcast(remote, Protocol.S2C.FishCombatState, {
     seq = env.fish_state_seq,
     list = list,
     warnings = warnings,
-  })
+  }, ctx)
   if not ok_send then
     env.fish_dirty = true
-    FishSnapshot.report_error(env, "[ServerRuntime] _publish_fish 发送失败", tostring(reason_send))
+    FishSnapshot.report_error(env, "[ServerRuntime] _publish_fish 发送失败", tostring(reason_send or "missing"))
     return false
   end
   env.fish_dirty = false

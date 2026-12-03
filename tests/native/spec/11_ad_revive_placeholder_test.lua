@@ -18,7 +18,7 @@ local WIRING = {
   'platform = PlatformHost',
   'save = SaveHost',
   'player_data = PlayerDataHost',
-  'local fishHost = WorldRuntime.fish_host',
+  'ports = {',
 }
 local function assert_wiring()
   local handle = assert(io.open('server/main.lua', 'rb'), '读不到 server/main.lua')

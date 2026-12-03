@@ -18,8 +18,6 @@ local FishAi = require("server.host.fish_ai")
 local FishAbility = require("server.fish_ability")
 local InteractionPoints = require("server.host.interaction_points")
 InteractionPoints.zone_snapshot = zone_snapshot
-PlayerDataHost.zone_snapshot = zone_snapshot
-SaveHost.zone_snapshot = zone_snapshot
 local WorldSignalRouter = require("server.host.world_signal_router")
 ---@type any
 local WorldRuntime
@@ -43,13 +41,13 @@ local function registerCastGuard(guard)
         activeCastGuards[guard] = nil
     end
 end
-if type(AbilityAPI.add_cast_guard) == "function" then
-    AbilityAPI.add_cast_guard(function(unit, abilityIndex)
+if type(AbilityAPI.set_cast_guard) == "function" then
+    AbilityAPI.set_cast_guard(function(unit, abilityIndex)
         for guard in pairs(activeCastGuards) do
             if guard(unit, abilityIndex) ~= true then return false end
         end
         return true
-    end)
+    end, "main")
 end
 
 local function applyDotHit(target, damage, source)
@@ -67,160 +65,160 @@ end
 
 local server_clock = SpokeClock.new(serverNow())
 local server_remote = type(REUtil.new) == "function" and REUtil.new() or REUtil
-local router = WorldSignalRouter.new({ clock = server_clock, remote = server_remote })
+local router = WorldSignalRouter.new({
+    clock = server_clock,
+    remote = server_remote,
+    is_leaving = function(user_id)
+        return WorldRuntime ~= nil and WorldRuntime:is_leaving(user_id)
+    end,
+})
 WorldSignalRouter.set_default(router)
-
-local function bindRE(name, cooldown, handler, requireTable)
-    router.remote:get_re(name).OnServerEvent:Connect(function(player, payload)
-        if requireTable and type(payload) ~= "table" then return end
-        if cooldown and router:check_recd(player, name, cooldown) then return end
-        handler(player, payload)
-    end)
-end
 
 WorldRuntime = ServerRuntime.new({
     clock = server_clock,
-    router = router,
-    remote = router.remote,
-    player_data = PlayerDataHost,
-    save = SaveHost,
-    platform = PlatformHost,
-    interact = InteractionPoints,
-    fish_ability = FishAbility,
-    fish_ai = FishAi,
-    ability_api = AbilityAPI,
-    fish_carrier = FishCarrier,
     random = math.random,
-    delivery_epoch = tostring({}),
-    lottery_in_range = function(player)
-        local cfg = GameCfg.Lottery
-        return InteractionPoints:in_range(player, {
-            AnchorNames = cfg.machine_anchors(zone_snapshot), Radius = cfg.Radius, Slack = cfg.Slack,
-        })
-    end,
-    fish_units = function()
-        return WorldRuntime and WorldRuntime.fish_host.Fish or {}
-    end,
-    physics = game:GetService("PhysicsService"),
-    players_service = Players,
-    world_service = WorldService,
-    task_service = safeService("Task"),
-    archive_service = safeService("ArchiveService"),
-    story_service = safeService("StoryService"),
-    zone_snapshot = zone_snapshot,
-    bind_weapon_action = function(dispatch)
-        bindRE(Protocol.C2S.WeaponAction, GameCfg.Ability.GunShared.ActionCooldownSec, dispatch)
-    end,
-    bind_party_action = function(dispatch)
-        bindRE(Protocol.C2S.PartyAction, GameCfg.Party.ActionCooldownSec, dispatch)
-    end,
-    bind_party_state_request = function(dispatch)
-        bindRE(Protocol.C2S.PartyStateRequest, GameCfg.Party.StateCooldownSec, dispatch)
-    end,
-    bind_ferry_action = function(dispatch)
-        bindRE(Protocol.C2S.FerryAction, GameCfg.Items.ActionCooldownSec, dispatch, true)
-    end,
-    bind_grill_action = function(dispatch)
-        bindRE(Protocol.C2S.GrillAction, GameCfg.Items.ActionCooldownSec, dispatch, true)
-    end,
-    bind_shop_action = function(dispatch)
-        bindRE(Protocol.C2S.ShopAction, GameCfg.Items.ActionCooldownSec, dispatch)
-    end,
-    bind_interact_action = function(dispatch)
-        bindRE(Protocol.C2S.InteractAction, GameCfg.Items.ActionCooldownSec, dispatch)
-    end,
-    bind_survival_action = function(dispatch)
-        bindRE(Protocol.C2S.SurvivalAction, GameCfg.Items.ActionCooldownSec, dispatch, true)
-    end,
-    bind_special_item_action = function(onAction, onQuery)
-        bindRE(Protocol.C2S.SpecialItemAction, nil, onAction, true)
-        bindRE(Protocol.C2S.SpecialItemStateRequest, nil, onQuery)
-    end,
-    bind_loot_request = function(dispatch)
-        bindRE(Protocol.C2S.RequestLoot, GameCfg.Items.ActionCooldownSec, dispatch)
-    end,
-    bind_item_bar_action = false,
-    bind_lottery_action = function(dispatch)
-        bindRE(Protocol.C2S.LotteryAction, GameCfg.Lottery.ActionCooldownSec, dispatch)
-        bindRE(Protocol.C2S.LotteryStateRequest, GameCfg.Lottery.ActionCooldownSec, function(player)
-            if WorldRuntime then WorldRuntime:lottery_state(player) end
-        end)
-    end,
-    bind_blindbox_action = function(dispatch)
-        bindRE(Protocol.C2S.BlindboxAction, GameCfg.Blindbox.ActionCooldownSec, dispatch)
-        bindRE(Protocol.C2S.BlindboxStateRequest, GameCfg.Blindbox.ActionCooldownSec, function(player)
-            if WorldRuntime then WorldRuntime:blindbox_state(player) end
-        end)
-    end,
-    bind_cast_action = function(dispatch)
-        bindRE(Protocol.C2S.CastAction, nil, dispatch, true)
-        bindRE(Protocol.C2S.RequestCastState, GameCfg.Items.ActionCooldownSec, function(player)
-            dispatch(player, { action = "Request" })
-        end)
-    end,
-    bind_reel_action = function(dispatch)
-        bindRE(Protocol.C2S.ReelIn, GameCfg.Items.ActionCooldownSec, function(player, payload)
-            dispatch(player, "click", payload)
-        end, true)
-        bindRE(Protocol.C2S.CloseReelIn, GameCfg.Items.ActionCooldownSec, function(player, payload)
-            dispatch(player, "close", payload)
-        end, true)
-    end,
-    ability = { cast_ability = AbilityAPI.cast_ability },
-    register_cast_guard = registerCastGuard,
-    create_unit = function(unit_type, props)
-        return WorldService and WorldService:CreateUnit(unit_type, props) or nil
-    end,
-    ai = {
-        start = function(_, fish_id)
-            local host = WorldRuntime and WorldRuntime.fish_host
-            local fish = host and host.Fish[fish_id]
-            if not fish then return false end
-            return FishAi:attach(fish) == true
-        end,
-        stop = function(_, fish_id)
-            local host = WorldRuntime and WorldRuntime.fish_host
-            local fish = host and host.Fish[fish_id]
-            if fish then FishAi:remove(fish) end
-            return true
-        end,
-        command = function(_, fish, ...)
-            return FishAi:command(fish, ...)
-        end,
-    },
-    on_item_bar_state = function(player, snapshot)
-        router.remote:send(player, Protocol.S2C.ItemBarState, snapshot)
-    end,
-    player_effects = {
-        on_dot_tick = function(pt, _kind, damage, source)
-            applyDotHit(pt.player, damage, source)
-        end,
-    },
-    modifier_leaf = { modifier_api = ModifierPackageApi },
-    ability_leaf = {
-        ability_api = AbilityPackageApi,
-        attach_anchor = AbilityAPI.attach_anchor,
-        register_cast_guard = registerCastGuard,
-    },
-    entity_modifiers = {
-        modifier_api = ModifierPackageApi,
-        on_dot_tick = function(target, _kind, damage, source)
-            local ref = type(target) == "table" and target.ref or target
-            applyDotHit(ref, damage, source)
-        end,
+    ports = {
+        net = {
+            router = router,
+            remote = router.remote,
+            on_item_bar_state = function(player, snapshot)
+                router.remote:send(player, Protocol.S2C.ItemBarState, snapshot)
+            end,
+            bind_weapon_action = function(dispatch)
+                router:bind_re(Protocol.C2S.WeaponAction, { cooldown = GameCfg.Ability.GunShared.ActionCooldownSec }, dispatch)
+            end,
+            bind_party_action = function(dispatch)
+                router:bind_re(Protocol.C2S.PartyAction, { cooldown = GameCfg.Party.ActionCooldownSec }, dispatch)
+            end,
+            bind_party_state_request = function(dispatch)
+                router:bind_re(Protocol.C2S.PartyStateRequest, { cooldown = GameCfg.Party.StateCooldownSec }, dispatch)
+            end,
+            bind_ferry_action = function(dispatch)
+                router:bind_re(Protocol.C2S.FerryAction, { cooldown = GameCfg.Items.ActionCooldownSec, require_table = true }, dispatch)
+            end,
+            bind_grill_action = function(dispatch)
+                router:bind_re(Protocol.C2S.GrillAction, { cooldown = GameCfg.Items.ActionCooldownSec, require_table = true }, dispatch)
+            end,
+            bind_shop_action = function(dispatch)
+                router:bind_re(Protocol.C2S.ShopAction, { cooldown = GameCfg.Items.ActionCooldownSec }, dispatch)
+            end,
+            bind_interact_action = function(dispatch)
+                router:bind_re(Protocol.C2S.InteractAction, { cooldown = GameCfg.Items.ActionCooldownSec }, dispatch)
+            end,
+            bind_survival_action = function(dispatch)
+                router:bind_re(Protocol.C2S.SurvivalAction, { cooldown = GameCfg.Items.ActionCooldownSec, require_table = true }, dispatch)
+            end,
+            bind_special_item_action = function(onAction, onQuery)
+                router:bind_re(Protocol.C2S.SpecialItemAction, { require_table = true }, onAction)
+                router:bind_re(Protocol.C2S.SpecialItemStateRequest, nil, onQuery)
+            end,
+            bind_loot_request = function(dispatch)
+                router:bind_re(Protocol.C2S.RequestLoot, { cooldown = GameCfg.Items.ActionCooldownSec }, dispatch)
+            end,
+            bind_item_bar_action = function(onAction, onRequest)
+                router:bind_re(Protocol.C2S.ItemBarAction, { require_table = true }, onAction)
+                router:bind_re(Protocol.C2S.RequestItemBar, { cooldown = GameCfg.Items.ActionCooldownSec }, onRequest)
+            end,
+            bind_lottery_action = function(dispatch)
+                router:bind_re(Protocol.C2S.LotteryAction, { cooldown = GameCfg.Lottery.ActionCooldownSec }, dispatch)
+                router:bind_re(Protocol.C2S.LotteryStateRequest, { cooldown = GameCfg.Lottery.ActionCooldownSec }, function(player)
+                    if WorldRuntime then WorldRuntime:lottery_state(player) end
+                end)
+            end,
+            bind_blindbox_action = function(dispatch)
+                router:bind_re(Protocol.C2S.BlindboxAction, { cooldown = GameCfg.Blindbox.ActionCooldownSec }, dispatch)
+                router:bind_re(Protocol.C2S.BlindboxStateRequest, { cooldown = GameCfg.Blindbox.ActionCooldownSec }, function(player)
+                    if WorldRuntime then WorldRuntime:blindbox_state(player) end
+                end)
+            end,
+            bind_cast_action = function(dispatch)
+                router:bind_re(Protocol.C2S.CastAction, { require_table = true }, dispatch)
+                router:bind_re(Protocol.C2S.RequestCastState, { cooldown = GameCfg.Items.ActionCooldownSec }, function(player)
+                    dispatch(player, { action = "Request" })
+                end)
+            end,
+            bind_reel_action = function(dispatch)
+                router:bind_re(Protocol.C2S.ReelIn, { cooldown = GameCfg.Items.ActionCooldownSec, require_table = true }, function(player, payload)
+                    dispatch(player, "click", payload)
+                end)
+                router:bind_re(Protocol.C2S.CloseReelIn, { cooldown = GameCfg.Items.ActionCooldownSec, require_table = true }, function(player, payload)
+                    dispatch(player, "close", payload)
+                end)
+            end,
+        },
+        storage = {
+            save = SaveHost,
+            player_data = PlayerDataHost,
+            platform = PlatformHost,
+            delivery_epoch = tostring({}),
+        },
+        world_query = {
+            zone_snapshot = zone_snapshot,
+            world_service = WorldService,
+            players_service = Players,
+            physics = game:GetService("PhysicsService"),
+            task_service = safeService("Task"),
+            archive_service = safeService("ArchiveService"),
+            story_service = safeService("StoryService"),
+            lottery_in_range = function(player)
+                local cfg = GameCfg.Lottery
+                return InteractionPoints:in_range(player, {
+                    AnchorNames = cfg.machine_anchors(zone_snapshot), Radius = cfg.Radius, Slack = cfg.Slack,
+                })
+            end,
+            fish_units = function()
+                return WorldRuntime and WorldRuntime.fish_host.Fish or {}
+            end,
+            create_unit = function(unit_type, props)
+                return WorldService and WorldService:CreateUnit(unit_type, props) or nil
+            end,
+        },
+        combat = {
+            ability = { cast_ability = AbilityAPI.cast_ability },
+            ability_api = AbilityAPI,
+            fish_ability = FishAbility,
+            fish_ai = FishAi,
+            fish_carrier = FishCarrier,
+            register_cast_guard = registerCastGuard,
+            ai = {
+                start = function(_, fish_id)
+                    local host = WorldRuntime and WorldRuntime.fish_host
+                    local fish = host and host.Fish[fish_id]
+                    if not fish then return false end
+                    return FishAi:attach(fish) == true
+                end,
+                stop = function(_, fish_id)
+                    local host = WorldRuntime and WorldRuntime.fish_host
+                    local fish = host and host.Fish[fish_id]
+                    if fish then FishAi:remove(fish) end
+                    return true
+                end,
+                command = function(_, fish, ...)
+                    return FishAi:command(fish, ...)
+                end,
+            },
+            player_effects = {
+                on_dot_tick = function(pt, _kind, damage, source)
+                    applyDotHit(pt.player, damage, source)
+                end,
+            },
+            modifier_leaf = { modifier_api = ModifierPackageApi },
+            ability_leaf = {
+                ability_api = AbilityPackageApi,
+                attach_anchor = AbilityAPI.attach_anchor,
+                register_cast_guard = registerCastGuard,
+            },
+            entity_modifiers = {
+                modifier_api = ModifierPackageApi,
+                on_dot_tick = function(target, _kind, damage, source)
+                    local ref = type(target) == "table" and target.ref or target
+                    applyDotHit(ref, damage, source)
+                end,
+            },
+        },
     },
 })
 ServerRuntime.set_current(WorldRuntime)
-local fishHost = WorldRuntime.fish_host
-fishHost.Vitals = WorldRuntime.life
-fishHost.ai = FishAi
-FishAi.FishUnit = fishHost
-FishCarrier.damage_listener = function(carrier, actual, hit)
-    local fish = carrier and fishHost:find_by_carrier(carrier)
-    local attacker = hit and hit.sourcePlayer
-    if fish and attacker then fishHost:note_damage(fish, attacker, actual) end
-end
-fishHost:start()
 
 ---@type table<any, any[]>
 local player_signal_conns = {}

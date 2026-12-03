@@ -17,6 +17,7 @@ local PlayerWeapon = require("server.gameplay.player_weapon")
 local PlayerGrill = require("server.gameplay.player_grill")
 local PlayerShop = require("server.gameplay.player_shop")
 local PlayerFisherman = require("server.gameplay.player_fisherman")
+local PlayerInventoryActions = require("server.gameplay.player_inventory_actions")
 local PlayerLottery = require("server.gameplay.player_lottery")
 local PlayerBlindbox = require("server.gameplay.player_blindbox")
 local PlayerPlatformShop = require("server.gameplay.player_platform_shop")
@@ -87,41 +88,42 @@ local function bind_character_signal(env, s, signal_name, on_fire)
 end
 
 function TreeStages.alive_phase(env, ps)
-  local opts, handle, phase_slots = env.opts, env.handle, env.phase_slots
+  local handle, phase_slots = env.handle, env.phase_slots
+  local net, storage, wq, combat = env.ports.net, env.ports.storage, env.ports.world_query, env.ports.combat
   mount_phase_dock(ps, phase_slots.alive, "alive")
   SpecialItemPhase.mount(ps, handle, {
-    remote = opts.remote,
-    create_unit = opts.create_unit,
-    players = opts.players,
-    fish_units = opts.fish_units,
-    fish_carrier = opts.fish_carrier,
-    zone_snapshot = opts.zone_snapshot,
+    remote = net.remote,
+    create_unit = wq.create_unit,
+    players = wq.players,
+    fish_units = wq.fish_units,
+    fish_carrier = combat.fish_carrier,
+    zone_snapshot = wq.zone_snapshot,
   })
   handle.fishing = FishingPhase.mount(ps, handle, {
-    remote = opts.remote,
-    world = opts.world_service,
-    create_unit = opts.create_unit,
-    fish_unit = opts.fish_unit,
-    compendium = opts.compendium or handle.compendium,
-    quest = opts.quest or handle.quest,
-    random = opts.random,
-    zone_snapshot = opts.zone_snapshot,
+    remote = net.remote,
+    world = wq.world_service,
+    create_unit = wq.create_unit,
+    fish_unit = combat.fish_unit,
+    compendium = storage.compendium or handle.compendium,
+    quest = storage.quest or handle.quest,
+    random = wq.random,
+    zone_snapshot = wq.zone_snapshot,
   })
   ---@type any
   local weapon = PlayerWeapon.mount(ps, handle, {
-    remote = opts.remote,
-    save = opts.save,
-    physics = opts.physics,
-    players_service = opts.players_service,
-    ability = opts.ability,
-    fish_unit = opts.weapon_fish_unit,
-    fish_carrier = opts.fish_carrier,
-    world = opts.world_service,
-    random = opts.random,
-    new_hit = opts.new_hit,
-    apply_hit = opts.apply_hit,
-    apply_effect = opts.apply_effect,
-    zone_snapshot = opts.zone_snapshot,
+    remote = net.remote,
+    save = storage.save,
+    physics = wq.physics,
+    players_service = wq.players_service,
+    ability = combat.ability,
+    fish_unit = combat.fish_unit,
+    fish_carrier = combat.fish_carrier,
+    world = wq.world_service,
+    random = wq.random,
+    new_hit = combat.new_hit,
+    apply_hit = combat.apply_hit,
+    apply_effect = combat.apply_effect,
+    zone_snapshot = wq.zone_snapshot,
   })
   local weapon_guard = function(unit, index) return weapon:guard(unit, index) end
   handle.weapon_cast_guard = weapon_guard
@@ -129,30 +131,31 @@ function TreeStages.alive_phase(env, ps)
     if handle.weapon_cast_guard == weapon_guard then handle.weapon_cast_guard = nil end
   end)
   PlayerGrill.mount(ps, handle, {
-    remote = opts.remote,
-    save = opts.save,
-    world = opts.world_service,
-    create_unit = opts.create_unit,
-    players = opts.players,
-    new_hit = opts.new_hit,
-    apply_hit = opts.apply_hit,
-    zone_snapshot = opts.zone_snapshot,
+    remote = net.remote,
+    save = storage.save,
+    world = wq.world_service,
+    create_unit = wq.create_unit,
+    players = wq.players,
+    new_hit = combat.new_hit,
+    apply_hit = combat.apply_hit,
+    zone_snapshot = wq.zone_snapshot,
   })
   PlayerShop.mount(ps, handle, {
-    remote = opts.remote,
-    save = opts.save,
-    quest = handle.quest or opts.quest,
+    remote = net.remote,
+    save = storage.save,
+    quest = handle.quest or storage.quest,
   })
   PlayerFisherman.mount(ps, handle, {
-    remote = opts.remote,
-    save = opts.save,
-    quest = handle.quest or opts.quest,
+    remote = net.remote,
+    save = storage.save,
+    world = wq.world_service,
+    quest = handle.quest or storage.quest,
   })
   PlayerLottery.mount(ps, handle, {
-    remote = opts.remote,
-    save = opts.save,
-    random = opts.random,
-    in_range = opts.lottery_in_range,
+    remote = net.remote,
+    save = storage.save,
+    random = wq.random,
+    in_range = wq.lottery_in_range,
   })
 end
 
@@ -160,7 +163,7 @@ TreeStages.downed_phase = countdown_phase("downed", "DownedCountdown")
 TreeStages.dead_phase = countdown_phase("dead", "DeadCountdown")
 
 function TreeStages.stage1(env, s1)
-  local opts, mounts, handle = env.opts, env.mounts, env.handle
+  local mounts, handle = env.mounts, env.handle
   local states, memos, docks = env.states, env.memos, env.docks
   local player, clock = env.player, env.clock
   memos.item_bar_capacity = s1:memo("ItemBarCapacity", function(ms)
@@ -204,12 +207,13 @@ function TreeStages.stage1(env, s1)
   end)
 
   docks.save_inventory = s1:dock("SaveInventoryDock")
-  if opts.save and opts.player_data then
+  local net, storage, wq = env.ports.net, env.ports.storage, env.ports.world_query
+  if storage.save and storage.player_data then
     local session_opts = {
-      player = player, clock = clock, save = opts.save, player_data = opts.player_data,
-      records = opts.records, remote = opts.remote,
-      archive_service = opts.archive_service, story_service = opts.story_service,
-      task_service = opts.task_service, players_service = opts.players_service or opts.players,
+      player = player, clock = clock, save = storage.save, player_data = storage.player_data,
+      records = storage.records, remote = net.remote, router = net.router,
+      archive_service = wq.archive_service, story_service = wq.story_service,
+      task_service = wq.task_service, players_service = wq.players_service or wq.players,
     }
     PlayerQuest.mount(s1, handle, session_opts)
     PlayerCompendium.mount(s1, handle, session_opts)
@@ -248,7 +252,7 @@ function TreeStages.stage2(env, s2)
 end
 
 function TreeStages.stage3(env, s3)
-  local opts, mounts, handle = env.opts, env.mounts, env.handle
+  local mounts, handle = env.mounts, env.handle
   local memos, docks, states = env.memos, env.docks, env.states
   memos.is_alive = s3:memo("IsAlive", function(ms)
     return ms:d(states.life_phase) == "alive"
@@ -282,20 +286,21 @@ function TreeStages.stage3(env, s3)
     TreeStages.dead_phase(env, ps)
   end)
 
+  local net, storage, wq, combat = env.ports.net, env.ports.storage, env.ports.world_query, env.ports.combat
   PlayerLife.mount(s3, handle, {
-    remote = opts.remote,
-    save = opts.save,
-    player_data = opts.player_data,
-    platform = opts.platform,
-    fish_carrier = opts.fish_carrier,
-    damage_filter = opts.damage_filter,
-    damage_context = opts.damage_context,
-    lookup_tree = opts.lookup_tree,
-    players = opts.players,
-    speed_writer = opts.speed_writer,
-    growth_writer = opts.growth_writer,
-    max_health_of = opts.max_health_of,
-    on_downed = opts.on_downed,
+    remote = net.remote,
+    save = storage.save,
+    player_data = storage.player_data,
+    platform = storage.platform,
+    fish_carrier = combat.fish_carrier,
+    damage_filter = combat.damage_filter,
+    damage_context = combat.damage_context,
+    lookup_tree = wq.lookup_tree,
+    players = wq.players,
+    speed_writer = combat.speed_writer,
+    growth_writer = combat.growth_writer,
+    max_health_of = combat.max_health_of,
+    on_downed = combat.on_downed,
   })
 
   docks.survival = s3:dock("SurvivalDock")
@@ -312,19 +317,28 @@ function TreeStages.stage4(env, s4)
   if type(mounts.actions) == "function" then
     mounts.actions(s4, handle)
   end
-  local delivery_epoch = opts.delivery_epoch or tostring(opts.world)
+  local net, storage, wq, combat = env.ports.net, env.ports.storage, env.ports.world_query, env.ports.combat
+  PlayerInventoryActions.mount(s4, handle, {
+    remote = net.remote,
+    save = storage.save,
+    vitals = combat.vitals,
+    quest = storage.quest,
+    world_of = function() return handle.world or opts.world end,
+    apply_growth = combat.growth_writer,
+  })
+  local delivery_epoch = storage.delivery_epoch or tostring(opts.world)
   PlayerBlindbox.mount(s4, handle, {
-    remote = opts.remote, state = State,
-    save = opts.save,
-    platform = opts.platform,
+    remote = net.remote, state = State,
+    save = storage.save,
+    platform = storage.platform,
     world = opts.world,
-    random = opts.random,
+    random = wq.random,
     delivery_epoch = delivery_epoch,
   })
   PlayerPlatformShop.mount(s4, handle, {
-    remote = opts.remote, state = State,
-    save = opts.save,
-    platform = opts.platform,
+    remote = net.remote, state = State,
+    save = storage.save,
+    platform = storage.platform,
     world = opts.world,
     delivery_epoch = delivery_epoch,
   })
@@ -335,14 +349,14 @@ function TreeStages.stage5(env, sb)
   TreeSync.sync_fish_coin_attribute(env, states.coin:now())
   env.last_pushed_snapshot = memos.item_bar_snapshot:now()
 
-  sb:reaction("StateMirrorAndPush", function()
+  sb:reaction("StatePersistAndPush", function()
     if session_alive:now() == false then
       return
     end
     TreeSync.sync_fish_coin_attribute(env, states.coin:now())
-    if not env.syncing_from_data then
+    if not env.committing_tx then
       env.stage1_dirty = true
-      TreeSync.mirror_stage1_to_data(env)
+      TreeSync.project_stage1_to_data(env)
     end
     states.save_version:set(states.save_version:now() + 1)
 
@@ -420,7 +434,7 @@ function TreeStages.root(env, s)
 
   -- 树底纯输出叶子：左手持竿 / 手持外观投影（create_unit 保持建点台账）。
   HeldRodLeaf.mount(s, handle, {
-    create_unit = opts.create_unit,
+    create_unit = env.ports.world_query.create_unit,
     on_error = function(msg)
       TreeSync.log_error(env, "[PlayerTree]", msg)
     end,

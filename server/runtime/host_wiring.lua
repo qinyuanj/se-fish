@@ -2,17 +2,20 @@
 
 local GameCfg = require("common.game_cfg")
 local EngineRead = require("common.engine_read")
-local ZoneMarkers = require("common.zone_markers")
 local Number = require("common.number")
 local Protocol = require("common.protocol")
 local SpokeClock = require("common.spoke_clock")
 local EntityEffects = require("server.gameplay.entity_effects")
+local PlayerInventoryActions = require("server.gameplay.player_inventory_actions")
 local SharedWorldTree = require("server.gameplay.shared_world_tree")
 local WorldRecords = require("server.gameplay.world_records")
+local InteractionPoints = require("server.host.interaction_points")
 local ModifierLeaf = require("server.host.modifier_leaf")
-local SwingRegistry = require("server.swing_registry")
+local WorldSignalRouter = require("server.host.world_signal_router")
+local RuntimePorts = require("server.runtime.runtime_ports")
 
 local HostWiring = {}
+HostWiring.normalize_ports = RuntimePorts.normalize
 
 ---@param player any
 ---@return boolean
@@ -94,7 +97,7 @@ local function modifier_entity_target(env, target)
     context = "ServerRuntime.entity_target", logger = env.opts.logger,
   })
   if ok_carrier and carrier then return target end
-  local carrier_host = env.opts.fish_carrier
+  local carrier_host = env.ports.combat.fish_carrier
   return (carrier_host and carrier_host.resolve_carrier and carrier_host:resolve_carrier(target)) or target
 end
 
@@ -150,12 +153,12 @@ function HostWiring.build_modifier_service(env)
 end
 
 --- 实体状态存储：宿主未开启时不建（拆分前 new 体内的 entity_modifiers 装配）。
----@param opts table
+---@param combat table
 ---@param clock table
 ---@return table?
-function HostWiring.build_entity_store(opts, clock)
-  if not opts.entity_modifiers then return nil end
-  local em_opts = type(opts.entity_modifiers) == "table" and opts.entity_modifiers or {}
+function HostWiring.build_entity_store(combat, clock)
+  if not combat.entity_modifiers then return nil end
+  local em_opts = type(combat.entity_modifiers) == "table" and combat.entity_modifiers or {}
   return EntityEffects.create({
     modifier_api = em_opts.modifier_api,
     presets = em_opts.presets,
@@ -173,33 +176,52 @@ end
 ---@param opts table
 ---@return table
 function HostWiring.build_env(opts)
+  local ports = HostWiring.normalize_ports(opts)
   local initial_now = Number.is_finite_number(opts.initial_now) and opts.initial_now or 0
+  local clock = opts.clock or SpokeClock.new(initial_now)
+  local router = ports.net.router
+  if type(router) ~= "table" or type(router.bind_re) ~= "function" then
+    router = WorldSignalRouter.new({
+      clock = clock,
+      remote = ports.net.remote or false,
+      logger = opts.logger,
+    })
+  end
   local env = {
     opts = opts,
-    clock = opts.clock or SpokeClock.new(initial_now),
-    zone_snapshot = opts.zone_snapshot or ZoneMarkers.resolve_baked(GameCfg),
-    player_data = opts.player_data,
-    save = opts.save,
-    platform = opts.platform,
+    ports = ports,
+    clock = clock,
+    router = router,
+    zone_snapshot = ports.world_query.zone_snapshot,
+    player_data = ports.storage.player_data,
+    save = ports.storage.save,
+    platform = ports.storage.platform,
     current_players = {},
     active_players = {},
     player_trees = {},
     leaving_players = {},
     client_lost_players = {},
     ready_queue = {},
-    re_conns = {},
     fish_dirty = false,
     fish_state_seq = 0,
     last_fish_signature = "",
     last_weak_pose_signature = "",
     last_weak_pose_at = nil,
     carrier_died_handler = nil,
+    bound_damage_listener = nil,
+    bound_carrier_remote = nil,
     bound_shop_action = nil,
+    bound_gm_get_tree = nil,
     entity_modifiers = nil,
     fish_host = nil,
     modifier_service = nil,
   }
-  env.entity_modifiers = HostWiring.build_entity_store(opts, env.clock)
+  if type(router.set_leaving_guard) == "function" then
+    router:set_leaving_guard(function(user_id)
+      return env.leaving_players[user_id] ~= nil
+    end)
+  end
+  env.entity_modifiers = HostWiring.build_entity_store(ports.combat, env.clock)
   env.modifier_service = HostWiring.build_modifier_service(env)
   return env
 end
@@ -210,29 +232,31 @@ end
 function HostWiring.spawn_world(self)
   local env = self.runtime_env
   local opts = env.opts
+  local net, storage, wq = env.ports.net, env.ports.storage, env.ports.world_query
   return SharedWorldTree.spawn({
     clock = env.clock,
-    zones = opts.zones,
+    zones = wq.zones,
     zone_snapshot = env.zone_snapshot,
     logger = opts.logger,
     on_mount_zone = opts.on_mount_zone,
     on_mount_world = function(scope, world)
       WorldRecords.mount(scope, world, {
-        player_data = opts.player_data,
-        remote = opts.remote,
-        task_service = opts.task_service,
+        player_data = storage.player_data,
+        remote = net.remote,
+        router = env.router,
+        task_service = wq.task_service,
       })
       if type(opts.on_mount_world) == "function" then opts.on_mount_world(scope, world) end
     end,
-    create_unit = opts.create_unit,
-    remote = opts.remote,
-    task_service = opts.task_service,
-    bait_spots = opts.bait_spots,
-    player_data = opts.player_data,
-    save = opts.save,
-    interact = opts.interact,
-    players_service = opts.players_service,
-    session_epoch = opts.session_epoch or opts.delivery_epoch,
+    create_unit = wq.create_unit,
+    remote = net.remote,
+    task_service = wq.task_service,
+    bait_spots = wq.bait_spots,
+    player_data = storage.player_data,
+    save = storage.save,
+    interact = wq.interact or InteractionPoints,
+    players_service = wq.players_service,
+    session_epoch = storage.delivery_epoch,
     lookup_tree = function(player)
       if not HostWiring.is_valid_player(player) then return nil end
       return env.player_trees[player.UserId]
@@ -240,25 +264,10 @@ function HostWiring.spawn_world(self)
   })
 end
 
---- 连接一个服务端 RemoteEvent 并保存句柄供 shutdown 断开；宿主未提供 remote 时跳过。
----@param self table
----@param channel string
----@param handler function
-function HostWiring.connect_re(self, channel, handler)
-  local env = self.runtime_env
-  local remote = env.opts.remote
-  if type(remote) ~= "table" or type(remote.get_re) ~= "function" then return end
-  local ok, event = EngineRead.call_method(remote, "get_re", { context = "ServerRuntime.connect_re:" .. tostring(channel), logger = env.opts.logger }, channel)
-  if ok and event and event.OnServerEvent and type(event.OnServerEvent.Connect) == "function" then
-    local conn = event.OnServerEvent:Connect(handler)
-    if conn then env.re_conns[#env.re_conns + 1] = conn end
-  end
-end
-
 local function guard_actor_tree(self, actor, method_name, ...)
   if not HostWiring.is_valid_player(actor) or self:is_leaving(actor.UserId) then return false end
   local tree = self.runtime_env.player_trees[actor.UserId]
-  if not tree or type(tree[method_name]) ~= "function" then return false end
+  if not tree or tree.player ~= actor or type(tree[method_name]) ~= "function" then return false end
   return tree[method_name](tree, ...)
 end
 
@@ -269,23 +278,24 @@ local function guard_world_action(self, actor, method_name, ...)
   return world[method_name](world, actor, ...)
 end
 
-local function bind_opt_or_re(self, opt_key, re_name, fn, allow_re)
-  local opts = self.runtime_env.opts
-  if type(opts[opt_key]) == "function" then
-    opts[opt_key](function(...) return fn(true, ...) end)
+local function bind_opt_or_re(self, opt_key, re_name, bind_opts, fn, allow_re)
+  local env = self.runtime_env
+  local net = env.ports.net
+  if type(net[opt_key]) == "function" then
+    net[opt_key](function(...) return fn(true, ...) end)
   elseif allow_re then
-    HostWiring.connect_re(self, re_name, function(...) fn(false, ...) end)
+    env.router:bind_re(re_name, bind_opts, function(...) fn(false, ...) end)
   end
 end
 
 --- 世界级动作绑定：摆渡与小队（每局只绑一次）。
 ---@param self table
 function HostWiring.bind_world_actions(self)
-  local opts = self.runtime_env.opts
+  local net = self.runtime_env.ports.net
   if not self._ferry_bound then
     self._ferry_bound = true
-    if type(opts.bind_ferry_action) == "function" then
-      opts.bind_ferry_action(function(actor, payload)
+    if type(net.bind_ferry_action) == "function" then
+      net.bind_ferry_action(function(actor, payload)
         local ferry = self.world and self.world.ferry
         return ferry and ferry:handle(actor, payload) or false
       end)
@@ -293,15 +303,15 @@ function HostWiring.bind_world_actions(self)
   end
   if not self._party_bound then
     self._party_bound = true
-    if type(opts.bind_party_action) == "function" then
-      opts.bind_party_action(function(actor, payload)
+    if type(net.bind_party_action) == "function" then
+      net.bind_party_action(function(actor, payload)
         if self:is_leaving(actor and actor.UserId) then return false end
         local squad = self.world and self.world.squad
         return squad and squad:handle(actor, payload) or false
       end)
     end
-    if type(opts.bind_party_state_request) == "function" then
-      opts.bind_party_state_request(function(actor)
+    if type(net.bind_party_state_request) == "function" then
+      net.bind_party_state_request(function(actor)
         local squad = self.world and self.world.squad
         if squad and squad.online[actor and actor.UserId] == actor then squad:push(actor) end
       end)
@@ -315,133 +325,60 @@ function HostWiring.bind_core_actions(self)
   if self._core_re_bound then return end
   self._core_re_bound = true
   local env = self.runtime_env
-  local opts = env.opts
-  bind_opt_or_re(self, "bind_survival_action", Protocol.C2S.SurvivalAction, function(skip_cd, actor, payload)
+  local net = env.ports.net
+  bind_opt_or_re(self, "bind_survival_action", Protocol.C2S.SurvivalAction, nil, function(skip_cd, actor, payload)
     return guard_actor_tree(self, actor, "handle_survival_action", payload, skip_cd)
   end, true)
   local on_special_action = function(actor, ...) return guard_actor_tree(self, actor, "handle_special_item_action", ...) end
   local on_special_query = function(actor, ...) return guard_actor_tree(self, actor, "handle_special_item_query", ...) end
-  if type(opts.bind_special_item_action) == "function" then
-    opts.bind_special_item_action(on_special_action, on_special_query)
+  if type(net.bind_special_item_action) == "function" then
+    net.bind_special_item_action(on_special_action, on_special_query)
   else
-    HostWiring.connect_re(self, Protocol.C2S.SpecialItemAction, on_special_action)
-    HostWiring.connect_re(self, Protocol.C2S.SpecialItemStateRequest, on_special_query)
+    env.router:bind_re(Protocol.C2S.SpecialItemAction, nil, on_special_action)
+    env.router:bind_re(Protocol.C2S.SpecialItemStateRequest, nil, on_special_query)
   end
-  bind_opt_or_re(self, "bind_loot_request", Protocol.C2S.RequestLoot, function(skip_cd, actor)
+  bind_opt_or_re(self, "bind_loot_request", Protocol.C2S.RequestLoot, nil, function(skip_cd, actor)
     return guard_world_action(self, actor, "handle_loot_request", skip_cd)
   end, true)
-  bind_opt_or_re(self, "bind_item_bar_action", Protocol.C2S.ItemBarAction, function(skip_cd, actor, payload)
+  local on_item_bar_action = function(actor, payload, skip_cd)
+    if not HostWiring.is_valid_player(actor) or self:is_leaving(actor.UserId) then return false end
+    local tree = env.player_trees[actor.UserId]
+    if tree then
+      if tree.player ~= actor or type(tree.dispatch_action) ~= "function" then return false end
+      return tree:dispatch_action("item_bar", payload)
+    end
+    if env.player_data ~= nil then
+      local raw = HostWiring.has_method(env.player_data, "get_raw_data") and env.player_data:get_raw_data(actor) or nil
+      PlayerInventoryActions.handle_unready_payload({
+        remote = net.remote, save = env.save,
+        world = self.world, world_of = function() return self.world end,
+      }, actor, raw, payload)
+      return true
+    end
     return guard_world_action(self, actor, "handle_item_bar_action", payload, skip_cd)
-  end, opts.bind_item_bar_action ~= false and not HostWiring.has_method(env.player_data, "start"))
-end
-
---- 鱼载体死亡订阅与宿主持久化/平台/鱼能力服务启动。
----@param self table
-function HostWiring.start_host_services(self)
-  local env = self.runtime_env
-  local opts = env.opts
-  if not env.carrier_died_handler and HostWiring.has_method(opts.fish_carrier, "subscribe_died") then
-    env.carrier_died_handler = function(carrier) env.fish_host:on_carrier_died(carrier) end
-    opts.fish_carrier:subscribe_died(env.carrier_died_handler)
   end
-  for _, item in ipairs({
-    { env.player_data, "player_data_start" },
-    { env.save, "save_start" },
-    { env.platform, "platform_start" },
-    { opts.fish_ability, "fish_ability_start" },
-  }) do
-    local svc = item[1]
-    if HostWiring.has_method(svc, "start") then
-      HostWiring.safe_call(opts.logger, item[2], function() svc:start() end)
+  local on_request_item_bar = function(actor)
+    if not HostWiring.is_valid_player(actor) or self:is_leaving(actor.UserId) then return false end
+    self:clear_client_lost(actor)
+    local tree = env.player_trees[actor.UserId]
+    if tree then
+      if tree.player ~= actor or type(tree.push_item_bar_state) ~= "function" then return false end
+      return tree:push_item_bar_state()
     end
-  end
-end
-
---- 逆序断开所有 RemoteEvent 连接，并复位核心通道绑定标记。
----@param self table
-function HostWiring.dispose_connections(self)
-  local env = self.runtime_env
-  for i = #env.re_conns, 1, -1 do
-    local conn = env.re_conns[i]
-    env.re_conns[i] = nil
-    if conn ~= nil then
-      EngineRead.disconnect(conn, { context = "ServerRuntime.shutdown", logger = env.opts.logger })
+    if HostWiring.has_method(env.player_data, "send_item_bar") then
+      return env.player_data:send_item_bar(actor, true)
     end
+    return false
   end
-  self._core_re_bound = false
-end
-
---- 退订鱼载体死亡、摘掉平台商店动作句柄。
----@param self table
-function HostWiring.release_bound_handlers(self)
-  local env = self.runtime_env
-  local opts = env.opts
-  if env.carrier_died_handler and HostWiring.has_method(opts.fish_carrier, "unsubscribe_died") then
-    opts.fish_carrier:unsubscribe_died(env.carrier_died_handler)
-    env.carrier_died_handler = nil
-  end
-  if env.bound_shop_action and type(env.platform) == "table" and env.platform.shop_action == env.bound_shop_action then
-    env.platform.shop_action = nil
-    env.bound_shop_action = nil
-  end
-end
-
---- 复位共享状态：清空实体效果与全部玩家表，供同实例重新启动。
----@param self table
-function HostWiring.reset_state(self)
-  local env = self.runtime_env
-  if env.entity_modifiers then
-    env.entity_modifiers:clear_all()
-  end
-  env.current_players = {}
-  env.active_players = {}
-  env.leaving_players = {}
-  env.client_lost_players = {}
-  env.ready_queue = {}
-  env.fish_dirty = false
-  env.fish_state_seq = 0
-  env.last_fish_signature = ""
-  env.last_weak_pose_signature = ""
-  env.last_weak_pose_at = nil
-  self._started = false
-end
-
---- 挂载玩家数据、存档与平台宿主之间的协作回调；顺序与拆分前一致。
----@param runtime table
----@param env table
-function HostWiring.wire_hosts(runtime, env)
-  local player_data = env.player_data
-  if HostWiring.has_method(player_data, "on_player_added") then
-    player_data.runtime = runtime
-    player_data.Save = env.save
-    player_data.Vitals = runtime.life
-    if env.opts.remote ~= nil then player_data.remote = env.opts.remote end
-    player_data.Quest = { notify = function(_, kind, owner, fact) return runtime:notify_quest(kind, owner, fact) end }
-  end
-  if type(env.opts.fish_carrier) == "table" and env.opts.remote ~= nil then
-    env.opts.fish_carrier.remote = env.opts.remote
-  end
-  SwingRegistry.set_clock(function() return env.clock.now() end)
-  local save = env.save
-  if HostWiring.has_method(save, "load_into") or HostWiring.has_method(save, "start") then
-    if HostWiring.has_method(player_data, "send_item_bar") then save.player_data = player_data end
-    save.clock = env.clock
-    save.get_players = function() return HostWiring.active_player_list(env) end
-    save.on_ready = function(player, data) runtime:on_save_ready(player, data) end
-  end
-  local platform = env.platform
-  if type(platform) == "table" then
-    if env.opts.remote ~= nil then platform.remote = env.opts.remote end
-    if HostWiring.has_method(platform, "start") then
-      if type(env.save) == "table" then platform.Save = env.save end
-      if type(player_data) == "table" then platform.player_data = player_data end
-    end
-    if platform.shop_action == nil then
-      env.bound_shop_action = function(actor, payload)
-        return runtime:platform_shop_action(actor, payload)
-      end
-      platform.shop_action = env.bound_shop_action
-    end
+  if type(net.bind_item_bar_action) == "function" then
+    net.bind_item_bar_action(function(actor, payload)
+      return on_item_bar_action(actor, payload, true)
+    end, on_request_item_bar)
+  elseif net.bind_item_bar_action ~= false then
+    env.router:bind_re(Protocol.C2S.ItemBarAction, nil, function(actor, payload)
+      on_item_bar_action(actor, payload, false)
+    end)
+    env.router:bind_re(Protocol.C2S.RequestItemBar, { cooldown = GameCfg.Items.ActionCooldownSec }, on_request_item_bar)
   end
 end
 

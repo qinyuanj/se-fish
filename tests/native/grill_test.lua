@@ -94,17 +94,27 @@ describe("吃通道传递烤制倍率", function()
         ctx.mgr = assert(loadfile('server/host/player_data_host.lua'))()
         ctx.mgr.remote = ctx.remote
         ctx.mgr.Vitals = { can_eat = function() return true end,
-            eat = function(_, player, itemId, rate)
+            eat = function(_, _, itemId, rate)
                 ctx.eaten[#ctx.eaten + 1] = { itemId = itemId, rate = rate }
                 return true
             end }
-        ctx.mgr:start()
         ctx.mgr:on_player_added(ctx.player)
         ctx.data = ctx.mgr:get_data_inst(ctx.player)
+        local SpokeClock = require('common.spoke_clock')
+        local PlayerTree = require('server.gameplay.player_tree')
+        ctx.tree = PlayerTree.spawn({ player = ctx.player, data = ctx.data, clock = SpokeClock.new(0),
+            remote = ctx.remote, vitals = ctx.mgr.Vitals })
+        ctx.events.ItemBarAction = ctx.remote:get_re('ItemBarAction')
+        ctx.events.ItemBarAction.OnServerEvent:Connect(function(p, payload)
+            if p == ctx.player then
+                ctx.tree:apply_save_snapshot(ctx.data)
+                ctx.tree:dispatch_action('item_bar', payload)
+            end
+        end)
     end)
 
-    -- 管理器实例、全局与配置逐例恢复；set_up 中途失败也照样清理。
     after_each(function()
+        if ctx.tree then ctx.tree:dispose() end
         if ctx.mgr then
             if ctx.player then ctx.mgr:on_player_removing(ctx.player) end
             ctx.mgr.Vitals = nil

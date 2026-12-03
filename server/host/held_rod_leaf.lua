@@ -77,7 +77,7 @@ function HeldRodLeaf.resolve_visual_item_id(held, selected_slot, item_bar, selec
 end
 
 local function destroy_quietly(unit)
-  if unit then pcall(function() unit:Destroy() end) end
+  if unit then EngineRead.destroy_unit(unit, "HeldRodLeaf.destroy_quietly") end
 end
 
 local function create_visual_with_spec(create_unit, user_id, character, cfg, visual, scale_factor)
@@ -97,7 +97,11 @@ local function create_visual_with_spec(create_unit, user_id, character, cfg, vis
   end
 
   local ok_m, mount = pcall(create_unit, "SkeletalSocketMount", mount_props)
-  if not ok_m or not mount then return nil, nil, "mount-failed:" .. tostring(mount) end
+  if not ok_m or not mount then
+    local reason = "mount-failed:" .. tostring(mount)
+    print("[HeldRodLeaf]", user_id, reason)
+    return nil, nil, reason
+  end
 
   local sc = BodyScale.scale_vec({ x = visual.sx, y = visual.sy, z = visual.sz }, scale_factor)
   local model_props = {
@@ -121,7 +125,9 @@ local function create_visual_with_spec(create_unit, user_id, character, cfg, vis
   if ok_u and model then return mount, model, nil end
 
   destroy_quietly(mount)
-  return nil, nil, "model-failed:" .. tostring(model)
+  local reason = "model-failed:" .. tostring(model)
+  print("[HeldRodLeaf]", user_id, reason)
+  return nil, nil, reason
 end
 
 --- 单向创建手部挂点与视觉模型；失败时自动清理半成品并返回 nil, nil, err。

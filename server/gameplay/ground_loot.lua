@@ -4,6 +4,7 @@ local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local Protocol = require("common.protocol")
 local Spoke = require("common.packages.spoke.api")
+local RemoteSend = require("server.host.remote_send")
 local GroundLootInventory = require("server.gameplay.ground_loot_inventory")
 
 local GroundLoot = {}
@@ -61,7 +62,7 @@ end
 
 local function remote_of(env)
   local remote = env.opts.remote
-  return (type(remote) == "table" and type(remote.get_re) == "function") and remote or nil
+  return type(remote) == "table" and remote or nil
 end
 
 local function lookup_tree(env, player)
@@ -69,17 +70,11 @@ local function lookup_tree(env, player)
 end
 
 local function reply(env, player, payload)
-  local remote = remote_of(env)
-  if remote == nil then return end
-  local event = remote:get_re(Protocol.S2C.LootResult)
-  if event and type(event.FireClient) == "function" then event:FireClient(player, payload) end
+  RemoteSend.fire_client(remote_of(env), Protocol.S2C.LootResult, player, payload, "GroundLoot.reply")
 end
 
 local function reply_item_bar(env, player, payload)
-  local remote = remote_of(env)
-  if remote == nil then return end
-  local event = remote:get_re(Protocol.S2C.ItemBarResult)
-  if event and type(event.FireClient) == "function" then event:FireClient(player, payload) end
+  RemoteSend.fire_client(remote_of(env), Protocol.S2C.ItemBarResult, player, payload, "GroundLoot.reply_item_bar")
 end
 
 local function build_loot_list(env, full)
@@ -105,7 +100,7 @@ local function publish(env)
   env.state_seq = (env.state_seq or 0) + 1
   local payload = { seq = env.state_seq, list = build_loot_list(env, true) }
   env.broadcasting = true
-  local ok, err = pcall(function() remote:get_re(Protocol.S2C.LootState):FireAllClients(payload) end)
+  local ok, _, err = RemoteSend.broadcast(remote, Protocol.S2C.LootState, payload, "GroundLoot.publish")
   env.broadcasting = false
   if not ok then
     local logger = env.opts.logger
@@ -167,10 +162,10 @@ local function place_row(env, zone_id, spec)
       local vfx = row.prime_vfx
       row.prime_vfx = nil
       if vfx ~= nil then
-        pcall(EngineRead.destroy_unit, vfx, { context = "GroundLoot.cleanup_vfx:" .. tostring(row.id), logger = env.opts.logger })
+        EngineRead.destroy_unit(vfx, { context = "GroundLoot.cleanup_vfx:" .. tostring(row.id), logger = env.opts.logger })
       end
       if unit ~= nil then
-        pcall(EngineRead.destroy_unit, unit, { context = "GroundLoot.cleanup:" .. tostring(row.id), logger = env.opts.logger })
+        EngineRead.destroy_unit(unit, { context = "GroundLoot.cleanup:" .. tostring(row.id), logger = env.opts.logger })
       end
       if env.records[id] == row then
         env.records[id] = nil
@@ -316,13 +311,11 @@ function GroundLootHost.handle_loot_request(self, player, skip_cd)
   if not allow_remote(env, player, Protocol.C2S.RequestLoot, skip_cd) then return false end
   local remote = remote_of(env)
   if remote == nil then return false end
-  local state = remote:get_re(Protocol.S2C.LootState)
-  if state and type(state.FireClient) == "function" then
-    env.state_seq = (env.state_seq or 0) + 1
-    state:FireClient(player, { seq = env.state_seq, list = build_loot_list(env, false) })
-    return true
-  end
-  return false
+  env.state_seq = (env.state_seq or 0) + 1
+  local ok = RemoteSend.fire_client(remote, Protocol.S2C.LootState, player, {
+    seq = env.state_seq, list = build_loot_list(env, false),
+  }, "GroundLoot.handle_loot_request")
+  return ok == true
 end
 
 function GroundLootHost.on_carrier_killed(self, killed)

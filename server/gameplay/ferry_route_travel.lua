@@ -50,11 +50,11 @@ end
 
 local data_of = FerryRouteTravel.data_of
 
-local function sync_tree(env, player, data)
+local function apply_tree_snapshot(env, player, data)
   if type(env.lookup_tree) ~= "function" then return end
   local tree = env.lookup_tree(player)
-  if tree and type(tree.sync_from_data) == "function" then
-    local ok, err = pcall(tree.sync_from_data, tree, data)
+  if tree and type(tree.apply_save_snapshot) == "function" then
+    local ok, err = pcall(tree.apply_save_snapshot, tree, data)
     if not ok then log("同步玩家树失败", player and player.UserId, tostring(err)) end
   end
 end
@@ -110,7 +110,7 @@ function TravelBehavior.finish_travel(self, player, data, record, delivered, rea
     draft.extra.recovery.ferryFinal = finals
     return result
   end, function(ok, result)
-    if ok then sync_tree(env, player, data) end
+    if ok then apply_tree_snapshot(env, player, data) end
     done(ok, result)
   end)
 end
@@ -135,7 +135,7 @@ function TravelBehavior.board(self, player, data, route, operation)
     self.board_pending[route.Id] = nil
     if not ok then self:fail(player, "Board", result); return end
     Spoke.batch(function()
-      sync_tree(env, player, data)
+      apply_tree_snapshot(env, player, data)
       self.flights[route.Id] = { player = player, operation = operation.id, route_id = route.Id, depart_at = env.world.clock.now() + point.CountdownSec }
       env.route_states[route.Id]:set({ phase = "countdown", route_id = route.Id, operation = operation.id, seconds = point.CountdownSec })
       if env.route_sailing[route.Id] then env.route_sailing[route.Id]:set(true) end
@@ -172,7 +172,7 @@ function TravelBehavior.return_back(self, player, data, route, operation)
       self:fail(player, "Return", result)
       return
     end
-    sync_tree(env, player, data)
+    apply_tree_snapshot(env, player, data)
     local delivered = self:teleport(player, destination_of(env, route, "Return", point))
     outcome = delivered
     self:finish_travel(player, data, record, delivered, "teleport", function(written, final)
@@ -250,7 +250,7 @@ function TravelBehavior.depart(self, route, flight)
           self:settle(player, data, "ferry:ride", function(draft)
             draft:set_zone(point.Zone); mark_arrival(draft, point.Zone)
             return { ok = true, action = "Board", route_id = route.Id }
-          end, function(ok, result) if ok then sync_tree(env, player, data); self:reply(player, result) end end)
+          end, function(ok, result) if ok then apply_tree_snapshot(env, player, data); self:reply(player, result) end end)
         end
         if delivered then delivered_count = delivered_count + 1 end
       end

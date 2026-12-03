@@ -165,6 +165,28 @@ function FishAbility:start()
 	end
 end
 
+function FishAbility:stop()
+	for fish in pairs(self.pending_fish_equip) do
+		if fish and fish.ability_record then
+			fish.ability_record.cancelled = true
+		end
+	end
+	for fish in pairs(self.pending_fish_cleanup) do
+		if fish and fish.ability_record and fish.ability_record.manager then
+			pcall(function() fish.ability_record.manager:Destroy() end) -- 停服清理残余技能管理器
+		end
+		if fish then fish.ability_record = nil end
+	end
+	self.pending_fish_cleanup = {}
+	self.pending_fish_equip = {}
+	if self.behavior_services and AbilityAPI.behavior_services == self.behavior_services then
+		AbilityAPI.behavior_services = {}
+	end
+	self.Modifier = nil
+	self.ai = nil
+	self.behavior_services = nil
+end
+
 function FishAbility:update(delta_time)
     for fish in pairs(self.pending_fish_cleanup) do self:remove_fish(fish) end
     local pending_equip = {}

@@ -1,5 +1,6 @@
 local CarryMount = require('common.carry_mount')
 local GarBiteNotice = require('common.gar_bite_notice')
+local WorldQuery = require('server.host.world_query')
 
 local BossAquatic = {}
 
@@ -166,7 +167,7 @@ function BossAquatic.update_carry(self, fish, now)
     local followed = CarryMount.follow(state, tpos, now, dt)
     if followed.released then self:release_carried(fish, followed.Position, followed.Reason); return end
     if followed.Position and target.Character then
-        pcall(function() target.Character.Position = Vector3.New(followed.Position.x, followed.Position.y, followed.Position.z) end)
+        WorldQuery.set_position(target.Character, Vector3.New(followed.Position.x, followed.Position.y, followed.Position.z))
     end
     if not carryCfg.ContactDamage or now - (fish.contact_at or 0) < (carryCfg.ContactIntervalSec or 1) then return end
     fish.contact_at = now
@@ -187,11 +188,12 @@ function BossAquatic.release_carried(self, fish, dropPoint, reason)
     CarryMount.release(state, self:now(), reason or 'release')
     fish.Carry, fish.contact_at = nil, nil
     if fish.carry_mount then
-        pcall(env.carrier_host.detach_from_socket, fish.carry_mount)
+        local ok_detach, err_detach = pcall(env.carrier_host.detach_from_socket, fish.carry_mount)
+        if not ok_detach then print('[FishTree] 卸载玩家挂点失败', fish.Id, tostring(err_detach)) end
         fish.carry_mount = nil
     end
     if target and target.Character and drop then
-        pcall(function() target.Character.Position = Vector3.New(drop.x, drop.y, drop.z) end)
+        WorldQuery.set_position(target.Character, Vector3.New(drop.x, drop.y, drop.z))
         self:hit(fish, target, carryCfg.FallDamage or 0, 'fall')
     end
     print('[FishTree] 放开玩家', target and target.UserId, reason or '', 'fish=' .. tostring(fish.Id))

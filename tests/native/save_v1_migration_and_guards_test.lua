@@ -77,11 +77,12 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   return env
  end
 
- it("v=1 -> v=2 存档迁移：LegacyIdMap 合并旧饵、缺 n 补 1、保留 k/m、补 extra/meta 并往返持久化", function()
-  local old_legacy = DeepCopy.copy(GameCfg.Items.LegacyIdMap)
-  defer(function() GameCfg.Items.LegacyIdMap = old_legacy end)
+ it("v=1 -> v=2 迁移：legacy_item_id_map 合并旧饵、补 n、保留 k/m、补 extra/meta", function()
+  local M = require("server.data.player_data_migration")
+  local old = DeepCopy.copy(M.legacy_item_id_map)
+  defer(function() M.legacy_item_id_map = old end)
   for k, v in pairs({ legacyBass = "bass", legacyTilapia = "tilapia", legacyPotion = "item167", legacyWormA = "worm", legacyWormB = "worm" }) do
-   GameCfg.Items.LegacyIdMap[k] = v
+   M.legacy_item_id_map[k] = v
   end
 
   local env, uid = new_save_harness(), 9101
@@ -211,10 +212,10 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   ok(world.data:add_item("starterRod", nil, nil, 1))
   local cooked = { itemId = "bass", count = 1, mult = 1.2, containerId = ids.ItemBar, saved = { k = 1.5 } }
   local function assert_k(e) nn(e); eq("bass", e.itemId); eq(1.5, e.cooked); eq(1.5, e.saved.k) end
-  bar()[2] = DeepCopy.copy(cooked); world.data:select_slot(2); tree:sync_from_data(world.data, { force_push = true })
+  bar()[2] = DeepCopy.copy(cooked); world.data:select_slot(2); tree:apply_save_snapshot(world.data, { force_push = true })
   assert_k(GroundLootSlots.take_slot(GameCfg.Items, tree, ids.ItemBar, 2, 1))
 
-  bar()[2] = DeepCopy.copy(cooked); world.data:select_slot(2); tree:sync_from_data(world.data, { force_push = true }); world:persist_ready()
+  bar()[2] = DeepCopy.copy(cooked); world.data:select_slot(2); tree:apply_save_snapshot(world.data, { force_push = true }); world:persist_ready()
   local draft = world.save.player_data_cls.new({ UserId = 9999, SetAttribute = function() end })
   draft:init(); draft.data.containers[ids.ItemBar][2] = DeepCopy.copy(cooked)
   assert_k(draft:take_container_slot(ids.ItemBar, 2, 1, false))

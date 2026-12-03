@@ -256,7 +256,7 @@ describe("服务端开发 GM 框架（属性锁、战斗生存、清包、存档
     -- 装备远程枪械：未开无限弹药时开枪扣弹、换弹中拒绝
     world.data:grant_weapon(gun_id, 1)
     world.data:hold_weapon(gun_id)
-    tree:sync_from_data(world.data, { force_push = true })
+    tree:apply_save_snapshot(world.data, { force_push = true })
 
     local aim = { x = 1, y = 0, z = 0 }
     PlayerWeaponCombat.handle_attack(session, world.player, { aim = aim })
@@ -345,7 +345,7 @@ describe("服务端开发 GM 框架（属性锁、战斗生存、清包、存档
     world.data:hold_slot(1)
     world.data:select_weapon(gun_id)
     world.data:select_bait("worm")
-    tree:sync_from_data(world.data, { force_push = true })
+    tree:apply_save_snapshot(world.data, { force_push = true })
 
     -- 清空 itemBar：保留 backpack / weapons / bait，清除失效 selected_slot 与 held
     world:request("GMAction", { action = "ClearInventory", scope = "itemBar" })

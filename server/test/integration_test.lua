@@ -28,6 +28,14 @@ local SUITES = {
         status = "IMPLEMENTED",
         load = function() return require("server.test.integration.lose_client_sync_test") end,
     },
+    {
+        id = "runtime_ports_stop",
+        name = "服务端窄端口构造校验、双轮启停零残留与 L4 失败分支套件",
+        fixtures = { "server_runtime", "world_query" },
+        evidence = { "double_start_shutdown_zero_residue", "ports_fail_fast", "world_query_verify_failed" },
+        status = "IMPLEMENTED",
+        load = function() return require("server.test.integration.runtime_ports_stop_test") end,
+    },
 }
 
 local function ensure_studio()

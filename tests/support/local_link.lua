@@ -33,7 +33,7 @@ M.WIRING = {
     'bind_party_action = function(dispatch)',
     'bind_party_state_request = function(dispatch)',
     'bind_interact_action = function(dispatch)',
-    'local fishHost = WorldRuntime.fish_host',
+    'env.fish_host.Vitals = runtime.life',
 }
 
 function M.assert_wiring()

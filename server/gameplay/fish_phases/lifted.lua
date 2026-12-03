@@ -2,6 +2,7 @@ local BodyRead = require('server.host.body_read')
 local BodyScale = require('common.body_scale')
 local EngineRead = require('common.engine_read')
 local GameCfg = require('common.game_cfg')
+local WorldQuery = require('server.host.world_query')
 
 local LiftedPhase = {}
 local LiftedBehavior = {}
@@ -17,7 +18,7 @@ function LiftedBehavior.request_lift(self, fish)
     if not controller or self.held[owner.UserId] then return false end
     fish.LiftAttempts = fish.LiftAttempts + 1
     -- SE 实测 Lift 的指定目标支持 WorldUnit；仍由原生 OnLiftedBegin 确认成功。
-    local ok, err = pcall(function() controller:Lift(fish.carrier.body) end)
+    local ok, err = WorldQuery.lift_unit(controller, fish.carrier.body)
     if not ok then print('[FishTree] Lift 调用失败', owner.UserId, tostring(err)) end
     return ok
 end
@@ -35,19 +36,17 @@ local function lift_pending(self, fish)
     return self.Fish[fish.Id] == fish and fish.State == self.State.await_lift
 end
 
----在当前抓举者身上建顶鱼挂点；失败返回 nil 与错误（pcall 失败时是原始错误对象）
+---在当前抓举者身上建顶鱼挂点；失败返回 nil 与错误
 local function create_mount(self, fish, character, holder_tree)
     local cfg, create_unit = self.lifted_env.cfg, self.lifted_env.createUnit
     local scale_factor = BodyRead.read_memo_or_character(holder_tree and holder_tree.memos, character)
     local offset = BodyScale.scale_offset(cfg().LiftSocketOffset, scale_factor)
-    local ok, mount = pcall(create_unit, self, 'SkeletalSocketMount', {
+    return create_unit(self, 'SkeletalSocketMount', {
         Name = 'FishMount_' .. tostring(fish.Id),
         Parent = character,
         SocketName = cfg().LiftSocket,
         SocketOffset = Vector3.New(offset.x, offset.y, offset.z),
     })
-    if not ok or not mount then return nil, mount end
-    return mount
 end
 
 ---挂点成功后落状态与持有关系，并通知客户端与 cast 状态机
@@ -58,7 +57,7 @@ local function attach_lifted(self, fish, holder, mount, holder_tree)
     fish.holder_tree = holder_tree or (self.get_player_tree and self:get_player_tree(holder) or nil)
     if fish.holder_tree_state then fish.holder_tree_state:set(fish.holder_tree) end
     self.held[holder.UserId] = fish
-    pcall(function() fish.carrier.body.Parent = mount end)
+    WorldQuery.set_unit_parent(fish.carrier.body, mount)
     print('[FishTree] 举起', holder.UserId, fish.fish_id, fish.mult, 'fish=' .. tostring(fish.Id))
     if self.cast then self.cast:PushState(holder) end
 end
@@ -108,11 +107,9 @@ function LiftedBehavior.stabilize(self, fish)
     local tol = cfg().AwaitDriftTolerance
     if pos and math.abs(pos.x - anchor.x) <= tol and math.abs(pos.y - anchor.y) <= tol
         and math.abs(pos.z - anchor.z) <= tol then return end
-    pcall(function()
-        body.Position = anchor
-        body.LinearVelocity = Vector3.New(0, 0, 0)
-        body.AngularVelocity = Vector3.New(0, 0, 0)
-    end)
+    WorldQuery.set_position(body, anchor)
+    local zero = Vector3.New(0, 0, 0)
+    WorldQuery.set_velocity(body, zero, zero)
 end
 
 --- 把行为表挂到管理器上；方法名与签名沿用拆分前的 Mgr 方法，依赖从 mgr.lifted_env 读取。
@@ -192,7 +189,7 @@ end
 ---收尾：先销毁挂点再清字段（沿用拆分前的顺序）
 local function destroy_mount(fish)
     local mount = fish.mount
-    if mount then pcall(function() mount:Destroy() end) end
+    if mount then WorldQuery.destroy_unit(mount) end
     fish.mount = nil
 end
 

@@ -2,6 +2,7 @@ local GameCfg = require('common.game_cfg')
 local Protocol = require('common.protocol')
 local Records = require('common.records')
 local Adapter = require('server.data.records_adapter')
+local RemoteSend = require('server.host.remote_send')
 local SignalRouter = require('server.host.world_signal_router')
 
 ---@class WorldRecordsHost
@@ -216,8 +217,7 @@ function Mgr:handle(player, payload)
     self:read(fishId, function(state)
         state.seq = seq
         self:reconcile(player, state)
-        local re = self.remote and self.remote:get_re(Protocol.S2C.RecordsState)
-        if re then re:FireClient(player, state) end
+        RemoteSend.fire_client(self.remote, Protocol.S2C.RecordsState, player, state, 'WorldRecords.handle')
     end)
 end
 
@@ -243,13 +243,14 @@ function Mgr.mount(scope, world, opts)
         player_data = opts.player_data, clock = clock, remote = remote, task_service = opts.task_service,
     }, { __index = Mgr })
     world.records = session
-    local re = remote and remote:get_re(Protocol.C2S.RecordsRequest)
-    if re and re.OnServerEvent then
-        SignalRouter.bind_world(scope, re.OnServerEvent, session, function(player, payload)
-            if remote.check_recd and remote:check_recd(player, Protocol.C2S.RecordsRequest, GameCfg.Records.RequestCooldownSec) then return end
-            session:handle(player, payload)
-        end)
-    end
+    SignalRouter.bind_re(scope, Protocol.C2S.RecordsRequest, {
+        remote = remote,
+        router = opts.router,
+        owner = session,
+        cooldown = GameCfg.Records.RequestCooldownSec,
+    }, function(player, payload)
+        session:handle(player, payload)
+    end)
     scope:subscribe(clock.on_second, function() session:update() end)
     scope:on_cleanup(function()
         session.last_seq, session.last_seq_players = {}, {}

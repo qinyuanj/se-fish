@@ -4,7 +4,7 @@
 --   2. read_error / write_error 静默吞错不产生带上下文的日志；
 --   3. 已销毁单位在 GroundLoot / CastSourceView 清理阶段因 pcall 外裸读 Destroyed/Destroy 抛未捕获异常；
 --   4. PlayerLife 在控制器/健康值/回调状态未确认时静默继续结算扣血、切濒死或写入权威状态；
---   5. PlayerTree.sync_from_data 在读取玩家 Character 失败时静默保留陈旧角色引用；
+--   5. PlayerTree.refresh_character 读 Character 失败时清除旧引用；
 --   6. PlayerWeapon 在 Vector3 缺失时退回普通 Lua table 冒充引擎向量。
 
 local EngineRead = require("common.engine_read")
@@ -541,7 +541,7 @@ describe("业务侧反向回归测试（#366）", function()
     runtime:shutdown()
   end)
 
-  it("PlayerTree.sync_from_data 在 Character 缺失、销毁或读取抛错时清除陈旧角色引用", function()
+  it("PlayerTree.refresh_character 缺失销毁或抛错时清除旧引用", function()
     local clock = SpokeClock.new(100)
     local char1 = { Position = { x = 1, y = 2, z = 3 } }
     local read_fail = false
@@ -572,30 +572,30 @@ describe("业务侧反向回归测试（#366）", function()
     -- 情况 1：读取 Character 抛错时必须清除陈旧引用，不能保留 char1
     read_fail = true
     local logs = capture_prints(function()
-      assert.is_true(pt:sync_from_data(data))
+      assert.is_true(pt:refresh_character())
     end)
-    assert.is_true(has_log(logs, "PlayerTree.sync_from_data"))
+    assert.is_true(has_log(logs, "PlayerTree.refresh_character"))
     assert.is_nil(pt.states.character:now())
 
     -- 恢复后同步回新角色，再测试 Destroyed = true 时同样不保留陈旧引用
     read_fail = false
     local char2 = { Position = { x = 2, y = 2, z = 3 } }
     current_char = char2
-    assert.is_true(pt:sync_from_data(data))
+    assert.is_true(pt:refresh_character())
     assert.equals(char2, pt.states.character:now())
 
     char2.Destroyed = true
-    assert.is_true(pt:sync_from_data(data))
+    assert.is_true(pt:refresh_character())
     assert.is_nil(pt.states.character:now())
 
     -- 角色恢复正常后再变 nil（missing）时也不保留陈旧引用
     local char3 = { Position = { x = 3, y = 2, z = 3 } }
     current_char = char3
-    assert.is_true(pt:sync_from_data(data))
+    assert.is_true(pt:refresh_character())
     assert.equals(char3, pt.states.character:now())
 
     current_char = nil
-    assert.is_true(pt:sync_from_data(data))
+    assert.is_true(pt:refresh_character())
     assert.is_nil(pt.states.character:now())
 
     pt:dispose()

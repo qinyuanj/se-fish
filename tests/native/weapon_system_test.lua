@@ -43,13 +43,15 @@ describe('TestAbilitySwingRegistry', function()
         package.loaded['server.ability_api'] = saved.api
     end)
 
-    it('test_add_cast_guard_chains_after_base_guard', function()
+    it('test_set_cast_guard_chains_guard_list', function()
         local baseCalls, extraCalls = 0, 0
-        ctx.api.set_cast_guard(function() baseCalls = baseCalls + 1 return true end)
-        ctx.api.add_cast_guard(function(unit, index)
-            extraCalls = extraCalls + 1
-            return index ~= 2 -- 近战槽无登记时拒绝
-        end)
+        ctx.api.set_cast_guard({
+            function() baseCalls = baseCalls + 1 return true end,
+            function(_unit, index)
+                extraCalls = extraCalls + 1
+                return index ~= 2 -- 近战槽无登记时拒绝
+            end,
+        })
         assert.is_true(ctx.api.cast_ability({}, 0))  -- 非近战槽不受追加守卫影响
         assert.is_false(ctx.api.cast_ability({}, 2)) -- 追加守卫拒绝
         assert.same({ 2, 2 }, { baseCalls, extraCalls })

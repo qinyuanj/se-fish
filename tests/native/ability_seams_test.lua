@@ -387,8 +387,10 @@ describe('TestAbilityApiGuardAndAnchors', function()
         local unit = { Name = 'PlayerChar' }
         local allow_base = false
         local allow_extra = true
-        api.set_cast_guard(function(u, idx) return allow_base and u == unit and idx == 0 end)
-        api.add_cast_guard(function() return allow_extra end)
+        api.set_cast_guard({
+            function(u, idx) return allow_base and u == unit and idx == 0 end,
+            function() return allow_extra end,
+        })
 
         -- 模拟官方包 RE 直连：fromClient == true 必须走 castGuard，拒绝时不调用原始包实现
         assert.is_false(vendor_stub.CastAbility(unit, 0, nil, nil, nil, true))

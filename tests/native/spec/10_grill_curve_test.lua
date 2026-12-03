@@ -166,7 +166,7 @@ describe('条款 10：烧烤倍率与会话规则', function()
       if ctx.datas[player.UserId] == data then owner = player break end
     end
     local tree = owner and ctx.runtime:get_player_tree(owner.UserId)
-    if tree then tree:sync_from_data(data) end
+    if tree then tree:apply_save_snapshot(data) end
   end
 
   local function countItem(data, itemId)

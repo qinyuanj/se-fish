@@ -163,7 +163,8 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
    players_service = players_svc, world_service = world_svc, fish_carrier = FishCarrier, zone_snapshot = snap,
    bait_spots = { Enabled = false }, create_unit = function(k, p) return make_unit(k, p, env.unit_seq) end,
    random = function(...) if env.random_override then return env.random_override(...) end; local a, b = ...; return b and a or (a and 1 or 0.5) end,
-   on_item_bar_state = function(t, s) bus_re:get_re("ItemBarState"):FireClient(t, s) end, bind_item_bar_action = false,
+   on_item_bar_state = function(t, s) bus_re:get_re("ItemBarState"):FireClient(t, s) end,
+   bind_item_bar_action = function(d, r) bind_re("ItemBarAction", nil, d, true); bind_re("RequestItemBar", acd, r) end,
    bind_shop_action = function(d) bind_re("ShopAction", acd, d) end, bind_interact_action = function(d) bind_re("InteractAction", acd, d) end,
    bind_blindbox_action = function(d) bind_re("BlindboxAction", GameCfg.Blindbox.ActionCooldownSec, d); bind_re("BlindboxStateRequest", GameCfg.Blindbox.ActionCooldownSec, function(a) env.runtime:blindbox_state(a) end) end,
    bind_cast_action = function(d) bind_re("CastAction", nil, d, true); bind_re("RequestCastState", acd, function(a) d(a, { action = "Request" }) end) end,
@@ -234,7 +235,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
    local sl = assert(self:child(name)); local p = sl.Position; self:step(0.2)
    sl.OnTouchBegan:Fire({ BeganPosition = { x = p.x, y = p.y } }); sl.OnTouchMoved:Fire({ MovedPosition = to }); sl.OnTouchEnded:Fire({ EndedPosition = to }); self:drain()
   end
-  function env:sync_player() self.player_data:sync_player_tree(self.player, true); self:step(0) end
+  function env:sync_player() self.runtime:get_player_tree(self.player.UserId):apply_save_snapshot(self.data, { force_push = true }); self:step(0) end
   function env:join_local()
    self.runtime:on_player_added(self.player); self:drain(); self.data = assert(self.player_data:get_data_inst(self.player))
    self.services.request_initial_sync(); self:step(0.05)

@@ -109,15 +109,27 @@ end
 
 ShopBehavior.resolve = PlayerBehaviorKit.resolve_fn(ShopBehavior, { env_field = "shop_env", kind = "shop" })
 
+local function commit_tx(env, operation, transform, on_done)
+  if env.tree and type(env.tree.execute_tx) == "function" then
+    return env.tree:execute_tx(env.save, operation, transform, on_done)
+  end
+  return env.save:execute(env.player, env.data, operation, transform, function(written, result)
+    if written and env.tree and type(env.tree.apply_save_snapshot) == "function" then
+      Spoke.batch(function() env.tree:apply_save_snapshot(env.data) end)
+    end
+    on_done(written, result)
+  end)
+end
+
 function ShopBehavior.upgrade_storage(self, operation)
   local env = self.shop_env
-  local player, data, save = env.player, env.data, env.save
-  local stand = stand_for(player)
+  local data = env.data
+  local stand = stand_for(env.player)
   if not stand then return self:fail(nil, "range") end
   local row, reason = backpack_row(data, stand.Level)
   if not row then return self:fail(nil, reason) end
   local result_value = nil
-  local accepted = save:execute(player, data, operation, function(draft)
+  local accepted = commit_tx(env, operation, function(draft)
     local draft_row, failure = backpack_row(draft, stand.Level)
     if not draft_row then return nil, failure end
     local before_coin, before_level = draft.data.FishCoin, draft.data.upgrade_level
@@ -134,7 +146,6 @@ function ShopBehavior.upgrade_storage(self, operation)
     if not written then self:fail(nil, result); return end
     result.operation = operation
     result_value = result
-    Spoke.batch(function() env.tree:sync_from_data(data) end)
     self:reply(result)
   end)
   if accepted ~= true then return false end
@@ -190,7 +201,7 @@ function ShopBehavior.handle(self, actor, payload)
   if purchase_limited(env.data, goods, buy_count) then return self:fail(payload.itemId, "limit", payload.number) end
 
   local opts, player, data, result_value = env.opts, env.player, env.data, nil
-  local accepted = env.save:execute(player, data, operation, function(draft)
+  local accepted = commit_tx(env, operation, function(draft)
     local result, failure = settle_purchase(draft, goods, buy_count)
     if not result then return nil, failure end
     if opts.quest and opts.quest.record_fact then
@@ -202,7 +213,6 @@ function ShopBehavior.handle(self, actor, payload)
     if not written then self:fail(payload.itemId, result, payload.number); return end
     result_value = result
     result.operation = operation
-    Spoke.batch(function() env.tree:sync_from_data(data) end)
     self:reply(result)
     if opts.quest and opts.quest.record_fact then
       if opts.quest.refresh_committed then opts.quest:refresh_committed(player, data) end

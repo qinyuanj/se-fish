@@ -77,7 +77,7 @@ end
 
 -- 重设站位并下发 AI 指令；引擎调用一律 pcall 包住，返回 ok, err。
 local function apply_command(self, carrier, unit, mode, target, direction, speed, distance, range)
-    return pcall(function()
+    return pcall(function() -- 失败由外层 Mgr:command 打日志并回退 custom
         local p, offset = carrier.body.Position, carrier.receiver_offset
         unit.Position = Vector3.New(p.x + offset_component(offset, 'x'),
             p.y + offset_component(offset, 'y'), p.z + offset_component(offset, 'z'))

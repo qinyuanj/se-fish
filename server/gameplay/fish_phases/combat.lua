@@ -6,6 +6,7 @@ local FishBehaviors = require('server.fish_behaviors')
 local FishBehaviorKit = require('server.fish_behaviors.kit')
 local MoveWarning = require('server.gameplay.fish_phases.move_warning')
 local RemoteSend = require('server.host.remote_send')
+local WorldQuery = require('server.host.world_query')
 
 local CombatPhase = {}
 local CombatBehavior = {}
@@ -252,7 +253,11 @@ end
 local function controlled_now(self, fish)
     if not (self.Modifier and self.Modifier.is_controlled) then return false end
     local ok, controlled = pcall(self.Modifier.is_controlled, self.Modifier, fish)
-    return ok and controlled
+    if not ok then
+        print('[FishTree] 控制状态读取失败', fish.Id, tostring(controlled))
+        return false
+    end
+    return controlled == true
 end
 
 function CombatBehavior.update_combat(self, fish, now)
@@ -271,7 +276,7 @@ function CombatBehavior.update_combat(self, fish, now)
     end
     self:refresh_moving_combat(fish, now)
     if controlled_now(self, fish) then
-        pcall(function() body.LinearVelocity = Vector3.New(0, 0, 0) end)
+        WorldQuery.set_velocity(body, Vector3.New(0, 0, 0))
         return
     end
     local combat = GameCfg.Fish[fish.fish_id].Combat

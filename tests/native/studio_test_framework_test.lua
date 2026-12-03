@@ -214,7 +214,7 @@ local function create_harness(opts)
 
     local data_host = {
         get_data_inst = function(_, p) return p == player and data_inst or nil end,
-        sync_player_tree = function() sync_tree_to_client() end,
+        send_item_bar = function() sync_tree_to_client() end,
     }
     local save_host
     save_host = {
@@ -245,7 +245,10 @@ local function create_harness(opts)
     local runtime = {
         hosts = { PlayerDataHost = data_host, SaveHost = save_host },
         get_player_tree = function(_, uid)
-            return uid == player.UserId and { states = { coin = server_tree_coin } } or nil
+            return uid == player.UserId and {
+                states = { coin = server_tree_coin },
+                apply_save_snapshot = function() sync_tree_to_client() end,
+            } or nil
         end,
         on_player_lose_client = function(_, p)
             if p ~= player then return false end
@@ -376,6 +379,15 @@ local function drive_client_cmds(h, cmds, max_idle)
 end
 
 describe("Studio 运行时测试框架与协议契约", function()
+    it("runtime_ports_stop", function()
+        local g, f = rawget(_G, "game"), package.loaded["common.test.framework"]
+        _G.game = { GetService = function() return { IsStudio = function() return true end } end }
+        package.loaded["common.test.framework"] = nil
+        local ok, r = pcall(function() return dofile("server/test/integration/runtime_ports_stop_test.lua").RunOfflineForTest() end)
+        _G.game, package.loaded["common.test.framework"] = g, f
+        assert.is_true(ok and r.status == "PASS" and r.casesPassed == 3, tostring(r))
+    end)
+
     it("非 Studio 环境下三端测试模块全部安全退化为空表且零副作用", function()
         with_harness(function(h)
             for _, mod_name in ipairs(TEST_MODULES) do
@@ -402,23 +414,21 @@ describe("Studio 运行时测试框架与协议契约", function()
     end)
 
     it("服务端 INTEGRATION：QaSlot 为空或存档未就绪时拒绝执行", function()
-        with_harness(function(h)
-            local report = require("server.test.integration_test").RunForTest(h.player, {}, "player_runtime")
-            assert.are.equal("REJECTED", report.status)
-            assert.are.equal("QA_SLOT_REQUIRED", report.reason)
-        end, { current_slot = "", cfg_qa_slot = "" })
-        with_harness(function(h)
-            local report = require("server.test.integration_test").RunForTest(h.player, {}, "player_runtime")
-            assert.are.equal("REJECTED", report.status)
-            assert.are.equal("SAVE_STATE_NOT_READY", report.reason)
-        end, { load_state = "loading" })
+        local function expect_rej(opts, reason)
+            with_harness(function(h)
+                local r = require("server.test.integration_test").RunForTest(h.player, {}, "player_runtime")
+                assert.are.equal("REJECTED", r.status); assert.are.equal(reason, r.reason)
+            end, opts)
+        end
+        expect_rej({ current_slot = "", cfg_qa_slot = "" }, "QA_SLOT_REQUIRED")
+        expect_rej({ load_state = "loading" }, "SAVE_STATE_NOT_READY")
     end)
 
     it("服务端 INTEGRATION：player_runtime 全通过并完整还原基线与自动存档状态", function()
         with_harness(function(h)
             local ServerInt = require("server.test.integration_test")
             local suites = ServerInt.ListSuitesForTest()
-            assert.are.equal(2, #suites)
+            assert.are.equal(3, #suites)
             assert.are.equal("player_runtime", suites[1].id)
             local report = ServerInt.RunForTest(h.player, {}, "player_runtime")
             assert.are.equal("PASS", report.status)
@@ -594,31 +604,33 @@ describe("Studio 运行时测试框架与协议契约", function()
     it("studio_test_log 解析器：支持解码、JSON 包装、拒绝非法 kind、识别 PASS/FAIL/BLOCKED/REJECTED/INCOMPLETE 与倒序子 RESULT", function()
         assert.is_nil(StudioTestLog.parse_line("[TEST][FOO] BEGIN v=1 run=r0 realm=SERVER"))
 
-        local json_wrapped = '{"message":"[TEST][INTEGRATION] RESULT v=1 run=r1 parent=- realm=SERVER status=PASS cleanup=PASS restore=PASS reason=ok%20done"}\r\n'
-        local ev = StudioTestLog.parse_line(json_wrapped, 1)
+        local function res(run, st, cl, rsn)
+            return "[TEST][INTEGRATION] RESULT v=1 run=" .. run .. " parent=- realm=SERVER status=" .. st .. " cleanup=" .. cl .. " restore=" .. cl .. " reason=" .. rsn
+        end
+        local ev = StudioTestLog.parse_line('{"message":"' .. res("r1", "PASS", "PASS", "ok%20done") .. '"}\r\n', 1)
         assert.is_table(ev)
         assert.are.equal("INTEGRATION", ev.kind)
         assert.are.equal("RESULT", ev.event)
         assert.are.equal("ok done", ev.fields.reason)
 
-        local status_logs = table.concat({
-            "[TEST][INTEGRATION] RESULT v=1 run=rf parent=- realm=SERVER status=FAIL cleanup=PASS restore=PASS reason=ASSERT_FAILED",
-            "[TEST][INTEGRATION] RESULT v=1 run=rb parent=- realm=SERVER status=BLOCKED cleanup=NOT_REQUIRED restore=NOT_REQUIRED reason=CLIENT_BUSY",
-            "[TEST][INTEGRATION] RESULT v=1 run=rr parent=- realm=SERVER status=REJECTED cleanup=NOT_REQUIRED restore=NOT_REQUIRED reason=QA_SLOT_REQUIRED",
-        }, "\n")
-        local p_st = StudioTestLog.parse_logs(status_logs)
+        local p_st = StudioTestLog.parse_logs(table.concat({
+            res("rf", "FAIL", "PASS", "ASSERT_FAILED"),
+            res("rb", "BLOCKED", "NOT_REQUIRED", "CLIENT_BUSY"),
+            res("rr", "REJECTED", "NOT_REQUIRED", "QA_SLOT_REQUIRED"),
+        }, "\n"))
         assert.are.equal("FAIL", StudioTestLog.evaluate_run(p_st, "rf").verdict)
         assert.are.equal("BLOCKED", StudioTestLog.evaluate_run(p_st, "rb").verdict)
         assert.are.equal("REJECTED", StudioTestLog.evaluate_run(p_st, "rr").verdict)
-        local p_inc = StudioTestLog.parse_logs("[TEST][INTEGRATION] BEGIN v=1 run=r2 parent=- realm=SERVER selection=player_runtime\n")
-        local e_inc = StudioTestLog.evaluate_run(p_inc, "r2")
+        local e_inc = StudioTestLog.evaluate_run(StudioTestLog.parse_logs("[TEST][INTEGRATION] BEGIN v=1 run=r2 parent=- realm=SERVER selection=player_runtime\n"), "r2")
         assert.is_false(e_inc.ok)
         assert.are.equal("INCOMPLETE", e_inc.verdict)
+        local ep = "[TEST][E2E] "
+        local pass_tail = " status=PASS cleanup=PASS restore=PASS cases_total=1 cases_passed=1"
         local p_bad = StudioTestLog.parse_logs(table.concat({
-            "[TEST][E2E] BEGIN v=1 run=srv1 parent=- realm=SERVER",
-            "[TEST][E2E] BEGIN v=1 run=cli1 parent=srv1 realm=CLIENT",
-            "[TEST][E2E] RESULT v=1 run=srv1 parent=- realm=SERVER status=PASS cleanup=PASS restore=PASS cases_total=1 cases_passed=1",
-            "[TEST][E2E] RESULT v=1 run=cli1 parent=srv1 realm=CLIENT status=PASS cleanup=PASS restore=PASS cases_total=1 cases_passed=1",
+            ep .. "BEGIN v=1 run=srv1 parent=- realm=SERVER",
+            ep .. "BEGIN v=1 run=cli1 parent=srv1 realm=CLIENT",
+            ep .. "RESULT v=1 run=srv1 parent=- realm=SERVER" .. pass_tail,
+            ep .. "RESULT v=1 run=cli1 parent=srv1 realm=CLIENT" .. pass_tail,
         }, "\n"))
         local e_bad = StudioTestLog.evaluate_run(p_bad, "srv1")
         assert.is_false(e_bad.ok)

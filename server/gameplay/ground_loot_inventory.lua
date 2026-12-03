@@ -38,9 +38,9 @@ local function persist_player_inventory(helpers, env, player, reason)
     data = tree and tree.data or nil
   end
   if data == nil or not data.inited or type(data.serialize) ~= "function" then return end
-  -- 外层 Spoke batch/trigger 未退出时 reaction 尚未 flush，序列化前显式镜像最新状态
-  if tree ~= nil and type(tree.mirror_to_data) == "function" then
-    tree:mirror_to_data()
+  -- 外层 Spoke batch/trigger 未退出时 reaction 尚未 flush，序列化前显式落入最新状态
+  if tree ~= nil and type(tree.flush_to_data) == "function" then
+    tree:flush_to_data(true)
   end
   save:save(uid, data:serialize(), reason)
 end

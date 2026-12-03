@@ -2,6 +2,7 @@
 -- 以及 GM 临时补丁、显式读写与下一局切槽。本模块无状态，全部实例态归宿主持有。
 
 local DeepCopy = require('common.deep_copy')
+local EngineRead = require('common.engine_read')
 local GameCfg = require('common.game_cfg')
 local PlayerData = require('server.data.player_data')
 local SaveStore = require('server.host.save_store')
@@ -117,6 +118,10 @@ function SaveOps.execute(host, player, data, operation, transform, done)
     s.transition = true
     host:after_idle(userId, function()
         if not host:is_current(userId, s, data) then return end
+        local ok_pos, pos = EngineRead.read_player_position(player, 'SaveOps.execute')
+        if type(data.note_safe_point) == 'function' then
+            data:note_safe_point(ok_pos and pos or nil, host.zone_snapshot)
+        end
         local snapshot = data:serialize()
         local draft = player_data_cls(host).new({ UserId = userId, SetAttribute = function() end }, nil, {
             zone_snapshot = host.zone_snapshot,
@@ -196,6 +201,10 @@ function SaveOps.save_explicit(host, userId, data, done)
     s.transition = true
     host:after_idle(userId, function()
         if not host:is_current(userId, s, data) then return end
+        local ok_pos, pos = EngineRead.read_player_position(s.Player or data.Player, 'SaveOps.save_explicit')
+        if type(data.note_safe_point) == 'function' then
+            data:note_safe_point(ok_pos and pos or nil, host.zone_snapshot)
+        end
         local snapshot = data:serialize()
         s.transition, s.paused = false, false
         local accepted = host:enqueue(userId, snapshot, 'gm', function(ok, result)

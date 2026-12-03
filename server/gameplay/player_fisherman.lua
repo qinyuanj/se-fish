@@ -2,10 +2,10 @@ local GameCfg = require("common.game_cfg")
 local InventoryStack = require("common.inventory_stack")
 local Number = require("common.number")
 local Protocol = require("common.protocol")
-local Spoke = require("common.packages.spoke.api")
 local InteractionPoints = require("server.host.interaction_points")
 local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
 local RemoteSend = require("server.host.remote_send")
+local WorldQuery = require("server.host.world_query")
 
 local PlayerFisherman = {}
 local FishermanBehavior = {}
@@ -147,63 +147,13 @@ local function deliver(target, exchange, product)
   return true
 end
 
-local cached_fisherman_world = nil
-local cached_fisherman_models = {}
-
---- 查找并按当前 World 缓存非静态钓鱼佬外观单位，避免每次喂食全树遍历。
-local function resolve_fisherman_model(world, model_name)
-  if cached_fisherman_world ~= world then
-    cached_fisherman_world = world
-    cached_fisherman_models = {}
-  end
-  local cached = cached_fisherman_models[model_name] ---@cast cached any
-  if cached ~= nil then
-    local ok_d, destroyed = pcall(function() return cached.Destroyed end)
-    if ok_d and not destroyed then return cached end
-    cached_fisherman_models[model_name] = nil
-  end
-  local ok_find, unit = pcall(world.FindFirstChild, world, model_name, true)
-  if not ok_find then
-    print("[PlayerFisherman] 查找钓鱼佬模型失败", model_name, tostring(unit))
-    return nil
-  end
-  if unit ~= nil then cached_fisherman_models[model_name] = unit end
-  return unit
-end
-
---- 吃动作播放：只在非静态的钓鱼佬外观上播放（#407 / #410）。
---- 锚点标记已开启静态优化，游戏内不再创建完整 Unit，不能拿锚点当动画宿主；
---- 仅日志兜底，不读 mount 的 upvalue（拆分前 mount 体内的 play_eat）。
---- 取 World 服务；拿不到或形状不对时返回 nil（已在里面打过日志）。
-local function eat_world(point)
-  local ok_world, world = pcall(function() return game and game:GetService("World") or nil end)
-  if not ok_world then
-    print("[PlayerFisherman] 获取 World 服务失败", point.ModelName, tostring(world))
-    return nil
-  end
-  if not world or type(world.FindFirstChild) ~= "function" then return nil end
-  return world
-end
-
---- 在世界里找到钓鱼佬外观单位并播吃动作；读不到 PlayAnimation 只打日志。
-local function play_eat_unit(world, point)
-  local unit = resolve_fisherman_model(world, point.ModelName)
-  if not unit then return end
-  local ok_read, play = pcall(function() return unit.PlayAnimation end)
-  if not ok_read then
-    print("[PlayerFisherman] 读取 PlayAnimation 失败", point.ModelName, tostring(play))
-    return
-  end
-  if type(play) ~= "function" then return end
-  local ok, err = pcall(play, unit, point.EatAnimation)
-  if not ok then print("[PlayerFisherman] 吃动作播放失败", point.ModelName, tostring(err)) end
-end
-
-local function play_eat(point)
+local function play_eat(env, point)
   if not point.EatAnimation or not point.ModelName then return end
-  local world = eat_world(point)
-  if world == nil then return end
-  play_eat_unit(world, point)
+  local world = env.opts and env.opts.world or nil
+  local ok, reason = WorldQuery.play_fisherman_eat(world, point.ModelName, point.EatAnimation)
+  if not ok and reason ~= "missing-world" and reason ~= "not-found" then
+    print("[PlayerFisherman] 吃动作播放失败", point.ModelName, tostring(reason))
+  end
 end
 
 -- ===== 渔夫交互：拆分前 PlayerFisherman.mount 体内的闭包 =====
@@ -239,14 +189,25 @@ local function exchange_draft(draft, request, product)
   return result
 end
 
---- 兑换提交回调：暂停与回滚在 execute 之前就处理完了，这里只下发、同步与播动作。
-local function exchange_committed(self, env, data, operation, point, written, result)
+local function commit_tx(env, save, operation, transform, on_done)
+  if env.tree and type(env.tree.execute_tx) == "function" then
+    return env.tree:execute_tx(save, operation, transform, on_done)
+  end
+  return save:execute(env.player, env.data, operation, transform, function(written, result)
+    if written and env.tree and type(env.tree.apply_save_snapshot) == "function" then
+      env.tree:apply_save_snapshot(env.data)
+    end
+    on_done(written, result)
+  end)
+end
+
+--- 兑换提交回调：暂停与回滚在 execute 之前就处理完了，这里只下发与播动作。
+local function exchange_committed(self, env, _data, operation, point, written, result)
   if env.cleaned then return end
   if not written then self:reply({ ok = false, reason = result }) return end
   result.operation = operation
-  Spoke.batch(function() env.tree:sync_from_data(data) end)
   self:reply(result)
-  play_eat(point)
+  play_eat(env, point)
 end
 
 function FishermanBehavior.exchange(self, operation, point, request)
@@ -258,7 +219,7 @@ function FishermanBehavior.exchange(self, operation, point, request)
     self:reply({ ok = false, reason = "临时本局暂停信物兑换，请先保存到存档" })
     return false
   end
-  local accepted = save:execute(player, data, operation, function(draft)
+  local accepted = commit_tx(env, save, operation, function(draft)
     return exchange_draft(draft, request, product)
   end, function(written, result)
     exchange_committed(self, env, data, operation, point, written, result)
@@ -356,22 +317,21 @@ local function feed_quest_after(opts, player, data, operation, result)
   end
 end
 
---- 喂食提交回调：下发结果、同步快照、播吃动作，最后补任务钩子。
+--- 喂食提交回调：下发结果、播吃动作，最后补任务钩子。
 local function feed_committed(self, env, data, opts, operation, point, written, result)
   if env.cleaned then return end
   if not written then self:reply({ ok = false, reason = result }) return end
   result.operation = operation
-  Spoke.batch(function() env.tree:sync_from_data(data) end)
   self:reply(result)
-  play_eat(point)
+  play_eat(env, point)
   feed_quest_after(opts, env.player, data, operation, result)
 end
 
 function FishermanBehavior.feed(self, operation, point, req_count, sell_all)
   local env = self.fisherman_env
-  local player, data, save, opts = env.player, env.data, env.save, env.opts
+  local data, save, opts = env.data, env.save, env.opts
   local selected_slot, selected_bait = data.data.selected_slot, data.data.selected_bait
-  local accepted = save:execute(player, data, operation, function(draft)
+  local accepted = commit_tx(env, save, operation, function(draft)
     draft.data.selected_slot, draft.data.selected_bait = selected_slot, selected_bait
     return feed_draft(draft, point, operation, opts, req_count, sell_all)
   end, function(written, result)
@@ -383,7 +343,7 @@ end
 
 function FishermanBehavior.sell_all_fish(self, operation, point)
   local env = self.fisherman_env
-  local player, data, save, opts = env.player, env.data, env.save, env.opts
+  local data, save, opts = env.data, env.save, env.opts
   local _, _, pre_sold, pre_kept = collect_sell_all_fish(data)
   if pre_sold == 0 then
     self:reply({
@@ -392,7 +352,7 @@ function FishermanBehavior.sell_all_fish(self, operation, point)
     })
     return false
   end
-  local accepted = save:execute(player, data, operation, function(draft)
+  local accepted = commit_tx(env, save, operation, function(draft)
     local result, reason = sell_all_fish_draft(draft, operation, opts)
     return result, reason
   end, function(written, result)
@@ -402,9 +362,8 @@ function FishermanBehavior.sell_all_fish(self, operation, point)
       return
     end
     result.operation = operation
-    Spoke.batch(function() env.tree:sync_from_data(data) end)
     self:reply(result)
-    play_eat(point)
+    play_eat(env, point)
     local quest = opts.quest
     if quest ~= nil then
       if quest.record_fact and quest.refresh_committed then

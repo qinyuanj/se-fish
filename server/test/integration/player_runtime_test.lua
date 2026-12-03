@@ -65,16 +65,16 @@ function PlayerRuntimeTest.RunForTest(ctx, runtime_ctx)
 
         fx:TrackForTest("restore_coin", function()
             data:update_data(function(d) d.FishCoin = base_coin end, false)
-            if session.data_host and type(session.data_host.sync_player_tree) == "function" then
-                session.data_host:sync_player_tree(session.player, true)
+            if session.tree and type(session.tree.apply_save_snapshot) == "function" then
+                session.tree:apply_save_snapshot(data, { force_push = true })
             end
             return true
         end)
 
         local delta = 17
         data:update_data(function(d) d.FishCoin = base_coin + delta end, false)
-        if session.data_host and type(session.data_host.sync_player_tree) == "function" then
-            session.data_host:sync_player_tree(session.player, true)
+        if session.tree and type(session.tree.apply_save_snapshot) == "function" then
+            session.tree:apply_save_snapshot(data, { force_push = true })
         end
         fx:AssertEqualForTest("coin_incremented", "鱼币实时递增", data.data.FishCoin, base_coin + delta)
         local coin_state = session.tree and session.tree.states and session.tree.states.coin or nil
@@ -98,15 +98,15 @@ function PlayerRuntimeTest.RunForTest(ctx, runtime_ctx)
                     d.Bait[bait_id] = base_count
                 end
             end, false)
-            if session.data_host and type(session.data_host.sync_player_tree) == "function" then
-                session.data_host:sync_player_tree(session.player, true)
+            if session.tree and type(session.tree.apply_save_snapshot) == "function" then
+                session.tree:apply_save_snapshot(data, { force_push = true })
             end
             return true
         end)
 
         data:update_data(function(d) d.Bait[bait_id] = base_count + 2 end, false)
-        if session.data_host and type(session.data_host.sync_player_tree) == "function" then
-            session.data_host:sync_player_tree(session.player, true)
+        if session.tree and type(session.tree.apply_save_snapshot) == "function" then
+            session.tree:apply_save_snapshot(data, { force_push = true })
         end
         fx:AssertEqualForTest("worm_added", "蚯蚓鱼饵数量增加 2", data.data.Bait[bait_id] or 0, base_count + 2)
     end, { scope = "server_bait_roundtrip" })

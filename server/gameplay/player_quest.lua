@@ -1,6 +1,7 @@
 local GameCfg = require('common.game_cfg')
 local Protocol = require('common.protocol')
 local QuestSteps = require('common.quest_steps')
+local RemoteSend = require('server.host.remote_send')
 local SignalRouter = require('server.host.world_signal_router')
 
 ---@class PlayerQuestHost
@@ -86,8 +87,7 @@ function Mgr:refresh_committed(player, data)
 end
 
 function Mgr:send(player, state)
-    local re = self.remote and self.remote:get_re(Protocol.S2C.QuestState)
-    if re then re:FireClient(player, state) end
+    RemoteSend.fire_client(self.remote, Protocol.S2C.QuestState, player, state, 'PlayerQuest.send')
 end
 
 function Mgr:get_state(player)
@@ -304,14 +304,15 @@ function Mgr.mount(scope, player_tree, opts)
     }, { __index = Mgr })
     player_tree.quest = session
     session:on_player_added(player)
-    local re = remote and remote:get_re(Protocol.C2S.RequestQuest)
-    if re and re.OnServerEvent then
-        SignalRouter.bind_player(scope, re.OnServerEvent, player, function(actor)
-            if remote.check_recd and remote:check_recd(actor, Protocol.C2S.RequestQuest, 0.5) then return end
-            session:on_player_added(actor)
-            session:publish(actor)
-        end)
-    end
+    SignalRouter.bind_re(scope, Protocol.C2S.RequestQuest, {
+        remote = remote,
+        router = opts.router,
+        player = player,
+        cooldown = 0.5,
+    }, function(actor)
+        session:on_player_added(actor)
+        session:publish(actor)
+    end)
     scope:subscribe(opts.clock.on_second, function() session:drain(player) end)
     scope:on_cleanup(function()
         session:on_player_removing(player)

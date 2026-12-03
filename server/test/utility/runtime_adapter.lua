@@ -236,8 +236,10 @@ function RuntimeAdapter.restore_baseline(session, baseline, opts)
     if not applied then return false, "APPLY_SAVE_FAILED" end
 
     -- 3) 强推 PlayerTree 同步给客户端
-    if session.data_host and type(session.data_host.sync_player_tree) == "function" then
-        session.data_host:sync_player_tree(session.player, true)
+    if session.tree and type(session.tree.apply_save_snapshot) == "function" then
+        session.tree:apply_save_snapshot(session.data, { force_push = true })
+    elseif session.data_host and type(session.data_host.send_item_bar) == "function" then
+        session.data_host:send_item_bar(session.player, true)
     end
 
     -- 4) 恢复自动存档暂停态；若调用方要求落盘同步回 QA 槽且未暂停，则显式回写

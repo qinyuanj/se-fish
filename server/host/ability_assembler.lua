@@ -33,7 +33,7 @@ end
 local function create_first_asset(opts, preset_key)
   local create_asset = (opts and type(opts.create_asset) == "function")
     and opts.create_asset or default_create_asset
-  local ok, assets = pcall(create_asset, preset_key)
+  local ok, assets = pcall(create_asset, preset_key) -- 预设创建失败由外层 mount_manager / create_anchor 统一上报日志
   if not ok then
     return nil, tostring(assets)
   end

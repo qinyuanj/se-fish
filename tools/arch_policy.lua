@@ -18,7 +18,9 @@ M.policy = {
     -- Rank 2（L5 纯领域规则与状态模型，零引擎 I/O）
     {
       modules = {
-        'server.data.player_data', 'server.swing_registry',
+        'server.data.player_data', 'server.data.player_data_growth',
+        'server.data.player_data_inventory', 'server.data.player_data_migration',
+        'server.swing_registry',
         'client.press_gesture', 'client.main_hud_layout',
         'common.ai_target_policy', 'common.attr_model', 'common.blindbox_draw', 'common.body_scale',
         'common.boss_phase', 'common.carry_mount', 'common.content_validation', 'common.damage_notice', 'common.deep_copy', 'common.fish_catch',

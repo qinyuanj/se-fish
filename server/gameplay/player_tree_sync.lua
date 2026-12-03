@@ -124,7 +124,7 @@ function TreeSync.sync_fish_coin_attribute(env, coin)
   env.last_synced_coin = coin
 end
 
-function TreeSync.mirror_stage1_to_data(env)
+function TreeSync.project_stage1_to_data(env)
   local data, states, container_ids = env.data, env.states, env.container_ids
   if type(data) ~= "table" then
     return
@@ -161,11 +161,11 @@ function TreeSync.mirror_stage1_to_data(env)
   end
 end
 
-function TreeSync.mirror_to_data(env, force_all)
+function TreeSync.project_to_data(env, force_all)
   local data, states = env.data, env.states
   if type(data) ~= "table" then return end
   if force_all or env.stage1_dirty then
-    TreeSync.mirror_stage1_to_data(env)
+    TreeSync.project_stage1_to_data(env)
   end
   if type(data.extra) ~= "table" then data.extra = {} end
   if type(data.extra.survival) ~= "table" then data.extra.survival = {} end
@@ -188,7 +188,8 @@ end
 
 function TreeSync.emit_item_bar_state(env, snapshot)
   local opts, player, handle = env.opts, env.player, env.handle
-  if type(opts.on_item_bar_state) ~= "function" then
+  local on_item_bar_state = (env.ports and env.ports.net and env.ports.net.on_item_bar_state) or opts.on_item_bar_state
+  if type(on_item_bar_state) ~= "function" then
     return
   end
   local out = DeepCopy.copy(snapshot)
@@ -196,7 +197,7 @@ function TreeSync.emit_item_bar_state(env, snapshot)
     env.item_bar_seq = (env.item_bar_seq or 0) + 1
     out.seq = env.item_bar_seq
   end
-  local ok, err = pcall(opts.on_item_bar_state, player, out, handle) -- 隔离外围推送回调异常，防止打断树状态同步
+  local ok, err = pcall(on_item_bar_state, player, out, handle) -- 隔离外围推送回调异常，防止打断树状态同步
   if not ok then
     TreeSync.log_error(env, "[PlayerTree] on_item_bar_state 回调失败", err)
   end
@@ -214,7 +215,7 @@ function TreeSync.run_finalizers(env)
       end
     end
   end
-  TreeSync.mirror_to_data(env)
+  TreeSync.project_to_data(env)
   if type(opts.on_leave_finalize) == "function" then
     local ok, err = pcall(opts.on_leave_finalize, handle, player, data) -- 隔离宿主离场回调异常，避免阻断后续 dispose 协议
     if not ok then
@@ -223,16 +224,25 @@ function TreeSync.run_finalizers(env)
   end
 end
 
-function TreeSync.collect_sync_updates(self, source_data)
+function TreeSync.refresh_character(self)
+  if self:is_disposed() then return false end
+  local ok_ch, ch = EngineRead.read_character(self.player, {
+    context = "PlayerTree.refresh_character",
+    logger = self.tree_env.opts.logger,
+  })
+  local next_ch = ok_ch and ch or nil
+  if self.states.character:now() ~= next_ch then
+    self.states.character:set(next_ch)
+  end
+  return true
+end
+
+function TreeSync.collect_save_updates(self, source_data)
   local states = self.states
   local src = type(source_data) == "table" and source_data or self.data
   if type(src) ~= "table" then return nil end
   local raw = TreeSync.read_raw_sections(src)
   local cid = self.tree_env.container_ids
-  local ok_ch, ch = EngineRead.read_character(self.player, {
-    context = "PlayerTree.sync_from_data",
-    logger = self.tree_env.opts.logger,
-  })
   local updates = {}
   local scalars = {
     { "coin", raw.data.FishCoin or 0 },
@@ -243,7 +253,6 @@ function TreeSync.collect_sync_updates(self, source_data)
     { "selected_weapon", raw.data.selected_weapon },
     { "potion_big_count", raw.potions.item168 or 0 },
     { "potion_speed_count", raw.potions.item167 or 0 },
-    { "character", ok_ch and ch or nil },
   }
   for _, item in ipairs(scalars) do
     local sig = states[item[1]]

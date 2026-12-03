@@ -1,6 +1,7 @@
 local FlightPath = require('common.flight_path')
 local GarBiteNotice = require('common.gar_bite_notice')
 local BossMoves = require('common.cfg.boss_moves')
+local WorldQuery = require('server.host.world_query')
 
 local BossFlight = {}
 
@@ -52,7 +53,7 @@ function BossFlight.start_flight(self, fish, now)
         fish.air_attacks = {}
         self:publish_combat(fish)
     end
-    pcall(function() fish.carrier.body.BodyType = 2 end)
+    WorldQuery.set_body_type(fish.carrier.body, 2)
     print('[FishTree] 起飞', fish.fish_id, 'fish=' .. tostring(fish.Id))
     return true
 end
@@ -68,7 +69,7 @@ function BossFlight.exit_flight(self, fish, now, reason)
     self:publish_combat(fish, true)
     fish.escape_at, fish.escape_by = now, nil
     fish.turn_at, fish.ray_at = now + env.cfg().TurnSec, now
-    if fish.combat_rotation then pcall(function() fish.carrier.body.Rotation = fish.combat_rotation end) end
+    if fish.combat_rotation then WorldQuery.set_rotation(fish.carrier.body, fish.combat_rotation) end
     self:set_heading(fish, env.towardWater(env.readPosition(fish.carrier.body) or fish.Anchor, self.zone_snapshot))
     print('[FishTree] 结束飞行', reason or '', fish.fish_id, 'fish=' .. tostring(fish.Id))
 end
@@ -208,7 +209,7 @@ function BossFlight.update_flying(self, fish, now)
     end
     env.carrier_host:sync_position(fish.carrier, Vector3.New(state.pos.x, state.pos.y, state.pos.z))
     self:refresh_moving_combat(fish, now)
-    pcall(function() body.LinearVelocity = Vector3.New(state.vel.x, state.vel.y, state.vel.z) end)
+    WorldQuery.set_velocity(body, Vector3.New(state.vel.x, state.vel.y, state.vel.z))
     if events.dive then
         fish.dive_active = true
     elseif fish.dive_active and state.Phase == 'climb' then

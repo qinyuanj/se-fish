@@ -452,7 +452,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
         local tree = rt:get_player_tree(target_player.UserId)
         local data = data_by_uid[target_player.UserId]
         if tree and data then
-          return tree:sync_from_data(data, force_push and { force_push = true } or nil)
+          return force_push and tree:push_item_bar_state() or false
         end
         return false
       end,

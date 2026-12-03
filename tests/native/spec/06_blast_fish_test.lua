@@ -65,7 +65,11 @@ describe('条款 6-13：水中爆炸候选鱼生成与先鱼后伤', function()
 
     after_each(function()
         for zone_id, value in pairs(saved_zones) do
-            GameCfg.Casting.Zones[zone_id] = value == false and nil or value
+            if value == false then
+                GameCfg.Casting.Zones[zone_id] = nil
+            else
+                GameCfg.Casting.Zones[zone_id] = value
+            end
         end
         for fish_id, snapshot in pairs(saved_fish) do
             if snapshot == false then

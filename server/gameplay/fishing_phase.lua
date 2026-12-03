@@ -5,6 +5,7 @@ local RateLimit = require("common.rate_limit")
 local ReelProgress = require("common.reel_progress")
 local State = require("common.packages.spoke.api").State
 local FishingPhaseRead = require("server.gameplay.fishing_phase_read")
+local PlayerInventoryActions = require("server.gameplay.player_inventory_actions")
 local RemoteSend = require("server.host.remote_send")
 
 local FishingPhase = {}
@@ -93,6 +94,7 @@ function FishingBehavior.holding_info(self)
   if fish_unit and type(fish_unit.held_info) == "function" then
     local ok, info = pcall(fish_unit.held_info, fish_unit, env.player)
     if ok then return copy_holding(info) end
+    print("[FishingPhase] 读取持鱼信息失败", tostring(info))
   end
   return nil
 end
@@ -127,15 +129,13 @@ end
 function FishingBehavior.consume_bait(self)
   local env = self.fishing_env
   local tree = env.tree
-  local data = tree.data
-  if type(data) ~= "table" or type(data.consume_selected_bait) ~= "function" then return false, nil end
-  local ok, success, bait_id = pcall(data.consume_selected_bait, data)
+  ---@type boolean, any, string?
+  local ok, res, bait_id = pcall(PlayerInventoryActions.consume_selected_bait, tree)
   if not ok then
-    print("[FishingPhase] 消耗鱼饵失败", env.player.UserId, tostring(success))
+    print("[FishingPhase] 消耗鱼饵失败", env.player.UserId, tostring(res))
     return false, nil
   end
-  if tree.sync_from_data then tree:sync_from_data(data) end
-  return success == true, bait_id
+  return res == true, bait_id
 end
 
 function FishingBehavior.can_cast(self)
@@ -158,7 +158,7 @@ function FishingBehavior.begin_cast(self, payload)
   end
   local allowed, deny = self:can_cast()
   if not allowed then self:publish(deny); return false end
-  if tree.sync_from_data then tree:sync_from_data(tree.data) end
+  if tree.refresh_character then tree:refresh_character() end
 
   local slot, entry, definition = selected_rod(tree, payload)
   if not entry then self:publish("invalidRod"); return false end

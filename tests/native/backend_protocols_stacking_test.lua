@@ -234,7 +234,7 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
     local clock, remote, world, add_player = setup_loot_world()
     local p1, d1, t1 = add_player(201)
     assert.is_true(d1:grant_item("item167", 5))
-    t1:sync_from_data(d1)
+    t1:apply_save_snapshot(d1)
 
     -- 丢弃 2 瓶加速药水
     local ok = world:handle_item_bar_action(p1, { action = "Drop", container = "hotbar", index = 1, count = 2 }, true)
@@ -268,7 +268,7 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
     local p2, _, t2 = add_player(203)
     assert.is_true(d1:add_item("tilapia", 1.1))
     assert.is_true(d1:add_item("carp", 1.2))
-    t1:sync_from_data(d1)
+    t1:apply_save_snapshot(d1)
 
     assert.is_true(world:handle_item_bar_action(p1, { action = "Drop", container = "hotbar", index = 1 }, true))
     local drop1 = remote:last("LootResult")
@@ -302,13 +302,13 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
     local p1, d1, t1 = add_player(204)
     assert.is_true(d1:add_item("tilapia", 1.1))
     assert.is_true(d1:add_item("carp", 1.2))
-    t1:sync_from_data(d1)
+    t1:apply_save_snapshot(d1)
 
     assert.is_true(world:handle_item_bar_action(p1, { action = "Drop", container = "hotbar", index = 1 }, true))
     local drop_reply = remote:last("LootResult")
     -- 用另一条鱼占掉原 1 号格
     assert.is_true(d1:add_item("bass", 1.0))
-    t1:sync_from_data(d1)
+    t1:apply_save_snapshot(d1)
     assert.equals("bass", t1:get_item_bar_snapshot().slots[1].itemId)
 
     -- 撤销丢弃：1 号格被占，自动落入背包第 1 格空位
@@ -321,7 +321,7 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
 
     -- 地面堆叠消耗品拾取时自动合并到已有格位
     assert.is_true(d1:grant_item("item167", 4))
-    t1:sync_from_data(d1)
+    t1:apply_save_snapshot(d1)
     assert.is_true(world:place_ground_item("fishPond", { kind = "item", itemId = "item167", count = 3, x = 1.2, y = 0, z = 1 }))
     local list = world:ground_snapshot().list
     assert.is_true(world:try_pickup(p1, list[1].id))
@@ -403,43 +403,36 @@ describe("P2 满栏互换、武器卸下与一键整理背包", function()
     assert.equals("starterRod", snap.backpack[6].itemId)
   end)
 
-  it("PlayerDataHost 经 ItemBarAction 正确派发 UnequipWeapon / SortBackpack / SplitStack / MoveToItemBar", function()
+  it("PlayerTree 经 item_bar 动作正确派发 UnequipWeapon / SortBackpack / SplitStack", function()
     local remote = make_remote()
-    PlayerDataHost.remote = remote
     local player = make_player(304)
     local clock = SpokeClock.new(10)
-    local tree = nil
-    PlayerDataHost.Save = nil
-    PlayerDataHost.runtime = {
-      get_player_tree = function() return tree end,
-      get_world = function() return nil end,
-    }
-    PlayerDataHost:start()
-    PlayerDataHost:on_player_added(player)
-    local data = PlayerDataHost:get_data_inst(player)
-    tree = PlayerTree.spawn({ player = player, data = data, clock = clock })
+    local data = PlayerData.new(player)
+    data:init()
+    local tree = PlayerTree.spawn({ player = player, data = data, clock = clock, remote = remote })
 
     assert.is_true(data:grant_weapon("item135", 1))
     assert.is_true(data:equip_weapon("item135"))
-    remote.events.ItemBarAction._fire_server(player, { action = "UnequipWeapon" })
+    tree:apply_save_snapshot(data)
+    tree:dispatch_action("item_bar", { action = "UnequipWeapon" })
     local res_unequip = remote:last("ItemBarResult")
     assert.is_true(res_unequip.ok)
     assert.equals("UnequipWeapon", res_unequip.action)
     assert.is_nil(tree.states.selected_weapon:now())
 
     assert.is_true(data:grant_item("item167", 6))
-    remote.events.ItemBarAction._fire_server(player, { action = "SplitStack", container = "hotbar", slot = 1, count = 2 })
+    tree:apply_save_snapshot(data)
+    tree:dispatch_action("item_bar", { action = "SplitStack", container = "hotbar", slot = 1, count = 2 })
     local res_split = remote:last("ItemBarResult")
     assert.is_true(res_split.ok)
     assert.equals(2, res_split.count)
     assert.equals(4, res_split.remaining)
 
-    remote.events.ItemBarAction._fire_server(player, { action = "SortBackpack" })
+    tree:dispatch_action("item_bar", { action = "SortBackpack" })
     local res_sort = remote:last("ItemBarResult")
     assert.is_true(res_sort.ok)
     assert.equals("SortBackpack", res_sort.action)
 
-    PlayerDataHost:on_player_removing(player)
     tree:dispose()
   end)
 end)
@@ -477,7 +470,7 @@ describe("P3 钓鱼佬一键出售全部普通鱼（SellAllFish）与数量出�
     assert.is_true(data:add_item("goldfish", 1))    -- 普通鱼：8 金币（背包 1）
     assert.is_true(data:add_item("eelHead", 1))     -- 信物（保留，背包 2）
     assert.is_true(data:grant_item("item167", 3))   -- 药水（非鱼，保留，背包 3）
-    tree:sync_from_data(data)
+    tree:apply_save_snapshot(data)
 
     assert.is_true(tree:dispatch_action("interact", { target = "fisherman", action = "SellAllFish", seq = 1 }))
     local res = remote:last("InteractResult")
@@ -508,7 +501,7 @@ describe("P3 钓鱼佬一键出售全部普通鱼（SellAllFish）与数量出�
   it("不在渔夫交互距离内调用 SellAllFish 被拒绝（reason=range）", function()
     local _, data, tree, remote = setup_fisherman(false)
     assert.is_true(data:add_item("tilapia", 1))
-    tree:sync_from_data(data)
+    tree:apply_save_snapshot(data)
 
     assert.is_false(tree:dispatch_action("interact", { target = "fisherman", action = "SellAllFish", seq = 1 }))
     local res = remote:last("InteractResult")
@@ -522,7 +515,7 @@ describe("P3 钓鱼佬一键出售全部普通鱼（SellAllFish）与数量出�
     local _, data, tree, remote = setup_fisherman(true)
     assert.is_true(data:grant_item("duck", 5)) -- BasePrice=10
     assert.is_true(data:select_slot(1))
-    tree:sync_from_data(data)
+    tree:apply_save_snapshot(data)
 
     assert.is_true(tree:dispatch_action("interact", { target = "fisherman", action = "Feed", seq = 1, count = 2 }))
     local r1 = remote:last("InteractResult")

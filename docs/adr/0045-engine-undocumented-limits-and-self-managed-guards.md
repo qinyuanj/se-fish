@@ -39,6 +39,14 @@ SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和�
 4. **`Controller.MaxHealth` 与 `Controller.Health` 多重赋值截断**
    - **引擎事实**（PR #452 实机探针，`play_session = 79ba672` / `ec1d349` / `dc8e407`）：Lua 单条多重赋值 `controller.MaxHealth, controller.Health = max_health, max_health` 在 SE 引擎侧会先落 `Health` 写入并按旧上限（默认 `100`）截断初始血量，导致配置血量大于 `100` 的实体实际初始血量被钳位为 `100`。
    - **自研防线**：禁止在单条多重赋值中同时写 `MaxHealth` 与 `Health`，必须拆分为两条独立顺序赋值语句（先 `controller.MaxHealth = max_health`，后 `controller.Health = max_health`，见 `server/host/fish_carrier.lua`），并由 `tests/native/guards/source_guard_test.lua` 对业务三端源码静态拦截。
+5. **原地重连与断线信号（`World:GetReconnectMode = 1` / `Player.LoseClient` / `Player.OnRelay`）**
+   - **实机探针读值**（SDK `9.0.315` 编辑器试玩探针，会话 `c08b409` / `f867722`）：
+     - 编辑态查询 `World:GetReconnectMode()` 返回 `1`（原地重连；官方语义要求作者自行响应 `Player.OnRelay`，区别于 `0 = 回到出生点重连`）。
+     - 试玩会话 `c08b409` 实测服务端在线 `Players:GetPlayers()[1]` 的 `Player.LoseClient` 与 `Player.OnRelay` 均真实存在（`type == "table"`），均支持 `:Connect()` / `:Once()` 及返回句柄 `:Disconnect()`；客户端 `Players.LocalPlayer.OnRelay` 同样存在且可 `:Connect()`。
+     - 停止试玩再重启（`play stop` → `play start`，会话 `c08b409` → `f867722`）会完全销毁并重建客户端 Lua VM（`_G` 重置、`ClientSpoke.Store` 为全新表实例）；编辑器 CLI（`0.20.24`）无主动触发同局内单客户端断网、切后台或顶号（Relay）的命令，`ReconnectMode = 1` 下真机同局原地重连/顶号是否复用旧客户端 VM 属编辑器能力边界内未直接观测的真机行为。
+   - **自研防线**：
+     - **服务端**：`server/main.lua` 在玩家入场时安全探测并绑定 `Player.LoseClient` / `Player.OnRelay`（离场与 `BindToClose` 对称断开）；`ServerRuntime` / `PlayerSession`（`server/server_runtime.lua`、`server/runtime/player_session.lua`）在 `on_player_lose_client` 标记失联态并暂停自动存盘窗口，在 `on_player_relay` 与 `RequestItemBar`（`server/runtime/host_wiring.lua`）清除失联标记、恢复自动存盘并强制下发带单调 `seq` 的全量 `ItemBarState` 权威快照。
+     - **客户端**：`client/main.lua` 与 `ClientStoreBinding`（`client/store/client_store_binding.lua`、`client/store/client_store.lua`）监听 `LocalPlayer.OnRelay`，同时兼容真机「复用旧 VM」与「重建 VM」两条路径：触发 `writer:reset_session("relay")`（重置 `connected = false`、`snapshot_seq = 0`、清理过期模态并重绘同步提示）后主动发送 `RequestItemBar` 拉取权威快照；真实断网与顶号表现归 [生产开关台账](../acceptance/production-switches.md)真机复核（代码路径由 `lose_client_sync_test.lua`、`connection_sync_test.lua` 与 `reconnect_shop_seq_test.lua` 锁守）。
 
 ## 三、角色缩放与可动鱼载体的自研兜底与探针
 

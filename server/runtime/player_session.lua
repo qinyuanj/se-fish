@@ -40,26 +40,27 @@ function PlayerSession.accept_ready_data(env, player, data)
 end
 
 --- 玩家树的效果挂载参数：宿主效果表 + 槽位修饰叶挂载器。
----@param opts table
+---@param combat table
 ---@return table?
-function PlayerSession.build_effects_opts(opts)
-  if type(opts.player_effects) ~= "table" and not opts.modifier_leaf then return nil end
+function PlayerSession.build_effects_opts(combat)
+  if type(combat.player_effects) ~= "table" and not combat.modifier_leaf then return nil end
   local effects_opts = {}
-  if type(opts.player_effects) == "table" then
-    for k, v in pairs(opts.player_effects) do
+  if type(combat.player_effects) == "table" then
+    for k, v in pairs(combat.player_effects) do
       effects_opts[k] = v
     end
   end
-  if opts.modifier_leaf and effects_opts.on_mount_modifier_leaf == nil then
-    local ml_opts = type(opts.modifier_leaf) == "table" and opts.modifier_leaf or nil
+  if combat.modifier_leaf and effects_opts.on_mount_modifier_leaf == nil then
+    local ml_opts = type(combat.modifier_leaf) == "table" and combat.modifier_leaf or nil
     effects_opts.on_mount_modifier_leaf = ModifierLeaf.make_slot_mounter(ml_opts)
   end
   return effects_opts
 end
 
 ---@param opts table
+---@param combat table
 ---@return table
-function PlayerSession.build_mounts(opts)
+function PlayerSession.build_mounts(opts, combat)
   local mounts = {}
   local base = type(opts.player_mounts) == "table" and opts.player_mounts or nil
   if base then
@@ -67,23 +68,24 @@ function PlayerSession.build_mounts(opts)
   end
   local base_leaves = base and base.leaves
   mounts.leaves = function(s, pt)
-    BodyLeaf.mount(s, pt, type(opts.body_leaf) == "table" and opts.body_leaf or nil)
-    if opts.ability_leaf then AbilityLeaf.mount(s, pt, type(opts.ability_leaf) == "table" and opts.ability_leaf or nil) end
+    BodyLeaf.mount(s, pt, type(combat.body_leaf) == "table" and combat.body_leaf or nil)
+    if combat.ability_leaf then AbilityLeaf.mount(s, pt, type(combat.ability_leaf) == "table" and combat.ability_leaf or nil) end
     if type(base_leaves) == "function" then base_leaves(s, pt) end
   end
   return mounts
 end
 
 --- 取玩家树上绑定的存档实例，取不到时退回原始 data。
----@param opts table
+---@param storage table
 ---@param player any
 ---@param data any
+---@param logger any
 ---@return table
-function PlayerSession.resolve_tree_data(opts, player, data)
+function PlayerSession.resolve_tree_data(storage, player, data, logger)
   local tree_data = data
-  if opts.player_data and type(opts.player_data.get_data_inst) == "function" then
-    local ok, inst = pcall(opts.player_data.get_data_inst, opts.player_data, player)
-    if ok and type(inst) == "table" then tree_data = inst end
+  if storage.player_data and type(storage.player_data.get_data_inst) == "function" then
+    local inst = HostWiring.safe_call(logger, "resolve_tree_data", storage.player_data.get_data_inst, storage.player_data, player)
+    if type(inst) == "table" then tree_data = inst end
   end
   return tree_data
 end
@@ -93,14 +95,14 @@ end
 function PlayerSession.bind_player_actions(self)
   if self._player_actions_bound then return end
   self._player_actions_bound = true
-  local opts = self.runtime_env.opts
+  local env = self.runtime_env
+  local net, combat = env.ports.net, env.ports.combat
   local grill_handler = HostWiring.forward_action("grill")
   local bindings = {
     bind_weapon_action = function(actor, payload)
       if self:is_leaving(actor and actor.UserId) then return false end
       return self.life:weapon_action(actor, payload)
     end,
-    register_cast_guard = function(unit, index) return self.life:weapon_cast_guard(unit, index) end,
     bind_cast_action = function(actor, payload)
       if self:is_leaving(actor and actor.UserId) then return false end
       local fishing = HostWiring.fishing_of(self, actor)
@@ -120,7 +122,10 @@ function PlayerSession.bind_player_actions(self)
     bind_grill_action = function(actor, payload) return grill_handler(self, actor, payload) end,
   }
   for key, fn in pairs(bindings) do
-    if type(opts[key]) == "function" then opts[key](fn) end
+    if type(net[key]) == "function" then net[key](fn) end
+  end
+  if type(combat.register_cast_guard) == "function" then
+    combat.register_cast_guard(function(unit, index) return self.life:weapon_cast_guard(unit, index) end)
   end
 end
 
@@ -135,64 +140,76 @@ end
 function PlayerSession.spawn_player_tree(self, player, data, world, effects_opts, mounts)
   local env = self.runtime_env
   local opts = env.opts
+  local net, storage, wq, combat = env.ports.net, env.ports.storage, env.ports.world_query, env.ports.combat
   local user_id = player.UserId
-  local growth_writer = opts.growth_writer
+  local growth_writer = combat.growth_writer
   if growth_writer == nil then
     growth_writer = function(target_player) return self:apply_player_growth(target_player) end
   end
   local player_tree = PlayerTree.spawn({
     player = player,
-    data = PlayerSession.resolve_tree_data(opts, player, data),
+    data = PlayerSession.resolve_tree_data(storage, player, data, opts.logger),
     clock = env.clock,
-    world = world,
-    zone_snapshot = env.zone_snapshot,
     logger = opts.logger,
-    create_unit = opts.create_unit,
-    world_service = opts.world_service,
-    fish_unit = opts.fish_unit or env.fish_host,
-    records = world and world.records,
-    compendium = opts.compendium,
-    quest = opts.quest,
-    random = opts.random,
-    on_item_bar_state = opts.on_item_bar_state,
+    world = world,
     effects = effects_opts,
-    on_leave_finalize = opts.on_leave_finalize,
     mounts = mounts,
-    remote = opts.remote,
-    save = opts.save,
-    player_data = opts.player_data,
-    platform = opts.platform,
-    fish_carrier = opts.fish_carrier,
-    delivery_epoch = opts.delivery_epoch,
-    physics = opts.physics,
-    weapon_fish_unit = opts.fish_unit or env.fish_host,
-    players_service = opts.players_service,
-    archive_service = opts.archive_service,
-    story_service = opts.story_service,
-    task_service = opts.task_service,
-    ability = opts.ability,
-    lottery_in_range = opts.lottery_in_range,
-    new_hit = function(source, category) return self.life:new_hit(source, category) end,
-    apply_hit = function(hit, target, amount) return self.life:apply_hit(hit, target, amount) end,
-    apply_effect = function(source, target, kind) return env.modifier_service:apply(source, target, kind) end,
-    damage_filter = self._damage_filter,
-    damage_context = function() return self.life end,
-    speed_writer = opts.speed_writer,
-    growth_writer = growth_writer,
-    max_health_of = function(target_player) return self._max_health_of and self._max_health_of(target_player) end,
-    on_downed = function(target_player)
-      local fish_host = env.fish_host
-      if fish_host and type(fish_host.on_died) == "function" then
-        local ok_d, err_d = pcall(fish_host.on_died, fish_host, target_player)
-        if not ok_d then
-          print("[PlayerSession] operation=fish_host.on_died", "player=" .. tostring(target_player and target_player.UserId), tostring(err_d))
-        end
-      end
-      if type(opts.on_player_downed) == "function" then opts.on_player_downed(target_player) end
-    end,
-    fish_units = opts.fish_units,
-    lookup_tree = function(target_user_id) return env.player_trees[target_user_id] end,
-    players = function() return HostWiring.active_player_list(env) end,
+    on_leave_finalize = opts.on_leave_finalize,
+    ports = {
+      net = {
+        remote = net.remote,
+        router = env.router,
+        on_item_bar_state = net.on_item_bar_state,
+      },
+      storage = {
+        save = storage.save,
+        player_data = storage.player_data,
+        platform = storage.platform,
+        records = world and world.records,
+        delivery_epoch = storage.delivery_epoch,
+        compendium = storage.compendium,
+        quest = storage.quest,
+      },
+      world_query = {
+        zone_snapshot = env.zone_snapshot,
+        world_service = wq.world_service,
+        players_service = wq.players_service,
+        physics = wq.physics,
+        task_service = wq.task_service,
+        archive_service = wq.archive_service,
+        story_service = wq.story_service,
+        create_unit = wq.create_unit,
+        lottery_in_range = wq.lottery_in_range,
+        fish_units = wq.fish_units,
+        players = function() return HostWiring.active_player_list(env) end,
+        lookup_tree = function(target_user_id) return env.player_trees[target_user_id] end,
+        random = opts.random,
+      },
+      combat = {
+        vitals = self.life,
+        ability = combat.ability,
+        fish_unit = combat.fish_unit or env.fish_host,
+        fish_carrier = combat.fish_carrier,
+        new_hit = function(source, category) return self.life:new_hit(source, category) end,
+        apply_hit = function(hit, target, amount) return self.life:apply_hit(hit, target, amount) end,
+        apply_effect = function(source, target, kind) return env.modifier_service:apply(source, target, kind) end,
+        damage_filter = self._damage_filter,
+        damage_context = function() return self.life end,
+        speed_writer = combat.speed_writer,
+        growth_writer = growth_writer,
+        max_health_of = function(target_player) return self._max_health_of and self._max_health_of(target_player) end,
+        on_downed = function(target_player)
+          local fish_host = env.fish_host
+          if fish_host and type(fish_host.on_died) == "function" then
+            local ok_d, err_d = pcall(fish_host.on_died, fish_host, target_player)
+            if not ok_d then
+              print("[PlayerSession] operation=fish_host.on_died", "player=" .. tostring(target_player and target_player.UserId), tostring(err_d))
+            end
+          end
+          if type(combat.on_player_downed) == "function" then combat.on_player_downed(target_player) end
+        end,
+      },
+    },
   })
   env.active_players[user_id] = player
   env.player_trees[user_id] = player_tree
@@ -284,6 +301,10 @@ end
 function PlayerSession.handoff_leaving(self, player, leaving, user_id, was_active)
   local env = self.runtime_env
   local opts = env.opts
+  local router = env.ports.net.router
+  if self.world and type(self.world.clear_player_undo) == "function" then
+    HostWiring.safe_call(opts.logger, "clear_player_undo", function() self.world:clear_player_undo(user_id) end)
+  end
   if type(opts.on_player_removing) == "function" then
     HostWiring.safe_call(opts.logger, "on_player_removing", opts.on_player_removing, player, was_active)
   else
@@ -294,8 +315,8 @@ function PlayerSession.handoff_leaving(self, player, leaving, user_id, was_activ
       HostWiring.safe_call(opts.logger, "platform_removing", function() env.platform:on_player_removing(player) end)
     end
   end
-  if HostWiring.has_method(opts.router, "on_player_removing") then
-    HostWiring.safe_call(opts.logger, "router_removing", function() opts.router:on_player_removing(player) end)
+  if HostWiring.has_method(router, "on_player_removing") then
+    HostWiring.safe_call(opts.logger, "router_removing", function() router:on_player_removing(player) end)
   end
 
   local function finish_drain()
@@ -421,8 +442,8 @@ function PlayerSession.on_save_ready(self, player, data)
   end
 
   local world = self:start()
-  local effects_opts = PlayerSession.build_effects_opts(env.opts)
-  local mounts = PlayerSession.build_mounts(env.opts)
+  local effects_opts = PlayerSession.build_effects_opts(env.ports.combat)
+  local mounts = PlayerSession.build_mounts(env.opts, env.ports.combat)
   return PlayerSession.spawn_player_tree(self, player, data, world, effects_opts, mounts)
 end
 
@@ -471,10 +492,8 @@ function PlayerSession.on_player_relay(self, player)
   PlayerSession.clear_client_lost(env, uid, true)
   local tree = env.player_trees[uid]
   if tree == nil then return true end
-  if not call_obj(env, "relay_send_item_bar", env.player_data, "send_item_bar", player, true)
-    and not call_obj(env, "relay_sync_player_tree", env.player_data, "sync_player_tree", player, true)
-    and not call_obj(env, "relay_tree_sync_from_data", tree, "sync_from_data", tree.data, { force_push = true }) then
-    call_obj(env, "relay_push_item_bar", tree, "push_item_bar_state")
+  if not call_obj(env, "relay_push_item_bar", tree, "push_item_bar_state") then
+    call_obj(env, "relay_send_item_bar", env.player_data, "send_item_bar", player, true)
   end
   return true
 end

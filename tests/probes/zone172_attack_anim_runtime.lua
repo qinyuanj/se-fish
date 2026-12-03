@@ -29,7 +29,7 @@ if PHASE ~= 'fire' and WEAPON ~= 'throw' then
     data:grant_weapon(WEAPON, 1)
     data:hold_weapon(WEAPON)
   end
-  PlayerDataHost:sync_player_tree(player, true)
+  runtime:get_player_tree(player.UserId):apply_save_snapshot(data, { force_push = true })
   print(MARK .. '|' .. WEAPON .. '|held=' .. tostring(held.id))
 end
 if PHASE == 'hold' then return end
@@ -76,7 +76,7 @@ if WEAPON == 'throw' then
   end
   assert(slot, MARK .. ': 无法把 item143 放入道具栏')
   if data.data.selected_slot ~= slot then data:select_slot(slot) end
-  PlayerDataHost:sync_player_tree(player, true)
+  runtime:get_player_tree(player.UserId):apply_save_snapshot(data, { force_push = true })
   _G.AAR172Seq = (_G.AAR172Seq or 0) + 1
   local accepted, reply = captureWeaponAction({ action = 'throw', slot = slot, seq = _G.AAR172Seq })
   print(MARK .. '|' .. WEAPON .. '|launch accepted=' .. tostring(accepted)

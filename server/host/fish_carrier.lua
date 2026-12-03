@@ -1,11 +1,11 @@
 
+local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local Number = require("common.number")
-local DamageNotice = require("common.damage_notice")
 local CarryMount = require("common.carry_mount")
 local FishAnimation = require("server.host.fish_animation")
-local RemoteSend = require("server.host.remote_send")
+local Combat = require("server.host.fish_carrier_combat")
 
 ---@class FishCarrierHost
 ---@field RECEIVER_NAME string
@@ -33,54 +33,20 @@ Mgr.carriers = {}
 Mgr.subscribers = {}
 
 
-local function read_prop(obj, key)
-	if obj == nil then return nil end
-	local ok, val = pcall(function() return obj[key] end)
-	return ok and val or nil
-end
-
-local function isPositiveNumber(v)
-	return Number.is_finite_number(v) and v > 0
-end
+local read_prop = Combat.read_prop
+local is_non_empty_str = Combat.is_non_empty_str
+local readPosition = Combat.read_position
+local save_last_pos = Combat.save_last_pos
+local body_id = Combat.body_id
+local read_xyz_positive = Combat.read_xyz_positive
 
 local function resolveMaxHealth(opts, cfg)
-	cfg = cfg or GameCfg.FishCarrier or {}
-	local v = opts and opts.MaxHealth
-	if v == nil then v = cfg.MaxHealth end
-	return isPositiveNumber(v) and v or Mgr.DEFAULT_MAX_HEALTH
-end
-
-local function is_non_empty_str(value)
-	return type(value) == 'string' and value ~= ''
-end
-
-local function resolveMesh(opts, cfg)
-	opts = opts or {}
-	cfg = cfg or GameCfg.FishCarrier or {}
-	if is_non_empty_str(opts.RenderMeshId) then return FishCustomAssets.resolve_mesh(opts.RenderMeshId) end
-	if is_non_empty_str(cfg.RenderMeshId) then return FishCustomAssets.resolve_mesh(cfg.RenderMeshId) end
-	local id = opts.model_id or cfg.model_id
-	if id ~= nil and id ~= "" then return FishCustomAssets.resolve_mesh(id) end
-	local species = opts.fish_id and GameCfg.Fish[opts.fish_id] or nil
-	if species then return FishCustomAssets.resolve_mesh(species) end
-	return nil
-end
-
-local function resolve_body_unit_type(fish_id)
-	local entry = FishCustomAssets.get_species_asset(fish_id)
-	return (entry and (entry.AnimGroup == 'A' or entry.AnimGroup == 'B')) and 'AnimatedUnit' or 'WorldUnit'
+	return Combat.resolve_max_health(opts, cfg, Mgr.DEFAULT_MAX_HEALTH)
 end
 
 Mgr.resolve_max_health = resolveMaxHealth
-Mgr.resolve_mesh = resolveMesh
-Mgr.resolve_body_unit_type = resolve_body_unit_type
-
-
-local function readPosition(unit)
-	if not unit then return nil end
-	if unit.GetPosition then return unit:GetPosition() end
-	return read_prop(unit, "Position")
-end
+Mgr.resolve_mesh = Combat.resolve_mesh
+Mgr.resolve_body_unit_type = Combat.resolve_body_unit_type
 
 local function set_unit_pos(unit, pos)
 	if unit.SetPosition then unit:SetPosition(pos) else unit.Position = pos end
@@ -92,22 +58,15 @@ local function copy_table(src)
 	return dst
 end
 
-local function save_last_pos(carrier, pos)
-	if pos then carrier.last_position = { x = pos.x, y = pos.y, z = pos.z } end
-end
-
 local function next_body_name(fish_id)
 	Mgr.body_seq = Mgr.body_seq + 1
 	return Mgr.BODY_NAME_PREFIX .. "_" .. tostring(Mgr.body_seq) .. "_" .. tostring(fish_id or "unknown")
 end
 
 local function safe_destroy(unit)
-	if unit and unit.Destroy then return pcall(unit.Destroy, unit) end
-	return true
-end
-
-local function body_id(carrier)
-	return carrier and carrier.body and carrier.body.UnitId
+	if unit == nil then return true end
+	local ok = EngineRead.destroy_unit(unit, "FishCarrier.safe_destroy")
+	return ok
 end
 
 local function sync_prime_vfx(carrier, pos)
@@ -129,39 +88,10 @@ local function destroy_prime_vfx(carrier)
 	end
 end
 
-local function read_positive(obj, key)
-	local val = read_prop(obj, key)
-	if isPositiveNumber(val) then return val end
-	return 1
-end
-
-local function read_xyz_positive(obj)
-	if obj == nil then return 1, 1, 1 end
-	return read_positive(obj, 'x'), read_positive(obj, 'y'), read_positive(obj, 'z')
-end
-
 local function add_no_collision(body, receiver)
 	if body and receiver and body.AddNoCollisionPairWithUnit then
-		pcall(body.AddNoCollisionPairWithUnit, body, receiver)
+		EngineRead.call_method(body, "AddNoCollisionPairWithUnit", "FishCarrier.add_no_collision", receiver)
 	end
-end
-
-local function apply_calibration_scale(base_scale, entry)
-	local cal = entry and entry.Calibration and entry.Calibration.Scale
-	if cal == nil then return base_scale end
-	local bx, by, bz = read_xyz_positive(base_scale)
-	local sx, sy, sz = FishCustomAssets.apply_calibration_scale(entry, bx, by, bz)
-	return Vector3.New(sx, sy, sz)
-end
-
-local function apply_calibration_yaw(base_rot, yaw_offset_deg)
-	if not Number.is_finite_number(yaw_offset_deg) or yaw_offset_deg == 0 then return base_rot end
-	local delta = Quaternion.FromEulerAngles(0, math.rad(yaw_offset_deg), 0)
-	if base_rot == nil then return delta end
-	local ok, composed = pcall(function() return base_rot * delta end)
-	if ok and composed ~= nil then return composed end
-	print('[FishCarrier] YawOffset 旋转合成失败', tostring(yaw_offset_deg), tostring(composed))
-	return base_rot
 end
 
 local function syncReceiver(carrier, targetPosition)
@@ -169,20 +99,16 @@ local function syncReceiver(carrier, targetPosition)
 	local body, receiver = carrier.body, carrier.receiver
 	if not body or not receiver then return end
 	local ok, pos = true, targetPosition
-	if not pos then ok, pos = pcall(readPosition, body) end
+	if not pos then ok, pos = pcall(readPosition, body) end -- 载体已销毁或位置未就绪时跳过同步
 	if not ok or not pos then return end
 	save_last_pos(carrier, pos)
-	pcall(set_unit_pos, receiver, pos + carrier.receiver_offset)
+	pcall(set_unit_pos, receiver, pos + carrier.receiver_offset) -- 接收体已销毁时跳过同步
 	sync_prime_vfx(carrier, pos)
 end
 
 local function resolve_world()
-	local g = rawget(_G, "game")
-	if g ~= nil and type(g.GetService) == "function" then
-		local ok, world = pcall(g.GetService, g, "World")
-		if ok then return world end
-	end
-	return nil
+	local ok, world = EngineRead.get_service("World", "FishCarrier.resolve_world")
+	return ok and world or nil
 end
 
 local function to_vec3(pos)
@@ -241,78 +167,9 @@ function Mgr.sync_ai_position(_self, carrier)
 	return ok
 end
 
--- 读真血量：抛错、非数字、NaN 都按读不到处理。
-local function read_controller_health(controller)
-	local health = read_prop(controller, 'Health')
-	return (type(health) == 'number' and health == health) and health or nil
-end
-
-function Mgr:record_health(carrier)
-	if not carrier or carrier.dead or not carrier.Controller then return end
-	local health = read_controller_health(carrier.Controller)
-	if health == nil then return end
-	local previous = carrier.Health
-	local position
-	if carrier.body ~= nil then
-		local ok, current = pcall(readPosition, carrier.body)
-		if ok and current ~= nil then position = current end
-	end
-	position = position or carrier.last_position
-	carrier.Health = health
-	save_last_pos(carrier, position)
-	if not (carrier.body and carrier.body.UnitId and previous and health < previous) then return end
-	if position == nil then
-		print('[FishCarrier] 实际扣血缺少受伤位置', carrier.body.UnitId, previous, health)
-		return
-	end
-	local heightOk, size = pcall(function() return carrier.body.Size end)
-	local payload = DamageNotice.from_health(carrier.body.UnitId, previous, health, position,
-		nil, 'fish', heightOk and size and size.y)
-	if payload == nil then return end
-	print('[FishCarrier] 实际扣血', payload.target_id, previous, health, payload.amount)
-	if FishAnimation.trigger_hit then pcall(FishAnimation.trigger_hit, carrier) end
-	local sent, err = pcall(self.damage_publisher or RemoteSend.publish_damage, payload, self.remote)
-	if not sent then print('[FishCarrier] 伤害通知失败', carrier.body.UnitId, tostring(err)) end
-end
-
-function Mgr:notify_died(carrier)
-	if not carrier or carrier.dead then return end
-	self:record_health(carrier)
-	carrier.dead = true
-	local health = read_controller_health(carrier.Controller)
-	if health ~= nil then carrier.Health = health end
-	for _, fn in ipairs(self.subscribers) do pcall(fn, carrier) end
-end
-
-local function unit_in_chain(unit, nodes, uids)
-	if unit == nil then return false end
-	if nodes[unit] then return true end
-	local uid = read_prop(unit, "UnitId")
-	return uid ~= nil and uids[uid] == true
-end
-
-function Mgr:resolve_carrier(target)
-	if not target then return nil end
-	local linked = type(target) == "table" and rawget(target, "carrier") or nil
-	local nodes, uids, cur = {}, {}, target
-	for _ = 1, 6 do
-		if cur == nil then break end
-		nodes[cur] = true
-		local uid = read_prop(cur, "UnitId")
-		if uid ~= nil then uids[uid] = true end
-		local parent = read_prop(cur, "Parent")
-		if parent == nil or parent == cur then break end
-		cur = parent
-	end
-	for _, carrier in pairs(self.carriers) do
-		if target == carrier or linked == carrier
-			or unit_in_chain(carrier.body, nodes, uids)
-			or unit_in_chain(carrier.receiver, nodes, uids) then
-			return carrier
-		end
-	end
-	return nil
-end
+function Mgr:record_health(carrier) return Combat.record_health(self, carrier) end
+function Mgr:notify_died(carrier) return Combat.notify_died(self, carrier) end
+function Mgr:resolve_carrier(target) return Combat.resolve_carrier(self, target) end
 
 function Mgr:attach(body, opts)
 	opts = opts or {}
@@ -375,15 +232,15 @@ function Mgr:spawn(opts)
 	opts = opts or {}
 	local createUnit = resolve_create_unit(opts)
 	if not createUnit then return nil, "no-world" end
-	local mesh = resolveMesh(opts)
+	local mesh = Combat.resolve_mesh(opts)
 	if not mesh then return nil, "no-mesh" end
 	local cfg = GameCfg.FishCarrier or {}
 	local entry = FishCustomAssets.get_species_asset(opts.fish_id)
 	local values = {
 		Name = next_body_name(opts.fish_id),
 		Position = to_vec3(opts.Position) or Vector3.New(0, 0, 0),
-		Rotation = apply_calibration_yaw(opts.Rotation or Quaternion.FromEulerAngles(0, 0, 0), FishCustomAssets.calibration_yaw(entry)),
-		Scale = apply_calibration_scale(opts.Scale, entry),
+		Rotation = Combat.apply_calibration_yaw(opts.Rotation or Quaternion.FromEulerAngles(0, 0, 0), FishCustomAssets.calibration_yaw(entry)),
+		Scale = Combat.apply_calibration_scale(opts.Scale, entry),
 		RenderMeshId = mesh,
 		BodyType = opts.BodyType or 4,
 		PhysicsActive = true,
@@ -400,7 +257,7 @@ function Mgr:spawn(opts)
 		local tint = species and species.VisualColor
 		if tint then values.ModelColor1 = Color.New(tint[1], tint[2], tint[3], tint[4]) end
 	end
-	local unit_type = resolve_body_unit_type(opts.fish_id)
+	local unit_type = Combat.resolve_body_unit_type(opts.fish_id)
 	local body = createUnit(unit_type, values)
 	if not body then return nil, "body-create-failed" end
 	local carrier = self:attach(body, opts)
@@ -440,7 +297,10 @@ function Mgr:replace_body(carrier, position, overrides)
 	local new_id = read_prop(new_body, 'UnitId')
 	if new_id ~= nil then self.carriers[new_id] = carrier end
 	add_no_collision(new_body, carrier.receiver)
-	if FishAnimation.rebind then pcall(FishAnimation.rebind, carrier) end
+	if FishAnimation.rebind then
+		local ok_rebind, err_rebind = pcall(FishAnimation.rebind, carrier)
+		if not ok_rebind then print('[FishCarrier] 换体后重绑动画失败', carrier.fish_id, tostring(err_rebind)) end
+	end
 	if old_body and old_body ~= new_body then safe_destroy(old_body) end
 	local synced_pos = readPosition(new_body) or new_pos
 	save_last_pos(carrier, synced_pos)
@@ -448,29 +308,7 @@ function Mgr:replace_body(carrier, position, overrides)
 	return new_body
 end
 
-function Mgr:damage(carrier, damage, hit)
-	if carrier == nil or carrier.dead or carrier.Controller == nil
-		or type(hit) ~= 'table' or type(hit.id) ~= 'number' or not isPositiveNumber(damage) then
-		return false
-	end
-	local before = read_controller_health(carrier.Controller)
-	if before == nil then return false end
-	local ok, err = pcall(function() carrier.Controller:TakeDamage(damage) end)
-	if not ok then
-		print('[FishCarrier] 受击扣血失败', carrier.body and carrier.body.UnitId, tostring(err))
-		return false
-	end
-	self:record_health(carrier)
-	local after = read_controller_health(carrier.Controller)
-	if after == nil or after >= before then return false end
-	if after <= 0 then self:notify_died(carrier) end
-	local actual = before - after
-	if self.damage_listener then
-		local sent, notifyErr = pcall(self.damage_listener, carrier, actual, hit)
-		if not sent then print('[FishCarrier] 有效伤害通知失败', carrier.body and carrier.body.UnitId, tostring(notifyErr)) end
-	end
-	return true, actual
-end
+function Mgr:damage(carrier, damage, hit) return Combat.damage(self, carrier, damage, hit) end
 
 function Mgr.set_anim_state(_self, carrier, state, now) return FishAnimation.set_state(carrier, state, now) end
 function Mgr.trigger_attack_anim(_self, carrier, now) return FishAnimation.trigger_attack(carrier, now) end

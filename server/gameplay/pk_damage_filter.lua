@@ -33,7 +33,11 @@ end
 local function same_party_blocked(party, source, target)
   if not party or type(party.same_party) ~= "function" then return false end
   local ok, same = pcall(party.same_party, party, source, target)
-  return ok and same and true or false
+  if not ok then
+    print("[PkDamageFilter] same_party 调用失败", tostring(same))
+    return false
+  end
+  return same == true
 end
 
 -- 鱼塘区域：优先只读快照里的几何，其次配置里的场景区域（兼容旧测试夹具）。

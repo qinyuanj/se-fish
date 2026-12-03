@@ -2,6 +2,7 @@ local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local Protocol = require("common.protocol")
+local RemoteSend = require("server.host.remote_send")
 local State = require("common.packages.spoke.api").State
 
 local SquadDock = {}
@@ -19,14 +20,13 @@ end
 local function log_failure(self, operation, player, err)
   local msg = "[SquadDock] " .. tostring(operation) .. " 失败 (uid=" .. tostring(player and player.UserId) .. "): " .. tostring(err)
   local logger = self.squad_env.logger
-  if logger and type(logger.error) == "function" then pcall(logger.error, logger, msg) else print(msg) end
+  if logger and type(logger.error) == "function" then pcall(logger.error, logger, msg) else print(msg) end -- logger 异常不得中断小队业务
 end
 
 local function fire(self, player, channel, payload)
-  local remote = self.squad_env.remote
-  if not player or not remote or type(remote.get_re) ~= "function" then return end
-  local ok, err = pcall(function() remote:get_re(channel):FireClient(player, payload) end)
-  if not ok then log_failure(self, "下发 " .. channel, player, err) end
+  if not player then return end
+  local ok, _, reason = RemoteSend.fire_client(self.squad_env.remote, channel, player, payload, "SquadDock." .. tostring(channel))
+  if not ok then log_failure(self, "下发 " .. channel, player, reason) end
 end
 
 local function bump_revision(party)
@@ -75,7 +75,11 @@ function SquadDockBehavior.session_epoch(self)
     local session_epoch = self.squad_env.session_epoch
     if type(session_epoch) == "function" then
       local ok, value = pcall(session_epoch)
-      if ok and value ~= nil then self.epoch = tostring(value) end
+      if ok and value ~= nil then
+        self.epoch = tostring(value)
+      elseif not ok then
+        log_failure(self, "读取 session_epoch", nil, value)
+      end
     elseif session_epoch ~= nil then
       self.epoch = tostring(session_epoch)
     end

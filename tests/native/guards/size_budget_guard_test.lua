@@ -122,8 +122,6 @@ describe("token 预算门禁", function()
       ["common/cfg/fish.lua"] = true,
       ["common/cfg/items.lua"] = true,
       ["common/game_cfg.lua"] = true,
-      -- 临时豁免：Phase 5 M5-B 拆分后移除
-      ["server/data/player_data.lua"] = true,
     }
     local rows = assert(budget.measure("."))
     local baseline, missing = budget.read_baseline(".")

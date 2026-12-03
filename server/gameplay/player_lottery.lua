@@ -119,10 +119,10 @@ LotteryBehavior.reply = RemoteSend.client_reply("lottery_env", {
   returns = "status", disposed_on = "env",
 })
 
---- 数据同步（拆分前 mount 体内的 sync_tree）。
+--- 事务回写（拆分前 mount 体内的 sync_tree）。
 function LotteryBehavior.sync_tree(self)
   local env = self.lottery_env
-  if not env.disposed then env.tree:sync_from_data(env.data) end
+  if not env.disposed then env.tree:apply_save_snapshot(env.data) end
 end
 
 --- 幂等执行包裹（拆分前 mount 体内的 execute）。
@@ -130,6 +130,14 @@ function LotteryBehavior.execute(self, operation, transform, done)
   local env = self.lottery_env
   local save = env.save
   if not operation or not save then return false end
+  if env.tree and type(env.tree.execute_tx) == "function" then
+    return env.tree:execute_tx(save, operation, transform, function(written, result)
+      if written then
+        result.operation = operation
+      end
+      done(written, result, operation)
+    end)
+  end
   return save:execute(env.player, env.data, operation, transform, function(written, result)
     if written then
       result.operation = operation

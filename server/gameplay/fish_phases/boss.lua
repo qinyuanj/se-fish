@@ -6,6 +6,7 @@ local GarBiteNotice = require('common.gar_bite_notice')
 local BossMoves = require('common.cfg.boss_moves')
 local BossFlight = require('server.gameplay.fish_phases.boss_flight')
 local BossAquatic = require('server.gameplay.fish_phases.boss_aquatic')
+local WorldQuery = require('server.host.world_query')
 
 ---@class FishBossAttackConfig
 ---@field Range number
@@ -91,7 +92,7 @@ function BossBehavior.update_boss_phase(self, fish, now, pos)
     ---@type number
     local dt = math.max(0, now - (fish.phase_at or now))
     fish.phase_at = now
-    pcall(function() fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0) end)
+    WorldQuery.set_velocity(fish.carrier.body, Vector3.New(0, 0, 0))
     local events = CommonBossPhase.update(state, now, dt, {
         Health = fish.carrier.Health, MaxHealth = fish.carrier.MaxHealth,
         alive = not fish.carrier.dead, Target = tpos, pos = pos,

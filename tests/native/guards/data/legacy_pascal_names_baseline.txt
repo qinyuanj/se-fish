@@ -24,7 +24,6 @@ cfg HookAlert
 cfg Interact
 cfg InteractionBubble
 cfg Items
-cfg LegacyZoneIdMap
 cfg Loot
 cfg Lottery
 cfg Party
