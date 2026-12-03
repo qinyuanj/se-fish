@@ -198,6 +198,8 @@ function TreeStages.stage1(env, s1)
       weapons = ms:d(states.weapons),
       selected_weapon = ms:d(states.selected_weapon),
       held = ms:d(states.held),
+      shop_purchases = ms:d(states.shop_purchases),
+      shop_upgrades = ms:d(states.shop_upgrades),
     })
   end)
 
@@ -353,6 +355,7 @@ function TreeStages.stage5(env, sb)
     memos.item_bar_snapshot,
     states.potion_big_count,
     states.potion_speed_count,
+    states.shop_purchases,
     states.shop_upgrades,
     states.cooldowns,
     states.zone_id,

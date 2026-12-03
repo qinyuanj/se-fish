@@ -5,7 +5,6 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
-local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local RescueView = require("client.views.rescue_view")
 local SquadMenuPanel = require("client.views.squad_menu_panel")
 
@@ -347,6 +346,7 @@ function SquadView.invite_driver_spec(shared)
     name = "SquadInviteDriver",
     mount = function(scope, ctx)
       local watch_active = RescueView.create_flag_state("SquadInviteDriver.watch_active", false)
+      local arbiter = ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
 
       local function refresh()
         local list, has_candidates = collect_invite_targets(
@@ -362,7 +362,7 @@ function SquadView.invite_driver_spec(shared)
             kind = "squad_invite",
           }
         end
-        InteractPromptArbiter.set_source(INVITE_ARBITER_SOURCE, candidates)
+        if arbiter then arbiter:set_source(INVITE_ARBITER_SOURCE, candidates) end
         sync_invite_node_positions(shared, list)
         if watch_active:now() ~= has_candidates then watch_active:set(has_candidates) end
       end
@@ -375,7 +375,7 @@ function SquadView.invite_driver_spec(shared)
         ps:subscribe(ctx.clock.on_frame, refresh)
       end)
       scope:on_cleanup(function()
-        InteractPromptArbiter.clear_source(INVITE_ARBITER_SOURCE)
+        if arbiter then arbiter:clear_source(INVITE_ARBITER_SOURCE) end
       end)
     end,
   }
@@ -383,14 +383,15 @@ end
 
 function SquadView.invite_bubble_spec(shared)
   return {
-    items = function(es, store)
-      InteractPromptArbiter.watch(es)
+    items = function(es, store, ctx)
+      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+      if arbiter then arbiter:watch(es) end
       local rows = es:d(shared.rows)
       local position, character = es:d(store.position), es:d(store.local_character)
       if position == nil or type(rows) ~= "table" or #rows == 0 then return {} end
       local winners = {}
       for _, row in ipairs(rows) do
-        if InteractPromptArbiter.is_winner(INVITE_ARBITER_SOURCE, tostring(row.userId), position, character) then
+        if not arbiter or arbiter:is_winner(INVITE_ARBITER_SOURCE, tostring(row.userId), position, character) then
           winners[#winners + 1] = row
         end
       end

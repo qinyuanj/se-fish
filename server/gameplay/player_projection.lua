@@ -115,6 +115,8 @@ function PlayerProjection.build_item_bar_snapshot(values)
     weapons = DeepCopy.copy(type(values.weapons) == "table" and values.weapons or {}),
     selectedWeapon = values.selected_weapon,
     held = normalize_held(values.held),
+    shopPurchases = DeepCopy.copy(type(values.shop_purchases) == "table" and values.shop_purchases or {}),
+    shopUpgrades = DeepCopy.copy(type(values.shop_upgrades) == "table" and values.shop_upgrades or {}),
   }
 end
 
@@ -145,6 +147,7 @@ function PlayerProjection.build_stage1_mirror(values, container_ids)
   put(patch, { "extra", "growth", "potions", "item168" }, values.potion_big_count)
   put(patch, { "extra", "growth", "potions", "item167" }, values.potion_speed_count)
   put(patch, { "extra", "growth", "upgrades" }, DeepCopy.copy(values.shop_upgrades or {}))
+  put(patch, { "extra", "growth", "purchases" }, DeepCopy.copy(values.shop_purchases or {}))
   put(patch, { "extra", "cooldowns" }, DeepCopy.copy(values.cooldowns or {}))
   return patch
 end

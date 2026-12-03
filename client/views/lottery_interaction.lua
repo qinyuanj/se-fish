@@ -47,7 +47,7 @@ function LotteryBehavior.update(self, stored_pos, stored_character)
     local dist_sq = pos ~= nil and ViewUtil.distance_sq_xz(pos, bubble.center) or nil
     local in_range = dist_sq ~= nil and dist_sq <= radius_sq
     if in_range then in_range_machine = bubble end
-    local near = in_range and InteractPromptArbiter.is_exclusive(pos, current, bubble.name)
+    local near = in_range and (not self.arbiter or self.arbiter:is_exclusive(pos, current, bubble.name))
     if bubble.near ~= near then
       bubble.near = near
       local ok, err = pcall(function() bubble.node.Visible = near end)
@@ -96,7 +96,7 @@ end
 ---@param self LotteryInteractionHandle
 function LotteryBehavior.mount_bubbles(self)
   local find = self.services.find_lottery_anchor
-  local snap = self.services.zone_snapshot or InteractPromptArbiter.get_snapshot()
+  local snap = self.services.zone_snapshot or (self.arbiter and self.arbiter:get_snapshot())
   for _, name in ipairs(GameCfg.Lottery.machine_anchors(snap)) do
     local anchor = type(find) == "function" and find(name) or nil
     if not anchor or not anchor.Position then
@@ -110,7 +110,7 @@ end
 ---@param self LotteryInteractionHandle
 ---@param es table EffectScope
 function LotteryBehavior.on_position_sync(self, es)
-  InteractPromptArbiter.watch(es)
+  if self.arbiter then self.arbiter:watch(es) end
   self:update(es:d(self.ctx.store.position), es:d(self.ctx.store.local_character))
 end
 
@@ -118,6 +118,7 @@ local function mount(scope, ctx)
   ---@type LotteryInteractionHandle
   local self = ViewUtil.merge_methods({
     scope = scope, ctx = ctx, services = ctx.services or {}, bubbles = {},
+    arbiter = ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil,
   }, LotteryBehavior)
   self:mount_bubbles()
   scope:effect("LotteryInteractionSync", function(es) self:on_position_sync(es) end)

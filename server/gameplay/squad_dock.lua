@@ -106,7 +106,12 @@ function SquadDockBehavior.saved_party(self, player)
 end
 
 function SquadDockBehavior.push(self, player, notice)
-  fire(self, player, Protocol.S2C.PartyState, self:snapshot_of(player, notice))
+  if not player or player.UserId == nil then return end
+  local uid = player.UserId
+  self.state_seq[uid] = (self.state_seq[uid] or 0) + 1
+  local snap = self:snapshot_of(player, notice)
+  snap.seq = self.state_seq[uid]
+  fire(self, player, Protocol.S2C.PartyState, snap)
 end
 
 function SquadDockBehavior.push_party(self, party, notice)
@@ -429,11 +434,12 @@ function SquadDockBehavior.on_player_removing(self, player)
     end
   end
   self.online[user_id] = nil
+  self.state_seq[user_id] = nil
 end
 
 function SquadDock.mount(world, opts)
   local self = {
-    world = world, parties = {}, party_of = {}, invites = {}, online = {},
+    world = world, parties = {}, party_of = {}, invites = {}, online = {}, state_seq = {},
     next_id = 0, epoch = nil, waiting_restore = {},
     squad_env = type(opts) == "table" and opts or {},
   }

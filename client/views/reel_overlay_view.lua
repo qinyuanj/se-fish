@@ -370,9 +370,9 @@ function ReelBehavior.mount_view(self, scope, ctx)
   self.aggregator = session ~= nil and new_aggregator(session) or nil
   local now = session ~= nil and self:now_of() or nil
   self.display = now ~= nil and ReelDisplay.new(now, GameCfg.ReelIn) or nil
-  local services = type(ctx) == "table" and ctx.services or nil
+  local ui_coord = type(ctx) == "table" and ctx.ui_coord or nil
   self.controller = self.options.controller
-    or (type(services) == "table" and services.reel)
+    or (type(ui_coord) == "table" and ui_coord.reel)
     or {}
 
   self:create_nodes()

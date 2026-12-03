@@ -110,7 +110,10 @@ function LifeVitals.publish(self)
   local phase = env.states.life_phase:now()
   EngineRead.write_attribute(env.player, "SurvivalPhase", phase, "PlayerLife.write_attr")
   LifeVitals.write_vitals(self)
-  LifeVitals.fire_client(self, Protocol.S2C.SurvivalState, LifeVitals.phase_payload(self))
+  local payload = LifeVitals.phase_payload(self)
+  env.survival_seq = (env.survival_seq or 0) + 1
+  payload.seq = env.survival_seq
+  LifeVitals.fire_client(self, Protocol.S2C.SurvivalState, payload)
   local mark = LifeVitals.mark_table(self)
   if not mark then return end
   local now = env.clock.now()

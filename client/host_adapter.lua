@@ -54,8 +54,47 @@ end
 
 local function default_service(name)
   if game == nil or type(game.GetService) ~= "function" then return nil end
-  local ok, svc = pcall(function() return game:GetService(name) end)
+  local ok, svc = pcall(function() return game:GetService(name) end) -- 宿主服务未就绪时安全降级
   return ok and svc or nil
+end
+
+--- 安全读取主相机实例（优先使用注入 CameraService，否则回退读取宿主服务）。
+---@param camera_service any
+---@return any
+function ClientHostAdapter.get_main_camera(camera_service)
+  local cs = camera_service ~= nil and camera_service or default_service("CameraService")
+  if cs == nil then return nil end
+  local ok, cam = EngineRead.read_field(cs, "MainCamera", "ClientHostAdapter.main_camera")
+  return ok and cam or nil
+end
+
+--- 安全读取角色世界坐标（返回 `{ x, y, z }` 或 nil）。
+---@param character any
+---@return { x: number, y: number, z: number }|nil
+function ClientHostAdapter.read_character_position(character)
+  if character == nil then return nil end
+  local ok, raw = EngineRead.read_field(character, "Position", "ClientHostAdapter.character_position")
+  if not ok or raw == nil then return nil end
+  local ok_v, vec = EngineRead.read_vec3(raw, "ClientHostAdapter.character_position")
+  return ok_v and vec or nil
+end
+
+--- 屏幕坐标到世界地面瞄准点解析（L4 默认入口）。
+---@param screen_pos any
+---@param ground_y number|nil
+---@param opts table|nil
+---@return { x: number, y: number, z: number }|nil
+function ClientHostAdapter.resolve_aim_target(screen_pos, ground_y, opts)
+  return WeaponAim.resolve_aim_target(screen_pos, ground_y, opts)
+end
+
+--- 未拖动选点时的默认前向投掷落点解析（L4 默认入口）。
+---@param origin_pos any
+---@param range number
+---@param opts table|nil
+---@return { x: number, y: number, z: number }|nil
+function ClientHostAdapter.resolve_fallback_throw_target(origin_pos, range, opts)
+  return WeaponAim.resolve_fallback_throw_target(origin_pos, range, opts)
 end
 
 local function get_game_ui(state)
@@ -72,13 +111,53 @@ local function next_action_seq(state)
   return state.action_seq
 end
 
+local READ_ONLY_CHANNELS = {
+  [Protocol.C2S.RequestItemBar] = true,
+  [Protocol.C2S.RequestLoot] = true,
+  [Protocol.C2S.RequestQuest] = true,
+  [Protocol.C2S.RequestStory] = true,
+  [Protocol.C2S.CompendiumRequest] = true,
+  [Protocol.C2S.RecordsRequest] = true,
+  [Protocol.C2S.RequestCastState] = true,
+  [Protocol.C2S.PartyStateRequest] = true,
+  [Protocol.C2S.LotteryStateRequest] = true,
+  [Protocol.C2S.BlindboxStateRequest] = true,
+  [Protocol.C2S.SpecialItemStateRequest] = true,
+}
+
+local function store_call(state, method, ...)
+  local writer = state.store_writer
+  if writer ~= nil and type(writer[method]) == "function" then writer[method](writer, ...) end
+end
+
+local function is_store_connected(state)
+  local store = state.store
+  if store == nil or store.connected == nil or type(store.connected.now) ~= "function" then
+    return true
+  end
+  return store.connected:now() == true
+end
+
+local function notify_syncing(state)
+  if state.store_writer ~= nil and type(state.store_writer.show_notice) == "function" then
+    state.store_writer:show_notice("数据同步中，请稍候")
+  elseif type(state.opts.notify) == "function" then
+    state.opts.notify("数据同步中，请稍候")
+  end
+end
+
 local function fire_re(state, channel, payload)
+  if not READ_ONLY_CHANNELS[channel] and not is_store_connected(state) then
+    notify_syncing(state)
+    return false
+  end
   if state.remote == nil then state.remote = require("common.re_util") end
   local re_util = state.remote
-  if re_util == nil or type(re_util.get_re) ~= "function" then return end
+  if re_util == nil or type(re_util.get_re) ~= "function" then return false end
   local event = re_util:get_re(channel)
-  if event == nil or type(event.FireServer) ~= "function" then return end
+  if event == nil or type(event.FireServer) ~= "function" then return false end
   if payload == nil then event:FireServer() else event:FireServer(payload) end
+  return true
 end
 
 local function get_eui_manager(state)
@@ -112,11 +191,6 @@ local function read_device_resolution(state)
   return { x = x, y = y }
 end
 
-local function store_call(state, method, ...)
-  local writer = state.store_writer
-  if writer ~= nil and type(writer[method]) == "function" then writer[method](writer, ...) end
-end
-
 local SIMPLE_SENDERS = {
   { "send_gm", remote = Protocol.C2S.GMAction }, { "send_item_bar", remote = Protocol.C2S.ItemBarAction },
   { "send_cast", remote = Protocol.C2S.CastAction }, { "send_special", remote = Protocol.C2S.SpecialItemAction },
@@ -139,12 +213,13 @@ local STORE_METHODS = {
 }
 
 --- 构造客户端出站宿主适配器（返回可直接作为 RootView ctx.services 的服务表）。
----@param opts table|nil { remote?, store_writer?, game_ui?, players?, world?, zone_snapshot?, zone_markers?, weapon_aim?, main_hud_layout?, grill_shared?, log? }
+---@param opts table|nil { store?, remote?, store_writer?, game_ui?, players?, world?, camera_service?, physics_service?, zone_snapshot?, zone_markers?, weapon_aim?, main_hud_layout?, grill_shared?, log?, notify? }
 ---@return table services
 function ClientHostAdapter.new(opts)
   opts = type(opts) == "table" and opts or {}
   local state = {
     opts = opts,
+    store = opts.store,
     remote = opts.remote,
     store_writer = opts.store_writer,
     game_ui = opts.game_ui,
@@ -158,6 +233,10 @@ function ClientHostAdapter.new(opts)
   local services = {
     zone_snapshot = state.zone_snapshot,
     grill_shared = state.opts.grill_shared,
+    camera_service = opts.camera_service,
+    get_camera_service = function()
+      return state.opts.camera_service ~= nil and state.opts.camera_service or default_service("CameraService")
+    end,
     next_seq = function() return next_action_seq(state) end,
     get_eui_manager = function() return get_eui_manager(state) end,
     get_device_resolution = function() return read_device_resolution(state) end,
@@ -197,6 +276,10 @@ function ClientHostAdapter.new(opts)
       fire_re(state, Protocol.C2S.CompendiumRequest, { seq = state.compendium_seq })
     end,
     open_platform_shop = function()
+      if not is_store_connected(state) then
+        notify_syncing(state)
+        return false
+      end
       store_call(state, "open_modal", "platform")
       fire_re(state, Protocol.C2S.PlatformAction, { action = "OpenCoinShop" })
       return true
@@ -217,6 +300,32 @@ function ClientHostAdapter.new(opts)
     end,
     interaction_radius = ClientHostAdapter.interaction_radius,
     read_camera_distance = ClientHostAdapter.read_camera_distance,
+    read_character_position = ClientHostAdapter.read_character_position,
+    get_main_camera = function()
+      return ClientHostAdapter.get_main_camera(state.opts.camera_service)
+    end,
+    resolve_aim_target = function(screen_pos, ground_y)
+      local aim = state.weapon_aim
+      local fn = (aim ~= nil and type(aim.resolve_aim_target) == "function")
+        and aim.resolve_aim_target or WeaponAim.resolve_aim_target
+      return fn(screen_pos, ground_y, {
+        camera_service = state.opts.camera_service,
+        physics_service = state.opts.physics_service,
+        game_ui = state.game_ui,
+        players = state.opts.players,
+      })
+    end,
+    resolve_fallback_throw_target = function(origin_pos, range, character)
+      local aim = state.weapon_aim
+      local fn = (aim ~= nil and type(aim.resolve_fallback_throw_target) == "function")
+        and aim.resolve_fallback_throw_target or WeaponAim.resolve_fallback_throw_target
+      return fn(origin_pos, range, {
+        camera_service = state.opts.camera_service,
+        physics_service = state.opts.physics_service,
+        players = state.opts.players,
+        character = character,
+      })
+    end,
     create_scene_node_at = function(position, name)
       local eui = get_eui_manager(state)
       if not eui then error("场景节点创建时 EUI 未就绪", 2) end

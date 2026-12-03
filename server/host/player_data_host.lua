@@ -362,6 +362,9 @@ function PlayerDataHost:start()
     if not remote or type(remote.get_re) ~= 'function' then return end
     remote:get_re(Protocol.C2S.RequestItemBar).OnServerEvent:Connect(function(player)
         if remote.check_recd and remote:check_recd(player, Protocol.C2S.RequestItemBar, GameCfg.Items.ActionCooldownSec) then return end
+        if self.runtime and type(self.runtime.clear_client_lost) == "function" then
+            self.runtime:clear_client_lost(player)
+        end
         self:send_item_bar(player, true)
     end)
     remote:get_re(Protocol.C2S.ItemBarAction).OnServerEvent:Connect(function(player, payload)

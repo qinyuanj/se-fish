@@ -107,43 +107,46 @@ function GroundLootView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   local base_radius = options.radius or GameCfg.Loot.PickupRadius
   return {
-    items = function(es, store)
-      InteractPromptArbiter.watch(es)
+    items = function(es, store, ctx)
+      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+      if arbiter then arbiter:watch(es) end
       local position = es:d(store.position)
       local character = es:d(store.local_character)
       local loot = es:d(store.loot)
       if position == nil then
-        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         return {}
       end
       local radius = effective_radius(options, character, base_radius)
       local rows = rows_near(position, loot, radius)
       if #rows == 0 then
-        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         return {}
       end
       local nearest = rows[1]
       if nearest == nil then
-        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         return {}
       end
       local nx, ny, nz = ViewUtil.read_vec3(nearest)
       if nx == nil then
-        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         return {}
       end
       local nearest_pos = { x = nx, y = ny, z = nz }
-      InteractPromptArbiter.set_source(ARBITER_SOURCE, {
-        {
-          id = CLUSTER_KEY,
-          position = nearest_pos,
-          radius = radius,
-          kind = "ground_loot",
-          use_xyz = true,
-        },
-      })
-      if not InteractPromptArbiter.is_winner(ARBITER_SOURCE, CLUSTER_KEY, position, character) then
-        return {}
+      if arbiter then
+        arbiter:set_source(ARBITER_SOURCE, {
+          {
+            id = CLUSTER_KEY,
+            position = nearest_pos,
+            radius = radius,
+            kind = "ground_loot",
+            use_xyz = true,
+          },
+        })
+        if not arbiter:is_winner(ARBITER_SOURCE, CLUSTER_KEY, position, character) then
+          return {}
+        end
       end
       return {
         {
@@ -244,7 +247,8 @@ function GroundLootView.bubble_spec(options)
       scope:on_cleanup(function()
         gesture:cancel()
         if ctx.is_alive ~= nil and not ctx.is_alive:now() then
-          InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+          local arbiter = ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+          if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         end
       end)
     end,

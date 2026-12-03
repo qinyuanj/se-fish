@@ -36,7 +36,13 @@ end
 function FerryBehavior.broadcast(self, payload)
   local channel, err = event(self.ferry_env, Protocol.S2C.FerryState)
   if not channel then return false, err end
-  local ok, _, reason = EngineRead.call_method(channel, "FireAllClients", "FerryRoute.broadcast", payload)
+  local body = {}
+  if type(payload) == "table" then
+    for k, v in pairs(payload) do body[k] = v end
+  end
+  self.state_seq = (self.state_seq or 0) + 1
+  body.seq = self.state_seq
+  local ok, _, reason = EngineRead.call_method(channel, "FireAllClients", "FerryRoute.broadcast", body)
   if not ok then log("FerryState 广播失败", tostring(reason)); return false, reason end
   return true
 end
@@ -121,8 +127,9 @@ function FerryBehavior.on_player_added(self, player)
     if flight and flight.depart_at and now < flight.depart_at then
       if channel == nil and ch_err == nil then channel, ch_err = event(env, Protocol.S2C.FerryState) end
       if channel then
+        self.state_seq = (self.state_seq or 0) + 1
         local ok_send, _, reason_send = EngineRead.call_method(channel, "FireClient", "FerryRoute.on_player_added",
-          player, { phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = flight.depart_at - now })
+          player, { seq = self.state_seq, phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = flight.depart_at - now })
         if not ok_send then log("入场同步航班倒计时失败", player.UserId, route.Id, tostring(reason_send)) end
       end
     end
@@ -212,7 +219,7 @@ end
 function FerryRoute.mount(world, opts)
   opts = type(opts) == "table" and opts or {}
   local handle = {
-    last_seq = {}, recoveries = {}, return_pending = {}, flights = {}, board_pending = {}, disposed = false,
+    last_seq = {}, state_seq = 0, recoveries = {}, return_pending = {}, flights = {}, board_pending = {}, disposed = false,
   }
   handle.ferry_env = {
     world = world, opts = opts, game_cfg = GameCfg, remote = opts.remote, player_data = opts.player_data, save = opts.save,

@@ -85,7 +85,7 @@ end
 
 local function probe(source)
   if type(source) ~= "function" then return source end
-  local ok, value = pcall(source)
+  local ok, value = pcall(source) -- 分辨率提供函数在宿主未就绪时安全降级 nil
   return ok and value or nil
 end
 
@@ -107,13 +107,13 @@ function Primitives.resolution(ctx, options)
     end
   end
   if not raw and type(ctx) == "table" and ctx.root_node ~= nil then
-    local ok, size = pcall(function() return ctx.root_node.Size end)
+    local ok, size = pcall(function() return ctx.root_node.Size end) -- 兼容测试替身或未挂载根节点缺少 Size 属性
     raw = ok and size or nil
   end
   if not EngineRead.is_object(raw) then return nil end
   ---@cast raw table
-  local ok_x, x = pcall(function() return raw.x or raw.X end)
-  local ok_y, y = pcall(function() return raw.y or raw.Y end)
+  local ok_x, x = pcall(function() return raw.x or raw.X end) -- 兼容引擎 Vec2 仅暴露 x 或 X 的属性差异
+  local ok_y, y = pcall(function() return raw.y or raw.Y end) -- 兼容引擎 Vec2 仅暴露 y 或 Y 的属性差异
   if not ok_x or not ok_y or type(x) ~= "number" or type(y) ~= "number" or x <= 0 or y <= 0 then return nil end
   return { x = x, y = y }
 end

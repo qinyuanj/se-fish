@@ -35,11 +35,8 @@ local FORBIDDEN_GLOBAL_PATTERNS = {
   { id = "RunService", pattern = "%f[%w_]RunService%f[^%w_]" },
   { id = "LocalPlayer", pattern = "%f[%w_]LocalPlayer%f[^%w_]" },
 }
--- L2/L3/L5/L6 引擎全局符号只减不增基线（实测 6 文件 27 处；新模块默认 0，清零后须删基线项）
+-- L2/L3/L5/L6 引擎全局符号只减不增基线（实测 3 文件 7 处；新模块默认 0，清零后须删基线项）
 local ENGINE_GLOBAL_BASELINE = {
-  ["client/store/client_store_binding.lua"] = 8,
-  ["client/views/camera_zoom_view.lua"] = 2,
-  ["client/views/main_hud_item_bar_aim.lua"] = 10,
   ["server/gameplay/fish_tree.lua"] = 2,
   ["server/gameplay/life_facade.lua"] = 3,
   ["server/gameplay/player_fisherman.lua"] = 2,
@@ -650,6 +647,25 @@ describe("三端源码守卫", function()
       if not path:match("^client/") or path:match("^client/test/") then return {} end
       local out = {}
       for _, hit in ipairs(find_literals(src)) do out[#out + 1] = path .. ":" .. hit end
+      return out
+    end)
+  end)
+
+  it("test_client_avoids_mutating_ctx_services", function()
+    local function writes(code)
+      local hits, ln = {}, 0
+      for line in (code .. "\n"):gmatch("([^\n]*)\n") do
+        ln = ln + 1
+        if (line .. " "):find("ctx%.services%.[%w_]+%s*=[^=]") then hits[#hits + 1] = ln end
+      end
+      return hits
+    end
+    assert.same({ 1 }, writes("ctx.services.reel = {}"))
+    assert.same({}, writes("if ctx.services.reel == nil then end"))
+    scan(business_files(), function(path)
+      if path ~= "client/main.lua" and not path:match("^client/views/") then return {} end
+      local out = {}
+      for _, ln in ipairs(writes(code_only_of(path))) do out[#out + 1] = path .. ":" .. ln end
       return out
     end)
   end)

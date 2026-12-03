@@ -169,7 +169,7 @@ describe('scene_static_baseline (#411)', function()
             'client/views/lottery_interaction.lua',
         }) do
             local view_code = LuaSourceStrip.strip_comments_and_strings(read_source(view_path))
-            assert.is_not_nil(view_code:match('InteractPromptArbiter%.is_exclusive%s*%('),
+            assert.is_not_nil(view_code:match('interact_arbiter') and view_code:match(':is_exclusive%s*%('),
                 '交互视图缺少跨设施互斥校验: ' .. view_path)
         end
     end)

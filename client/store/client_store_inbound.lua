@@ -119,6 +119,53 @@ local function apply_item_bar_snapshot(states, normalized, payload, prev)
   if type(payload) == "table" and Number.is_finite_number(payload.coin) then
     states.coin:set(math.floor(payload.coin))
   end
+  if type(payload) == "table" and (payload.shopPurchases ~= nil or payload.shopUpgrades ~= nil) then
+    local cur_shop = states.shop:now()
+    local purchases = {}
+    if type(payload.shopPurchases) == "table" then
+      for k, v in pairs(payload.shopPurchases) do
+        if Number.is_finite_number(v) then
+          local nk = tonumber(k) or k
+          purchases[nk] = math.floor(v)
+        end
+      end
+    elseif type(cur_shop) == "table" and type(cur_shop.purchases) == "table" then
+      for k, v in pairs(cur_shop.purchases) do purchases[k] = v end
+    end
+    local upgrade_levels = {}
+    if type(payload.shopUpgrades) == "table" then
+      for k, v in pairs(payload.shopUpgrades) do
+        if Number.is_finite_number(v) then
+          upgrade_levels[k] = math.floor(v)
+        end
+      end
+    elseif type(cur_shop) == "table" and type(cur_shop.upgrade_levels) == "table" then
+      for k, v in pairs(cur_shop.upgrade_levels) do upgrade_levels[k] = v end
+    end
+    local upgrade_level = Number.is_finite_number(payload.upgrade_level) and math.floor(payload.upgrade_level)
+      or (type(cur_shop) == "table" and cur_shop.upgrade_level or 0)
+    states.shop:set(ClientStoreSanitize.freeze_snapshot({
+      purchases = purchases,
+      upgrade_levels = upgrade_levels,
+      upgrade_level = upgrade_level,
+    }, 0, "ClientStore.shop"))
+  elseif type(payload) == "table" and Number.is_finite_number(payload.upgrade_level) then
+    local cur_shop = states.shop:now()
+    local cur_lvl = type(cur_shop) == "table" and cur_shop.upgrade_level or 0
+    local next_lvl = math.floor(payload.upgrade_level)
+    if next_lvl ~= cur_lvl then
+      local purchases, upgrade_levels = {}, {}
+      if type(cur_shop) == "table" then
+        for k, v in pairs(cur_shop.purchases or {}) do purchases[k] = v end
+        for k, v in pairs(cur_shop.upgrade_levels or {}) do upgrade_levels[k] = v end
+      end
+      states.shop:set(ClientStoreSanitize.freeze_snapshot({
+        purchases = purchases,
+        upgrade_levels = upgrade_levels,
+        upgrade_level = next_lvl,
+      }, 0, "ClientStore.shop"))
+    end
+  end
   if has_new_inventory_item(prev, normalized) then
     mark_red_dot(states, "backpack")
   end
@@ -157,7 +204,13 @@ local function apply_shop_result(states, _, payload)
   if payload.ok then
     local delta = (Number.is_finite_number(payload.count) and payload.count >= 1)
       and math.floor(payload.count) or 1
-    if payload.number then purchases[payload.number] = (purchases[payload.number] or 0) + delta end
+    if payload.number then
+      if Number.is_finite_number(payload.purchaseTotal) then
+        purchases[payload.number] = math.floor(payload.purchaseTotal)
+      else
+        purchases[payload.number] = (purchases[payload.number] or 0) + delta
+      end
+    end
     if payload.kind and payload.level then
       upgrade_levels[payload.kind] = math.max(upgrade_levels[payload.kind] or 0, payload.level)
     end
@@ -199,10 +252,16 @@ local function apply_gar_bite_notice(states, _, payload, now)
 end
 
 local TABLE_SNAPSHOTS = {
-  [S2C.CastState] = "cast", [S2C.SpecialItemState] = "special_item", [S2C.FishCombatState] = "fish_combat",
-  [S2C.LootState] = "loot", [S2C.FerryState] = "ferry", [S2C.GrillState] = "grill",
-  [S2C.LotteryResult] = "lottery_result", [S2C.BlindboxResult] = "blindbox_result",
-  [S2C.PlatformResult] = "platform_result", [S2C.GMResult] = "gm_result",
+  [S2C.CastState] = { key = "cast", ordered_seq = true },
+  [S2C.SpecialItemState] = { key = "special_item", ordered_seq = true },
+  [S2C.FishCombatState] = { key = "fish_combat", ordered_seq = true },
+  [S2C.LootState] = { key = "loot", ordered_seq = true },
+  [S2C.FerryState] = { key = "ferry", ordered_seq = true },
+  [S2C.GrillState] = { key = "grill", ordered_seq = true },
+  [S2C.LotteryResult] = { key = "lottery_result" },
+  [S2C.BlindboxResult] = { key = "blindbox_result" },
+  [S2C.PlatformResult] = { key = "platform_result" },
+  [S2C.GMResult] = { key = "gm_result" },
 }
 
 ---@param states table<string, table>
@@ -213,9 +272,10 @@ function ClientStoreInbound.snapshot_handlers_of(states)
       state = states.item_bar,
       normalize = ClientStoreSanitize.normalize_table_snapshot,
       after = apply_item_bar_snapshot,
+      ordered_seq = true,
     },
-    [S2C.SurvivalState] = { state = states.survival, normalize = ClientStoreSanitize.normalize_survival },
-    [S2C.PartyState] = { state = states.party, normalize = ClientStoreSanitize.normalize_party },
+    [S2C.SurvivalState] = { state = states.survival, normalize = ClientStoreSanitize.normalize_survival, ordered_seq = true },
+    [S2C.PartyState] = { state = states.party, normalize = ClientStoreSanitize.normalize_party, ordered_seq = true },
     [S2C.QuestState] = {
       state = states.quest,
       normalize = ClientStoreSanitize.normalize_table_snapshot,
@@ -238,8 +298,12 @@ function ClientStoreInbound.snapshot_handlers_of(states)
       ordered_seq = true,
     },
   }
-  for channel, key in pairs(TABLE_SNAPSHOTS) do
-    map[channel] = { state = states[key], normalize = ClientStoreSanitize.normalize_table_snapshot }
+  for channel, spec in pairs(TABLE_SNAPSHOTS) do
+    map[channel] = {
+      state = states[spec.key],
+      normalize = ClientStoreSanitize.normalize_table_snapshot,
+      ordered_seq = spec.ordered_seq == true,
+    }
   end
   return map
 end

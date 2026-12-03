@@ -195,6 +195,38 @@ function RuntimeBehavior.is_leaving(self, user_id)
   return self.runtime_env.leaving_players[user_id] ~= nil
 end
 
+---@param self table
+---@param user_id any
+---@return boolean
+function RuntimeBehavior.is_client_lost(self, user_id)
+  return self.runtime_env.client_lost_players[user_id] ~= nil
+end
+
+--- 玩家客户端掉线/失联（LoseClient）：标记失联态并暂停自动存盘窗口。
+---@param self table
+---@param player any
+---@return boolean
+function RuntimeBehavior.on_player_lose_client(self, player)
+  return PlayerSession.on_player_lose_client(self, player)
+end
+
+--- 清理掉线标记并按需恢复自动存盘窗口。
+---@param self table
+---@param player any
+---@return boolean
+function RuntimeBehavior.clear_client_lost(self, player)
+  if not HostWiring.is_valid_player(player) then return false end
+  return PlayerSession.clear_client_lost(self.runtime_env, player.UserId, true)
+end
+
+--- 玩家原地重连/顶号就绪（OnRelay）：清除失联标记、恢复 autosave 并强制下发全量 ItemBarState 快照。
+---@param self table
+---@param player any
+---@return boolean
+function RuntimeBehavior.on_player_relay(self, player)
+  return PlayerSession.on_player_relay(self, player)
+end
+
 --- 交互动作：救援目标转生命门面，其余交玩家树的分发器。
 ---@param self table
 ---@param actor any

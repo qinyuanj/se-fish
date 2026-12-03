@@ -76,7 +76,15 @@ local function fire_on(channel, tag)
   end
 end
 
-FishingBehavior.fire_cast = fire_on(Protocol.S2C.CastState, "FishingBehavior.fire_cast")
+function FishingBehavior.fire_cast(self, payload)
+  local env = self.fishing_env
+  if type(payload) == "table" and payload.seq == nil then
+    env.cast_state_seq = (env.cast_state_seq or 0) + 1
+    payload.seq = env.cast_state_seq
+  end
+  RemoteSend.fire_client(env.remote, Protocol.S2C.CastState, env.player, payload, "FishingBehavior.fire_cast")
+end
+
 FishingBehavior.fire_reel = fire_on(Protocol.S2C.ReelIn, "FishingBehavior.fire_reel")
 
 function FishingBehavior.holding_info(self)

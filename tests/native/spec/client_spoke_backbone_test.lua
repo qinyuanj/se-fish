@@ -608,6 +608,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
         MgrGameUI = rawget(_G, "MgrGameUI"),
         ClientSpoke = rawget(_G, "ClientSpoke"),
         PlatformShop = rawget(_G, "PlatformShop"),
+        GM = rawget(_G, "GM"),
       }
 
       local heartbeat = Eui.Signal()
@@ -706,6 +707,8 @@ describe("客户端 Spoke 主干契约（#296）", function()
           StartGM = noop,
         }
         _G.ClientSpoke = nil
+        _G.GM = nil
+        _G.PlatformShop = nil
         _G.game = {
           GetService = function(_, name)
             if name == "Task" then
@@ -760,6 +763,8 @@ describe("客户端 Spoke 主干契约（#296）", function()
         assert.is_table(_G.ClientSpoke)
         assert.is_nil(_G.ClientSpoke.writer)
         assert.is_nil(_G.ClientSpoke.Writer)
+        assert.is_nil(_G.GM)
+        assert.is_nil(_G.PlatformShop)
         local cs = _G.ClientSpoke.Store
         assert.has_error(function() cs.survival = {} end)
         assert.has_error(function() cs.survival:now().phase = "dead" end)

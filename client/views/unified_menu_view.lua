@@ -137,7 +137,7 @@ end
 function UnifiedMenuView.modal_spec(options)
   options = type(options) == "table" and options or {}
   return function(scope, ctx)
-    local bridge = type(ctx) == "table" and type(ctx.services) == "table" and ctx.services.hud_bridge or nil
+    local bridge = type(ctx) == "table" and type(ctx.ui_coord) == "table" and ctx.ui_coord.hud_bridge or nil
     local backpack_open = options.backpack_open or (type(bridge) == "table" and bridge.backpack_open or nil)
     local open_popup = options.open_popup or (type(bridge) == "table" and bridge.open_popup or nil)
     local resolve_drop_target = options.resolve_drop_target

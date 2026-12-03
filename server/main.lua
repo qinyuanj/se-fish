@@ -222,11 +222,51 @@ FishCarrier.damage_listener = function(carrier, actual, hit)
 end
 fishHost:start()
 
+---@type table<any, any[]>
+local player_signal_conns = {}
+local function disconnect_player_signals(user_id)
+    local list = player_signal_conns[user_id]
+    if list == nil then return end
+    player_signal_conns[user_id] = nil
+    for i = #list, 1, -1 do
+        local conn = list[i]
+        if conn and type(conn.Disconnect) == "function" then
+            pcall(conn.Disconnect, conn) -- 玩家离场或关服时断开 LoseClient/OnRelay 句柄
+        end
+    end
+end
+
+local function bind_player_signals(player)
+    if not player or player.UserId == nil then return end
+    local uid = player.UserId
+    disconnect_player_signals(uid)
+    local conns = {}
+    local ok_lc, lc_sig = pcall(function() return player.LoseClient end) -- 探测可选引擎信号 Player.LoseClient
+    if ok_lc and lc_sig ~= nil and type(lc_sig.Connect) == "function" then
+        local conn = lc_sig:Connect(function()
+            WorldRuntime:on_player_lose_client(player)
+        end)
+        if conn ~= nil then conns[#conns + 1] = conn end
+    end
+    local ok_or, or_sig = pcall(function() return player.OnRelay end) -- 探测可选引擎信号 Player.OnRelay
+    if ok_or and or_sig ~= nil and type(or_sig.Connect) == "function" then
+        local conn = or_sig:Connect(function()
+            WorldRuntime:on_player_relay(player)
+        end)
+        if conn ~= nil then conns[#conns + 1] = conn end
+    end
+    if #conns > 0 then player_signal_conns[uid] = conns end
+end
+
 local function HandlePlayerAdded(player)
+    bind_player_signals(player)
     WorldRuntime:on_player_added(player)
 end
 
 local function HandlePlayerRemoving(player)
+    if player and player.UserId ~= nil then
+        disconnect_player_signals(player.UserId)
+    end
     WorldRuntime:on_player_removing(player)
 end
 local function HandleTimeUpdate(deltaTime)
@@ -250,6 +290,17 @@ if Players then
     for _, player in pairs(Players:GetPlayers()) do
         HandlePlayerAdded(player)
     end
+end
+
+if game ~= nil and type(game.BindToClose) == "function" then
+    local ok_close, err_close = pcall(function()
+        game:BindToClose(function()
+            for uid in pairs(player_signal_conns) do
+                disconnect_player_signals(uid)
+            end
+        end)
+    end) -- 关服清理玩家重连/失联信号句柄
+    if not ok_close then print("[server.main] BindToClose 绑定玩家信号清理失败", tostring(err_close)) end
 end
 
 WorldRuntime:start()

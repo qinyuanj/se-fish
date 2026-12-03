@@ -148,7 +148,6 @@ function WriterBehavior.ingest_event(self, channel, payload)
   local cloned = ClientStoreSanitize.freeze_snapshot(payload, 0, "ClientStore.Snapshot")
   local discrete = ClientStoreInbound.DISCRETE_HANDLERS[channel]
   Spoke.batch(function()
-    states.connected:set(true)
     if discrete ~= nil then discrete(states, cloned, payload, self.clock.now()) end
     self.on_server_event:invoke({ channel = channel, payload = cloned })
   end)
@@ -387,12 +386,11 @@ function WriterBehavior.unbind_host(self)
 end
 
 ---@param self ClientStoreHandle
----@param host table|nil
----@param opts? table
----@return table binding
-function WriterBehavior.bind_host(self, host, opts)
+---@param host table
+---@return ClientStoreBinding binding
+function WriterBehavior.bind_host(self, host)
   self:unbind_host()
-  return ClientStoreBinding.bind_host(self, host, ClientStoreInbound.DEFAULT_CHANNELS, opts)
+  return ClientStoreBinding.bind_host(self, host, ClientStoreInbound.DEFAULT_CHANNELS)
 end
 
 ---@param options table|nil { clock?: table, initial_now?: number }

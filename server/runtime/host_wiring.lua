@@ -185,9 +185,11 @@ function HostWiring.build_env(opts)
     active_players = {},
     player_trees = {},
     leaving_players = {},
+    client_lost_players = {},
     ready_queue = {},
     re_conns = {},
     fish_dirty = false,
+    fish_state_seq = 0,
     last_fish_signature = "",
     last_weak_pose_signature = "",
     last_weak_pose_at = nil,
@@ -394,8 +396,10 @@ function HostWiring.reset_state(self)
   env.current_players = {}
   env.active_players = {}
   env.leaving_players = {}
+  env.client_lost_players = {}
   env.ready_queue = {}
   env.fish_dirty = false
+  env.fish_state_seq = 0
   env.last_fish_signature = ""
   env.last_weak_pose_signature = ""
   env.last_weak_pose_at = nil

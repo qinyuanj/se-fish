@@ -12,6 +12,7 @@ local function mount(store, options)
   options = options or {}
   local root = Eui.node({ Name = "UIRoot" })
   local view = RootView.mount(root, store, {
+    ui_coord = { interact_arbiter = options.arbiter },
     modals = {
       shop = ShopView.modal_spec(),
       shop_keeper = ShopView.keeper_dialogue_spec(),
@@ -39,18 +40,17 @@ local function mount(store, options)
 end
 
 describe("客户端商店弹窗与场景气泡（#311）", function()
-  local old_vector, old_vector2, saved_snap, snap
+  local old_vector, old_vector2, arbiter, snap
   before_each(function()
     old_vector = rawget(_G, "Vector3")
     old_vector2 = rawget(_G, "Vector2")
-    saved_snap = InteractPromptArbiter.get_snapshot()
     _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
     _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
     snap = { ready = true, AnchorPositions = {} }
-    InteractPromptArbiter.set_snapshot(snap)
+    arbiter = InteractPromptArbiter.new(nil, { snapshot = snap })
   end)
   after_each(function()
-    InteractPromptArbiter.set_snapshot(saved_snap)
+    arbiter = nil
     _G.Vector3 = old_vector
     _G.Vector2 = old_vector2
   end)
@@ -60,6 +60,7 @@ describe("客户端商店弹窗与场景气泡（#311）", function()
     local stand = GameCfg.Shop.Stands[1]
     snap.AnchorPositions[stand.AnchorName] = { x = 0, y = 0, z = 0 }
     local root = mount(store, {
+      arbiter = arbiter,
       anchors = { { stand = stand, name = stand.AnchorName, position = { x = 0, y = 0, z = 0 } } },
       open_modal = function(id, payload) writer:open_modal(id, payload) end,
       close_modal = function(id) writer:close_modal(id) end,
@@ -126,6 +127,7 @@ describe("客户端商店弹窗与场景气泡（#311）", function()
     local sent, confirmed, seq = {}, nil, 80
     local root = Eui.node({ Name = "UIRoot" })
     RootView.mount(root, store, {
+      ui_coord = { interact_arbiter = arbiter },
       modals = {
         fisherman = FishermanView.modal_spec(),
         confirm = FishermanView.confirm_modal_spec(),

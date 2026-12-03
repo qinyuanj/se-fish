@@ -15,25 +15,24 @@ local FerryView = {}
 
 local BUBBLE_W, BUBBLE_H = 200, 56
 
----@type table<table, any>
-local countdown_state_by_store = setmetatable({}, { __mode = "k" })
-
-local function get_countdown_state(store)
-  if type(store) ~= "table" then return nil end
-  local state = countdown_state_by_store[store]
-  if state == nil then
-    state = State.new("FerryView.store_countdown", false)
-    countdown_state_by_store[store] = state
+local function get_countdown_state(ctx_or_coord, create_if_missing)
+  if type(ctx_or_coord) ~= "table" then return nil end
+  if type(ctx_or_coord.now) == "function" then return ctx_or_coord end
+  local ui_coord = type(ctx_or_coord.ui_coord) == "table" and ctx_or_coord.ui_coord or nil
+  local target = ui_coord or (ctx_or_coord.ferry_countdown ~= nil and ctx_or_coord or nil)
+  if target == nil then return nil end
+  if target.ferry_countdown == nil and create_if_missing then
+    target.ferry_countdown = State.new("FerryView.store_countdown", false)
   end
-  return state
+  return target.ferry_countdown
 end
 
---- 查询指定 store 当前是否正在展示渡船倒计时（供 SurvivalWeakBg 在 hint_secondary 避让防重叠）。
+--- 查询当前作用域是否正在展示渡船倒计时（供 SurvivalWeakBg 在 hint_secondary 避让防重叠）。
 ---@param es table|nil
----@param store table|nil
+---@param ctx_or_coord table|nil
 ---@return boolean
-function FerryView.is_countdown_active(es, store)
-  local state = get_countdown_state(store)
+function FerryView.is_countdown_active(es, ctx_or_coord)
+  local state = get_countdown_state(ctx_or_coord, true)
   if state == nil then return false end
   if type(es) == "table" and type(es.d) == "function" then
     return es:d(state) == true
@@ -115,7 +114,7 @@ local function render_label(view, ctx, label_state, label)
 end
 
 function FerryView.mount(scope, ctx)
-  local has_countdown = get_countdown_state(ctx.store) or State.new("FerryView.has_countdown", false)
+  local has_countdown = get_countdown_state(ctx, true) or State.new("FerryView.has_countdown", false)
   has_countdown:set(false)
   ---@type { countdowns: table<string, table>, has_countdown: any, version: any }
   local view = {
@@ -197,11 +196,12 @@ function FerryView.legs_spec(options)
   local seq = 0
   return {
     items = function(es, store, ctx)
-      InteractPromptArbiter.watch(es)
+      local arbiter = type(ctx) == "table" and type(ctx.ui_coord) == "table" and ctx.ui_coord.interact_arbiter or nil
+      if arbiter then arbiter:watch(es) end
       local position, character = es:d(store.position), es:d(store.local_character)
       if not position then return {} end
       local snap = options.zone_snapshot or (ctx and ctx.services and ctx.services.zone_snapshot)
-        or InteractPromptArbiter.get_snapshot()
+        or (arbiter and arbiter:get_snapshot())
       local list = {}
       for index, route in ipairs(GameCfg.Ferry.Routes) do
         for _, leg in ipairs({
@@ -213,7 +213,7 @@ function FerryView.legs_spec(options)
           local radius = ClientHostAdapter.interaction_radius(character, point.Radius)
           local dist_sq = ViewUtil.distance_sq_xz(position, center)
           if dist_sq ~= nil and dist_sq <= radius * radius
-            and InteractPromptArbiter.is_exclusive(position, character, point.AnchorName, snap) then
+            and (not arbiter or arbiter:is_exclusive(position, character, point.AnchorName, snap)) then
             list[#list + 1] = {
               key = "ferry:" .. index .. ":" .. leg.action, route_id = route.Id,
               action = leg.action, text = leg.text, point = point, center = center,

@@ -206,7 +206,12 @@ function FishSnapshot.publish_fish(self)
     FishSnapshot.report_error(env, "[ServerRuntime] _publish_fish 获取通道失败", tostring(reason_ev or "missing"))
     return false
   end
-  local ok_send, _, reason_send = EngineRead.call_method(event, "FireAllClients", ctx, { list = list, warnings = warnings })
+  env.fish_state_seq = (env.fish_state_seq or 0) + 1
+  local ok_send, _, reason_send = EngineRead.call_method(event, "FireAllClients", ctx, {
+    seq = env.fish_state_seq,
+    list = list,
+    warnings = warnings,
+  })
   if not ok_send then
     env.fish_dirty = true
     FishSnapshot.report_error(env, "[ServerRuntime] _publish_fish 发送失败", tostring(reason_send))

@@ -180,8 +180,8 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     local reel = {}
     local view_root = Eui.node({ Name = "RootClockFail" })
     local view = RootView.mount(view_root, store_ok, {
+      ui_coord = { reel = reel },
       services = {
-        reel = reel,
         now = function()
           if broken then error("client-clock-fail") end
           return clock.now()

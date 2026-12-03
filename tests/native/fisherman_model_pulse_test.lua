@@ -10,19 +10,18 @@ local function model(scale) return { Scale = { x = scale, y = scale, z = scale }
 local function base(scale) return { x = scale, y = scale, z = scale } end
 
 describe("钓鱼佬模型按区脉冲", function()
-  local old_vector, saved_snap
+  local old_vector, arbiter
   before_each(function()
     old_vector = rawget(_G, "Vector3")
-    saved_snap = InteractPromptArbiter.get_snapshot()
     _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
     local positions = {}
     for index, npc in ipairs(GameCfg.Interact.Fishermen) do
       positions[npc.AnchorNames[1]] = { x = index * 20, y = 0, z = 0 }
     end
-    InteractPromptArbiter.set_snapshot({ ready = true, AnchorPositions = positions })
+    arbiter = InteractPromptArbiter.new(nil, { snapshot = { ready = true, AnchorPositions = positions } })
   end)
   after_each(function()
-    InteractPromptArbiter.set_snapshot(saved_snap)
+    arbiter = nil
     _G.Vector3 = old_vector
   end)
 
@@ -38,6 +37,7 @@ describe("钓鱼佬模型按区脉冲", function()
     end
     local root = Eui.node({ Name = "UIRoot" })
     RootView.mount(root, store, {
+      ui_coord = { interact_arbiter = arbiter },
       hud = { FishermanView.presentation_spec({ shared = shared, models = models }) },
       docks = { fisherman = FishermanView.bubble_spec({ shared = shared, anchors = anchors }) },
       services = {
@@ -162,6 +162,7 @@ describe("钓鱼佬模型按区脉冲", function()
     }
     local root = Eui.node({ Name = "UIRoot" })
     RootView.mount(root, store, {
+      ui_coord = { interact_arbiter = arbiter },
       hud = {
         FishermanView.presentation_spec({
           shared = shared,

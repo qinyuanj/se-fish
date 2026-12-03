@@ -77,6 +77,7 @@ local function settle_purchase(draft, goods, count)
     return {
       ok = true, action = "Upgrade", number = goods.Number, name = goods.Name, price = goods.Price, count = 1,
       kind = goods.Upgrade.kind, level = goods.Upgrade.level, coinBefore = before_coin, coinAfter = draft.data.FishCoin,
+      purchaseTotal = draft:purchase_count(goods.Number),
     }
   end
   local item_id = goods.ItemId
@@ -93,6 +94,7 @@ local function settle_purchase(draft, goods, count)
     price = total_price, unitPrice = goods.Price, count = amount,
     coinBefore = before_coin, coinAfter = draft.data.FishCoin,
     itemBefore = before_item, itemAfter = item_count(draft, item_id),
+    purchaseTotal = draft:purchase_count(goods.Number),
   }
 end
 
@@ -125,6 +127,7 @@ function ShopBehavior.upgrade_storage(self, operation)
     return {
       ok = true, action = "UpgradeStorage", price = cost, level = draft.data.upgrade_level,
       coinBefore = before_coin, coinAfter = draft.data.FishCoin, levelBefore = before_level,
+      number = draft_row.Number, purchaseTotal = draft:purchase_count(draft_row.Number),
     }
   end, function(written, result)
     if env.cleaned then return end

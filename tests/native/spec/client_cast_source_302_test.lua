@@ -35,6 +35,7 @@ describe("礁石来源可视化宿主入口（#302）", function()
     local root = Eui.node({ Name = "UIRoot" })
     local units = {}
     local view = RootView.mount(root, store, {
+      ui_coord = { reel = { active = function() return true end, progress = function() return 75 end } },
       services = {
         create_unit = function(kind, props)
           local unit = Eui.node({ Name = props.Name, Kind = kind, Position = props.Position })
@@ -42,7 +43,6 @@ describe("礁石来源可视化宿主入口（#302）", function()
           units[#units + 1] = unit
           return unit
         end,
-        reel = { active = function() return true end, progress = function() return 75 end },
       },
       hud = { CastSourceView.spec() },
       create_node = function(kind, props) return Eui.node({ Kind = kind, Name = props.Name, Parent = props.Parent }) end,
@@ -69,11 +69,11 @@ describe("礁石来源可视化宿主入口（#302）", function()
     local store, writer = ClientStore.new({ clock = clock })
     local root = Eui.node({ Name = "UIRoot" })
     local view = RootView.mount(root, store, {
+      ui_coord = { reel = opts.reel or { active = function() return true end, progress = function() return 75 end } },
       services = {
         create_unit = opts.create_unit or function(kind, props)
           return Eui.node({ Name = props.Name, Kind = kind, Position = props.Position })
         end,
-        reel = opts.reel or { active = function() return true end, progress = function() return 75 end },
       },
       hud = { CastSourceView.spec() },
       create_node = function(kind, props) return Eui.node({ Kind = kind, Name = props.Name, Parent = props.Parent }) end,

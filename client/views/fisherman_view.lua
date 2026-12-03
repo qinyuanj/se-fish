@@ -71,7 +71,8 @@ local function resolve_fisherman_position(payload, ctx)
   if payload.position ~= nil then return payload.position end
   if type(payload.bubbleKey) == "string" then
     local anchor_name = payload.bubbleKey:match("^fisherman:%d+:(.+)$")
-    local snap = (ctx and ctx.services and ctx.services.zone_snapshot) or InteractPromptArbiter.get_snapshot()
+    local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+    local snap = (ctx and ctx.services and ctx.services.zone_snapshot) or (arbiter and arbiter:get_snapshot())
     return ZoneMarkers.anchor_position_of(snap, anchor_name)
   end
   return nil
@@ -145,8 +146,9 @@ end
 function FishermanView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   return {
-    items = function(es, store)
-      InteractPromptArbiter.watch(es)
+    items = function(es, store, ctx)
+      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+      if arbiter then arbiter:watch(es) end
       local position, character = es:d(store.position), es:d(store.local_character)
       local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Interact.Fisherman.Radius)
       local radius_sq = radius * radius
@@ -154,7 +156,7 @@ function FishermanView.bubble_spec(options)
       for _, entry in ipairs(options.anchors or {}) do
         local dist_sq = entry.npc and ViewUtil.distance_sq_xz(position, entry.position) or nil
         if dist_sq ~= nil and dist_sq <= radius_sq
-          and InteractPromptArbiter.is_exclusive(position, character, entry.name) then
+          and (not arbiter or arbiter:is_exclusive(position, character, entry.name)) then
           list[#list + 1] = entry
         end
       end
@@ -181,7 +183,8 @@ function FishermanView.bubble_spec(options)
         name = "BtnFishermanFeed" .. suffix, parent = node, rect = Layout.rect(236, 24, 112, 48),
         text = "喂食", variant = "hud_gold", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
         on_click = function()
-          if options.shared then options.shared.last_feed_index = entry.index end
+          local shared = options.shared or (ctx.ui_coord and ctx.ui_coord.fisherman_shared)
+          if shared then shared.last_feed_index = entry.index end
           local services = ctx.services or {}
           if type(services.send_interact) ~= "function" then return end
           local seq = type(services.next_seq) == "function" and services.next_seq() or 1
@@ -250,7 +253,8 @@ end
 function FishermanView.modal_spec()
   return function(scope, ctx)
     local payload = ctx.store.modal_payload:now() or {}
-    local snap = (ctx.services and ctx.services.zone_snapshot) or InteractPromptArbiter.get_snapshot()
+    local arbiter = ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+    local snap = (ctx.services and ctx.services.zone_snapshot) or (arbiter and arbiter:get_snapshot())
     local lines = Dialogue.lines(payload.zoneId, snap) or { GameCfg.Interact.Fisherman.DialogText }
     local consumable = FishermanView.selected_consumable(ctx.store.item_bar:now())
     ---@type any
@@ -414,10 +418,11 @@ end
 
 function FishermanView.presentation_spec(options)
   options = type(options) == "table" and options or {}
-  local shared, models, resolve_model = options.shared or {}, options.models or {}, options.resolve_model
+  local models, resolve_model = options.models or {}, options.resolve_model
   return {
     name = "FishermanPresentation",
     mount = function(scope, ctx)
+      local shared = options.shared or (ctx.ui_coord and ctx.ui_coord.fisherman_shared) or {}
       local pulse_active = State.new("FishermanView.pulse_active", false)
       scope:subscribe(ctx.store.on_server_event, function(event)
         if event.channel ~= Protocol.S2C.InteractResult or type(event.payload) ~= "table" then return end

@@ -37,7 +37,7 @@ local function in_grill_range(position, character, anchor_pos)
   return dist_sq ~= nil and dist_sq <= radius * radius
 end
 
-local function in_any_grill_range(position, character, anchors, zone_snapshot)
+local function in_any_grill_range(position, character, anchors, zone_snapshot, arbiter)
   if position == nil then return true end
   local checked = false
   if type(anchors) == "table" then
@@ -48,7 +48,7 @@ local function in_any_grill_range(position, character, anchors, zone_snapshot)
       end
     end
   end
-  local snap = zone_snapshot or InteractPromptArbiter.get_snapshot()
+  local snap = zone_snapshot or (arbiter and arbiter:get_snapshot())
   if type(snap) == "table" and snap.ready then
     for _, point in ipairs((GameCfg.Grill and GameCfg.Grill.Points) or {}) do
       local pos = ZoneMarkers.anchor_position_of(snap, point.AnchorName)
@@ -330,7 +330,9 @@ end
 ---@param options table|nil
 function GrillView.mount(scope, ctx, options)
   options = type(options) == "table" and options or {}
-  local shared = ensure_shared(options.shared or (ctx.services and ctx.services.grill_shared))
+  local shared = ensure_shared(options.shared
+    or (ctx.ui_coord and ctx.ui_coord.grill_shared)
+    or (ctx.services and ctx.services.grill_shared))
   ---@type GrillHandle
   local self = ViewUtil.merge_methods({
     scope = scope, ctx = ctx, options = options, shared = shared, burnt_noticed = false,
@@ -360,7 +362,7 @@ function GrillView.mount(scope, ctx, options)
       return
     end
     if position ~= nil and not in_any_grill_range(position, character, options.anchors,
-      ctx.services and ctx.services.zone_snapshot) then
+      ctx.services and ctx.services.zone_snapshot, ctx.ui_coord and ctx.ui_coord.interact_arbiter) then
       self.confirm_held_sig = nil
       shared.token_confirm:set(false)
     end
@@ -375,8 +377,9 @@ end
 function GrillView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   return {
-    items = function(es, store)
-      InteractPromptArbiter.watch(es)
+    items = function(es, store, ctx)
+      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+      if arbiter then arbiter:watch(es) end
       local position, character = es:d(store.position), es:d(store.local_character)
       local list = {}
       if position == nil then return list end
@@ -386,7 +389,7 @@ function GrillView.bubble_spec(options)
         local dist_sq = ViewUtil.distance_sq_xz(position, entry.position)
         local name = entry.name or (entry.point and entry.point.AnchorName) or ("Grill_" .. tostring(index))
         if dist_sq ~= nil and dist_sq <= radius_sq
-          and InteractPromptArbiter.is_exclusive(position, character, name) then
+          and (not arbiter or arbiter:is_exclusive(position, character, name)) then
           list[#list + 1] = { index = entry.index or index, name = name, position = entry.position }
         end
       end
@@ -396,7 +399,9 @@ function GrillView.bubble_spec(options)
       return "grill:" .. tostring(entry.index) .. ":" .. tostring(entry.name)
     end,
     mount = function(scope, ctx, item_signal)
-      local shared = ensure_shared(options.shared or (ctx.services and ctx.services.grill_shared))
+      local shared = ensure_shared(options.shared
+        or (ctx.ui_coord and ctx.ui_coord.grill_shared)
+        or (ctx.services and ctx.services.grill_shared))
       local entry = item_signal:now()
       local suffix = tostring(entry.index)
       local node = ViewUtil.create_anchor_scene_node(

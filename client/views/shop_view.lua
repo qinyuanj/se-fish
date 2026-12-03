@@ -52,7 +52,8 @@ local function resolve_shop_position(payload, ctx)
   if type(payload) ~= "table" then return nil end
   if payload.position ~= nil then return payload.position end
   local anchor_name = payload.stand and payload.stand.AnchorName or nil
-  local snap = (ctx and ctx.services and ctx.services.zone_snapshot) or InteractPromptArbiter.get_snapshot()
+  local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+  local snap = (ctx and ctx.services and ctx.services.zone_snapshot) or (arbiter and arbiter:get_snapshot())
   return ZoneMarkers.anchor_position_of(snap, anchor_name)
 end
 
@@ -71,8 +72,9 @@ end
 function ShopView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   return {
-    items = function(es, store)
-      InteractPromptArbiter.watch(es)
+    items = function(es, store, ctx)
+      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+      if arbiter then arbiter:watch(es) end
       local position, character = es:d(store.position), es:d(store.local_character)
       local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Shop.Radius)
       local radius_sq = radius * radius
@@ -80,7 +82,7 @@ function ShopView.bubble_spec(options)
       for _, entry in ipairs(options.anchors or {}) do
         local dist_sq = entry.stand and ViewUtil.distance_sq_xz(position, entry.position) or nil
         if dist_sq ~= nil and dist_sq <= radius_sq
-          and InteractPromptArbiter.is_exclusive(position, character, shop_anchor_name(entry)) then
+          and (not arbiter or arbiter:is_exclusive(position, character, shop_anchor_name(entry))) then
           list[#list + 1] = entry
         end
       end

@@ -151,7 +151,6 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
   env.save.zone_snapshot, env.player_data.zone_snapshot = snap, snap
   env.platform.Save, env.platform.player_data, env.platform.now = env.save, env.player_data, function() return env.now end
   require("server.host.interaction_points").zone_snapshot = snap
-  require("client.views.interact_prompt_arbiter").set_snapshot(snap)
 
   local function bind_re(n, cd, fn, rt)
    get_channel(n).OnServerEvent:Connect(function(a, p) if rt and type(p) ~= "table" then return end; if cd and bus_re:check_recd(a, n, cd) then return end; fn(a, p) end)
@@ -197,8 +196,8 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
    hud = function(scope, ctx)
     local bp_open, open_popup, hud_reel, hud_res = Spoke.State.new("DualEnd.hud_backpack_open", false), Spoke.State.new("DualEnd.hud_open_popup", nil), {}, {}
     local bridge = { backpack_open = bp_open, open_popup = open_popup, drop_resolvers = hud_res, menu_panel_bounds = nil }
-    ctx.services.reel, ctx.services.hud_bridge = hud_reel, bridge
-    scope:on_cleanup(function() ctx.services.reel, ctx.services.hud_bridge = nil, nil; bp_open:set(false); open_popup:set(nil) end)
+    ctx.ui_coord = { reel = hud_reel, hud_bridge = bridge }
+    scope:on_cleanup(function() ctx.ui_coord = {}; bp_open:set(false); open_popup:set(nil) end)
     return {
      ShopView.presentation_spec(), GroundLootView.aim_toggle_spec(), MainHudEquipPopups.spec({ open_popup = open_popup, backpack_open = bp_open }),
      MainHudItemBarView.spec({

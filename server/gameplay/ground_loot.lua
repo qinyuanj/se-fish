@@ -102,7 +102,8 @@ end
 local function publish(env)
   local remote = remote_of(env)
   if remote == nil or env.broadcasting then return end
-  local payload = { list = build_loot_list(env, true) }
+  env.state_seq = (env.state_seq or 0) + 1
+  local payload = { seq = env.state_seq, list = build_loot_list(env, true) }
   env.broadcasting = true
   local ok, err = pcall(function() remote:get_re(Protocol.S2C.LootState):FireAllClients(payload) end)
   env.broadcasting = false
@@ -317,7 +318,8 @@ function GroundLootHost.handle_loot_request(self, player, skip_cd)
   if remote == nil then return false end
   local state = remote:get_re(Protocol.S2C.LootState)
   if state and type(state.FireClient) == "function" then
-    state:FireClient(player, { list = build_loot_list(env, false) })
+    env.state_seq = (env.state_seq or 0) + 1
+    state:FireClient(player, { seq = env.state_seq, list = build_loot_list(env, false) })
     return true
   end
   return false
@@ -367,7 +369,7 @@ function GroundLoot.mount(world, opts)
     cap = GameCfg.Loot.PerZoneCap,
     flash_sec = GameCfg.Loot.FlashBeforeRecycleSec,
     respawn_sec = spots_cfg.RespawnSec or GameCfg.BaitSpots.RespawnSec,
-    records = {}, order = {}, spot_state = {}, next_id = 0, broadcasting = false,
+    records = {}, order = {}, spot_state = {}, next_id = 0, state_seq = 0, broadcasting = false,
     deliveries = {}, remote_active = false,
     undo_records = {}, undo_sec = Number.is_finite_number(opts.undo_sec) and opts.undo_sec or 5,
   }

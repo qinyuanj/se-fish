@@ -46,14 +46,14 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
       end
     end
     local InteractPromptArbiter = require('client.views.interact_prompt_arbiter')
-    restore.snap = InteractPromptArbiter.get_snapshot()
-    InteractPromptArbiter.set_snapshot(env.zone_snapshot)
+    env.arbiter = InteractPromptArbiter.new(nil, { snapshot = env.zone_snapshot })
     local ClientStore = require('client.store.client_store')
     local RootView = require('client.views.root_view')
     local FerryView = require('client.views.ferry_view')
     env.store, env.writer = ClientStore.new({ initial_now = 100 })
     env.root = Eui.node({ Name = 'UIRoot' })
     env.view = RootView.mount(env.root, env.store, {
+      ui_coord = { interact_arbiter = env.arbiter },
       hud = { FerryView.spec() },
       docks = { ferry = FerryView.legs_spec({ zone_snapshot = env.zone_snapshot }) },
       services = {
@@ -82,7 +82,6 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
 
   after_each(function()
     if env and env.view and not env.root.Destroyed then env.view:dispose() end
-    require('client.views.interact_prompt_arbiter').set_snapshot(restore.snap)
     for name, value in pairs(restore.modules) do package.loaded[name] = value end
     _G.Vector2, _G.Vector3, _G.Color = restore.Vector2, restore.Vector3, restore.Color
     env = nil
@@ -196,20 +195,19 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
   end)
 
   it('test_leg_bubble_yields_and_recovers_while_player_stands_still', function()
-    local InteractPromptArbiter = require('client.views.interact_prompt_arbiter')
     local point = env.route.Outbound
     local pos = env.anchor_positions[point.AnchorName]
     stand(point)
     assert.is_not_nil(child('BtnFerry' .. point.AnchorName))
 
     -- 玩家静止时更高优先级动态交互出现，渡船气泡立即让位隐藏
-    InteractPromptArbiter.set_source('rescue', {
+    env.arbiter:set_source('rescue', {
       { id = 'downed-1', kind = 'rescue', position = pos, radius = 3 },
     })
     assert.is_nil(child('BtnFerry' .. point.AnchorName))
 
     -- 动态交互结束后渡船气泡自动恢复
-    InteractPromptArbiter.clear_source('rescue')
+    env.arbiter:clear_source('rescue')
     assert.is_not_nil(child('BtnFerry' .. point.AnchorName))
   end)
 

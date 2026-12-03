@@ -4,6 +4,7 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local ClientHostAdapter = require("client.host_adapter")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
@@ -18,45 +19,30 @@ local BANNER_W, BANNER_H = 440, 48
 local RING_SIZE, CENTER_SIZE = 144, 40
 local LABEL_W, LABEL_H = 144, 36
 local INDICATOR_Y_OFFSET = 0.15
-local RAYCAST_MAX_DIST = 200
 
 local Behavior = {}
-
-local function get_service(name)
-  return game ~= nil and game:GetService(name) or nil
-end
 
 local function make_vec3(x, y, z)
   return (Vector3 ~= nil and type(Vector3.New) == "function") and Vector3.New(x, y, z) or { x = x, y = y, z = z }
 end
 
-local function read_upper(v, has_z)
+local function read_upper(v)
   if not EngineRead.is_object(v) then return nil end
-  local ok, r = pcall(function() return { v.X, v.Y, has_z and v.Z or 0 } end)
+  local ok, r = pcall(function() return { v.X, v.Y, v.Z } end) -- 兼容引擎大写向量属性读取
   if not ok or type(r) ~= "table" then return nil end
   local x, y, z = r[1], r[2], r[3]
   if not (finite(x) and finite(y) and finite(z)) then return nil end
   ---@cast x number
   ---@cast y number
   ---@cast z number
-  return has_z and { x = x, y = y, z = z } or { x = x, y = y }
-end
-
----@param v any
----@return { x: number, y: number }|nil
-local function read_vec2(v)
-  local x, y = ViewUtil.read_vec2(v)
-  if x == nil then return read_upper(v, false) end
-  ---@cast x number
-  ---@cast y number
-  return { x = x, y = y }
+  return { x = x, y = y, z = z }
 end
 
 ---@param v any
 ---@return { x: number, y: number, z: number }|nil
 local function read_vec3(v)
   local x, y, z = ViewUtil.read_vec3(v)
-  if x == nil then return read_upper(v, true) end
+  if x == nil then return read_upper(v) end
   ---@cast x number
   ---@cast y number
   ---@cast z number
@@ -101,137 +87,6 @@ local function clamp_throw_landing(target, origin_pos, range)
   return { x = tx, y = ty, z = tz }
 end
 
----@param ray any
----@param ground_y number|nil
----@return { x: number, y: number, z: number }|nil
-local function raycast_target(ray, ground_y)
-  if ray == nil then return nil end
-  local ok, target = pcall(function()
-    local origin, direction = ray.Origin, ray.Direction
-    if origin == nil or direction == nil then return nil end
-    local d = read_vec3(direction)
-    ---@type any
-    local physics = get_service("PhysicsService")
-    if physics ~= nil and physics.Raycast and d ~= nil then
-      local len = math.sqrt(d.x * d.x + d.y * d.y + d.z * d.z)
-      if finite(len) and len > 1e-6 then
-        local scale = RAYCAST_MAX_DIST / len
-        local hit = physics:Raycast(origin, make_vec3(d.x * scale, d.y * scale, d.z * scale), nil) or nil
-        local pos = hit ~= nil and read_vec3(hit.Position) or nil
-        if pos ~= nil then return pos end
-      end
-    end
-    if not finite(ground_y) then return nil end
-    ---@cast ground_y number
-    local o = read_vec3(origin)
-    if o == nil or d == nil or d.y >= -1e-4 then return nil end
-    local t = (ground_y - o.y) / d.y
-    if not finite(t) or t <= 0 then return nil end
-    return { x = o.x + d.x * t, y = ground_y, z = o.z + d.z * t }
-  end) -- 宿主 PhysicsService 射线检测失败时安全回退
-  return (ok and type(target) == "table") and read_vec3(target) or nil
-end
-
----@param camera any
----@return any, any
-local function read_live_camera_pose(camera)
-  if camera == nil then return nil, nil end
-  local ok, raw_pos, raw_dir = pcall(function()
-    local live = camera.LiveCamera or camera.MainCamera
-    if live == nil then return nil, nil end
-    return live.Position, live.Rotation and live.Rotation:GetForward() or nil
-  end)
-  if not ok or read_vec3(raw_pos) == nil or read_vec3(raw_dir) == nil then return nil, nil end
-  return raw_pos, raw_dir
-end
-
----@param camera any
----@return { x: number, y: number }|nil
-local function read_viewport_size(camera)
-  local raw_pos, raw_dir = read_live_camera_pose(camera)
-  local p, f = read_vec3(raw_pos), read_vec3(raw_dir)
-  if p == nil or f == nil then return nil end
-  local ok, sp = pcall(function()
-    return camera:WorldToScreenPoint(make_vec3(p.x + f.x * 10, p.y + f.y * 10, p.z + f.z * 10))
-  end)
-  local center = ok and read_vec2(sp) or nil
-  if center == nil or center.x <= 0 or center.y <= 0 then return nil end
-  return { x = center.x * 2, y = center.y * 2 }
-end
-
----@return { x: number, y: number }|nil
-local function read_eui_size()
-  local ok, size = pcall(function()
-    local game_ui = rawget(_G, "GameUI")
-    local root = (type(game_ui) == "table" and type(game_ui.get_ui_root) == "function")
-      and game_ui:get_ui_root() or nil
-    if root == nil then
-      ---@type any
-      local players = get_service("Players")
-      local lp = players and players.LocalPlayer or nil
-      local pg = lp and lp.PlayerGui or nil
-      local mgr = pg and pg.EuiManager or nil
-      root = mgr and mgr:GetRootNode() or nil
-    end
-    return root and root.Size or nil
-  end)
-  local sz = ok and read_vec2(size) or nil
-  if sz == nil or sz.x <= 0 or sz.y <= 0 then return nil end
-  return sz
-end
-
-local function landing_from_horizontal_direction(origin, direction, range)
-  local dir = read_vec3(direction)
-  if dir == nil then return nil end
-  local hlen = math.sqrt(dir.x * dir.x + dir.z * dir.z)
-  if not finite(hlen) or hlen < 1e-6 then return nil end
-  return clamp_throw_landing({
-    x = origin.x + (dir.x / hlen) * range, y = origin.y, z = origin.z + (dir.z / hlen) * range,
-  }, origin, range)
-end
-
-local function fallback_throw_target(origin_pos, character, range)
-  local origin = read_vec3(origin_pos)
-  if origin == nil then return nil end
-  local ok_cam, cam_ray = pcall(function()
-    ---@type any
-    local camera = get_service("CameraService")
-    if camera == nil then return nil end
-    local live_pos, live_dir = read_live_camera_pose(camera)
-    if live_pos ~= nil and live_dir ~= nil then return { Origin = live_pos, Direction = live_dir } end
-    return camera:ViewportPointToRay(0.5, 0.5)
-  end)
-  if ok_cam and cam_ray ~= nil then
-    local hit = raycast_target(cam_ray, origin.y)
-    if hit ~= nil then return clamp_throw_landing(hit, origin, range) end
-    local from_ray = landing_from_horizontal_direction(origin, cam_ray.Direction, range)
-    if from_ray ~= nil then return from_ray end
-  end
-  local ok_fwd, raw_fwd = pcall(function() -- 角色朝向不可读时安全回退 nil
-    return character and character.Rotation and character.Rotation:GetForward() or nil
-  end)
-  return landing_from_horizontal_direction(origin, ok_fwd and read_vec3(raw_fwd) or nil, range)
-end
-
-function MainHudItemBarAim.default_resolve_aim_target(pos, ground_y)
-  local p = read_vec2(pos)
-  if p == nil then return nil end
-  local ok_ray, ray = pcall(function() -- 宿主 CameraService 未就绪或射线转换失败时安全回退
-    ---@type any
-    local camera = get_service("CameraService")
-    if camera == nil then return nil end
-    local x_px, y_px = p.x, p.y
-    local vp, eui = read_viewport_size(camera), read_eui_size()
-    if vp ~= nil and eui ~= nil then
-      x_px = p.x * (vp.x / eui.x)
-      y_px = (eui.y - p.y) * (vp.y / eui.y)
-    end
-    return camera:ScreenPointToRay(x_px, y_px, 0)
-  end)
-  if not ok_ray or ray == nil then return nil end
-  return raycast_target(ray, ground_y)
-end
-
 ---@param self MainHudItemBarHandle
 ---@param index number
 ---@return boolean
@@ -254,8 +109,9 @@ function Behavior.read_player_origin(self)
     character = services.local_character()
   end
   if pos == nil and character ~= nil then
-    local ok, raw = pcall(function() return character.Position end) -- 角色对象可能已销毁
-    pos = (ok and raw ~= nil) and read_vec3(raw) or nil
+    local read_pos = (services and type(services.read_character_position) == "function")
+      and services.read_character_position or ClientHostAdapter.read_character_position
+    pos = read_pos(character)
   end
   return pos, character
 end
@@ -264,19 +120,28 @@ end
 ---@param screen_pos any
 ---@return table|nil
 function Behavior.resolve_landing_target(self, screen_pos)
+  local services = services_of(self)
   local origin_pos, character = self:read_player_origin()
   local range = GameCfg.Ability.Throw.Range
-  local raw = (screen_pos ~= nil and type(self.resolve_aim_target) == "function")
-    and self.resolve_aim_target(screen_pos, origin_pos and origin_pos.y or nil) or nil
+  local aim_fn = self.resolve_aim_target
+    or (services and services.resolve_aim_target)
+    or ClientHostAdapter.resolve_aim_target
+  local raw = (screen_pos ~= nil and type(aim_fn) == "function")
+    and aim_fn(screen_pos, origin_pos and origin_pos.y or nil) or nil
   local valid = read_vec3(raw)
   local res
   if valid ~= nil then
     res = origin_pos ~= nil and clamp_throw_landing(valid, origin_pos, range) or valid
   elseif origin_pos ~= nil then
-    res = fallback_throw_target(origin_pos, character, range)
+    local fallback_fn = self.resolve_fallback_throw_target
+      or (services and services.resolve_fallback_throw_target)
+      or ClientHostAdapter.resolve_fallback_throw_target
+    local raw_fb = type(fallback_fn) == "function"
+      and fallback_fn(origin_pos, range, character) or nil
+    local fb = read_vec3(raw_fb)
+    res = fb ~= nil and clamp_throw_landing(fb, origin_pos, range) or nil
   end
   if res ~= nil and (valid ~= nil or origin_pos ~= nil) then
-    local services = services_of(self)
     local zone = water_zone_at(res.x, res.z, services and services.zone_snapshot)
     if zone ~= nil and finite(zone.SurfaceY) then res.y = zone.SurfaceY end
   end

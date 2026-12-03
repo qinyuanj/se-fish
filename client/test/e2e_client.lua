@@ -27,6 +27,14 @@ local SUITES = {
         status = "IMPLEMENTED",
         load = function() return require("client.test.e2e.shop_purchase_test") end,
     },
+    {
+        id = "reconnect_shop_seq",
+        name = "客户端重连商店权威与乱序 seq E2E 动作套件",
+        fixtures = { "client_spoke_store", "client_spoke_services" },
+        evidence = { "relay_authoritative_shop", "ordered_seq_drop" },
+        status = "IMPLEMENTED",
+        load = function() return require("client.test.e2e.reconnect_shop_seq_test") end,
+    },
 }
 
 ---@class E2EClientState
@@ -141,7 +149,80 @@ local function load_suite_actions(suite_id)
     return actions
 end
 
-local function run_child_loop(session, captured_epoch, actions)
+local function preload_run_suites(msg)
+    local actions_by_suite = {}
+    local msg_suite = msg.suite
+    local data_suites = type(msg.data) == "table" and type(msg.data.suites) == "table" and msg.data.suites or nil
+
+    if data_suites ~= nil and #data_suites > 0 then
+        for _, suite_id in ipairs(data_suites) do
+            if type(suite_id) ~= "string" or suite_id == "" then
+                return nil, "UNKNOWN_SUITE"
+            end
+            if actions_by_suite[suite_id] == nil then
+                local actions, err_code = load_suite_actions(suite_id)
+                if not actions then return nil, err_code end
+                actions_by_suite[suite_id] = actions
+            end
+        end
+        if type(msg_suite) == "string" and msg_suite ~= "" and msg_suite ~= "ALL" and actions_by_suite[msg_suite] == nil then
+            local actions, err_code = load_suite_actions(msg_suite)
+            if not actions then return nil, err_code end
+            actions_by_suite[msg_suite] = actions
+        end
+        return actions_by_suite
+    end
+
+    if msg_suite == nil or msg_suite == "" or msg_suite == "ALL" then
+        local count = 0
+        for _, suite in ipairs(SUITES) do
+            if suite.status == "IMPLEMENTED" then
+                local actions, err_code = load_suite_actions(suite.id)
+                if not actions then return nil, err_code end
+                actions_by_suite[suite.id] = actions
+                count = count + 1
+            end
+        end
+        if count == 0 then return nil, "SUITE_ACTIONS_MISSING" end
+        return actions_by_suite
+    end
+
+    if type(msg_suite) ~= "string" then
+        return nil, "UNKNOWN_SUITE"
+    end
+    local actions, err_code = load_suite_actions(msg_suite)
+    if not actions then return nil, err_code end
+    actions_by_suite[msg_suite] = actions
+    return actions_by_suite
+end
+
+local function resolve_step_actions(session, cmd, action_name)
+    local cmd_suite = type(cmd.suite) == "string" and cmd.suite ~= "" and cmd.suite or nil
+    local target_suite = cmd_suite or session.suite
+
+    if target_suite == "ALL" then
+        for _, suite in ipairs(SUITES) do
+            local cached = session.actions_by_suite[suite.id]
+            if type(cached) == "table" and type(action_name) == "string" and type(cached[action_name]) == "function" then
+                return suite.id, cached, nil
+            end
+        end
+        return "ALL", nil, nil
+    end
+
+    local actions = session.actions_by_suite[target_suite]
+    if actions == nil then
+        local loaded, err_code = load_suite_actions(target_suite)
+        if not loaded then
+            return target_suite, nil, err_code
+        end
+        session.actions_by_suite[target_suite] = loaded
+        actions = loaded
+    end
+    return target_suite, actions, nil
+end
+
+local function run_child_loop(session, captured_epoch)
     local metadata = {
         kind = Framework.KIND.E2E,
         realm = Framework.REALM.CLIENT,
@@ -204,40 +285,58 @@ local function run_child_loop(session, captured_epoch, actions)
                                 client_run = ctx.runId,
                                 data = { code = "DYNAMIC_CODE_FORBIDDEN", detail = "动态 Lua 代码被拒绝" },
                             })
-                        elseif type(action_name) ~= "string" or type(actions[action_name]) ~= "function" then
-                            reply = make_reply(cmd, "ERROR", {
-                                client_run = ctx.runId,
-                                data = { code = "UNKNOWN_ACTION", action = tostring(action_name) },
-                            })
                         else
-                            local case_id = tostring(cmd.case or action_name) .. "#" .. tostring(cmd.step or req_key)
-                            local action_obs = nil
-                            local action_err = nil
-                            local case_ok = Framework.CaseForTest(ctx, session.suite, case_id, action_name, function(case_ctx)
-                                local ok_call, res = pcall(actions[action_name], case_ctx, data.params or {}, runtime_ctx)
-                                if not ok_call then
-                                    action_err = tostring(res)
-                                    Framework.AssertForTest(case_ctx, "action_exec", action_name, false, action_err)
-                                    return
-                                end
-                                action_obs = res
-                                Framework.AssertForTest(case_ctx, "action_exec", action_name, true)
-                            end, { scope = "client_action:" .. action_name })
-
-                            if case_ok and action_err == nil then
-                                reply = make_reply(cmd, "STEP_DONE", {
-                                    client_run = ctx.runId,
-                                    data = { action = action_name, observation = action_obs },
-                                })
-                            else
+                            local step_suite, step_actions, suite_err = resolve_step_actions(session, cmd, action_name)
+                            if suite_err ~= nil then
                                 reply = make_reply(cmd, "ERROR", {
                                     client_run = ctx.runId,
                                     data = {
-                                        code = "ACTION_FAILED",
-                                        action = action_name,
-                                        detail = action_err or "CASE_FAILED",
+                                        code = suite_err,
+                                        suite = tostring(step_suite),
+                                        action = tostring(action_name),
                                     },
                                 })
+                            elseif type(action_name) ~= "string"
+                                or type(step_actions) ~= "table"
+                                or type(step_actions[action_name]) ~= "function" then
+                                reply = make_reply(cmd, "ERROR", {
+                                    client_run = ctx.runId,
+                                    data = {
+                                        code = "UNKNOWN_ACTION",
+                                        action = tostring(action_name),
+                                        suite = tostring(step_suite),
+                                    },
+                                })
+                            else
+                                local case_id = tostring(step_suite) .. ":" .. tostring(cmd.case or action_name) .. "#" .. tostring(cmd.step or req_key)
+                                local action_obs = nil
+                                local action_err = nil
+                                local case_ok = Framework.CaseForTest(ctx, step_suite, case_id, action_name, function(case_ctx)
+                                    local ok_call, res = pcall(step_actions[action_name], case_ctx, data.params or {}, runtime_ctx)
+                                    if not ok_call then
+                                        action_err = tostring(res)
+                                        Framework.AssertForTest(case_ctx, "action_exec", action_name, false, action_err)
+                                        return
+                                    end
+                                    action_obs = res
+                                    Framework.AssertForTest(case_ctx, "action_exec", action_name, true)
+                                end, { scope = "client_action:" .. action_name })
+
+                                if case_ok and action_err == nil then
+                                    reply = make_reply(cmd, "STEP_DONE", {
+                                        client_run = ctx.runId,
+                                        data = { action = action_name, observation = action_obs },
+                                    })
+                                else
+                                    reply = make_reply(cmd, "ERROR", {
+                                        client_run = ctx.runId,
+                                        data = {
+                                            code = "ACTION_FAILED",
+                                            action = action_name,
+                                            detail = action_err or "CASE_FAILED",
+                                        },
+                                    })
+                                end
                             end
                         end
                         if req_key ~= "" then session.responses[req_key] = reply end
@@ -359,15 +458,17 @@ local function handle_command(captured_epoch, msg)
             safe_fire_report(make_reply(msg, "ERROR", { data = { code = "INVALID_RUN_ID" } }))
             return
         end
-        local actions, err_code = load_suite_actions(msg.suite)
-        if not actions then
+        local actions_by_suite, err_code = preload_run_suites(msg)
+        if not actions_by_suite then
             safe_fire_report(make_reply(msg, "ERROR", { data = { code = err_code } }))
             return
         end
+        local session_suite = (type(msg.suite) == "string" and msg.suite ~= "") and msg.suite or "ALL"
         local session = {
             server_run = msg.run,
             server_epoch = msg.epoch,
-            suite = msg.suite,
+            suite = session_suite,
+            actions_by_suite = actions_by_suite,
             begin_msg = msg,
             queue = {},
             responses = {},
@@ -379,14 +480,14 @@ local function handle_command(captured_epoch, msg)
         state.active_run = session
         if Task and type(Task.Spawn) == "function" then
             Task:Spawn(function()
-                local ok_spawn, spawn_err = pcall(run_child_loop, session, captured_epoch, actions)
+                local ok_spawn, spawn_err = pcall(run_child_loop, session, captured_epoch)
                 if not ok_spawn then
                     push_error("CHILD_SPAWN_ERROR", spawn_err)
                     if state.active_run == session then state.active_run = nil end
                 end
             end)
         else
-            run_child_loop(session, captured_epoch, actions)
+            run_child_loop(session, captured_epoch)
         end
         return
     end

@@ -207,7 +207,6 @@ local function make_env(width, height)
     menu_panel_bounds = nil,
   }
   local services = {
-    hud_bridge = hud_bridge,
     open_modal = function(id, payload) writer:open_modal(id, payload) end,
     close_modal = function(id) writer:close_modal(id) end,
     set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
@@ -232,10 +231,10 @@ local function make_env(width, height)
     send_weapon = function() end,
     notify = function(text) writer:show_notice(text) end,
     get_device_resolution = function() return { x = width, y = height } end,
-    grill_shared = GrillView.new_shared(),
   }
 
   local view = RootView.mount(root, store, {
+    ui_coord = { hud_bridge = hud_bridge, grill_shared = GrillView.new_shared() },
     create_node = function(kind, props)
       props = props or {}
       local node = Eui.node({

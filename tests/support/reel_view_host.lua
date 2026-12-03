@@ -15,8 +15,8 @@ function Host.new()
   local env = { clock = clock, store = store, writer = writer, root = root, saved_vector = saved_vector, saved_color = saved_color,
     sent = {}, closed = {}, created = {}, reel = {} }
   env.view = RootView.mount(root, store, {
+    ui_coord = { reel = env.reel },
     services = {
-      reel = env.reel,
       now = function() return clock.now() end,
       get_device_resolution = function() return { x = 1920, y = 1080 } end,
       send_reel = function(payload) env.sent[#env.sent + 1] = payload end,

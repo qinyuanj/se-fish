@@ -40,7 +40,7 @@ local function publish(env)
   local s = env.session
   push_state(env.remote, env.player, s.state == "idle" and { state = "idle" } or {
     state = s.state, itemId = s.itemId, mult = s.mult, startedAt = s.startedAt, rate = s.rate,
-  })
+  }, env)
 end
 
 local function destroy_visual(env)
@@ -109,7 +109,7 @@ local function settle_burn(env)
     return { ok = true, action = "Burn", itemId = item_id }
   end, sync_done(env))
   clear_memory(env)
-  push_state(env.remote, env.player, { state = "burnt" })
+  push_state(env.remote, env.player, { state = "burnt" }, env)
   print("[PlayerGrill] 烤糊", env.player.UserId, item_id)
   return true
 end

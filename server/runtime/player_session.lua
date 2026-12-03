@@ -426,6 +426,59 @@ function PlayerSession.on_save_ready(self, player, data)
   return PlayerSession.spawn_player_tree(self, player, data, world, effects_opts, mounts)
 end
 
+local function active_session_uid(self, player)
+  local env = self.runtime_env
+  if not HostWiring.is_valid_player(player) then return nil end
+  local uid = player.UserId
+  if env.current_players[uid] ~= player or self:is_leaving(uid) then return nil end
+  return uid
+end
+
+local function call_obj(env, label, obj, method, ...)
+  if not HostWiring.has_method(obj, method) then return false, nil end
+  local args = table.pack(...)
+  return true, HostWiring.safe_call(env.opts.logger, label, function()
+    return obj[method](obj, table.unpack(args, 1, args.n))
+  end)
+end
+
+function PlayerSession.clear_client_lost(env, user_id, restore_autosave)
+  local entry = user_id ~= nil and env.client_lost_players[user_id] or nil
+  if entry == nil then return false end
+  env.client_lost_players[user_id] = nil
+  if restore_autosave ~= false and entry.paused_set and not entry.prev_paused then
+    call_obj(env, "restore_autosave_on_reconnect", env.save, "set_autosave_paused", user_id, false)
+  end
+  return true
+end
+
+function PlayerSession.on_player_lose_client(self, player)
+  local uid = active_session_uid(self, player)
+  if uid == nil then return false end
+  local env = self.runtime_env
+  if env.client_lost_players[uid] ~= nil then return true end
+  local has_st, st = call_obj(env, "lose_client_save_status", env.save, "status", uid)
+  local prev_paused = has_st and type(st) == "table" and st.autosavePaused == true
+  local has_set, ok = call_obj(env, "lose_client_pause_autosave", env.save, "set_autosave_paused", uid, true)
+  env.client_lost_players[uid] = { prev_paused = prev_paused, paused_set = has_set and ok == true }
+  return true
+end
+
+function PlayerSession.on_player_relay(self, player)
+  local uid = active_session_uid(self, player)
+  if uid == nil then return false end
+  local env = self.runtime_env
+  PlayerSession.clear_client_lost(env, uid, true)
+  local tree = env.player_trees[uid]
+  if tree == nil then return true end
+  if not call_obj(env, "relay_send_item_bar", env.player_data, "send_item_bar", player, true)
+    and not call_obj(env, "relay_sync_player_tree", env.player_data, "sync_player_tree", player, true)
+    and not call_obj(env, "relay_tree_sync_from_data", tree, "sync_from_data", tree.data, { force_push = true }) then
+    call_obj(env, "relay_push_item_bar", tree, "push_item_bar_state")
+  end
+  return true
+end
+
 --- 玩家离场入口：登记离场栅栏并发起三步协议。
 ---@param self table
 ---@param player any
@@ -445,6 +498,7 @@ function PlayerSession.on_player_removing(self, player)
   if env.current_players[user_id] ~= player then
     return
   end
+  PlayerSession.clear_client_lost(env, user_id, true)
   ---@type LeavingEntry
   local leaving = { cleaned = false, waiting = nil }
   env.leaving_players[user_id] = leaving

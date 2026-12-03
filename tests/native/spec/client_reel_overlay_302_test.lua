@@ -24,7 +24,6 @@ local function mount(opts)
   local sent, closed, created = {}, {}, {}
   local reel = {}
   local services = {
-    reel = reel,
     now = function() return clock.now() end,
     send_reel = function(payload) sent[#sent + 1] = payload end,
     send_close = function(payload) closed[#closed + 1] = payload end,
@@ -33,6 +32,7 @@ local function mount(opts)
     services.get_device_resolution = opts.get_device_resolution or function() return { x = 1920, y = 1080 } end
   end
   local view = RootView.mount(root, store, {
+    ui_coord = { reel = reel },
     services = services,
     overlays = { reel = ReelOverlayView.spec(opts.reel_options) },
     create_node = function(kind, props)

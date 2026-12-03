@@ -116,9 +116,17 @@ GrillRules.reply = RemoteSend.client_sender({
 })
 
 -- 推送当前烧烤状态到客户端，失败记录带上下文日志。
-GrillRules.push_state = RemoteSend.client_sender({
+local raw_push_state = RemoteSend.client_sender({
   tag = "PlayerGrill", channel = Protocol.S2C.GrillState, context = "PlayerGrill.push_state", field = "state", verb = "推送失败",
 })
+
+function GrillRules.push_state(remote, player, payload, seq_counter)
+  if type(payload) == "table" and payload.seq == nil and type(seq_counter) == "table" then
+    seq_counter.state_seq = (seq_counter.state_seq or 0) + 1
+    payload.seq = seq_counter.state_seq
+  end
+  return raw_push_state(remote, player, payload)
+end
 
 function GrillRules.fail(remote, player, reason, seq)
   return GrillRules.reply(remote, player, { seq = seq, ok = false, reason = reason })

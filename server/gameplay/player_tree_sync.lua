@@ -56,6 +56,7 @@ function TreeSync.read_raw_sections(source)
     inventory = raw_inventory,
     selection = tbl_or_empty(raw_inventory.selection),
     potions = tbl_or_empty(raw_growth.potions),
+    purchases = tbl_or_empty(raw_growth.purchases),
     upgrades = tbl_or_empty(raw_growth.upgrades),
     survival = tbl_or_empty(raw_extra.survival),
     cooldowns = tbl_or_empty(raw_extra.cooldowns),
@@ -80,6 +81,7 @@ function TreeSync.init_all_states(states, raw, character)
   states.potion_big_count = State.new("PlayerTree.potion_big_count", raw.potions.item168 or 0)
   states.potion_speed_count = State.new("PlayerTree.potion_speed_count", raw.potions.item167 or 0)
   states.upgrade_level = State.new("PlayerTree.upgrade_level", raw.data.upgrade_level or 0)
+  states.shop_purchases = State.new("PlayerTree.shop_purchases", DeepCopy.copy(raw.purchases))
   states.shop_upgrades = State.new("PlayerTree.shop_upgrades", DeepCopy.copy(raw.upgrades))
   states.cooldowns = State.new("PlayerTree.cooldowns", DeepCopy.copy(raw.cooldowns))
   states.save_version = State.new("PlayerTree.save_version", 0)
@@ -141,6 +143,7 @@ function TreeSync.mirror_stage1_to_data(env)
     held = states.held:now(),
     potion_big_count = states.potion_big_count:now(),
     potion_speed_count = states.potion_speed_count:now(),
+    shop_purchases = states.shop_purchases:now(),
     shop_upgrades = states.shop_upgrades:now(),
     cooldowns = states.cooldowns:now(),
   }, container_ids)
@@ -188,7 +191,12 @@ function TreeSync.emit_item_bar_state(env, snapshot)
   if type(opts.on_item_bar_state) ~= "function" then
     return
   end
-  local ok, err = pcall(opts.on_item_bar_state, player, DeepCopy.copy(snapshot), handle) -- 隔离外围推送回调异常，防止打断树状态同步
+  local out = DeepCopy.copy(snapshot)
+  if type(out) == "table" and out.seq == nil then
+    env.item_bar_seq = (env.item_bar_seq or 0) + 1
+    out.seq = env.item_bar_seq
+  end
+  local ok, err = pcall(opts.on_item_bar_state, player, out, handle) -- 隔离外围推送回调异常，防止打断树状态同步
   if not ok then
     TreeSync.log_error(env, "[PlayerTree] on_item_bar_state 回调失败", err)
   end
@@ -247,6 +255,7 @@ function TreeSync.collect_sync_updates(self, source_data)
     { "weapons", raw.data.weapons or raw.inventory.weapons or {}, true },
     { "bait", raw.data.Bait or {}, true },
     { "held", normalize_held(raw.selection.held), false },
+    { "shop_purchases", raw.purchases, true },
     { "shop_upgrades", raw.upgrades, true },
     { "cooldowns", raw.cooldowns, true },
   }

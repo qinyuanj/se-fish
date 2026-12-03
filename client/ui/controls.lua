@@ -96,7 +96,7 @@ local button_labels = setmetatable({}, { __mode = "kv" })
 local function find_button_label(button)
   local ok, sub = pcall(function()
     return button.FindFirstChild and button:FindFirstChild(BUTTON_LABEL_NAME, false) or nil
-  end)
+  end) -- 兼容离线测试替身无 FindFirstChild 或引擎节点查询异常
   if ok and sub ~= nil then return sub end
   return button_labels[button]
 end
@@ -130,7 +130,7 @@ local function compute_insets(style, w, h)
 end
 
 local function read_button_size(button)
-  local ok, sz = pcall(function() return button.Size end)
+  local ok, sz = pcall(function() return button.Size end) -- 兼容测试替身或未挂载节点缺少 Size 属性
   if not ok or not EngineRead.is_object(sz) then return nil, nil end
   ---@cast sz table
   return sz.x or sz.X, sz.y or sz.Y

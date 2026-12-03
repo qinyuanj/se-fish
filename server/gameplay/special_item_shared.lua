@@ -38,6 +38,7 @@ SpecialItemShared.ANIM_READY_DELAY_SEC = 0.5
 ---@field flight_y number|nil
 ---@field flight_ground_y number|nil
 ---@field gravity_off boolean
+---@field state_seq? integer
 ---@field gravity_character any
 ---@field wing_bind_id number|nil
 ---@field skin_applied boolean
@@ -177,7 +178,9 @@ end
 function SpecialItemShared.publish(env)
   local remaining = SpecialItemShared.breath_remaining(env)
   env.published_breath = math.ceil(remaining - 1e-9)
+  env.state_seq = (env.state_seq or 0) + 1
   SpecialItemShared.fire_client(env, Protocol.S2C.SpecialItemState, {
+    seq = env.state_seq,
     effect = env.restoring and nil or env.effect,
     airborne = env.airborne,
     breathRemaining = remaining,

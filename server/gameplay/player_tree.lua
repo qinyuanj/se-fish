@@ -64,6 +64,7 @@ end
 ---@field finalized boolean
 ---@field last_synced_coin any
 ---@field last_pushed_snapshot any
+---@field item_bar_seq integer
 ---@field stage1_dirty boolean
 ---@field syncing_from_data boolean
 ---@field weak_touched boolean
@@ -148,6 +149,8 @@ function TreeBehavior.set_upgrade_level(self, level)
   states.upgrade_level:set(level)
   return true
 end
+
+TreeBehavior.set_shop_purchases = list_setter("shop_purchases")
 
 TreeBehavior.set_shop_upgrades = list_setter("shop_upgrades")
 
@@ -406,6 +409,7 @@ function PlayerTree.spawn(opts)
     finalized = false,
     last_synced_coin = nil,
     last_pushed_snapshot = nil,
+    item_bar_seq = 0,
     stage1_dirty = false,
     syncing_from_data = false,
     weak_touched = (raw.survival.weakRemaining or 0) > 0,

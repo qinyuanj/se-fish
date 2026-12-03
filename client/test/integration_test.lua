@@ -20,6 +20,14 @@ local SUITES = {
         status = "IMPLEMENTED",
         load = function() return require("client.test.integration.client_runtime_test") end,
     },
+    {
+        id = "connection_sync",
+        name = "客户端连接态、同步横幅与乱序 seq 集成套件",
+        fixtures = { "client_spoke_store", "client_spoke_services", "game_ui_root" },
+        evidence = { "connected_gating", "relay_reset", "ordered_seq" },
+        status = "IMPLEMENTED",
+        load = function() return require("client.test.integration.connection_sync_test") end,
+    },
 }
 
 local function ensure_studio()

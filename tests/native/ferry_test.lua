@@ -402,7 +402,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.is_nil(env.data[1].extra.travel.arrived[env.route.ToZoneId])
     assert.same(1, env.data[1]:item_count(env.route.Outbound.Ticket))
     assert.same('not_aboard', last_reply(1).reason)
-    assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'empty' },
+    assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'empty', seq = 2 },
       env.broadcasts[2])
     assert.same(2, #env.broadcasts)
     env.mgr:update()
@@ -423,7 +423,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same('not_aboard', last_reply(1).reason)
     assert.same(1, env.players[2].teleports)
     assert.same({ ok = true, action = 'Board', route_id = env.route.Id }, last_reply(2))
-    assert.same({ phase = 'departed', route_id = env.route.Id, operation = operation }, env.broadcasts[2])
+    assert.same({ phase = 'departed', route_id = env.route.Id, operation = operation, seq = 2 }, env.broadcasts[2])
     assert.same(2, #env.broadcasts)
   end)
 
@@ -439,7 +439,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same(1, env.data[1]:item_count(env.route.Outbound.Ticket))
     assert.same('teleport', last_reply(1).reason)
     assert.same(1, env.players[2].teleports)
-    assert.same({ phase = 'departed', route_id = env.route.Id, operation = operation }, env.broadcasts[2])
+    assert.same({ phase = 'departed', route_id = env.route.Id, operation = operation, seq = 2 }, env.broadcasts[2])
   end)
 
   it('test_departure_skips_player_without_character', function()
@@ -466,8 +466,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same('fishPond', env.data[3].data.Zone)
     local operation = last_reply(1).operation.id
     assert.same({
-      { phase = 'countdown', route_id = env.route.Id, operation = operation, seconds = 5 },
-      { phase = 'departed', route_id = env.route.Id, operation = operation },
+      { phase = 'countdown', route_id = env.route.Id, operation = operation, seconds = 5, seq = 1 },
+      { phase = 'departed', route_id = env.route.Id, operation = operation, seq = 2 },
     }, env.broadcasts)
     assert.same({ ok = true, action = 'Board', route_id = env.route.Id, price = nil,
       operation = last_reply(1).operation, reason = nil, seconds = nil }, last_reply(1))
@@ -574,8 +574,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     local operation = last_reply(1).operation.id
     assert.same('anchor', last_reply(1).reason)
     assert.same({
-      { phase = 'countdown', route_id = env.route.Id, operation = operation, seconds = 5 },
-      { phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'anchor' },
+      { phase = 'countdown', route_id = env.route.Id, operation = operation, seconds = 5, seq = 1 },
+      { phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'anchor', seq = 2 },
     }, env.broadcasts)
   end)
 
@@ -612,13 +612,13 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     local operationA, operationB = last_reply(1).operation.id, last_reply(2).operation.id
     env.mgr:on_player_removing(env.players[1])
     assert.same({ phase = 'cancelled', route_id = routeA.Id, operation = operationA,
-      reason = 'payer_left' }, env.broadcasts[3])
+      reason = 'payer_left', seq = 3 }, env.broadcasts[3])
     assert.same(3, #env.broadcasts)
     -- B 到点照常开船，把 B 船上的人带走，且没有另一班次的 cancelled。
     env.now = env.now + routeB.Outbound.CountdownSec
     env.mgr:update()
     assert.same(routeB.ToZoneId, env.data[2].data.Zone)
-    assert.same({ phase = 'departed', route_id = routeB.Id, operation = operationB }, env.broadcasts[4])
+    assert.same({ phase = 'departed', route_id = routeB.Id, operation = operationB, seq = 4 }, env.broadcasts[4])
     assert.same(4, #env.broadcasts)
   end)
 
@@ -646,7 +646,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.mgr:on_player_added(env.players[3])
     assert.same(sent + 1, #env.sent.FerryState)
     assert.same({ userId = 3, payload = { phase = 'countdown', route_id = env.route.Id,
-      operation = operation, seconds = 3 } }, env.sent.FerryState[#env.sent.FerryState])
+      operation = operation, seconds = 3, seq = 2 } }, env.sent.FerryState[#env.sent.FerryState])
     assert.same(1, #env.broadcasts)
     env.now = env.now + 2.9
     env.mgr:update()
@@ -676,7 +676,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same(broadcasts, #env.broadcasts)
     env.now = env.now + env.route.Outbound.CountdownSec
     env.mgr:update()
-    assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'payer_left' },
+    assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'payer_left', seq = 2 },
       env.broadcasts[#env.broadcasts])
   end)
 

@@ -20,6 +20,14 @@ local SUITES = {
         status = "IMPLEMENTED",
         load = function() return require("server.test.integration.player_runtime_test") end,
     },
+    {
+        id = "lose_client_sync",
+        name = "服务端 LoseClient/OnRelay 与商店权威快照集成套件",
+        fixtures = { "online_player", "player_data", "save_host" },
+        evidence = { "lose_client_autosave_pause", "relay_force_push", "item_bar_seq" },
+        status = "IMPLEMENTED",
+        load = function() return require("server.test.integration.lose_client_sync_test") end,
+    },
 }
 
 local function ensure_studio()

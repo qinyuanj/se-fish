@@ -9,7 +9,7 @@ local function child(root, name) return root:FindFirstChild(name, true) end
 
 describe("钓场商店统一视图行为", function()
   local ctx
-  local old_vector, old_vector2, saved_snap
+  local old_vector, old_vector2
 
   local function rows_for(page)
     return GameCfg.Shop.list_for_page(ctx.stand.Level, page, true)
@@ -34,12 +34,13 @@ describe("钓场商店统一视图行为", function()
     old_vector2 = rawget(_G, "Vector2")
     _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
     _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
-    saved_snap = InteractPromptArbiter.get_snapshot()
     ctx = { sent = {}, notices = {}, seq = 10, stand = GameCfg.Shop.Stands[2] }
-    InteractPromptArbiter.set_snapshot({ ready = true, AnchorPositions = { [ctx.stand.AnchorName] = { x = 0, y = 0, z = 0 } } })
+    local arbiter = InteractPromptArbiter.new(nil, { ready = true })
+    arbiter:set_snapshot({ ready = true, AnchorPositions = { [ctx.stand.AnchorName] = { x = 0, y = 0, z = 0 } } })
     ctx.store, ctx.writer = ClientStore.new({ initial_now = 1000 })
     ctx.root = Eui.node({ Name = "UIRoot" })
     RootView.mount(ctx.root, ctx.store, {
+      ui_coord = { interact_arbiter = arbiter },
       modals = {
         shop = ShopView.modal_spec(),
         shop_keeper = ShopView.keeper_dialogue_spec(),
@@ -82,7 +83,6 @@ describe("钓场商店统一视图行为", function()
 
   after_each(function()
     ctx.root:Destroy()
-    InteractPromptArbiter.set_snapshot(saved_snap)
     _G.Vector3 = old_vector
     _G.Vector2 = old_vector2
   end)
