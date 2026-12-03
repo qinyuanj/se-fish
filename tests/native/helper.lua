@@ -8,6 +8,9 @@
 -- 本 helper 只做上述逐例快照，不负责跨文件隔离：跨文件靠 .busted 显式开启的 auto-insulate（#135），
 -- 它在每个文件结束后按键还原 _G 与 package.loaded；对已加载表的原地字段修改不在其还原范围内。
 
+-- 注意：此处无条件将 ./?.lua 前置到 package.path（会覆盖外部 LUA_PATH / busted --lpath）；
+-- 且全仓多处测试直接 loadfile("server/...") 绕过 package.path。若做覆写注入或覆盖率包装，
+-- 须在执行本 helper 前先透传包装 loadfile/dofile（保留可变参数避免 Lua 5.4 _ENV=nil），再于之后重设 package.path。
 package.path = table.concat({
   "./?.lua",
   "./?/init.lua",

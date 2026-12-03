@@ -142,3 +142,79 @@ describe("TestLootRecycle", function()
     assert.equals(0, warned)
   end)
 end)
+
+describe("GroundLootSlots capacity boundaries", function()
+  local GroundLootSlots = require("server.gameplay.ground_loot_slots")
+  local InventoryStack = require("common.inventory_stack")
+
+  local function make_state(initial)
+    local value = initial
+    return {
+      now = function() return value end,
+      set = function(_, v) value = v end,
+    }
+  end
+
+  local function make_tree(opts)
+    opts = opts or {}
+    local bar = make_state(opts.item_bar or {})
+    local pack = make_state(opts.backpack or {})
+    return {
+      states = {
+        item_bar = bar,
+        backpack = pack,
+        upgrade_level = make_state(opts.upgrade_level or 0),
+        bait = make_state({}),
+        weapons = make_state({}),
+        selected_slot = make_state(nil),
+        held = make_state(nil),
+      },
+      set_item_bar = function(_, v) bar:set(v) end,
+      set_backpack = function(_, v) pack:set(v) end,
+      set_bait = function() end,
+      set_weapons = function() end,
+      set_selected_slot = function() end,
+      set_held = function() end,
+    }
+  end
+
+  local function find_non_stackable_item()
+    for item_id in pairs(GameCfg.Items.Definitions) do
+      if GroundLootSlots.item_kind(GameCfg.Items, item_id) == "item"
+        and not InventoryStack.is_stackable(item_id, nil) then
+        return item_id
+      end
+    end
+    error("no non-stackable item found in GameCfg.Items.Definitions")
+  end
+
+  it("can_accept accepts when remaining capacity equals requested count", function()
+    local item_id = find_non_stackable_item()
+    local bar, pack = {}, {}
+    for i = 1, GameCfg.Items.InitialItemBarSlots - 1 do
+      bar[i] = { itemId = item_id, count = 1 }
+    end
+    for i = 1, GameCfg.Items.InitialBackpackSlots do
+      pack[i] = { itemId = item_id, count = 1 }
+    end
+    local tree = make_tree({ item_bar = bar, backpack = pack, upgrade_level = 0 })
+
+    assert.is_true(GroundLootSlots.can_accept(GameCfg.Items, tree, item_id, 1))
+  end)
+
+  it("upgrade_level above zero expands item bar capacity", function()
+    local item_id = find_non_stackable_item()
+    local init_bar = GameCfg.Items.InitialItemBarSlots
+    local pack_cap_lv1 = math.min(
+      GameCfg.Items.MaxBackpackSlots,
+      GameCfg.Items.InitialBackpackSlots + GameCfg.Items.BackpackSlotsPerUpgrade
+    )
+    local bar, pack = {}, {}
+    for i = 1, init_bar do bar[i] = { itemId = item_id, count = 1 } end
+    for i = 1, pack_cap_lv1 do pack[i] = { itemId = item_id, count = 1 } end
+    local tree = make_tree({ item_bar = bar, backpack = pack, upgrade_level = 1 })
+
+    assert.is_true(init_bar < GameCfg.Items.ItemBarSlots)
+    assert.is_true(GroundLootSlots.can_accept(GameCfg.Items, tree, item_id, 1))
+  end)
+end)

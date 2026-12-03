@@ -23,9 +23,11 @@ M.LANES = {
   { name = "full", summary = "收尾车道：fast 加 tests/native/slow 与 tests/native/spec" },
   { name = "guards", summary = "门禁型车道：tests/native/guards，随 fast 与 full 运行" },
   { name = "spec", summary = "条款断言车道：tests/native/spec，随 full 运行" },
+  { name = "mutate", summary = "变异测试车道：tests/native 加 tests/native/spec（不含 guards 与 slow）" },
 }
 M.DEFAULT_LANE = "fast"
 M.DEFAULT_JOBS = 1
+M.DEFAULT_SHARD_TIMEOUT = 120
 
 -- 并行上限 8：12 逻辑核上实测 4 路 5.7 秒、6 路 4.5 秒、8 路 4.3 秒、10 路与 12 路仍在 4.3 秒上下。
 -- 再往上只是把同一次读盘争用摊薄（每个 busted 进程都要重新读一遍文件，过一遍防病毒过滤），
@@ -45,7 +47,7 @@ end
 
 function M.usage()
   local lines = {
-    "用法: lua tools/cli.lua test [fast|full|guards|spec] [--jobs N] [--compact] [-- <busted 参数>...]",
+    "用法: lua tools/cli.lua test [fast|full|guards|spec|mutate] [--jobs N] [--shard-timeout SEC] [--compact] [-- <busted 参数>...]",
     "",
     "在仓库根按测试车道跑 busted（显式 --run=<车道>），测试通过退出码 0、有失败或错误 1。缺省车道 " .. M.DEFAULT_LANE .. "。",
     "",
@@ -58,6 +60,8 @@ function M.usage()
   lines[#lines + 1] = string.format("--jobs N   把车道分给 N 个 busted 进程并跑（1..%d），缺省 %d 即串行；",
     M.MAX_JOBS, M.DEFAULT_JOBS)
   lines[#lines + 1] = "           写固定路径的车道段（slow）始终串行，段序与 .busted 的 ROOT 顺序相同。"
+  lines[#lines + 1] = string.format("--shard-timeout SEC  并行模式下单段墙钟上限（正整数秒，缺省 %d）。",
+    M.DEFAULT_SHARD_TIMEOUT)
   lines[#lines + 1] = "--compact  紧凑输出模式：通过时只输出末行汇总统计，失败/报错时完整输出失败详情与汇总（支持串行与并行）。"
   lines[#lines + 1] = "-- 之后的参数原样追加给 busted，例如: lua tools/cli.lua test fast -- --filter=<用例名>"
   lines[#lines + 1] = "并行时 -- 之后只能给 busted 的选项：再给 ROOT 参数与分片冲突，直接按用法错误退出。"
@@ -82,7 +86,13 @@ end
 
 -- 解析参数；用法错误返回 nil, 原因。
 local function parse(args)
-  local opts = { lane = M.DEFAULT_LANE, rest = {}, jobs = tostring(M.DEFAULT_JOBS), compact = false }
+  local opts = {
+    lane = M.DEFAULT_LANE,
+    rest = {},
+    jobs = tostring(M.DEFAULT_JOBS),
+    shard_timeout = tostring(M.DEFAULT_SHARD_TIMEOUT),
+    compact = false,
+  }
   local seen_lane = false
   local i = 1
   while i <= #args do
@@ -99,6 +109,11 @@ local function parse(args)
       opts.jobs, i = args[i + 1], i + 1
     elseif a:sub(1, 7) == "--jobs=" then
       opts.jobs = a:sub(8)
+    elseif a == "--shard-timeout" then
+      if args[i + 1] == nil then return nil, "--shard-timeout 后面要跟超时秒数" end
+      opts.shard_timeout, i = args[i + 1], i + 1
+    elseif a:sub(1, 16) == "--shard-timeout=" then
+      opts.shard_timeout = a:sub(17)
     elseif a:sub(1, 1) == "-" then
       return nil, "未知参数: " .. a .. "（busted 参数写在 -- 之后）"
     elseif seen_lane then
@@ -114,7 +129,12 @@ local function parse(args)
   if jobs == nil or jobs ~= math.floor(jobs) or jobs < 1 or jobs > M.MAX_JOBS then
     return nil, string.format("--jobs 要 1 到 %d 的整数（给了 %s）", M.MAX_JOBS, tostring(opts.jobs))
   end
+  local timeout = tonumber(opts.shard_timeout)
+  if timeout == nil or timeout ~= math.floor(timeout) or timeout < 1 then
+    return nil, string.format("--shard-timeout 要正整数秒（给了 %s）", tostring(opts.shard_timeout))
+  end
   opts.jobs = math.floor(jobs)
+  opts.shard_timeout = math.floor(timeout)
   return opts
 end
 
@@ -252,11 +272,6 @@ local function print_block(header, output)
   if output:sub(-1) ~= "\n" then io.stdout:write("\n") end
 end
 
--- 分片卡死时 done.txt 永不出现（分片被杀、run.cmd 被目标 batch 里的裸 exit 提前打断、
--- 磁盘满写不出标记），空转等待就会一直等下去，既不结束也不计 errors。给整段一个墙钟上限：
--- 超时的分片按崩溃计（code=nil → 无汇总行 → errors+1），日志目录留着。
-local SHARD_TIMEOUT = 600
-
 local function is_clean_pass(code, output)
   if code ~= 0 then return false end
   local sum = summary_of(output or "")
@@ -264,19 +279,23 @@ local function is_clean_pass(code, output)
 end
 
 -- 分片并跑：先全部起来，再按完成顺序收。哪片先完就先打哪片，失败现场不必等别的分片。
-local function run_shards(root, tmp_dir, plans, compact)
+-- 分片卡死时 done.txt 永不出现，整段受 shard_timeout 墙钟上限保护（缺省 120s），
+-- 超时分片按崩溃计（code=nil → 无汇总行 → errors+1），打印其文件清单并保留日志目录。
+local function run_shards(root, tmp_dir, plans, compact, shard_timeout)
+  local timeout = shard_timeout or M.DEFAULT_SHARD_TIMEOUT
   local started = os.clock()
   local items = {}
   for i, plan in ipairs(plans) do
     items[i] = {
       index = i,
       count = #plan.files,
+      files = plan.files,
       handle = seam.spawn_bg({ argv = plan.argv, cwd = root, tmp_dir = tmp_dir, env = plan.env }),
     }
   end
   local finished = 0
   while finished < #items do
-    if os.clock() - started > SHARD_TIMEOUT then
+    if os.clock() - started > timeout then
       for _, item in ipairs(items) do
         if not item.reported then
           item.reported = true
@@ -284,8 +303,8 @@ local function run_shards(root, tmp_dir, plans, compact)
           item.output = seam.bg_output(item.handle)
           finished = finished + 1
           print_block(string.format(
-            "--- 分片 %d/%d（%d 个文件）超过 %d 秒没有完成，按崩溃计 ---\n--- 日志目录 %s ---",
-            item.index, #items, item.count, SHARD_TIMEOUT, item.handle.dir), item.output)
+            "--- 分片 %d/%d（%d 个文件）超过 %d 秒没有完成，按崩溃计 ---\n--- 日志目录 %s ---\n--- 文件清单: %s ---",
+            item.index, #items, item.count, timeout, item.handle.dir, table.concat(item.files, ", ")), item.output)
         end
       end
       break
@@ -467,7 +486,7 @@ function M.main(args, env)
       if not opts.compact then
         io.stdout:write(string.format("--- 并行段 %s：%d 个文件分 %d 片 ---\n", dirs, #files, #plans))
       end
-      for _, item in ipairs(run_shards(root, tmp_dir, plans, opts.compact)) do
+      for _, item in ipairs(run_shards(root, tmp_dir, plans, opts.compact, opts.shard_timeout)) do
         account(item.code, item.output)
       end
     end
