@@ -1,5 +1,7 @@
 local EngineRead = require('common.engine_read')
 local GameCfg = require('common.game_cfg')
+local Protocol = require('common.protocol')
+local RemoteSend = require('server.host.remote_send')
 local SignalRouter = require('server.host.world_signal_router')
 
 ---@class PlayerStoryHost
@@ -8,16 +10,18 @@ local SignalRouter = require('server.host.world_signal_router')
 ---@field player_data any
 ---@field Save any
 ---@field service any
+---@field remote any
+---@field task_service any
+---@field players_service any
 local Mgr = { States = {}, requested = {} }
 local isValidPlayer = SignalRouter.is_valid_player
 
-local function read_service(name)
-    local host = rawget(_G, 'game')
-    return host and host:GetService(name) or nil
-end
-
 local function cfg()
     return GameCfg.Story
+end
+
+local function fire_client(self, channel, player, payload)
+    RemoteSend.fire_client(self.remote, channel, player, payload, 'PlayerStory.fire_client')
 end
 
 function Mgr:fallback(player, state, reason)
@@ -29,8 +33,8 @@ function Mgr:fallback(player, state, reason)
     self:send_fallback(player)
 end
 
-function Mgr.send_fallback(_self, player)
-    _G.REUtil:get_re('StoryNotice'):FireClient(player, {
+function Mgr:send_fallback(player)
+    fire_client(self, Protocol.S2C.StoryNotice, player, {
         text = cfg().FallbackText, lines = cfg().Lines or { cfg().FallbackText },
         read_key = cfg().ReadKey or 'opening', title = cfg().Title or '欢迎来到钓场',
     })
@@ -50,7 +54,8 @@ end
 --- 账上是否已记过这条读键；没有存档实例或没有读表都不算已读（begin 的已读短路）。
 local function story_already_read(data, read_key)
     if not data then return false end
-    local read = data.extra.story.read
+    local story = data.extra and data.extra.story
+    local read = story and story.read
     if not read then return false end
     return read[read_key] and true or false
 end
@@ -69,7 +74,10 @@ local function story_start(self, player, state)
     if story_id == nil or story_id == '' then return self:fallback(player, state, '未配置 storyID') end
     if not self.service then return self:fallback(player, state, 'StoryService 不可用') end
     local ok, err = pcall(function() self.service:StartStory(player, story_id) end)
-    if not ok then return self:fallback(player, state, 'StartStory 报错 ' .. tostring(err)) end
+    if not ok then
+        print('[PlayerStory] StartStory 失败', player.UserId, tostring(err))
+        return self:fallback(player, state, 'StartStory 报错 ' .. tostring(err))
+    end
     print('[PlayerStory] StartStory', player.UserId, story_id)
     if state.phase == 'pending' then state.deadline = EngineRead.server_time(self) + cfg().StartTimeoutSec end
 end
@@ -148,6 +156,7 @@ end
 --- 离场存档被暂停或载入失败时提前收场并放行离场回调；返回 true 表示已中止落账。
 local function save_blocked(self, player, state)
     if not (self.Save and state.leave) then return false end
+    if type(self.Save.status) ~= 'function' then return false end
     local status = self.Save:status(player.UserId)
     if not (status.autosavePaused or status.loadState == 'failed') then return false end
     release_leave(state, true)
@@ -155,27 +164,27 @@ local function save_blocked(self, player, state)
 end
 
 --- 没有存档管理器时只在内存里标记已读并下发（persist_read 的无存档段）。
-local function story_persist_memory(player, state)
+local function story_persist_memory(self, player, state)
     state.phase = 'read'
-    _G.REUtil:get_re('StoryState'):FireClient(player, { read = true, read_key = state.read_key })
+    fire_client(self, Protocol.S2C.StoryState, player, { read = true, read_key = state.read_key })
     return true
 end
 
 --- 落账失败：相位回滚、标记失败、下发未落账提示并放行离场（persist_read 的失败段）。
-local function story_persist_failed(player, state, previous_phase, result)
+local function story_persist_failed(self, player, state, previous_phase, result)
     state.phase = previous_phase
     print('[PlayerStory] 已读未落账', player.UserId, tostring(result))
-    _G.REUtil:get_re('StoryState'):FireClient(player, {
+    fire_client(self, Protocol.S2C.StoryState, player, {
         read = false, read_key = state.read_key, text = '已读尚未保存，请稍后重进再试。',
     })
     release_leave(state, true)
 end
 
 --- 落账成功：相位推进到已读、清掉待落账来源并下发（persist_read 的成功段）。
-local function story_persist_written(player, state, result)
+local function story_persist_written(self, player, state, result)
     state.phase, state.completeSource, state.deadline = 'read', nil, nil
     print('[PlayerStory] 已读落账', player.UserId, state.read_key)
-    _G.REUtil:get_re('StoryState'):FireClient(player, result)
+    fire_client(self, Protocol.S2C.StoryState, player, result)
     release_leave(state, false)
 end
 
@@ -183,14 +192,14 @@ end
 local function story_persist_callback(self, player, state, previous_phase)
     return function(written, result)
         if self.States[player.UserId] ~= state then return end
-        if not written then return story_persist_failed(player, state, previous_phase, result) end
-        story_persist_written(player, state, result)
+        if not written then return story_persist_failed(self, player, state, previous_phase, result) end
+        story_persist_written(self, player, state, result)
     end
 end
 
 function Mgr:persist_read(player, state)
     if save_blocked(self, player, state) then return false end
-    if not self.Save then return story_persist_memory(player, state) end
+    if not self.Save then return story_persist_memory(self, player, state) end
     local data = story_save_data(self, player)
     if not data then return false end
     local operation = self.Save:next_operation(player, 'story-read')
@@ -198,6 +207,8 @@ function Mgr:persist_read(player, state)
     local previous_phase = state.phase
     state.phase = 'saving'
     local accepted = self.Save:execute(player, data, operation, function(draft)
+        draft.extra = draft.extra or {}
+        draft.extra.story = draft.extra.story or {}
         draft.extra.story.read = draft.extra.story.read or {}
         draft.extra.story.read[state.read_key] = true
         return { read = true, read_key = state.read_key }
@@ -218,7 +229,7 @@ local flush_attempt
 --- 排一次离场重试；每次会话只排一次，避免 Task 里自旋。
 local function flush_retry(self, player, state)
     if state.retrying then return end
-    local task = read_service('Task')
+    local task = self.task_service
     if not task then return end
     state.retrying = true
     task:Spawn(function() flush_attempt(self, player, state) end)
@@ -234,6 +245,7 @@ end
 --- 离场前置：会话在册、未失败、有完整来源且存档已就绪。
 local function flush_ready(self, player, state)
     if not state or state.player ~= player or state.failed or not state.completeSource then return false end
+    if type(self.Save.status) ~= 'function' then return false end
     return self.Save:status(player.UserId).loadState == 'ready'
 end
 
@@ -263,10 +275,17 @@ local function update_begin_requested(self)
 end
 
 --- 按 UserId 在在线玩家表里找玩家；找不到返回 nil（update 的超时降级段）。
-local function online_player_by_user_id(user_id)
-    local players = read_service('Players')
+local function online_player_by_user_id(self, user_id)
+    local players = self.players_service
     if not players then return nil end
-    for _, player in ipairs(players:GetPlayers()) do
+    local list
+    if type(players) == 'function' then
+        list = players()
+    elseif type(players.GetPlayers) == 'function' then
+        list = players:GetPlayers()
+    end
+    if type(list) ~= 'table' then return nil end
+    for _, player in ipairs(list) do
         if player.UserId == user_id then return player end
     end
     return nil
@@ -275,7 +294,7 @@ end
 --- 到点仍未收到开始信号就降级；玩家已不在线时只撤掉超时。
 local function update_deadline(self, user_id, state, now)
     if not state.deadline or now < state.deadline then return end
-    local player = online_player_by_user_id(user_id)
+    local player = online_player_by_user_id(self, user_id)
     if not player then
         state.deadline = nil
         return
@@ -303,19 +322,16 @@ function Mgr:on_player_removing(player)
     end
 end
 
---- 建剧情会话：States/requested 独立，存档与时钟按 mount 入参接上（mount 的装配段）。
+--- 建剧情会话：States/requested 独立，存档、服务与时钟按 mount 入参接上（mount 的装配段）。
 local function new_session(opts)
+    local svc = opts.story_service
+    if type(svc) == 'function' then svc = svc() end
     return setmetatable({
         States = {}, requested = {}, player_data = opts.player_data, Save = opts.save,
+        remote = opts.remote, router = opts.router, task_service = opts.task_service, players_service = opts.players_service,
+        service = svc,
         World = { GetServerTime = function() return opts.clock.now() end },
     }, { __index = Mgr })
-end
-
---- 取引擎剧情服务；GetService 报错或服务为空都返回 nil（mount 的服务解析段）。
-local function story_service()
-    local ok, service = pcall(function() return game:GetService('StoryService') end)
-    if not ok then return nil end
-    return service
 end
 
 --- 把开始/结束/跳过三个剧情信号接到会话上，缺失的信号跳过（mount 的信号段）。
@@ -330,22 +346,32 @@ local function mount_story_signals(scope, player, session)
     end
 end
 
---- 校验 StoryRead 载荷；类型不对或限流命中都返回 nil（mount 的读请求段）。
-local function story_read_payload(actor, payload)
+--- 校验 StoryRead 载荷（mount 的读请求段）。
+local function story_read_payload(payload)
     if type(payload) ~= 'table' or payload.action ~= 'read' then return nil end
     if type(payload.read_key) ~= 'string' then return nil end
-    if _G.REUtil:check_recd(actor, 'StoryRead', 0.5) then return nil end
     return payload
 end
 
 --- 接 RequestStory 与 StoryRead 两条遥控（mount 的入口段）。
 local function mount_read_signals(scope, player, session)
-    SignalRouter.bind_player(scope, _G.REUtil:get_re('RequestStory').OnServerEvent, player, function(actor)
-        if _G.REUtil:check_recd(actor, 'RequestStory', 0.5) then return end
+    local remote = session.remote
+    SignalRouter.bind_re(scope, Protocol.C2S.RequestStory, {
+        remote = remote,
+        router = session.router,
+        player = player,
+        cooldown = 0.5,
+    }, function(actor)
         session:begin(actor)
     end)
-    SignalRouter.bind_player(scope, _G.REUtil:get_re('StoryRead').OnServerEvent, player, function(actor, payload)
-        local request = story_read_payload(actor, payload)
+    SignalRouter.bind_re(scope, Protocol.C2S.StoryRead, {
+        remote = remote,
+        router = session.router,
+        player = player,
+        cooldown = 0.5,
+        require_table = true,
+    }, function(actor, payload)
+        local request = story_read_payload(payload)
         if not request then return end
         session:complete(actor, request.read_key, 'read')
     end)
@@ -354,7 +380,6 @@ end
 function Mgr.mount(scope, player_tree, opts)
     local player = opts.player
     local session = new_session(opts)
-    session.service = story_service()
     player_tree.story = session
     if session.service then mount_story_signals(scope, player, session) end
     mount_read_signals(scope, player, session)

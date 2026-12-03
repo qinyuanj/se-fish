@@ -1,6 +1,8 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
+local RemoteSend = require("server.host.remote_send")
 local State = require("common.packages.spoke.api").State
 
 local SquadDock = {}
@@ -18,14 +20,13 @@ end
 local function log_failure(self, operation, player, err)
   local msg = "[SquadDock] " .. tostring(operation) .. " 失败 (uid=" .. tostring(player and player.UserId) .. "): " .. tostring(err)
   local logger = self.squad_env.logger
-  if logger and type(logger.error) == "function" then pcall(logger.error, logger, msg) else print(msg) end
+  if logger and type(logger.error) == "function" then pcall(logger.error, logger, msg) else print(msg) end -- logger 异常不得中断小队业务
 end
 
 local function fire(self, player, channel, payload)
-  local remote = self.squad_env.remote
-  if not player or not remote or type(remote.get_re) ~= "function" then return end
-  local ok, err = pcall(function() remote:get_re(channel):FireClient(player, payload) end)
-  if not ok then log_failure(self, "下发 " .. channel, player, err) end
+  if not player then return end
+  local ok, _, reason = RemoteSend.fire_client(self.squad_env.remote, channel, player, payload, "SquadDock." .. tostring(channel))
+  if not ok then log_failure(self, "下发 " .. channel, player, reason) end
 end
 
 local function bump_revision(party)
@@ -74,7 +75,11 @@ function SquadDockBehavior.session_epoch(self)
     local session_epoch = self.squad_env.session_epoch
     if type(session_epoch) == "function" then
       local ok, value = pcall(session_epoch)
-      if ok and value ~= nil then self.epoch = tostring(value) end
+      if ok and value ~= nil then
+        self.epoch = tostring(value)
+      elseif not ok then
+        log_failure(self, "读取 session_epoch", nil, value)
+      end
     elseif session_epoch ~= nil then
       self.epoch = tostring(session_epoch)
     end
@@ -105,7 +110,12 @@ function SquadDockBehavior.saved_party(self, player)
 end
 
 function SquadDockBehavior.push(self, player, notice)
-  fire(self, player, "PartyState", self:snapshot_of(player, notice))
+  if not player or player.UserId == nil then return end
+  local uid = player.UserId
+  self.state_seq[uid] = (self.state_seq[uid] or 0) + 1
+  local snap = self:snapshot_of(player, notice)
+  snap.seq = self.state_seq[uid]
+  fire(self, player, Protocol.S2C.PartyState, snap)
 end
 
 function SquadDockBehavior.push_party(self, party, notice)
@@ -119,7 +129,7 @@ function SquadDockBehavior.push_party(self, party, notice)
 end
 
 function SquadDockBehavior.reply(self, player, action, ok, reason)
-  fire(self, player, "PartyResult", { action = action, ok = ok == true, reason = reason })
+  fire(self, player, Protocol.S2C.PartyResult, { action = action, ok = ok == true, reason = reason })
 end
 
 function SquadDockBehavior.mount_member(self, party, user_id)
@@ -428,11 +438,12 @@ function SquadDockBehavior.on_player_removing(self, player)
     end
   end
   self.online[user_id] = nil
+  self.state_seq[user_id] = nil
 end
 
 function SquadDock.mount(world, opts)
   local self = {
-    world = world, parties = {}, party_of = {}, invites = {}, online = {},
+    world = world, parties = {}, party_of = {}, invites = {}, online = {}, state_seq = {},
     next_id = 0, epoch = nil, waiting_restore = {},
     squad_env = type(opts) == "table" and opts or {},
   }

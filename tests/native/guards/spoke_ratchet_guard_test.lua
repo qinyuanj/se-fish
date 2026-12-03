@@ -14,12 +14,12 @@ local fs = require("tests.support.fs_fixture")
 local lfs = require("lfs")
 
 -- 上游双包完整性基线（与 docs/packages-reference.md 同步；上游整包升级时一并更新）。
-local UPSTREAM_SPOKE_SHA = "6a278cd3aa30f53572a8826595d7d01f355d3c4e"
+local UPSTREAM_SPOKE_SHA = "f76b7c11c8548d98f86f1f9324b9451fee1e48d5"
 local PACKAGE_SNAPSHOTS = {
   {
     root = "common/packages/spoke",
     file_count = 35,
-    tree_sha256 = "746d42a5eb3e146d94b46180f669f757bacede54530b7d529e68d2ae6ff3c55d",
+    tree_sha256 = "c15a0a195265875aef3781aa45b22fe2b1278e38f4ab3ed0fe40754ae2f168c7",
   },
   {
     root = "common/packages/spoke_eggy",

@@ -7,6 +7,7 @@ local Spoke = require("common.packages.spoke.api")
 local GameCfg = require("common.game_cfg")
 local InventoryStack = require("common.inventory_stack")
 local MainHudLayout = require("client.main_hud_layout")
+local ClientHostAdapter = require("client.host_adapter")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local PressGesture = require("client.press_gesture")
@@ -362,13 +363,19 @@ function SlotBehavior.release(self)
 end
 
 local function new_view(s, ctx, options, resolution, clock_now)
+  local services = type(ctx) == "table" and ctx.services or nil
   ---@type MainHudItemBarHandle
   local view = {
     s = s, ctx = ctx, options = options, resolution = resolution, clock_now = clock_now,
     weapon_seq = 0, on_aim_begin = options.on_aim_begin,
     resolve_drop_target = options.resolve_drop_target, on_drop_resolver = options.on_drop_resolver,
     is_in_drop_panel = options.is_in_drop_panel,
-    resolve_aim_target = options.resolve_aim_target or MainHudItemBarAim.default_resolve_aim_target,
+    resolve_aim_target = options.resolve_aim_target
+      or (services and services.resolve_aim_target)
+      or ClientHostAdapter.resolve_aim_target,
+    resolve_fallback_throw_target = options.resolve_fallback_throw_target
+      or (services and services.resolve_fallback_throw_target)
+      or ClientHostAdapter.resolve_fallback_throw_target,
     backpack_open = options.backpack_open or State.new("MainHudItemBarView.backpack_open", false),
     press_active = State.new("MainHudItemBarView.press_active", false),
     aim_slot = State.new("MainHudItemBarView.aim_slot", nil),
@@ -380,7 +387,6 @@ local function new_view(s, ctx, options, resolution, clock_now)
   ViewUtil.merge_methods(view, SlotBehavior)
   ViewUtil.merge_methods(view, MainHudItemBarAim.Behavior)
   view.send_item_bar = options.send_item_bar or function(payload)
-    local services = type(ctx) == "table" and ctx.services or nil
     if type(services) == "table" and type(services.send_item_bar) == "function" then
       services.send_item_bar(payload); return
     end

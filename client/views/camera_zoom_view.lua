@@ -2,6 +2,7 @@
 
 local Spoke = require("common.packages.spoke.api")
 local BodyScale = require("common.body_scale")
+local ClientHostAdapter = require("client.host_adapter")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local ViewUtil = require("client.views.view_util")
@@ -21,25 +22,14 @@ local function read_camera_distance(camera)
   return distance
 end
 
-local function resolve_target_distance(character, preset_distance)
+local function resolve_target_distance(character, preset_distance, read_distance_fn)
   if is_pos_num(preset_distance) then return preset_distance end
-  if character == nil then return nil end
-  local ok, raw = pcall(function() return character:GetAttribute("CameraDistance") end)
-  if not ok or not is_pos_num(raw) then return nil end
+  local raw = (read_distance_fn or ClientHostAdapter.read_camera_distance)(character)
+  if not is_pos_num(raw) then return nil end
   ---@cast raw number
   local base = GameCfg.Ability.BodyScale.CameraDistance
   if not is_pos_num(base) then return nil end
   return BodyScale.derive(BodyScale.sanitize(raw / base)).CameraDistance
-end
-
-local function default_get_camera()
-  local ok, camera = pcall(function()
-    local camera_service = game:GetService("CameraService")
-    ---@cast camera_service CameraService?
-    local main_camera = camera_service and camera_service.MainCamera or nil
-    return main_camera
-  end)
-  return ok and camera or nil
 end
 
 ---@class CameraZoomController: table<string, any>
@@ -50,14 +40,16 @@ end
 ---@field yielded boolean|nil
 
 --- 创建纯相机投影控制器（无引擎全局耦合，可独立测试与挂载于 Spoke 作用域）。
-function CameraZoomView.new_controller()
+---@param options table|nil { read_camera_distance?: fun(character: any): number|nil }
+function CameraZoomView.new_controller(options)
+  local read_distance_fn = type(options) == "table" and options.read_camera_distance or nil
   ---@type CameraZoomController
   local ctrl = { camera = nil, character = nil, last_distance = nil, original_distance = nil, yielded = nil }
 
   function ctrl:release()
     local camera = self.camera
     if camera ~= nil and self.last_distance ~= nil and read_camera_distance(camera) == self.last_distance then
-      pcall(function() camera.Distance = self.original_distance end)
+      pcall(function() camera.Distance = self.original_distance end) -- 视图卸载恢复原距时忽略已销毁相机异常
     end
     self.camera, self.character, self.last_distance, self.original_distance, self.yielded = nil, nil, nil, nil, nil
   end
@@ -73,7 +65,7 @@ function CameraZoomView.new_controller()
       self.yielded = true
       return false
     end
-    local target = resolve_target_distance(character, preset_distance)
+    local target = resolve_target_distance(character, preset_distance, read_distance_fn)
     if target == nil then return false end
     if self.last_distance ~= target then
       camera.Distance = target
@@ -87,12 +79,21 @@ end
 
 --- 挂载到 RootView / Spoke 作用域：响应角色与目标距离变化，并在活跃 Phase 内检测手动改距让权；清理时恢复原始距离。
 ---@param s table EffectBuilder
----@param ctx table { store, clock, ... }
+---@param ctx table { store, clock, services?, ... }
 ---@param options table|nil { get_camera?: fun(): any }
 function CameraZoomView.mount(s, ctx, options)
   options = options or {}
-  local get_camera = options.get_camera or default_get_camera
-  local ctrl = CameraZoomView.new_controller()
+  local services = type(ctx) == "table" and ctx.services or nil
+  local get_camera = options.get_camera
+    or (services and services.get_main_camera)
+    or function()
+      local cs = services and services.camera_service
+      if cs ~= nil then return cs.MainCamera end
+      return ClientHostAdapter.get_main_camera()
+    end
+  local ctrl = CameraZoomView.new_controller({
+    read_camera_distance = services and services.read_camera_distance or nil,
+  })
   local yielded_state = State.new("CameraZoomView.yielded", false)
   local error_state = { text = nil }
 

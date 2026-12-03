@@ -97,6 +97,7 @@ function M.start(opts)
     bait_spots = opts.bait_spots or { Enabled = false },
     session_epoch = opts.session_epoch,
     zones = opts.zones,
+    zone_snapshot = opts.zone_snapshot,
     zone_markers = opts.zone_markers,
     bind_interact_action = opts.bind_interact_action,
     bind_party_action = opts.bind_party_action or function(dispatch)
@@ -115,7 +116,7 @@ function M.start(opts)
       function player:SetAttribute(key, value) self.attrs[key] = value end
       function player:GetAttribute(key) return self.attrs[key] end
     end
-    data = data or PlayerData.new(player)
+    data = data or PlayerData.new(player, nil, { zone_snapshot = opts.zone_snapshot })
     if not data.inited then data:init() end
     data.load_state = "ready"
     data.Player = player

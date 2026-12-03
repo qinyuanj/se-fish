@@ -89,6 +89,7 @@ local function boot(overrides)
   local ai = { started = {}, stopped = {} }
   local options = {
     initial_now = 1000,
+    zone_snapshot = require("tests.support.zone_fixtures").snapshot(GameCfg),
     remote = {
       get_re = function()
         return {

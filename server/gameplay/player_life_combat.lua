@@ -2,7 +2,9 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local Vitals = require("common.vitals")
+local RemoteSend = require("server.host.remote_send")
 local LifeVitals = require("server.gameplay.player_life_vitals")
 
 local LifeCombat = {}
@@ -15,15 +17,10 @@ function LifeCombat.publish_notice(self, actual, hit)
   local player = env.player
   if not (actual > 0) then return false, "non-positive" end
   local _, uid = EngineRead.read_user_id(player, "PlayerLife.publish_notice")
-  local ok_ev, event, reason_ev = EngineRead.call_method(env.remote, "get_re", "PlayerLife.publish_notice", "DamageNotice")
-  if not ok_ev or not event then
-    print("[PlayerLife] DamageNotice 通道获取失败", uid, tostring(reason_ev or "missing"))
-    return false, reason_ev or "missing"
-  end
   local ok_pos, pos = EngineRead.read_player_position(player, "PlayerLife.publish_notice")
-  local ok_send, _, reason_send = EngineRead.call_method(event, "FireAllClients", "PlayerLife.publish_notice", {
+  local ok_send, _, reason_send = RemoteSend.broadcast(env.remote, Protocol.S2C.DamageNotice, {
     amount = actual, category = hit and hit.category, targetUserId = uid, position = ok_pos and pos or nil,
-  })
+  }, "PlayerLife.publish_notice")
   if not ok_send then print("[PlayerLife] DamageNotice 广播失败", uid, tostring(reason_send)); return false, reason_send end
   return true
 end
@@ -145,7 +142,11 @@ local function damage_allowed(self, hit)
   if type(filter) ~= "function" then return true end
   local context = env.opts.damage_context and env.opts.damage_context() or self
   local ok, allowed = pcall(filter, hit, env.player, context)
-  return ok and allowed == true
+  if not ok then
+    print("[PlayerLifeCombat] damage_filter 失败", tostring(allowed))
+    return false
+  end
+  return allowed == true
 end
 
 function LifeCombat.apply_hit(self, hit, target, amount)
@@ -155,7 +156,9 @@ function LifeCombat.apply_hit(self, hit, target, amount)
   local fish_carrier = self.life_env.fish_carrier
   if fish_carrier and type(fish_carrier.resolve_carrier) == "function" then
     local ok, carrier = pcall(fish_carrier.resolve_carrier, fish_carrier, target)
-    if ok and carrier then
+    if not ok then
+      print("[PlayerLifeCombat] resolve_carrier 失败", tostring(carrier))
+    elseif carrier then
       local key = "carrier:" .. tostring(carrier)
       if hit.targets[key] or type(fish_carrier.damage) ~= "function" then return false end
       local damaged, actual = fish_carrier:damage(carrier, amount, hit)

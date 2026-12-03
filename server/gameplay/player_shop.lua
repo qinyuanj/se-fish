@@ -1,9 +1,10 @@
-local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Protocol = require("common.protocol")
+local Spoke = require("common.packages.spoke.api")
 local InteractionPoints = require("server.host.interaction_points")
 local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
+local RemoteSend = require("server.host.remote_send")
 
 local PlayerShop = {}
 local ShopBehavior = {}
@@ -76,6 +77,7 @@ local function settle_purchase(draft, goods, count)
     return {
       ok = true, action = "Upgrade", number = goods.Number, name = goods.Name, price = goods.Price, count = 1,
       kind = goods.Upgrade.kind, level = goods.Upgrade.level, coinBefore = before_coin, coinAfter = draft.data.FishCoin,
+      purchaseTotal = draft:purchase_count(goods.Number),
     }
   end
   local item_id = goods.ItemId
@@ -92,11 +94,12 @@ local function settle_purchase(draft, goods, count)
     price = total_price, unitPrice = goods.Price, count = amount,
     coinBefore = before_coin, coinAfter = draft.data.FishCoin,
     itemBefore = before_item, itemAfter = item_count(draft, item_id),
+    purchaseTotal = draft:purchase_count(goods.Number),
   }
 end
 
-ShopBehavior.reply = EngineRead.client_reply("shop_env", {
-  tag = "PlayerShop", channel = "ShopResult", context = "PlayerShop.reply", field = "action",
+ShopBehavior.reply = RemoteSend.client_reply("shop_env", {
+  tag = "PlayerShop", channel = Protocol.S2C.ShopResult, context = "PlayerShop.reply", field = "action",
 })
 
 function ShopBehavior.fail(self, item_id, reason, number)
@@ -106,15 +109,53 @@ end
 
 ShopBehavior.resolve = PlayerBehaviorKit.resolve_fn(ShopBehavior, { env_field = "shop_env", kind = "shop" })
 
+local function current_item_bar_seq(tree)
+  if type(tree) ~= "table" then return nil end
+  local seq
+  if type(tree.get_item_bar_seq) == "function" then
+    seq = tree:get_item_bar_seq()
+  elseif type(tree.tree_env) == "table" then
+    seq = tree.tree_env.item_bar_seq
+  else
+    seq = tree.item_bar_seq
+  end
+  if Number.is_finite_number(seq) and seq > 0 then
+    return math.floor(seq)
+  end
+  return nil
+end
+
+local function reply_payload(result, operation, tree)
+  local payload = {}
+  for k, v in pairs(result) do
+    payload[k] = v
+  end
+  payload.operation = operation
+  payload.itemBarSeq = current_item_bar_seq(tree)
+  return payload
+end
+
+local function commit_tx(env, operation, transform, on_done)
+  if env.tree and type(env.tree.execute_tx) == "function" then
+    return env.tree:execute_tx(env.save, operation, transform, on_done)
+  end
+  return env.save:execute(env.player, env.data, operation, transform, function(written, result)
+    if written and env.tree and type(env.tree.apply_save_snapshot) == "function" then
+      Spoke.batch(function() env.tree:apply_save_snapshot(env.data) end)
+    end
+    on_done(written, result)
+  end)
+end
+
 function ShopBehavior.upgrade_storage(self, operation)
   local env = self.shop_env
-  local player, data, save = env.player, env.data, env.save
-  local stand = stand_for(player)
+  local data = env.data
+  local stand = stand_for(env.player)
   if not stand then return self:fail(nil, "range") end
   local row, reason = backpack_row(data, stand.Level)
   if not row then return self:fail(nil, reason) end
   local result_value = nil
-  local accepted = save:execute(player, data, operation, function(draft)
+  local accepted = commit_tx(env, operation, function(draft)
     local draft_row, failure = backpack_row(draft, stand.Level)
     if not draft_row then return nil, failure end
     local before_coin, before_level = draft.data.FishCoin, draft.data.upgrade_level
@@ -124,14 +165,13 @@ function ShopBehavior.upgrade_storage(self, operation)
     return {
       ok = true, action = "UpgradeStorage", price = cost, level = draft.data.upgrade_level,
       coinBefore = before_coin, coinAfter = draft.data.FishCoin, levelBefore = before_level,
+      number = draft_row.Number, purchaseTotal = draft:purchase_count(draft_row.Number),
     }
   end, function(written, result)
     if env.cleaned then return end
     if not written then self:fail(nil, result); return end
-    result.operation = operation
     result_value = result
-    SpokeRuntime.batch(function() env.tree:sync_from_data(data) end)
-    self:reply(result)
+    self:reply(reply_payload(result, operation, env.tree))
   end)
   if accepted ~= true then return false end
   return result_value ~= nil or true
@@ -186,7 +226,7 @@ function ShopBehavior.handle(self, actor, payload)
   if purchase_limited(env.data, goods, buy_count) then return self:fail(payload.itemId, "limit", payload.number) end
 
   local opts, player, data, result_value = env.opts, env.player, env.data, nil
-  local accepted = env.save:execute(player, data, operation, function(draft)
+  local accepted = commit_tx(env, operation, function(draft)
     local result, failure = settle_purchase(draft, goods, buy_count)
     if not result then return nil, failure end
     if opts.quest and opts.quest.record_fact then
@@ -197,9 +237,7 @@ function ShopBehavior.handle(self, actor, payload)
     if env.cleaned then return end
     if not written then self:fail(payload.itemId, result, payload.number); return end
     result_value = result
-    result.operation = operation
-    SpokeRuntime.batch(function() env.tree:sync_from_data(data) end)
-    self:reply(result)
+    self:reply(reply_payload(result, operation, env.tree))
     if opts.quest and opts.quest.record_fact then
       if opts.quest.refresh_committed then opts.quest:refresh_committed(player, data) end
     elseif opts.quest and opts.quest.notify then

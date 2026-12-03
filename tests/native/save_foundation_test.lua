@@ -37,6 +37,8 @@ describe('TestSaveFoundation', function()
             if name == 'Players' then return { GetPlayers = function() return {} end } end
         end }
         env.save = assert(loadfile('server/host/save_host.lua'))()
+        env.save.clock = { now = function() return 100 end }
+        env.save.get_players = function() return {} end
     end)
     after_each(function()
         _G.game = savedGame

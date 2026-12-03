@@ -6,7 +6,7 @@ local GameCfg = require('common.game_cfg')
 
 -- 前提守卫：本文件复现的是 main.lua 的接线，而不是自造一套协作关系。
 local WIRING = {
-    'local fishHost = WorldRuntime.fish_host',
+    'ports = {',
     'local PlayerDataHost = require("server.host.player_data_host")',
 }
 

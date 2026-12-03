@@ -489,7 +489,7 @@ describe("TestFlightPath", function()
   end)
 
   it("test_bounds_come_from_zone_scene_and_cap_the_ceiling", function()
-    local zone = Cfg.Zones[1].Scene
+    local zone = require('tests.support.zone_fixtures').snapshot(Cfg).Zones[Cfg.Zones[1].Id]
     local bounds = Fly.bounds_of(zone, FlightCfg)
     assert.are.equal(zone.Boundary.MinX, bounds.MinX)
     assert.are.equal(zone.Boundary.MaxZ, bounds.MaxZ)

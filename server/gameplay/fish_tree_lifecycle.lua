@@ -69,7 +69,7 @@ function LifecycleBehavior.cleanup_fish(self, fish)
     fish.conns = nil
     if fish.holder and self.held[fish.holder.UserId] == fish then self.held[fish.holder.UserId] = nil end
     env.carrier_host:despawn(fish.carrier)
-    if fish.mount then pcall(function() fish.mount:Destroy() end) end
+    if fish.mount then env.world_query.destroy_unit(fish.mount) end
     fish.mount = nil
 end
 
@@ -91,7 +91,8 @@ end
 function LifecycleBehavior.start(self)
     local env = self.lifecycle_env
     if self.ai then self.ai:start() end
-    self.World = env.service('World')
+    local ok_w, world = env.world_query.get_world(self.World)
+    if ok_w and world then self.World = world end
     local now = self:now()
     for _, fish in pairs(self.Fish) do
         if fish.Flight and not fish.air_attacks and env.game_cfg.Fish[fish.fish_id].ZoneId == 'reefIsland' then
@@ -266,7 +267,7 @@ function LifecycleBehavior.damage_fish(self, fish, amount)
     local ctx = { context = 'FishTree.damage_fish (fish=' .. tostring(fish.Id) .. ')', logger = logger }
     local function log_fail(stage, err)
         local msg = string.format('[FishTree] damage_fish %s失败 fish=%s error=%s', stage, tostring(fish.Id), tostring(err))
-        if logger and type(logger.error) == 'function' then pcall(logger.error, logger, msg) else print(msg) end
+        if logger and type(logger.error) == 'function' then pcall(logger.error, logger, msg) else print(msg) end -- logger 异常不得阻断失败返回
     end
 
     local ok_cur, cur_health, reason_cur = EngineRead.read_field(carrier, 'Health', ctx)
@@ -312,7 +313,7 @@ end
 
 local install_base = FishBehaviorKit.install_behavior(
     LifecycleBehavior,
-    { 'cfg', 'service', 'readPosition', 'publishBite' },
+    { 'cfg', 'readPosition', 'publishBite' },
     'lifecycle_env',
     'FishTreeLifecycle.install'
 )
@@ -320,6 +321,7 @@ local install_base = FishBehaviorKit.install_behavior(
 function FishTreeLifecycle.install(Mgr, context)
     assert(type(context.carrier_host) == 'table', 'FishTreeLifecycle.install: context.carrier_host 必须是表')
     assert(type(context.game_cfg) == 'table', 'FishTreeLifecycle.install: context.game_cfg 必须是表')
+    assert(type(context.world_query) == 'table', 'FishTreeLifecycle.install: context.world_query 必须是表')
     install_base(Mgr, context)
 end
 

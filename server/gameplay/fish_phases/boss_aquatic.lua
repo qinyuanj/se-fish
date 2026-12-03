@@ -1,5 +1,6 @@
 local CarryMount = require('common.carry_mount')
 local GarBiteNotice = require('common.gar_bite_notice')
+local WorldQuery = require('server.host.world_query')
 
 local BossAquatic = {}
 
@@ -19,7 +20,7 @@ function BossAquatic.start_aquatic(self, fish, now)
     local env = self.boss_env
     local pos = env.readPosition(fish.carrier.body)
     ---@type table?
-    local scene = pos and env.scene_at(pos) or nil
+    local scene = pos and env.scene_at(pos, self.zone_snapshot) or nil
     local water = scene and (scene.cruise_water or (scene.Waters and scene.Waters[1])) or nil
     if not water then return false end
     fish.Aquatic = { Scene = scene, Water = water, last_at = now, next_leap_at = now + env.game_cfg.Ability.Aquatic.LeapIntervalSec, Angle = 0 }
@@ -51,7 +52,7 @@ function BossAquatic.update_aquatic(self, fish, now)
         p = move_toward(p, { x = w.Center.x, y = w.SurfaceY, z = w.Center.z }, speed, dt)
         body.Position = Vector3.New(p.x, p.y, p.z)
         self:update_carry(fish, now)
-        if env.inWater(p) then self:release_carried(fish, { x = p.x, y = w.SurfaceY, z = p.z }, 'water') end
+        if env.inWater(p, self.zone_snapshot) then self:release_carried(fish, { x = p.x, y = w.SurfaceY, z = p.z }, 'water') end
     elseif state.leap then
         local leap = state.leap
         ---@type number
@@ -166,7 +167,7 @@ function BossAquatic.update_carry(self, fish, now)
     local followed = CarryMount.follow(state, tpos, now, dt)
     if followed.released then self:release_carried(fish, followed.Position, followed.Reason); return end
     if followed.Position and target.Character then
-        pcall(function() target.Character.Position = Vector3.New(followed.Position.x, followed.Position.y, followed.Position.z) end)
+        WorldQuery.set_position(target.Character, Vector3.New(followed.Position.x, followed.Position.y, followed.Position.z))
     end
     if not carryCfg.ContactDamage or now - (fish.contact_at or 0) < (carryCfg.ContactIntervalSec or 1) then return end
     fish.contact_at = now
@@ -187,11 +188,12 @@ function BossAquatic.release_carried(self, fish, dropPoint, reason)
     CarryMount.release(state, self:now(), reason or 'release')
     fish.Carry, fish.contact_at = nil, nil
     if fish.carry_mount then
-        pcall(env.carrier_host.detach_from_socket, fish.carry_mount)
+        local ok_detach, err_detach = pcall(env.carrier_host.detach_from_socket, fish.carry_mount)
+        if not ok_detach then print('[FishTree] 卸载玩家挂点失败', fish.Id, tostring(err_detach)) end
         fish.carry_mount = nil
     end
     if target and target.Character and drop then
-        pcall(function() target.Character.Position = Vector3.New(drop.x, drop.y, drop.z) end)
+        WorldQuery.set_position(target.Character, Vector3.New(drop.x, drop.y, drop.z))
         self:hit(fish, target, carryCfg.FallDamage or 0, 'fall')
     end
     print('[FishTree] 放开玩家', target and target.UserId, reason or '', 'fish=' .. tostring(fish.Id))

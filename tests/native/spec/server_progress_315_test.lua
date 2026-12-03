@@ -648,13 +648,13 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     local data = { add_coin = function(_, amount) return amount == 7 end }
     local tree = {
       player = target,
-      sync_from_data = function(_, patch, opts)
+      apply_save_snapshot = function(_, patch, opts)
         pushes[#pushes + 1] = { patch = patch, opts = opts }
         return true
       end,
     }
     local scope = Spoke.SpokeTree.spawn("TestGMSync", Spoke.Effect.new("Root", function(s)
-      PlayerGM.mount(s, tree, { player = target })
+      PlayerGM.mount(s, tree, { player = target, remote = world.remote })
     end))
     local ok, err = pcall(function()
       PlayerGM.player_data = { get_data_inst = function() return data end }

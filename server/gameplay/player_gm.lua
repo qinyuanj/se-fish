@@ -1,6 +1,8 @@
 local GameCfg = require('common.game_cfg')
 local GmFramework = require('common.gm_framework')
+local Protocol = require('common.protocol')
 local GmOps = require('server.gameplay.player_gm_ops')
+local RemoteSend = require('server.host.remote_send')
 local SignalRouter = require('server.host.world_signal_router')
 
 local Mgr = { attack_bonuses = {} }
@@ -17,14 +19,13 @@ local function push_item_bar(player_data, target)
 end
 
 local function sync_target(self, target, data)
-    if push_item_bar(self.player_data, target) then return true end
     local tree = isValidPlayer(target) and active_trees[target.UserId] or nil
-    if type(tree) ~= 'table' or tree.player ~= target then return false end
-    if type(tree.is_disposed) == 'function' and tree:is_disposed() then return false end
-    if type(tree.sync_from_data) == 'function' then
-        return tree:sync_from_data(data, { force_push = true })
+    if type(tree) == 'table' and tree.player == target
+        and not (type(tree.is_disposed) == 'function' and tree:is_disposed())
+        and type(tree.apply_save_snapshot) == 'function' then
+        return tree:apply_save_snapshot(data, { force_push = true })
     end
-    return false
+    return push_item_bar(self.player_data, target)
 end
 
 local AttackStep = 25
@@ -62,21 +63,23 @@ local function isInt(n)
     return type(n) == 'number' and n == math.floor(n)
 end
 
-local function players_service()
-    local host = rawget(_G, 'game')
-    return host and host:GetService('Players') or nil
+function Mgr.reply(self, player, payload)
+    RemoteSend.fire_client(self and self.remote, Protocol.S2C.GMResult, player, payload, 'PlayerGM.reply')
 end
 
-function Mgr.reply(_self, player, payload)
-    _G.REUtil:get_re('GMResult'):FireClient(player, payload)
-end
-
-function Mgr.resolve_target(_self, player, target)
+function Mgr.resolve_target(self, player, target)
     if target == nil then return player end
     if not isInt(target) then return nil end
-    local players = players_service()
+    local players = self and self.players_service
     if not players then return nil end
-    for _, other in ipairs(players:GetPlayers()) do
+    local list
+    if type(players) == 'function' then
+        list = players()
+    elseif type(players.GetPlayers) == 'function' then
+        list = players:GetPlayers()
+    end
+    if type(list) ~= 'table' then return nil end
+    for _, other in ipairs(list) do
         if other.UserId == target then return other end
     end
 end
@@ -396,14 +399,23 @@ function Mgr.configure(opts)
     Mgr.cast = opts.cast
     Mgr.Vitals = opts.vitals
     Mgr.get_tree = opts.get_tree
+    Mgr.remote = opts.remote
+    Mgr.players_service = opts.players_service
 end
 
 function Mgr.mount(scope, player_tree, opts)
     local player = opts.player
+    if opts.remote ~= nil then Mgr.remote = opts.remote end
+    if opts.players_service ~= nil then Mgr.players_service = opts.players_service end
+    local remote = opts.remote or Mgr.remote
     player_tree.gm = Mgr
     active_trees[player.UserId] = player_tree
-    SignalRouter.bind_player(scope, _G.REUtil:get_re('GMAction').OnServerEvent, player, function(actor, payload)
-        if _G.REUtil:check_recd(actor, 'GMAction', GameCfg.Items.ActionCooldownSec) then return end
+    SignalRouter.bind_re(scope, Protocol.C2S.GMAction, {
+        remote = remote,
+        router = opts.router,
+        player = player,
+        cooldown = GameCfg.Items.ActionCooldownSec,
+    }, function(actor, payload)
         Mgr:handle(actor, payload)
     end)
     scope:on_cleanup(function()

@@ -62,6 +62,7 @@
 ---@field detach fun(self: SpokeTreeInstance)
 
 ---@class SpokeAPI
+---@field batch fun(fn: fun(...: any), ...: any)
 local M = {}
 
 M.Epoch = {}
@@ -151,5 +152,9 @@ M.EffectBuilder = {}
 ---@param ... any
 ---@return SpokeEffectBuilder
 function M.EffectBuilder.new(...) end
+
+---@param fn fun(...: any)
+---@param ... any
+function M.batch(fn, ...) end
 
 return M

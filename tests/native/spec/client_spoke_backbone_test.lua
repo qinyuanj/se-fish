@@ -580,7 +580,6 @@ describe("客户端 Spoke 主干契约（#296）", function()
       local stub_modules = {
         "common.zone_markers",
         "common.re_util",
-        "common.util",
         "client.game_ui",
         "client.LocalMgrUtil",
         "client.LocalMotorUnitCtrl",
@@ -609,6 +608,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
         MgrGameUI = rawget(_G, "MgrGameUI"),
         ClientSpoke = rawget(_G, "ClientSpoke"),
         PlatformShop = rawget(_G, "PlatformShop"),
+        GM = rawget(_G, "GM"),
       }
 
       local heartbeat = Eui.Signal()
@@ -632,7 +632,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
       local ok, err = pcall(function()
         _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
         _G.Color = { New = function(...) return { ... } end }
-        package.loaded["common.zone_markers"] = { start = noop, Zones = zones, anchor_position = function() return nil end }
+        package.loaded["common.zone_markers"] = { resolve_baked = function() return { Zones = zones, AnchorPositions = {} } end, anchor_position_of = noop }
         package.loaded["common.re_util"] = {
           get_re = function(_, name)
             if not remote_events[name] then
@@ -671,7 +671,6 @@ describe("客户端 Spoke 主干契约（#296）", function()
         package.loaded["client.packages.ability_system.api"] = {
           StartClientLifecycle = function() ability_client_started = ability_client_started + 1 end,
         }
-        package.loaded["common.util"] = nil
         for _, name in ipairs({
           "client.LocalMgrUtil", "client.LocalMotorUnitCtrl",
           "client.LocalLoot",
@@ -708,6 +707,8 @@ describe("客户端 Spoke 主干契约（#296）", function()
           StartGM = noop,
         }
         _G.ClientSpoke = nil
+        _G.GM = nil
+        _G.PlatformShop = nil
         _G.game = {
           GetService = function(_, name)
             if name == "Task" then
@@ -762,6 +763,8 @@ describe("客户端 Spoke 主干契约（#296）", function()
         assert.is_table(_G.ClientSpoke)
         assert.is_nil(_G.ClientSpoke.writer)
         assert.is_nil(_G.ClientSpoke.Writer)
+        assert.is_nil(_G.GM)
+        assert.is_nil(_G.PlatformShop)
         local cs = _G.ClientSpoke.Store
         assert.has_error(function() cs.survival = {} end)
         assert.has_error(function() cs.survival:now().phase = "dead" end)

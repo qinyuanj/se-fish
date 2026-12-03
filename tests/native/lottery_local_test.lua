@@ -1,16 +1,19 @@
 local GameCfg = require("common.game_cfg")
 local ZoneMarkers = require("common.zone_markers")
+local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local ClientWorld = require("tests.support.economy_client")
 
 describe("抽奖机场景入口（#312 LotteryInteraction）", function()
-  local env, options, anchorName, saved_ready, saved_positions
+  local env, options, anchorName, arbiter
   before_each(function()
-    saved_ready, saved_positions = ZoneMarkers.ready, ZoneMarkers.anchor_positions
-    anchorName = GameCfg.Lottery.machine_anchors()[1]
-    ZoneMarkers.ready = true
-    ZoneMarkers.anchor_positions = { [anchorName] = { x = 0, y = 5, z = 0 } }
+    local baked = ZoneMarkers.resolve_baked(GameCfg)
+    anchorName = GameCfg.Lottery.machine_anchors(baked)[1]
+    local snap = { ready = true, Zones = baked.Zones, AnchorPositions = { [anchorName] = { x = 0, y = 5, z = 0 } } }
+    arbiter = InteractPromptArbiter.new(nil, { snapshot = snap })
     options = {
       interaction = true,
+      zone_snapshot = snap,
+      ui_coord = { interact_arbiter = arbiter },
       anchors = { [anchorName] = { Name = anchorName, Position = { x = 0, y = 5, z = 0 } } },
       character = { Position = { x = 0, y = 0, z = 0 }, Size = { y = 2 } },
     }
@@ -18,7 +21,7 @@ describe("抽奖机场景入口（#312 LotteryInteraction）", function()
   end)
   after_each(function()
     if env then env:cleanup(); env = nil end
-    ZoneMarkers.ready, ZoneMarkers.anchor_positions = saved_ready, saved_positions
+    arbiter = nil
   end)
 
   it("test_bubble_per_anchor_and_missing_anchor_is_skipped", function()

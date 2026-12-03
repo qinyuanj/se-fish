@@ -58,7 +58,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
    end,
    check_recd = function() return false end,
   }
-  package.loaded["common.re_util"], _G.REUtil = re, re
+  env.remote = re
   _G.game = {
    GetService = function(_, n)
     if n == "Task" then return { Spawn = function(_, fn) env.queue[#env.queue + 1] = fn end, Wait = function() end }
@@ -71,16 +71,18 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   package.loaded["server.data.player_data"] = nil
   env.PlayerData = require("server.data.player_data")
   env.save, env.player_data = assert(loadfile("server/host/save_host.lua"))(), assert(loadfile("server/host/player_data_host.lua"))()
+  env.player_data.remote = re
   env.save.player_data, env.player_data.Save = env.player_data, env.save
   function env:drain() for _ = 1, 500 do if #self.queue == 0 then return end; table.remove(self.queue, 1)() end; error("Task 队列未收敛") end
   return env
  end
 
- it("v=1 -> v=2 存档迁移：LegacyIdMap 合并旧饵、缺 n 补 1、保留 k/m、补 extra/meta 并往返持久化", function()
-  local old_legacy = DeepCopy.copy(GameCfg.Items.LegacyIdMap)
-  defer(function() GameCfg.Items.LegacyIdMap = old_legacy end)
+ it("v=1 -> v=2 迁移：legacy_item_id_map 合并旧饵、补 n、保留 k/m、补 extra/meta", function()
+  local M = require("server.data.player_data_migration")
+  local old = DeepCopy.copy(M.legacy_item_id_map)
+  defer(function() M.legacy_item_id_map = old end)
   for k, v in pairs({ legacyBass = "bass", legacyTilapia = "tilapia", legacyPotion = "item167", legacyWormA = "worm", legacyWormB = "worm" }) do
-   GameCfg.Items.LegacyIdMap[k] = v
+   M.legacy_item_id_map[k] = v
   end
 
   local env, uid = new_save_harness(), 9101
@@ -210,10 +212,10 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   ok(world.data:add_item("starterRod", nil, nil, 1))
   local cooked = { itemId = "bass", count = 1, mult = 1.2, containerId = ids.ItemBar, saved = { k = 1.5 } }
   local function assert_k(e) nn(e); eq("bass", e.itemId); eq(1.5, e.cooked); eq(1.5, e.saved.k) end
-  bar()[2] = DeepCopy.copy(cooked); world.data:select_slot(2); tree:sync_from_data(world.data, { force_push = true })
+  bar()[2] = DeepCopy.copy(cooked); world.data:select_slot(2); tree:apply_save_snapshot(world.data, { force_push = true })
   assert_k(GroundLootSlots.take_slot(GameCfg.Items, tree, ids.ItemBar, 2, 1))
 
-  bar()[2] = DeepCopy.copy(cooked); world.data:select_slot(2); tree:sync_from_data(world.data, { force_push = true }); world:persist_ready()
+  bar()[2] = DeepCopy.copy(cooked); world.data:select_slot(2); tree:apply_save_snapshot(world.data, { force_push = true }); world:persist_ready()
   local draft = world.save.player_data_cls.new({ UserId = 9999, SetAttribute = function() end })
   draft:init(); draft.data.containers[ids.ItemBar][2] = DeepCopy.copy(cooked)
   assert_k(draft:take_container_slot(ids.ItemBar, 2, 1, false))
@@ -241,7 +243,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   world:request("ItemBarAction", { action = "Pickup", value = d2.drop_id })
   ok(world:last_result("LootResult").ok); assert_k(bar()[2])
 
-  local fp = assert(require("common.zone_markers").anchor_position("Z1_Fisherman"))
+  local fp = assert(require("common.zone_markers").anchor_position_of(world.zone_snapshot, "Z1_Fisherman"))
   world.player.Character.Position = { x = fp.x, y = fp.y, z = fp.z }
   ok(world.data:select_slot(2)); world:persist_ready()
   local cp = GameCfg.Items.sale_price("bass", 1.2, 1.5); ok(cp > GameCfg.Items.sale_price("bass", 1.2, nil))
@@ -254,7 +256,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   defer(function() world:tear_down() end)
   local ground, recd, pos = world.runtime:get_world(), {}, world.player.Character.Position
   eq(world.save, ground.ground_loot_env.opts.save)
-  _G.REUtil.check_recd = function(_, a, k, cd)
+  world.remote.check_recd = function(_, a, k, cd)
    if not cd or cd <= 0 then return false end
    local uid = a and a.UserId or 0; recd[uid] = recd[uid] or {}
    local last = recd[uid][k]; if last ~= nil and (world.now - last) < cd then return true end

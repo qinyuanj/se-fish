@@ -18,13 +18,15 @@ M.policy = {
     -- Rank 2（L5 纯领域规则与状态模型，零引擎 I/O）
     {
       modules = {
-        'server.data.player_data', 'server.swing_registry',
+        'server.data.player_data', 'server.data.player_data_growth',
+        'server.data.player_data_inventory', 'server.data.player_data_migration',
+        'server.swing_registry',
         'client.press_gesture', 'client.main_hud_layout',
         'common.ai_target_policy', 'common.attr_model', 'common.blindbox_draw', 'common.body_scale',
-        'common.boss_phase', 'common.carry_mount', 'common.content_validation', 'common.deep_copy', 'common.fish_catch',
-        'common.flight_path', 'common.game_cfg', 'common.gm_framework', 'common.grill_curve', 'common.inventory_stack', 'common.lottery_draw',
+        'common.boss_phase', 'common.carry_mount', 'common.content_validation', 'common.damage_notice', 'common.deep_copy', 'common.fish_catch',
+        'common.flight_path', 'common.game_cfg', 'common.gar_bite_notice', 'common.gm_framework', 'common.grill_curve', 'common.inventory_stack', 'common.lottery_draw',
         'common.lottery_eligibility', 'common.math_water_judge', 'common.npc_dialogue', 'common.number',
-        'common.quest_steps', 'common.rate_limit', 'common.records',
+        'common.protocol', 'common.quest_steps', 'common.rate_limit', 'common.records',
         'common.reel_display', 'common.reel_progress', 'common.special_item', 'common.spoke_clock',
         'common.vitals', 'common.zone_markers',
       },
@@ -35,8 +37,7 @@ M.policy = {
       modules = {
         'server.ability_api', 'server.fish_ability', 'server.data.records_adapter',
         'client.game_ui', 'client.host_adapter', 'client.weapon_aim',
-        'common.engine_read_core', 'common.engine_read', 'common.re_util', 'common.util',
-        'common.damage_notice', 'common.gar_bite_notice',
+        'common.engine_read_core', 'common.engine_read', 'common.re_util',
         'common.host_signal', 'common.store_handle',
       },
     },
@@ -127,6 +128,24 @@ M.policy = {
         '^server%.packages%.modifier_system%.', '^common%.packages%.modifier_system%.',
         '^server%.packages%.attr_rule%.', '^common%.packages%.attr_rule%.',
         '^server%.packages%.ability_system%.', '^common%.packages%.ability_system%.',
+      },
+    },
+    -- 自研包单向边界：包外模块只能通过 common.packages.spoke.api 与 spoke_eggy.api 访问，
+    -- 严禁深 require runtime/reactive 等内部子模块（batch 已由 spoke.api 公开导出）。
+    {
+      name = 'no_spoke_internals',
+      from = { '^client%.', '^common%.', '^server%.', '^tools%.' },
+      exclude_from = {
+        '^common%.packages%.spoke$', '^common%.packages%.spoke%.',
+        '^common%.packages%.spoke_eggy$', '^common%.packages%.spoke_eggy%.',
+      },
+      to = {
+        '^common%.packages%.spoke%.',
+        '^common%.packages%.spoke_eggy%.',
+      },
+      exclude_to = {
+        '^common%.packages%.spoke%.api$',
+        '^common%.packages%.spoke_eggy%.api$',
       },
     },
   },

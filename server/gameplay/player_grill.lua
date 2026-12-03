@@ -1,8 +1,9 @@
+local BodyRead = require("server.host.body_read")
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local GrillCurve = require("common.grill_curve")
-local State = require("common.packages.spoke.api").State
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
+local State = Spoke.State
 local GrillRules = require("server.gameplay.grill_rules")
 
 local PlayerGrill = {}
@@ -27,19 +28,19 @@ local function set_cooking(env, active)
   if not env.cleaned and env.is_cooking:now() ~= active then env.is_cooking:set(active) end
 end
 
-local function sync_tree(env)
-  if type(env.tree.sync_from_data) == "function" then env.tree:sync_from_data(env.data) end
+local function apply_tree_snapshot(env)
+  if type(env.tree.apply_save_snapshot) == "function" then env.tree:apply_save_snapshot(env.data) end
 end
 
 local function sync_done(env)
-  return function(written) if written then sync_tree(env) end end
+  return function(written) if written then apply_tree_snapshot(env) end end
 end
 
 local function publish(env)
   local s = env.session
   push_state(env.remote, env.player, s.state == "idle" and { state = "idle" } or {
     state = s.state, itemId = s.itemId, mult = s.mult, startedAt = s.startedAt, rate = s.rate,
-  })
+  }, env)
 end
 
 local function destroy_visual(env)
@@ -74,9 +75,16 @@ local function execute(env, kind, seq, transform, done)
     if mode == "replay" then return true, "replay" end
     return false, tostring(mode or "invalid")
   end
-  local accepted = save:execute(player, data, operation, transform, function(written, result)
-    if done then done(written == true, result) end
-  end)
+  local accepted
+  if env.tree and type(env.tree.execute_tx) == "function" then
+    accepted = env.tree:execute_tx(save, operation, transform, function(written, result)
+      if done then done(written == true, result) end
+    end)
+  else
+    accepted = save:execute(player, data, operation, transform, function(written, result)
+      if done then done(written == true, result) end
+    end)
+  end
   return accepted == true, accepted == true and "accepted" or "rejected"
 end
 
@@ -108,7 +116,7 @@ local function settle_burn(env)
     return { ok = true, action = "Burn", itemId = item_id }
   end, sync_done(env))
   clear_memory(env)
-  push_state(env.remote, env.player, { state = "burnt" })
+  push_state(env.remote, env.player, { state = "burnt" }, env)
   print("[PlayerGrill] 烤糊", env.player.UserId, item_id)
   return true
 end
@@ -167,7 +175,7 @@ local function request_start(env, payload)
   local s, data, remote, player, seq = env.session, env.data, env.remote, env.player, payload.seq
   if is_servable(s.state) then return fail(remote, player, "busy", seq) end
   if env.tree.memos.can_act:now() ~= true then return fail(remote, player, "not-alive", seq) end
-  local anchor_name, anchor = anchor_in_range(player, s.anchors)
+  local anchor_name, anchor = anchor_in_range(player, s.anchors, s.zone_snapshot)
   if not anchor_name then return fail(remote, player, "out-of-range", seq) end
   local slot, entry = selected_entry(data)
   if not grillable(entry) then return fail(remote, player, "no-fish", seq) end
@@ -196,14 +204,14 @@ local function request_start(env, payload)
     if not written then return fail(remote, player, tostring(value or "rejected"), seq) end
     if env.cleaned then return end
     box.result = value
-    SpokeRuntime.batch(function()
-      sync_tree(env)
+    Spoke.batch(function()
+      apply_tree_snapshot(env)
       s.state, s.itemId, s.mult, s.startedAt, s.rate, s.anchorName, s.anchor, s.exploded =
         "cooking", item_id, mult, started_at, nil, anchor_name, anchor, nil
       set_cooking(env, true)
     end)
     if not s.visual and type(s.create_unit) == "function" then
-      local visual_props = GrillRules.visual_props(player.UserId, item_id, mult, anchor and anchor.Position)
+      local visual_props = GrillRules.visual_props(player.UserId, item_id, mult, anchor and anchor.Position, BodyRead.make_vec3)
       local ok, unit = pcall(s.create_unit, "WorldUnit", visual_props)
       if ok and unit then s.visual = unit else print("[PlayerGrill] 烤制单位创建失败", tostring(unit)) end
     end
@@ -220,7 +228,7 @@ local function request_takeout(env, payload)
   local s, player, remote, seq = env.session, env.player, env.remote, payload.seq
   if not is_servable(s.state) then return fail(remote, player, "no-session", seq) end
   if env.tree.memos.can_act:now() ~= true then return fail(remote, player, "not-alive", seq) end
-  if not anchor_in_range(player, s.anchors) then return fail(remote, player, "out-of-range", seq) end
+  if not anchor_in_range(player, s.anchors, s.zone_snapshot) then return fail(remote, player, "out-of-range", seq) end
   local now = env.clock.now()
   local rate
   if not (s.state == "cooking" and GrillCurve.is_burnt(now - (s.startedAt or now), cfg())) then
@@ -247,7 +255,7 @@ local function request_takeout(env, payload)
       fail(remote, player, tostring(value or "rejected"), seq)
       return
     end
-    SpokeRuntime.batch(function() sync_tree(env); clear_memory(env) end)
+    Spoke.batch(function() apply_tree_snapshot(env); clear_memory(env) end)
     reply(remote, player, value); publish(env)
     print("[PlayerGrill] 取出", player.UserId, item_id, "rate=" .. tostring(rate))
   end)
@@ -271,7 +279,7 @@ function PlayerGrill.mount(scope, tree, opts)
   opts = type(opts) == "table" and opts or {}
   local player, clock = tree.player, tree.clock
   ---@type table<string, any>
-  local session = { player = player, state = "idle", anchors = {}, create_unit = opts.create_unit }
+  local session = { player = player, state = "idle", anchors = {}, create_unit = opts.create_unit, zone_snapshot = opts.zone_snapshot }
   local env = {
     tree = tree, opts = opts, player = player, data = tree.data, remote = opts.remote, save = opts.save,
     clock = clock, session = session, cleaned = false, is_cooking = State.new("PlayerGrill.is_cooking", false),

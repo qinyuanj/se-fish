@@ -144,10 +144,13 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
    end,
    BindToClose = function() end,
   }
+  local snap = require("tests.support.zone_fixtures").snapshot(GameCfg)
   package.loaded["server.data.player_data"] = nil
   env.save, env.player_data, env.platform = assert(loadfile("server/host/save_host.lua"))(), assert(loadfile("server/host/player_data_host.lua"))(), assert(loadfile("server/host/platform_host.lua"))()
   env.save.player_data, env.player_data.Save = env.player_data, env.save
+  env.save.zone_snapshot, env.player_data.zone_snapshot = snap, snap
   env.platform.Save, env.platform.player_data, env.platform.now = env.save, env.player_data, function() return env.now end
+  require("server.host.interaction_points").zone_snapshot = snap
 
   local function bind_re(n, cd, fn, rt)
    get_channel(n).OnServerEvent:Connect(function(a, p) if rt and type(p) ~= "table" then return end; if cd and bus_re:check_recd(a, n, cd) then return end; fn(a, p) end)
@@ -157,10 +160,11 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
   env.runtime = ServerRuntime.new({
    clock = SpokeClock.new(env.now), initial_now = env.now, delivery_epoch = "dual-end-e2e",
    remote = bus_re, save = env.save, platform = env.platform, player_data = env.player_data,
-   players_service = players_svc, world_service = world_svc, fish_carrier = FishCarrier, zone_markers = ZoneMarkers,
+   players_service = players_svc, world_service = world_svc, fish_carrier = FishCarrier, zone_snapshot = snap,
    bait_spots = { Enabled = false }, create_unit = function(k, p) return make_unit(k, p, env.unit_seq) end,
    random = function(...) if env.random_override then return env.random_override(...) end; local a, b = ...; return b and a or (a and 1 or 0.5) end,
-   on_item_bar_state = function(t, s) bus_re:get_re("ItemBarState"):FireClient(t, s) end, bind_item_bar_action = false,
+   on_item_bar_state = function(t, s) bus_re:get_re("ItemBarState"):FireClient(t, s) end,
+   bind_item_bar_action = function(d, r) bind_re("ItemBarAction", nil, d, true); bind_re("RequestItemBar", acd, r) end,
    bind_shop_action = function(d) bind_re("ShopAction", acd, d) end, bind_interact_action = function(d) bind_re("InteractAction", acd, d) end,
    bind_blindbox_action = function(d) bind_re("BlindboxAction", GameCfg.Blindbox.ActionCooldownSec, d); bind_re("BlindboxStateRequest", GameCfg.Blindbox.ActionCooldownSec, function(a) env.runtime:blindbox_state(a) end) end,
    bind_cast_action = function(d) bind_re("CastAction", nil, d, true); bind_re("RequestCastState", acd, function(a) d(a, { action = "Request" }) end) end,
@@ -177,24 +181,24 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
    get_local_player = function() return env.player end, get_local_character = function() return env.player and env.player.Character or nil end,
    get_local_position = function() return env.player and env.player.Character and env.player.Character.Position or nil end,
    read_player_attr = function(p, k) return p and p:GetAttribute(k) end, read_char_attr = function(c, k) return c and c.GetAttribute and c:GetAttribute(k) or nil end,
-   get_player_attr_signal = function(p, k) return p and p:GetAttributeChangedSignal(k) end, get_zones = function() return ZoneMarkers.Zones end,
+   get_player_attr_signal = function(p, k) return p and p:GetAttributeChangedSignal(k) end, get_zones = function() return snap.Zones end,
   })
   local eui_mgr = {
    GetDeviceResolution = function() return { x = 1920, y = 1080 } end,
    CreateSceneNodeAtPosition = function(_, pos) local n = Eui.node({ Name = "SceneNode_" .. tostring(#env.scene_nodes + 1), Position = pos }); env.scene_nodes[#env.scene_nodes + 1] = n; return n end,
    CreateSceneUIByPrefabKeyAtPosition = function(_, pr, pos) local n = Eui.node({ Name = "ScenePrefab_" .. tostring(pr), Position = pos }); env.scene_nodes[#env.scene_nodes + 1] = n; return n end,
   }
-  env.services = ClientHostAdapter.new({ remote = bus_re, store_writer = env.writer, game_ui = { get_eui_manager = function() return eui_mgr end }, players = players_svc, zone_markers = ZoneMarkers })
+  env.services = ClientHostAdapter.new({ remote = bus_re, store_writer = env.writer, game_ui = { get_eui_manager = function() return eui_mgr end }, players = players_svc, zone_snapshot = snap })
   local shop_anchors = {}
-  for _, st in ipairs(GameCfg.Shop.Stands) do local pos = ZoneMarkers.anchor_position(st.AnchorName); if pos then shop_anchors[#shop_anchors + 1] = { name = st.AnchorName, position = pos, stand = st } end end
+  for _, st in ipairs(GameCfg.Shop.Stands) do local pos = ZoneMarkers.anchor_position_of(snap, st.AnchorName); if pos then shop_anchors[#shop_anchors + 1] = { name = st.AnchorName, position = pos, stand = st } end end
   env.root = Eui.node({ Name = "UIRoot", Size = { x = 1920, y = 1080 } })
   env.view = RootView.mount(env.root, env.store, {
    services = env.services, create_node = make_create_node(env.nodes),
    hud = function(scope, ctx)
     local bp_open, open_popup, hud_reel, hud_res = Spoke.State.new("DualEnd.hud_backpack_open", false), Spoke.State.new("DualEnd.hud_open_popup", nil), {}, {}
     local bridge = { backpack_open = bp_open, open_popup = open_popup, drop_resolvers = hud_res, menu_panel_bounds = nil }
-    ctx.services.reel, ctx.services.hud_bridge = hud_reel, bridge
-    scope:on_cleanup(function() ctx.services.reel, ctx.services.hud_bridge = nil, nil; bp_open:set(false); open_popup:set(nil) end)
+    ctx.ui_coord = { reel = hud_reel, hud_bridge = bridge }
+    scope:on_cleanup(function() ctx.ui_coord = {}; bp_open:set(false); open_popup:set(nil) end)
     return {
      ShopView.presentation_spec(), GroundLootView.aim_toggle_spec(), MainHudEquipPopups.spec({ open_popup = open_popup, backpack_open = bp_open }),
      MainHudItemBarView.spec({
@@ -231,7 +235,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
    local sl = assert(self:child(name)); local p = sl.Position; self:step(0.2)
    sl.OnTouchBegan:Fire({ BeganPosition = { x = p.x, y = p.y } }); sl.OnTouchMoved:Fire({ MovedPosition = to }); sl.OnTouchEnded:Fire({ EndedPosition = to }); self:drain()
   end
-  function env:sync_player() self.player_data:sync_player_tree(self.player, true); self:step(0) end
+  function env:sync_player() self.runtime:get_player_tree(self.player.UserId):apply_save_snapshot(self.data, { force_push = true }); self:step(0) end
   function env:join_local()
    self.runtime:on_player_added(self.player); self:drain(); self.data = assert(self.player_data:get_data_inst(self.player))
    self.services.request_initial_sync(); self:step(0.05)
@@ -362,7 +366,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
  end)
 
  it("链路6：商店步进器批量购买", function()
-  local sp = assert(ZoneMarkers.anchor_position("Z1_Shop"))
+  local sp = assert(ZoneMarkers.anchor_position_of(require("tests.support.zone_fixtures").snapshot(GameCfg), "Z1_Shop"))
   local env = new_dual_end({ position = { x = sp.x, y = sp.y, z = sp.z } })
   local data = env:seed("all"); ok(data:add_coin(500, nil, "test-seed")); env:sync_player()
 

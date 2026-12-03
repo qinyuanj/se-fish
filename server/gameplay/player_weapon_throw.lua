@@ -25,9 +25,10 @@ end
 
 ---@param player any
 ---@param target any
+---@param zone_snapshot? table
 ---@return { x: number, y: number, z: number }|nil landing
 ---@return table|nil hit_zone
-local function resolve_landing(player, target)
+local function resolve_landing(player, target, zone_snapshot)
   local character = character_of(player)
   local ok_pos, raw_pos = EngineRead.read_position(character, "PlayerWeapon.resolve_landing")
   local pos = ok_pos and raw_pos or nil
@@ -56,7 +57,8 @@ local function resolve_landing(player, target)
     end
   end
   local hit_zone
-  for _, zone in ipairs(GameCfg.Water.Zones or {}) do
+  local waters = (type(zone_snapshot) == "table" and zone_snapshot.Waters) or (GameCfg.Water and GameCfg.Water.Zones) or {}
+  for _, zone in ipairs(waters) do
     if MathWaterJudge.in_zone(zone, { x = tx, y = zone.SurfaceY, z = tz }) then
       hit_zone = zone
       ty = zone.SurfaceY
@@ -87,7 +89,8 @@ end
 ---@return integer
 local function spawn_blast_fish(opts, zone, landing, player)
   if not opts.fish_unit or type(opts.fish_unit.spawn_blast_fish) ~= "function" then return 0 end
-  local rows = GameCfg.Casting and GameCfg.Casting.Zones and GameCfg.Casting.Zones[zone.Id]
+  local rows = (opts.zone_snapshot and opts.zone_snapshot.Casting and opts.zone_snapshot.Casting[zone.Id])
+    or (GameCfg.Casting and GameCfg.Casting.Zones and GameCfg.Casting.Zones[zone.Id])
   local throw_cfg = GameCfg.Ability.Throw
   local casting = GameCfg.Casting
   local candidates, total = {}, 0
@@ -237,7 +240,7 @@ local function consume_throwable(session, player, slot, item_id, payload)
     if not usable_throwable(container and container[slot], item_id) then
       return fail(session.remote, player, "throw", "empty", { slot = slot })
     end
-    local landing, zone = resolve_landing(player, payload.target)
+    local landing, zone = resolve_landing(player, payload.target, session.opts and session.opts.zone_snapshot)
     if not landing then return fail(session.remote, player, "throw", "no-forward", { slot = slot }) end
     decrement_slot(container, slot)
     launch(session, player, item_id, payload.target, landing, zone)
@@ -258,7 +261,7 @@ local function consume_throwable(session, player, slot, item_id, payload)
       if ok then result.operation = operation; reply(session.remote, player, result) end
     end) == true
   end
-  local landing, zone = resolve_landing(player, payload.target)
+  local landing, zone = resolve_landing(player, payload.target, session.opts and session.opts.zone_snapshot)
   if not landing then
     fail(session.remote, player, "throw", "no-forward", { slot = slot })
     return false

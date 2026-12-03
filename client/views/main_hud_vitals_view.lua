@@ -77,6 +77,23 @@ local function set_edges_visible(edges, visible)
   for _, edge in ipairs(edges) do edge.Visible = visible end
 end
 
+local function build_sync_banner(s, ctx, rects, resolution)
+  local anchor = rects.hint_transient or Layout.top_center(resolution.x, resolution.y, 140, 440, 48)
+  local rect = Layout.rect(anchor.x, anchor.y, 440, 48)
+  local bg = Primitives.capsule(s, ctx, {
+    name = "SyncingBannerBg", parent = ctx.root_node, rect = rect,
+    z_order = Tokens.Z.HUD_ACCENT, visible = true,
+  })
+  local label = Primitives.label(s, ctx, {
+    name = "LabelSyncingBanner", parent = bg,
+    rect = Layout.rect(rect.w / 2, rect.h / 2, rect.w - Tokens.SPACE.PANEL_PAD, rect.h - Tokens.SPACE.SM),
+    text = "正在同步玩家数据…", font_size = Tokens.FONT_SIZE.BODY, bold = true,
+    color = Tokens.COLOR.WHITE, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK,
+    z_order = 1, visible = true,
+  })
+  return { bg = bg, label = label }
+end
+
 local function apply_visibility(visible, coin, bars, flash_edges)
   coin.capsule.Visible, coin.icon.Visible, coin.label.Visible = visible, visible, visible
   for _, entry in pairs(bars) do
@@ -114,8 +131,15 @@ function MainHudVitalsView.mount(s, ctx, options)
   }).rects
   local cfg = GameCfg.Vitals
   local bars, coin, flash_edges = build_bars(s, ctx, rects), build_coin(s, ctx, rects), build_flash_edges(s, ctx, resolution, cfg)
+  local sync_banner = build_sync_banner(s, ctx, rects, resolution)
   local is_starving = State.new("MainHudVitalsView.is_starving", false)
 
+  s:effect("SyncingBannerProjection", function(es)
+    local is_connected = ctx.store.connected == nil or es:d(ctx.store.connected) == true
+    local show_syncing = not is_connected
+    sync_banner.bg.Visible = show_syncing
+    sync_banner.label.Visible = show_syncing
+  end)
   s:effect("VitalsVisibilityProjection", function(es)
     apply_visibility(es:d(ctx.store.hud_visible) ~= false, coin, bars, flash_edges)
   end)

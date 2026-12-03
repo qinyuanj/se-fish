@@ -71,7 +71,7 @@ describe('条款 1-12：适配层失败路径', function()
 
     before_each(function()
         assert_wiring()
-        restore = { Debug = GameCfg.Debug, game = rawget(_G, 'game'), REUtil = rawget(_G, 'REUtil'),
+        restore = { Debug = GameCfg.Debug, game = rawget(_G, 'game'),
             PlaceholderEnabled = GameCfg.Platform.Placeholder.Enabled }
         GameCfg.Debug = { Enabled = true }
         -- #249 占位闸门：调试构建里占位面优先于测试驱动器，本文件取证的是适配层失败路径的测试 flow，
@@ -97,18 +97,19 @@ describe('条款 1-12：适配层失败路径', function()
             if name == 'CommodityService' then return { GoodsPurchaseCompleted = signal() } end
             if name == 'AdvertisementService' then return {} end
         end })
-        rawset(_G, 'REUtil', { get_re = function(_, name)
+        env.remote = { get_re = function(_, name)
             return {
                 FireClient = function(_, player, value)
                     env.events[#env.events + 1] = { name = name, player = player, value = value }
                 end,
                 OnServerEvent = signal(),
             }
-        end })
+        end }
         -- loadfile 每次得到全新的管理器实例表，避免 Flows / DataMap 跨案例残留。
         env.save = assert(loadfile('server/host/save_host.lua'))()
         env.players = assert(loadfile('server/host/player_data_host.lua'))()
         env.platform = assert(loadfile('server/host/platform_host.lua'))()
+        env.players.remote, env.platform.remote = env.remote, env.remote
         env.players.Save, env.save.player_data = env.save, env.players
         env.platform.Save, env.platform.player_data = env.save, env.players
         env.platform.now = function() return env.now end
@@ -124,7 +125,6 @@ describe('条款 1-12：适配层失败路径', function()
     after_each(function()
         if restore then
             rawset(_G, 'game', restore.game)
-            rawset(_G, 'REUtil', restore.REUtil)
             GameCfg.Debug = restore.Debug
             GameCfg.Platform.Placeholder.Enabled = restore.PlaceholderEnabled
         end

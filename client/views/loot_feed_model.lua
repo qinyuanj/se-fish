@@ -3,6 +3,7 @@
 -- 已被拾取/已撤销状态切换、ItemBarState 增量差量统计与服务端下行事件解析。
 
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local Tokens = require("client.ui.tokens")
 
 local LootFeedModel = {}
@@ -324,7 +325,7 @@ function LootFeedModel.extract_server_event(event)
   local item_name = p.item_name or p.itemName or p.name
   if ch == "LootFeedEvent" then
     return { p }
-  elseif ch == "LootResult" then
+  elseif ch == Protocol.S2C.LootResult then
     if p.ok == true then
       if p.action == "Drop" and item_id then
         return { { kind = "discard", drop_id = lid, loot_id = lid, item_id = item_id, name = item_name, count = p.count or 1, undo_sec = p.undo_sec } }
@@ -347,7 +348,7 @@ function LootFeedModel.extract_server_event(event)
     elseif p.picked_up == true and lid ~= nil then
       return { { kind = "picked_up", loot_id = lid } }
     end
-  elseif ch == "ItemBarResult" then
+  elseif ch == Protocol.S2C.ItemBarResult then
     if p.ok == true then
       if (p.action == "Discard" or p.action == "Drop" or p.op == "discard") and item_id then
         return { { kind = "discard", drop_id = lid, loot_id = lid, item_id = item_id, name = item_name, count = p.count or 1, undo_sec = p.undo_sec } }
@@ -359,13 +360,13 @@ function LootFeedModel.extract_server_event(event)
     elseif p.action == "UndoDiscard" then
       return undo_failure_action(p, lid)
     end
-  elseif ch == "ShopResult" and p.ok == true and p.action ~= "Sell" and item_id then
+  elseif ch == Protocol.S2C.ShopResult and p.ok == true and p.action ~= "Sell" and item_id then
     local shop_count = p.count
     if type(shop_count) ~= "number" and type(p.itemAfter) == "number" and type(p.itemBefore) == "number" then
       shop_count = math.max(1, math.floor(p.itemAfter - p.itemBefore))
     end
     return { { kind = "gain", item_id = item_id, name = item_name, count = shop_count or 1 } }
-  elseif ch == "BlindboxResult" and p.ok == true and type(p.draws) == "table" then
+  elseif ch == Protocol.S2C.BlindboxResult and p.ok == true and type(p.draws) == "table" then
     local out = {}
     for _, draw in ipairs(p.draws) do
       if type(draw) == "table" and draw.landed ~= true then
@@ -381,7 +382,7 @@ function LootFeedModel.extract_server_event(event)
       end
     end
     return #out > 0 and out or nil
-  elseif ch == "CastState" and p.phase == "landed" and type(p.fishId) == "string" and p.fishId ~= "" then
+  elseif ch == Protocol.S2C.CastState and p.phase == "landed" and type(p.fishId) == "string" and p.fishId ~= "" then
     return { { kind = "gain", item_id = p.fishId, name = item_name, count = 1, cast_id = p.castId } }
   end
   return nil

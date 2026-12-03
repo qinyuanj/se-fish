@@ -73,7 +73,8 @@ describe('条款 18 存档会话与结算身份', function()
   end
 
   before_each(function()
-    env = { cfg = require('tests.support.zone_fixtures').load() }
+    local cfg, snap = require('tests.support.zone_fixtures').load()
+    env = { cfg = cfg, snap = snap }
     env.cfg.Debug = { Enabled = false }
     env.savedWorldModules = {}
     for name, value in pairs(package.loaded) do
@@ -131,10 +132,11 @@ describe('条款 18 存档会话与结算身份', function()
     env.save = assert(loadfile('server/host/save_host.lua'))()
     env.players = assert(loadfile('server/host/player_data_host.lua'))()
     env.players.Save, env.save.player_data = env.save, env.players
+    env.save.zone_snapshot, env.players.zone_snapshot = env.snap, env.snap
     env.ferry = { online_players = function() return {} end }
     env.anchors = {}
-    for _, zone in ipairs(env.cfg.Zones) do
-      for _, entity in ipairs(zone.Scene.Entities) do
+    for _, scene in pairs(env.snap.Zones) do
+      for _, entity in ipairs(scene.Entities) do
         if entity.role == 'Ferry' then
           env.anchors[entity.Name] = { Position = vec(entity.Position.x, entity.Position.y, entity.Position.z) }
         end
@@ -153,7 +155,7 @@ describe('条款 18 存档会话与结算身份', function()
     env.route = env.cfg.Ferry.Routes[1]
     local ServerRuntime = require('server.server_runtime')
     env.runtime = ServerRuntime.new({
-      initial_now = env.now, zones = env.cfg.Zones, remote = reStub,
+      initial_now = env.now, zones = env.cfg.Zones, zone_snapshot = env.snap, remote = reStub,
       player_data = env.players, save = env.save, interact = env.interact,
       players_service = { GetPlayers = function() return env.ferry.online_players() end },
       world_service = _G.game:GetService('World'),
@@ -340,7 +342,7 @@ describe('条款 18 存档会话与结算身份', function()
   it('个人持久状态逐项保存与恢复', function()
     local uid = 5209
     local snapshot = seedSnapshot(uid)
-    local safe = env.cfg.Zones[1].Scene.SafePoint
+    local safe = env.snap.Zones[env.cfg.Zones[1].Id].SafePoint
     snapshot.extra.travel.safePoint = { x = safe.x, y = safe.y, z = safe.z }
     snapshot.extra.survival.health = 210
     snapshot.extra.survival.hunger = 140
@@ -413,7 +415,7 @@ describe('条款 18 存档会话与结算身份', function()
     assert.is_table(data.extra.travel.safePoint)
     assert.is_table(data.extra.recovery)
     assert.same(0, #data:serialize().meta.operations)
-    local safe = env.cfg.Zones[1].Scene.SafePoint
+    local safe = env.snap.Zones[env.cfg.Zones[1].Id].SafePoint
     assert.same(vec(safe.x, safe.y, safe.z), env.savedLanding, '非法记录落点须回到同区安全点')
     assert.same(vec(safe.x, safe.y, safe.z), data.extra.travel.safePoint)
 

@@ -514,7 +514,7 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
 
     -- 玩家切出哥斯拉变身道具时，服务端广播 clear，客户端立即清场
     data.data.selected_slot = nil
-    runtime:get_player_tree(88):sync_from_data(data)
+    runtime:get_player_tree(88):apply_save_snapshot(data)
     assert.equals(2, #notices)
     local clear_notice = notices[2]
     assert.is_true(GarBiteNotice.valid(clear_notice))

@@ -538,7 +538,7 @@ describe("业务静默失败清零与推送重试保护（#369）", function()
       data = data,
       clock = clock,
       memos = { can_act = Spoke.State.new("e.act", true), is_alive = Spoke.State.new("e.alive", true) },
-      sync_from_data = function() end,
+      apply_save_snapshot = function() end,
     }
     local broken_remote = {
       get_re = function() return { FireClient = function() error("send-failed") end } end,

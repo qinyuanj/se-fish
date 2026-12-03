@@ -17,7 +17,7 @@ local function vec3_of(p)
     return { x = p.x, y = p.y, z = p.z }
 end
 
----@param scene? table GameCfg.Zones[i].Scene
+---@param scene? table zone_snapshot.Zones[i]
 ---@param flightCfg? table GameCfg.Ability.Flight
 ---@return table? bounds { MinX, MaxX, MinZ, MaxZ, BottomY, TopY, GroundY, CeilingY, MaxHeight }
 function M.bounds_of(scene, flightCfg)

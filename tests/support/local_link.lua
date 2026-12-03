@@ -33,7 +33,7 @@ M.WIRING = {
     'bind_party_action = function(dispatch)',
     'bind_party_state_request = function(dispatch)',
     'bind_interact_action = function(dispatch)',
-    'local fishHost = WorldRuntime.fish_host',
+    'env.fish_host.Vitals = runtime.life',
 }
 
 function M.assert_wiring()
@@ -85,16 +85,16 @@ function M.new(opts)
     opts = opts or {}
     local GameCfg = require('common.game_cfg')
     local ZoneFixtures = require('tests.support.zone_fixtures')
-    local ZoneMarkers = require('common.zone_markers')
-    if not ZoneMarkers.ready then ZoneFixtures.apply(GameCfg) end
+    local zone_snapshot = opts.zone_snapshot or ZoneFixtures.snapshot(GameCfg)
 
     local env = {
-        cfg = GameCfg, queue = {}, sent = {}, re = {}, values = {}, online_players = {}, created = {},
+        cfg = GameCfg, zone_snapshot = zone_snapshot,
+        queue = {}, sent = {}, re = {}, values = {}, online_players = {}, created = {},
         now = opts.now or 1000, started = false, active = {}, current = {}, leaving = {}, ready = {},
         saved = {
             game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'), Vector2 = rawget(_G, 'Vector2'),
-            Color = rawget(_G, 'Color'), REUtil = rawget(_G, 'REUtil'), task = rawget(_G, 'task'),
-            reutil = package.loaded['common.re_util'], playerdata = package.loaded['server.data.player_data'],
+            Color = rawget(_G, 'Color'), task = rawget(_G, 'task'),
+            playerdata = package.loaded['server.data.player_data'],
             carrier = package.loaded['server.host.fish_carrier'],
         },
     }
@@ -170,8 +170,7 @@ function M.new(opts)
         BindToClose = function() end,
     }
     local re = { get_re = function(_, name) return reStub(name) end, check_recd = function() return false end }
-    package.loaded['common.re_util'] = re
-    _G.REUtil = re
+    env.remote = re
 
     package.loaded['server.data.player_data'] = nil
     env.PlayerData = require('server.data.player_data')
@@ -180,11 +179,14 @@ function M.new(opts)
         PlayerData = assert(loadfile('server/host/player_data_host.lua'))(),
         Party = {},
     }
+    env.managers.PlayerData.remote = re
+    env.managers.Save.zone_snapshot = zone_snapshot
+    env.managers.PlayerData.zone_snapshot = zone_snapshot
     local mgr = env.managers
     env.filter = function()
         return require('server.gameplay.pk_damage_filter').make({
             party = mgr.Party,
-            zone_markers = require('common.zone_markers'),
+            zone_snapshot = zone_snapshot,
         })
     end
 
@@ -201,6 +203,7 @@ function M.new(opts)
     -- #255 生产接线：统一伤害入口的过滤函数由 MgrPkFilter 工厂实例化，只读注入的权威队伍与区域入口。
     env.lifeHost = require('tests.support.life_host').start({
       now = env.now, remote = re, player_data = mgr.PlayerData, save = mgr.Save,
+      zone_snapshot = zone_snapshot,
       bind_interact_action = function(dispatch)
         re:get_re('InteractAction').OnServerEvent:Connect(function(player, payload)
           dispatch(player, payload)
@@ -211,7 +214,7 @@ function M.new(opts)
     mgr.Survival = mgr.Vitals
     mgr.PlayerData.Vitals = mgr.Vitals
     mgr.Vitals.Party = mgr.Party
-    mgr.Vitals.ZoneMarkers = ZoneMarkers
+    mgr.Vitals.ZoneMarkers = zone_snapshot
     mgr.Vitals:set_damage_filter(env.filter())
 
     env.player = function(self, userId, position, name) return new_player(self, userId, position, name) end
@@ -450,8 +453,7 @@ function M:phase(player) return self.managers.Survival:phase(player) end
 function M:close()
     local saved = self.saved
     _G.game, _G.Vector3, _G.Vector2 = saved.game, saved.Vector3, saved.Vector2
-    _G.Color, _G.REUtil, _G.task = saved.Color, saved.REUtil, saved.task
-    package.loaded['common.re_util'] = saved.reutil
+    _G.Color, _G.task = saved.Color, saved.task
     package.loaded['server.data.player_data'] = saved.playerdata
     package.loaded['server.host.fish_carrier'] = saved.carrier
     self.saved, self.queue, self.re, self.sent = nil, {}, {}, {}

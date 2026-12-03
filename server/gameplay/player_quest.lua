@@ -1,5 +1,7 @@
 local GameCfg = require('common.game_cfg')
+local Protocol = require('common.protocol')
 local QuestSteps = require('common.quest_steps')
+local RemoteSend = require('server.host.remote_send')
 local SignalRouter = require('server.host.world_signal_router')
 
 ---@class PlayerQuestHost
@@ -8,6 +10,7 @@ local SignalRouter = require('server.host.world_signal_router')
 ---@field queues table<any, any>
 ---@field Save any
 ---@field player_data any
+---@field remote any
 local Mgr = { States = {}, Players = {}, queues = {} }
 
 local function cfg()
@@ -83,8 +86,8 @@ function Mgr:refresh_committed(player, data)
     if leave_ready(queue) then release_leave(queue) end
 end
 
-function Mgr.send(_self, player, state)
-    _G.REUtil:get_re('QuestState'):FireClient(player, state)
+function Mgr:send(player, state)
+    RemoteSend.fire_client(self.remote, Protocol.S2C.QuestState, player, state, 'PlayerQuest.send')
 end
 
 function Mgr:get_state(player)
@@ -275,14 +278,14 @@ end
 -- 离场前没得可等：没有 Save、队列不属于该玩家、失败过、没加载完或已经排空。
 local function leave_blocked(self, player, queue)
     if not self.Save or not queue or queue.player ~= player or queue.failed then return true end
-    if self.Save:status(player.UserId).loadState ~= 'ready' then return true end
+    if type(self.Save.status) == 'function' and self.Save:status(player.UserId).loadState ~= 'ready' then return true end
     return #queue.events == 0 and not queue.writing
 end
 
 function Mgr:flush_before_leave(player, done)
     local queue = player and self.queues[player.UserId]
     if leave_blocked(self, player, queue) then return false end
-    if self.Save:status(player.UserId).autosavePaused then return abandon_leave(player, queue) end
+    if type(self.Save.status) == 'function' and self.Save:status(player.UserId).autosavePaused then return abandon_leave(player, queue) end
     queue.leaving, queue.leave = true, done
     self:drain(player)
     return true
@@ -294,13 +297,19 @@ end
 
 function Mgr.mount(scope, player_tree, opts)
     local player = opts.player
+    local remote = opts.remote
     local session = setmetatable({
         States = {}, Players = {}, queues = {}, player_data = opts.player_data, Save = opts.save,
+        remote = remote,
     }, { __index = Mgr })
     player_tree.quest = session
     session:on_player_added(player)
-    SignalRouter.bind_player(scope, _G.REUtil:get_re('RequestQuest').OnServerEvent, player, function(actor)
-        if _G.REUtil:check_recd(actor, 'RequestQuest', 0.5) then return end
+    SignalRouter.bind_re(scope, Protocol.C2S.RequestQuest, {
+        remote = remote,
+        router = opts.router,
+        player = player,
+        cooldown = 0.5,
+    }, function(actor)
         session:on_player_added(actor)
         session:publish(actor)
     end)

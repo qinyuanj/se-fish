@@ -23,7 +23,8 @@ local lfs = require("lfs")
 -- 34：移除零生产入边孤岛模块 client/damage_float.lua（1 处）与 client/interaction_bubble.lua（2 处），client 9 → 6
 -- 36：CRAP 清账把 fish_carrier 里重复两遍的"可注入 CreateUnit + 缺省走 World"取函数收成一处，
 -- 文本上的 .CreateUnit 站点 server 26 → 25，总数 34 → 33（运行期行为不变，只是少一处重复字面量）。
-local SITES = 33
+-- 32：v5-p1-rootview 删除 client/views/root_view.lua 缺省 World:CreateUnit 回退，client 5 → 4，总数 33 → 32。
+local SITES = 32
 local SITE_ROOTS = { "client", "common", "server" }
 local REF_ROOTS = { "client", "common", "server", "tests", "tools" }
 local REMOVED = { "FXUtil", "WeldTo", "MarkPointPart", "CreateHPBar" }

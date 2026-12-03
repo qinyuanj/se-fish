@@ -15,12 +15,11 @@ local function signal()
 end
 
 describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", function()
-  local saved_game, saved_re_new, saved_re_util, saved_vec3, saved_color
+  local saved_game, saved_re_new, saved_vec3, saved_color
 
   before_each(function()
     saved_game = rawget(_G, "game")
     saved_re_new = rawget(_G, "RemoteEvent")
-    saved_re_util = rawget(_G, "REUtil")
     saved_vec3 = rawget(_G, "Vector3")
     saved_color = rawget(_G, "Color")
   end)
@@ -28,7 +27,6 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
   after_each(function()
     rawset(_G, "game", saved_game)
     rawset(_G, "RemoteEvent", saved_re_new)
-    rawset(_G, "REUtil", saved_re_util)
     rawset(_G, "Vector3", saved_vec3)
     rawset(_G, "Color", saved_color)
     for _, m in ipairs({
@@ -38,6 +36,8 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
       "server.host.player_data_host",
       "server.host.save_host",
       "server.host.platform_host",
+      "server.host.world_signal_router",
+      "server.host.remote_send",
       "server.fish_ability",
       "server.host.fish_ai",
       "server.host.fish_carrier",
@@ -97,12 +97,15 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
     rawset(_G, "game", { GetService = function(_, name) return services[name] end })
 
     require("tests.support.zone_fixtures")
-    for _, m in ipairs({ "common.re_util", "server.ability_api", "server.main" }) do
+    for _, m in ipairs({ "common.re_util", "server.ability_api", "server.host.world_signal_router", "server.main" }) do
       package.loaded[m] = nil
     end
-    package.loaded["common.zone_markers"] = { start = function() end }
+    package.loaded["common.zone_markers"] = {
+      resolve_baked = function() return require("tests.support.zone_fixtures").snapshot(GameCfg) end,
+      anchor_position_of = function() end,
+    }
     package.loaded["server.ability_api"] = {
-      add_cast_guard = function() end,
+      set_cast_guard = function() end,
       cast_ability = function() return true end,
       attach_anchor = function() return true end,
     }
@@ -139,7 +142,6 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
     local pd_host = require("server.host.player_data_host")
     pd_host.get_data_inst = function(_, target) if target == player then return data end end
     pd_host.send_item_bar = function() end
-    pd_host.sync_player_tree = function() end
 
     local runtime = dofile("server/main.lua")
     runtime:on_player_added(player)
@@ -147,8 +149,7 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
 
     local cast_re = events["CastAction"]
     assert.is_truthy(cast_re)
-    _G.REUtil:get_re("CastState")
-    events["CastState"].clients = {}
+    if events["CastState"] then events["CastState"].clients = {} end
     cast_re.OnServerEvent:Fire(player, { action = "Cast", slot = 1, itemId = GameCfg.Items.Id.StarterRod })
 
     local sent = events["CastState"].clients
@@ -161,8 +162,11 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
     assert.are.equal("cast", events["CastState"].clients[#events["CastState"].clients].value.phase)
 
     -- 跨过冷却窗口后发 Reel 可正常收竿回到 idle
-    now = now + (GameCfg.Casting.ActionCooldownSec or 0.3) + 0.1
+    local dt = (GameCfg.Casting.ActionCooldownSec or 0.3) + 0.1
+    now = now + dt
+    services.RunService.Heartbeat:Fire(dt)
     cast_re.OnServerEvent:Fire(player, { action = "Reel" })
     assert.are.equal("idle", events["CastState"].clients[#events["CastState"].clients].value.phase)
+    runtime:shutdown()
   end)
 end)

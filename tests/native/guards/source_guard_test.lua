@@ -27,6 +27,22 @@ local SEAM_LABEL_PATTERNS = {
   "describe%s*%(%s*[\"'][^\"']*宿主接缝",
 }
 local BANNED_GLOBALS = { "io", "os", "package", "debug" }
+local TARGET_GLOBAL_RANKS = { [1] = true, [2] = true, [4] = true, [5] = true }
+local FORBIDDEN_GLOBAL_PATTERNS = {
+  { id = "game:", pattern = "%f[%w_]game%s*:" },
+  { id = "GetService", pattern = "%f[%w_]GetService%f[^%w_]" },
+  { id = "_G", pattern = "%f[%w_]_G%f[^%w_]" },
+  { id = "RunService", pattern = "%f[%w_]RunService%f[^%w_]" },
+  { id = "LocalPlayer", pattern = "%f[%w_]LocalPlayer%f[^%w_]" },
+}
+-- L2/L3/L5/L6 引擎全局符号只减不增基线（已全量清零；新模块默认 0）
+local ENGINE_GLOBAL_BASELINE = {}
+local RAW_WRITE_BASELINE = {
+  ["gameplay/grill_rules"] = 2, ["gameplay/player_achievements"] = 2, ["gameplay/player_fisherman"] = 3,
+  ["gameplay/player_inventory_operate"] = 5, ["gameplay/player_life"] = 1, ["gameplay/player_life_vitals"] = 1,
+  ["gameplay/player_tree_sync"] = 1, ["gameplay/special_item_phase"] = 3, ["gameplay/squad_dock"] = 3,
+  ["host/save_host"] = 2, ["host/save_store"] = 3,
+}
 local REENTRANT_ENTRIES = {
   mount = true,
   on_player_added = true,
@@ -44,16 +60,17 @@ local function is_reentrant_entry(path, name)
   return false
 end
 
+local function is_assign_eq(text, eq)
+  local prev = eq > 1 and text:sub(eq - 1, eq - 1) or ""
+  return text:sub(eq + 1, eq + 1) ~= "=" and not prev:match("[=~<>]")
+end
+
 local function has_assignment(statement)
   local from = 1
   while true do
     local eq = statement:find("=", from, true)
     if not eq then return false end
-    local prev = eq > 1 and statement:sub(eq - 1, eq - 1) or ""
-    local next_ch = statement:sub(eq + 1, eq + 1)
-    if next_ch ~= "=" and not prev:match("[=~<>]") then
-      return true
-    end
+    if is_assign_eq(statement, eq) then return true end
     from = eq + 1
   end
 end
@@ -137,6 +154,35 @@ end
 
 local function line_of(text, position)
   return select(2, text:sub(1, position):gsub("\n", "")) + 1
+end
+
+local function arch_rank_of(path)
+  local id = path:sub(1, -5):gsub("/", ".")
+  for index, group in ipairs(Arch.policy.levels) do
+    for _, mod in ipairs(group.modules or {}) do
+      if id == mod then return index - 1 end
+    end
+    for _, prefix in ipairs(group.ids or {}) do
+      if id == prefix or id:sub(1, #prefix + 1) == prefix .. "." then
+        return index - 1
+      end
+    end
+  end
+  return nil
+end
+
+local function count_forbidden_globals(code)
+  local count, hits, line_no = 0, {}, 0
+  for line in (code .. "\n"):gmatch("([^\n]*)\n") do
+    line_no = line_no + 1
+    for _, rule in ipairs(FORBIDDEN_GLOBAL_PATTERNS) do
+      for _ in line:gmatch(rule.pattern) do
+        count = count + 1
+        hits[#hits + 1] = line_no .. ":" .. rule.id
+      end
+    end
+  end
+  return count, hits
 end
 
 local LUA_STOP_KEYWORDS = {
@@ -224,39 +270,44 @@ local function read_lhs_item_back(text, pos)
   return text:sub(item_start, item_end), cur, item_start, item_end
 end
 
--- 检查单条多重赋值是否同时写 MaxHealth 与 Health（点号或字符串下标写法；ADR-0045：SE 引擎会按旧上限截断初始血量）。
-local function health_multi_assign_lines(code, raw_src)
-  local src = (type(raw_src) == "string" and #raw_src == #code) and raw_src or code
-  local lines, from = {}, 1
+local function each_assign(code, on_assign)
+  local from = 1
   while true do
     local eq = code:find("=", from, true)
     if not eq then break end
-    local prev = eq > 1 and code:sub(eq - 1, eq - 1) or ""
-    local next_ch = code:sub(eq + 1, eq + 1)
-    if next_ch ~= "=" and not prev:match("[=~<>]") then
-      local has_max_health, has_health, count = false, false, 0
-      local cur = eq - 1
+    if is_assign_eq(code, eq) then
+      local items, starts, ends, cur, ok = {}, {}, {}, eq - 1, true
       while cur >= 1 do
-        local item, next_cur, item_start, item_end = read_lhs_item_back(code, cur)
-        if not item then break end
-        count = count + 1
-        local raw_item = src:sub(item_start, item_end)
-        if item:match("%.%s*MaxHealth$") or raw_item:match("%[%s*[\"']MaxHealth[\"']%s*%]$") then
-          has_max_health = true
-        end
-        if item:match("%.%s*Health$") or raw_item:match("%[%s*[\"']Health[\"']%s*%]$") then
-          has_health = true
-        end
-        local sep = skip_spaces_back(code, next_cur)
-        if sep < 1 or code:sub(sep, sep) ~= "," then break end
-        cur = sep - 1
+        local item, ncur, s, e = read_lhs_item_back(code, cur)
+        if not item then ok = false break end
+        local idx = #items + 1
+        items[idx], starts[idx], ends[idx] = item, s, e
+        local sep = skip_spaces_back(code, ncur)
+        local sch = sep >= 1 and code:sub(sep, sep) or ""
+        if sch == "," then cur = sep - 1
+        elseif (sch == "=" or sch == "{") and idx > 1 then ok = false break
+        else break end
       end
-      if count >= 2 and has_max_health and has_health then
-        lines[#lines + 1] = line_of(code, eq)
-      end
+      if ok then on_assign(eq, items, starts, ends) end
     end
     from = eq + 1
   end
+end
+
+-- 检查单条多重赋值是否同时写 MaxHealth 与 Health（点号或字符串下标写法；ADR-0045：SE 引擎会按旧上限截断初始血量）。
+local function health_multi_assign_lines(code, raw_src)
+  local src = (type(raw_src) == "string" and #raw_src == #code) and raw_src or code
+  local lines = {}
+  each_assign(code, function(eq, items, starts, ends)
+    if #items < 2 then return end
+    local has_max, has_hp = false, false
+    for i, item in ipairs(items) do
+      local raw = src:sub(starts[i], ends[i])
+      if item:match("%.%s*MaxHealth$") or raw:match("%[%s*[\"']MaxHealth[\"']%s*%]$") then has_max = true end
+      if item:match("%.%s*Health$") or raw:match("%[%s*[\"']Health[\"']%s*%]$") then has_hp = true end
+    end
+    if has_max and has_hp then lines[#lines + 1] = line_of(code, eq) end
+  end)
   return lines
 end
 
@@ -271,6 +322,23 @@ local function scan(files, collect)
   end
   table.sort(bad)
   assert.same({}, bad)
+end
+
+local function assert_ratchet(baseline, min_scanned, label, probe)
+  local scanned, seen = 0, {}
+  scan(business_files(), function(path)
+    local count, hits, key = probe(path)
+    if not count then return {} end
+    key = key or path; scanned = scanned + 1; seen[key] = true
+    local limit = baseline[key] or 0
+    if count > limit then return { string.format("%s %s:%d>%d(%s)", path, label, count, limit, table.concat(hits, ",")) } end
+    if baseline[key] and count == 0 then return { path .. " 已清零:" .. label } end
+    return {}
+  end)
+  assert.is_true(scanned > min_scanned, label .. ":" .. scanned)
+  local stale = {}
+  for key in pairs(baseline) do if not seen[key] then stale[#stale + 1] = key end end
+  table.sort(stale); assert.same({}, stale)
 end
 
 describe("三端源码守卫", function()
@@ -450,23 +518,12 @@ describe("三端源码守卫", function()
         or padded:find("\n" .. indent .. "function%s", last + 1)
       local body = padded:sub(last + 1, body_end)
       local cleared = false
-      for line in (body .. "\n"):gmatch("([^\n]*)\n") do
-        for statement in line:gmatch("[^;]+") do
-          local from = 1
-          while true do
-            local equal = statement:find("=", from, true)
-            if not equal then break end
-            if statement:sub(equal + 1, equal + 1) ~= "="
-                and not statement:sub(equal - 1, equal - 1):match("[=~<>]") then
-              local lhs, rhs = statement:sub(1, equal - 1), statement:sub(equal + 1)
-              if lhs:find("self%s*%.%s*last_seq%f[^%w_]") and rhs:find("nil%f[^%w_]") then
-                cleared = true
-              end
-            end
-            from = equal + 1
-          end
+      each_assign(body, function(eq, items)
+        local rhs = body:sub(eq + 1):match("^[^\n;]*") or ""
+        for _, item in ipairs(items) do
+          if item:find("self%s*%.%s*last_seq%f[^%w_]") and rhs:find("nil%f[^%w_]") then cleared = true end
         end
-      end
+      end)
       if not cleared then return { path .. " 的 on_player_removing 没有给 self.last_seq 赋 nil" } end
       return {}
     end)
@@ -518,6 +575,106 @@ describe("三端源码守卫", function()
         bad[#bad + 1] = path .. ":" .. line .. " 禁止单条多重赋值同时写 MaxHealth 与 Health（须先 MaxHealth 后 Health 分两条语句写）"
       end
       return bad
+    end)
+  end)
+
+  it("test_l2_l3_l5_l6_avoid_engine_globals_within_baseline", function()
+    assert.are.equal(0, (count_forbidden_globals(Arch.code_only('-- game:GetService("World") _G.RunService LocalPlayer'))))
+    assert.are.equal(0, (count_forbidden_globals(Arch.code_only('local msg = "_G.RunService game:GetService LocalPlayer"'))))
+    assert.are.equal(5, (count_forbidden_globals(Arch.code_only('local _ = game:GetService("World"), _G, RunService, LocalPlayer'))))
+    assert_ratchet(ENGINE_GLOBAL_BASELINE, 100, "禁用引擎全局符号", function(path)
+      if path:find("/test/", 1, true) or path:find("/_trigger/", 1, true) then return nil end
+      local rank = arch_rank_of(path)
+      if not rank or not TARGET_GLOBAL_RANKS[rank] then return nil end
+      return count_forbidden_globals(code_only_of(path))
+    end)
+  end)
+
+  it("test_tests_avoid_deep_spoke_runtime_require", function()
+    local allow = {
+      ["tests/native/guards/package_types_guard_test.lua"] = true,
+    }
+    local test_files = walk("tests", {})
+    assert.is_true(#test_files > 0, "测试目录扫描为空，扫描口径失效")
+    scan(test_files, function(path, src)
+      if allow[path] then return {} end
+      local bad = {}
+      for _, mod in ipairs(Arch.requires(src)) do
+        if (mod:match("^common%.packages%.spoke%.") or mod:match("^common%.packages%.spoke_eggy%."))
+            and mod ~= "common.packages.spoke.api"
+            and mod ~= "common.packages.spoke_eggy.api" then
+          bad[#bad + 1] = path .. " → " .. mod
+        end
+      end
+      return bad
+    end)
+  end)
+
+  it("test_client_avoids_hardcoded_protocol_channel_literals", function()
+    local Protocol = require("common.protocol")
+    local channel_set = {}
+    for _, tbl in ipairs({ Protocol.C2S, Protocol.S2C }) do
+      for _, name in pairs(tbl) do channel_set[name] = true end
+    end
+    local function find_literals(src)
+      local bad, ln = {}, 0
+      for line in (src .. "\n"):gmatch("([^\n]*)\n") do
+        ln = ln + 1
+        local no_comment = line:gsub("%-%-.*$", "")
+        for lit in no_comment:gmatch("[\"']([%w_]+)[\"']") do
+          if channel_set[lit] then bad[#bad + 1] = ln .. ":" .. lit end
+        end
+      end
+      return bad
+    end
+    assert.same({ "1:ShopAction", "2:ItemBarState" }, find_literals('send("ShopAction")\nif ch == \'ItemBarState\' then end'))
+    assert.same({}, find_literals('send(Protocol.C2S.ShopAction) -- "ItemBarState"'))
+    scan(business_files(), function(path, src)
+      if not path:match("^client/") or path:match("^client/test/") then return {} end
+      local out = {}
+      for _, hit in ipairs(find_literals(src)) do out[#out + 1] = path .. ":" .. hit end
+      return out
+    end)
+  end)
+
+  it("test_client_avoids_mutating_ctx_services", function()
+    local function writes(code)
+      local hits, ln = {}, 0
+      for line in (code .. "\n"):gmatch("([^\n]*)\n") do
+        ln = ln + 1
+        if (line .. " "):find("ctx%.services%.[%w_]+%s*=[^=]") then hits[#hits + 1] = ln end
+      end
+      return hits
+    end
+    assert.same({ 1 }, writes("ctx.services.reel = {}"))
+    assert.same({}, writes("if ctx.services.reel == nil then end"))
+    scan(business_files(), function(path)
+      if path ~= "client/main.lua" and not path:match("^client/views/") then return {} end
+      local out = {}
+      for _, ln in ipairs(writes(code_only_of(path))) do out[#out + 1] = path .. ":" .. ln end
+      return out
+    end)
+  end)
+
+  it("test_server_raw_writes_within_baseline", function()
+    local function raw_writes(code)
+      local hits = {}
+      each_assign(code, function(eq, items)
+        for _, item in ipairs(items) do
+          if (item:match("%.data%s*[%.%[]") or item:match("%.extra%s*[%.%[]")) and not item:match("^draft%s*%.") then
+            hits[#hits + 1] = line_of(code, eq) .. ":" .. item:gsub("%s+", "")
+          end
+        end
+      end)
+      return hits
+    end
+    assert.same({ "1:data.extra.coin" }, raw_writes(Arch.code_only("data.extra.coin = 1")))
+    assert.same({}, raw_writes(Arch.code_only("draft.extra.coin = 1\nif a.data.x == 1 then end")))
+    assert_ratchet(RAW_WRITE_BASELINE, 30, "非draft裸写", function(path)
+      local sub = path:match("^server/(.+)%.lua$")
+      if not sub or sub:match("^test/") or sub:match("^_trigger/") or sub:match("^data/") then return nil end
+      local hits = raw_writes(code_only_of(path))
+      return #hits, hits, sub
     end)
   end)
 end)

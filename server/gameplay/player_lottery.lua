@@ -1,7 +1,9 @@
-local EngineRead = require("common.engine_read"); local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.game_cfg")
 local DeepCopy = require("common.deep_copy")
 local Eligibility = require("common.lottery_eligibility")
 local Draw = require("common.lottery_draw")
+local Protocol = require("common.protocol")
+local RemoteSend = require("server.host.remote_send")
 
 local PlayerLottery = {}
 local LotteryBehavior = {}
@@ -110,17 +112,17 @@ end
 -- 拆分前从 mount 的 upvalue 读取的依赖统一放进 lottery.lottery_env。
 
 --- 结果下发（拆分前 mount 体内的 reply）。
---- 结果下发：已销毁直接拒绝，失败打印并返回 ok, reason（生成器见 EngineRead.client_reply）。
+--- 结果下发：已销毁直接拒绝，失败打印并返回 ok, reason（生成器见 RemoteSend.client_reply）。
 --- 抽奖环境的销毁态直接挂在 env.disposed 上（与盲盒/平台商店的 lifecycle 不同）。
-LotteryBehavior.reply = EngineRead.client_reply("lottery_env", {
-  tag = "PlayerLottery", channel = "LotteryResult", context = "PlayerLottery.reply", field = "action",
+LotteryBehavior.reply = RemoteSend.client_reply("lottery_env", {
+  tag = "PlayerLottery", channel = Protocol.S2C.LotteryResult, context = "PlayerLottery.reply", field = "action",
   returns = "status", disposed_on = "env",
 })
 
---- 数据同步（拆分前 mount 体内的 sync_tree）。
+--- 事务回写（拆分前 mount 体内的 sync_tree）。
 function LotteryBehavior.sync_tree(self)
   local env = self.lottery_env
-  if not env.disposed then env.tree:sync_from_data(env.data) end
+  if not env.disposed then env.tree:apply_save_snapshot(env.data) end
 end
 
 --- 幂等执行包裹（拆分前 mount 体内的 execute）。
@@ -128,6 +130,14 @@ function LotteryBehavior.execute(self, operation, transform, done)
   local env = self.lottery_env
   local save = env.save
   if not operation or not save then return false end
+  if env.tree and type(env.tree.execute_tx) == "function" then
+    return env.tree:execute_tx(save, operation, transform, function(written, result)
+      if written then
+        result.operation = operation
+      end
+      done(written, result, operation)
+    end)
+  end
   return save:execute(env.player, env.data, operation, transform, function(written, result)
     if written then
       result.operation = operation

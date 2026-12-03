@@ -17,16 +17,6 @@ local FishBehaviorKit = require('server.fish_behaviors.kit')
 local EscapingPhase = {}
 local EscapingBehavior = {}
 
--- 射线会命中 TriggerUnit 等不碰撞物体（V4 实测），它们和不碰撞的物体都不算墙；
--- 静态优化碰撞体被命中时 hit.Instance == nil（#408 探针①实测），视为实墙不穿透。
-local function pass_through(unit)
-    if not unit then return false end
-    local ok, trigger = pcall(function() return unit.IsA ~= nil and unit:IsA('TriggerUnit') end)
-    if ok and trigger then return true end
-    local okCollide, collide = pcall(function() return unit.CanCollide end)
-    return okCollide and collide == false
-end
-
 --- 鱼是否仍归属本管理器且处于指定阶段。
 local function in_state(self, fish, state)
     if self.Fish[fish.Id] ~= fish then return false end
@@ -60,10 +50,8 @@ local function is_air_species(species)
     return species ~= nil and (species.Air == true or species.CatchSource == 'air')
 end
 
-local function disconnect_fish_conns(fish)
-    for _, conn in ipairs(fish.conns or {}) do
-        pcall(function() conn:Disconnect() end)
-    end
+local function disconnect_fish_conns(env, fish)
+    env.world_query.disconnect_all(fish.conns)
     fish.conns = nil
 end
 
@@ -75,19 +63,8 @@ end
 
 --- 射线探测实体碰撞（跳过 TriggerUnit 与 CanCollide==false）；命中返回 hit。
 local function raycast_solid(self, env, origin, direction)
-    if not RaycastParams then return nil end
-    local physics = env.service('PhysicsService')
-    if not physics then return nil end
-    local params = RaycastParams.New()
-    local excluded = self:ray_exclusions()
-    for _ = 1, env.cfg().RayRetries or 3 do
-        params.FilterDescendantsInstances = excluded
-        local ok, hit = pcall(physics.Raycast, physics, origin, direction, params)
-        if not ok or not hit then return nil end
-        if not pass_through(hit.Instance) then return hit end
-        excluded[#excluded + 1] = hit.Instance
-    end
-    return nil
+    local ok, hit = env.world_query.raycast_solid(self.physics, origin, direction, self:ray_exclusions(), env.cfg().RayRetries or 3)
+    return ok and hit or nil
 end
 
 local function resolve_drop_ground_y(self, env, tx, start_y, tz, fallback_y, ground_height)
@@ -115,16 +92,14 @@ local function replace_or_reset_body(self, env, fish, position)
             return replaced
         end
     end
-    local world = self.World or env.service('World')
+    local _, world = env.world_query.get_world(self.World)
     if body then
-        pcall(function() body.Parent = world end)
+        env.world_query.set_unit_parent(body, world)
         if position then
-            pcall(function() body.Position = Vector3.New(position.x, position.y, position.z) end)
+            env.world_query.set_position(body, Vector3.New(position.x, position.y, position.z))
         end
-        pcall(function()
-            body.BodyType = 2
-            body.AngularVelocity = Vector3.New(0, 0, 0)
-        end)
+        env.world_query.set_body_type(body, 2)
+        env.world_query.set_velocity(body, nil, Vector3.New(0, 0, 0))
     end
     return body
 end
@@ -138,7 +113,11 @@ function EscapingBehavior.speed(self, fish)
     local speed = species and species.Speed or cfg().EscapeSpeed
     if self.Modifier and self.Modifier.get_move_multiplier then
         local ok, factor = pcall(self.Modifier.get_move_multiplier, self.Modifier, fish)
-        if ok and type(factor) == 'number' and factor >= 0 and factor <= 1 then speed = speed * factor end
+        if not ok then
+            print("[FishTree] 读取移动倍率失败", fish.Id, tostring(factor))
+        elseif type(factor) == 'number' and factor >= 0 and factor <= 1 then
+            speed = speed * factor
+        end
     end
     return speed
 end
@@ -163,12 +142,16 @@ function EscapingBehavior.set_heading(self, fish, x, z)
     return true
 end
 
+local function head_to_water(self, fish, pos)
+    self:set_heading(fish, self.escaping_env.towardWater(pos, self.zone_snapshot))
+end
+
 function EscapingBehavior.release_await_lift(self, fish, reason)
     local env = self.escaping_env
-    local cfg, towardWater = env.cfg, env.towardWater
+    local cfg = env.cfg
     if not in_state(self, fish, self.State.await_lift) then return false end
     local owner = fish.Owner
-    disconnect_fish_conns(fish)
+    disconnect_fish_conns(env, fish)
     fish.drop_fall = nil
     local body = carrier_body(fish)
     local pos = drop_position(env, body, fish.Anchor)
@@ -189,7 +172,7 @@ function EscapingBehavior.release_await_lift(self, fish, reason)
         fish.holder = nil
     end
     if pos then
-        self:set_heading(fish, towardWater(pos))
+        head_to_water(self, fish, pos)
     end
     self:enforce_escape_cap(owner, fish)
     if self.cast and owner then self.cast:PushState(owner) end
@@ -208,13 +191,13 @@ local function release_detach_body(self, env, fish, holder, species)
     local character = holder and holder.Character
     local origin = character and env.readPosition(character) or env.readPosition(old_body)
     local fx, fz
-    pcall(function()
-        local forward = character.Rotation:GetForward()
+    local ok_fwd, forward = env.world_query.get_forward(character)
+    if ok_fwd and forward then
         fx, fz = env.flatDirection(forward.x, forward.z)
-    end)
+    end
     fx, fz = fx or 0, fz or 0
-    disconnect_fish_conns(fish)
-    if fish.mount then pcall(function() fish.mount:Destroy() end) end
+    disconnect_fish_conns(env, fish)
+    if fish.mount then env.world_query.destroy_unit(fish.mount) end
     fish.mount = nil
     local c = env.cfg()
     local use_drop_fall = (not is_air_species(species))
@@ -249,15 +232,15 @@ end
 --- 飞行档案分支：起飞失败时回落到普通逃脱。
 local function release_flight(self, env, fish, species, pos, body, now)
     fish.flee_at = now + (species.EscapeSec or 180)
-    pcall(function() body.LinearVelocity = Vector3.New(0, 0, 0) end)
+    env.world_query.set_velocity(body, Vector3.New(0, 0, 0))
     if not self:start_flight(fish, now) then
         print('[FishTree] 飞行档案或边界缺失，回落普通逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
-        self:set_heading(fish, env.towardWater(pos))
+        head_to_water(self, fish, pos)
     end
 end
 
 --- 首领阶段分支：进战斗态并开出首领相位。
-local function release_boss(self, fish, species, pos, body, now)
+local function release_boss(self, env, fish, species, pos, body, now)
     self:set_state(fish, self.State.Combat)
     fish.flee_at = now + (species.EscapeSec or 300)
     fish.combat_position = pos
@@ -265,16 +248,16 @@ local function release_boss(self, fish, species, pos, body, now)
     fish.Phase = BossPhase.new(GameCfg.Ability.BossPhase, now, pos)
     fish.phase_at = now
     fish.Yaw = 0
-    pcall(function() body.LinearVelocity = Vector3.New(0, 0, 0) end)
+    env.world_query.set_velocity(body, Vector3.New(0, 0, 0))
 end
 
 --- 战斗鱼种分支：进战斗态、初始化战斗参数并按需装备技能。
-local function release_combat(self, fish, species, pos, body, now)
+local function release_combat(self, env, fish, species, pos, body, now)
     self:set_state(fish, self.State.Combat)
     fish.flee_at = now + species.EscapeSec
     fish.combat_position = pos
     fish.combat_rotation = body.Rotation
-    pcall(function() body.LinearVelocity = Vector3.New(0, 0, 0) end)
+    env.world_query.set_velocity(body, Vector3.New(0, 0, 0))
     local combat_params = GameCfg.FishCombat[species.Combat]
     ---@cast combat_params table?
     if combat_params then
@@ -292,11 +275,11 @@ local function release_species_phase(self, env, fish, species, pos, body, now)
     if wants_flight(self, species, fish.fish_id) then
         release_flight(self, env, fish, species, pos, body, now)
     elseif self:boss_phase_enabled(fish.fish_id) then
-        release_boss(self, fish, species, pos, body, now)
+        release_boss(self, env, fish, species, pos, body, now)
     elseif species.Combat then
-        release_combat(self, fish, species, pos, body, now)
+        release_combat(self, env, fish, species, pos, body, now)
     elseif not fish.drop_fall and pos then
-        self:set_heading(fish, env.towardWater(pos))
+        head_to_water(self, fish, pos)
     end
 end
 
@@ -315,7 +298,7 @@ end
 --- 'drop' 且不在水里时上报岸边掉落事实。
 local function notify_drop_shore(self, env, fish, holder, pos, reason)
     if reason ~= 'drop' or not holder or not self.Quest then return end
-    if pos and env.inWater(pos) then return end
+    if pos and env.inWater(pos, self.zone_snapshot) then return end
     self.next_fact_id = (self.next_fact_id or 0) + 1
     self.Quest:notify('DropShore', holder, { itemId = fish.fish_id,
         eventId = 'drop:' .. tostring(fish.Id) .. ':' .. tostring(self.next_fact_id) })
@@ -382,13 +365,13 @@ function EscapingBehavior.update_drop_fall(self, fish, now)
     local z = from_p.z + (to_p.z - from_p.z) * alpha
     local y = from_p.y + (to_p.y - from_p.y) * (alpha * alpha)
     local next_pos = Vector3.New(x, y, z)
-    pcall(function() body.Position = next_pos end)
+    env.world_query.set_position(body, next_pos)
     sync_carrier_pos(self, env, fish.carrier, next_pos)
     if alpha >= 1 then
         fish.drop_fall = nil
         fish.last_step_at = now
         if fish.State == self.State.escaping then
-            self:set_heading(fish, env.towardWater(to_p))
+            head_to_water(self, fish, to_p)
         end
     end
 end
@@ -455,10 +438,10 @@ local function drop_in_water(self, fish, zone)
 end
 
 --- 到点朝水转向与射线避障：把朝向维护收在一处。
-local function steer_toward_water(self, fish, pos, now, cfg, towardWater)
+local function steer_toward_water(self, fish, pos, now, cfg)
     if now >= fish.turn_at then
         fish.turn_at = now + cfg().TurnSec
-        self:set_heading(fish, towardWater(pos))
+        head_to_water(self, fish, pos)
     end
     if now >= fish.ray_at then
         fish.ray_at = now + 1 / cfg().RayHz
@@ -471,11 +454,11 @@ end
 
 function EscapingBehavior.update_escaping(self, fish, now)
     local env = self.escaping_env
-    local readPosition, inWater, cfg, towardWater = env.readPosition, env.inWater, env.cfg, env.towardWater
+    local readPosition, inWater, cfg = env.readPosition, env.inWater, env.cfg
     if drop_if_expired(self, fish, now) then return end
     local pos = readPosition(fish.carrier.body)
     if drop_bad_position(self, fish, pos) then return end
-    if drop_in_water(self, fish, inWater(pos)) then return end
+    if drop_in_water(self, fish, inWater(pos, self.zone_snapshot)) then return end
     if fish.drop_fall then
         fish.last_step_at = now
         return
@@ -494,20 +477,25 @@ function EscapingBehavior.update_escaping(self, fish, now)
             pos.y,
             pos.z + fish.escape_vel.z * dt
         )
-        local ok_move = pcall(function() fish.carrier.body.Position = next_pos end)
+        local ok_move = env.world_query.set_position(fish.carrier.body, next_pos)
         if ok_move then
             pos = next_pos
             sync_carrier_pos(self, env, fish.carrier, next_pos)
         end
     end
     if fish.straight_escape then return end
-    steer_toward_water(self, fish, pos, now, cfg, towardWater)
+    steer_toward_water(self, fish, pos, now, cfg)
 end
 
 --- 把行为表挂到管理器上；方法名与签名沿用拆分前的 Mgr 方法，依赖从 mgr.escaping_env 读取。
-EscapingPhase.install = FishBehaviorKit.install_behavior(EscapingBehavior,
-    { 'readPosition', 'flatDirection', 'towardWater', 'inWater', 'cfg', 'service' },
+local install_base = FishBehaviorKit.install_behavior(EscapingBehavior,
+    { 'readPosition', 'flatDirection', 'towardWater', 'inWater', 'cfg' },
     'escaping_env', 'EscapingPhase.install')
+
+function EscapingPhase.install(Mgr, context)
+    assert(type(context.world_query) == 'table', 'EscapingPhase.install: context.world_query 必须是表')
+    install_base(Mgr, context)
+end
 
 function EscapingPhase.mount(host, fish, ps)
     ps:subscribe(host:frame_clock().on_frame, function(frame)

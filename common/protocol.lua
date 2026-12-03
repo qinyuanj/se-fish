@@ -1,0 +1,76 @@
+-- 双端 RemoteEvent 频道名唯一真源（L5 纯数据表，零引擎依赖）。
+local Protocol = {}
+
+--- 客户端上行 -> 服务端入站（29 个活跃请求/意图频道）
+Protocol.C2S = {
+  RequestItemBar = "RequestItemBar",
+  ItemBarAction = "ItemBarAction",
+  ShopAction = "ShopAction",
+  InteractAction = "InteractAction",
+  WeaponAction = "WeaponAction",
+  CastAction = "CastAction",
+  RequestCastState = "RequestCastState",
+  ReelIn = "ReelInRE",
+  CloseReelIn = "CloseReelIn",
+  SurvivalAction = "SurvivalAction",
+  PartyAction = "PartyAction",
+  PartyStateRequest = "PartyStateRequest",
+  FerryAction = "FerryAction",
+  GrillAction = "GrillAction",
+  LotteryAction = "LotteryAction",
+  LotteryStateRequest = "LotteryStateRequest",
+  BlindboxAction = "BlindboxAction",
+  BlindboxStateRequest = "BlindboxStateRequest",
+  SpecialItemAction = "SpecialItemAction",
+  SpecialItemStateRequest = "SpecialItemStateRequest",
+  PlatformAction = "PlatformAction",
+  PlatformTestAction = "PlatformTestAction",
+  RequestLoot = "RequestLoot",
+  RequestQuest = "RequestQuest",
+  RequestStory = "RequestStory",
+  StoryRead = "StoryRead",
+  CompendiumRequest = "CompendiumRequest",
+  RecordsRequest = "RecordsRequest",
+  GMAction = "GMAction",
+}
+
+--- 服务端下行 -> 客户端入站（33 个活跃频道）
+Protocol.S2C = {
+  -- 17 个权威快照 / 结果状态通道
+  ItemBarState = "ItemBarState",
+  SurvivalState = "SurvivalState",
+  PartyState = "PartyState",
+  CastState = "CastState",
+  SpecialItemState = "SpecialItemState",
+  FishCombatState = "FishCombatState",
+  LootState = "LootState",
+  QuestState = "QuestState",
+  StoryState = "StoryState",
+  FerryState = "FerryState",
+  GrillState = "GrillState",
+  CompendiumState = "CompendiumState",
+  RecordsState = "RecordsState",
+  LotteryResult = "LotteryResult",
+  BlindboxResult = "BlindboxResult",
+  PlatformResult = "PlatformResult",
+  GMResult = "GMResult",
+  -- 16 个离散动作回执 / 通知通道
+  ItemBarResult = "ItemBarResult",
+  SurvivalResult = "SurvivalResult",
+  PartyResult = "PartyResult",
+  SpecialItemResult = "SpecialItemResult",
+  WeaponResult = "WeaponResult",
+  LootResult = "LootResult",
+  InteractResult = "InteractResult",
+  ShopResult = "ShopResult",
+  FerryResult = "FerryResult",
+  GrillResult = "GrillResult",
+  DamageNotice = "DamageNotice",
+  GarBiteNotice = "GarBiteNotice",
+  StoryNotice = "StoryNotice",
+  SurvivalHelp = "SurvivalHelp",
+  ReelIn = "ReelInRE",
+  CloseReelIn = "CloseReelIn",
+}
+
+return Protocol

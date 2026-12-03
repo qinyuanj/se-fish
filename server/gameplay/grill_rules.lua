@@ -1,12 +1,14 @@
 -- 烧烤（烤肉架）行为的规则与回包共用件（L2 server.gameplay）：从 player_grill.lua 原样搬出的纯函数，
--- 只读 common.game_cfg / common.grill_curve / common.body_scale 与 EngineRead.client_sender；
+-- 只读 common.game_cfg / common.grill_curve / server.host.body_read 与 RemoteSend.client_sender；
 -- 函数体不调用 GrillBehavior、不改行为表，行为表用局部别名按原签名继续调用。
-local BodyScale = require("common.body_scale")
+local BodyRead = require("server.host.body_read")
 local EngineRead = require("common.engine_read")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.game_cfg")
 local GrillCurve = require("common.grill_curve")
+local Protocol = require("common.protocol")
 local ZoneMarkers = require("common.zone_markers")
+local RemoteSend = require("server.host.remote_send")
 
 local GrillRules = {}
 
@@ -108,15 +110,23 @@ function GrillRules.ensure_recovery(data)
   return data.extra.recovery
 end
 
--- 结果回包与状态推送只有频道与载荷字段不同，共用 EngineRead.client_sender 生成。
-GrillRules.reply = EngineRead.client_sender({
-  tag = "PlayerGrill", channel = "GrillResult", context = "PlayerGrill.reply", field = "action",
+-- 结果回包与状态推送只有频道与载荷字段不同，共用 RemoteSend.client_sender 生成。
+GrillRules.reply = RemoteSend.client_sender({
+  tag = "PlayerGrill", channel = Protocol.S2C.GrillResult, context = "PlayerGrill.reply", field = "action",
 })
 
 -- 推送当前烧烤状态到客户端，失败记录带上下文日志。
-GrillRules.push_state = EngineRead.client_sender({
-  tag = "PlayerGrill", channel = "GrillState", context = "PlayerGrill.push_state", field = "state", verb = "推送失败",
+local raw_push_state = RemoteSend.client_sender({
+  tag = "PlayerGrill", channel = Protocol.S2C.GrillState, context = "PlayerGrill.push_state", field = "state", verb = "推送失败",
 })
+
+function GrillRules.push_state(remote, player, payload, seq_counter)
+  if type(payload) == "table" and payload.seq == nil and type(seq_counter) == "table" then
+    seq_counter.state_seq = (seq_counter.state_seq or 0) + 1
+    payload.seq = seq_counter.state_seq
+  end
+  return raw_push_state(remote, player, payload)
+end
 
 function GrillRules.fail(remote, player, reason, seq)
   return GrillRules.reply(remote, player, { seq = seq, ok = false, reason = reason })
@@ -125,9 +135,9 @@ end
 -- 场景锚点缓存查找；只被 anchor_in_range 使用，留在模块内不导出。
 -- 运行期唯一锚点来源是编辑态导出的只读几何表（ADR-0013 / #410）：
 -- 烧烤点已开启静态优化，游戏内不再创建完整 Unit，不能再用 World 服务按名查单位。
-local function find_anchor(name, cache)
+local function find_anchor(name, cache, zone_snapshot)
   if cache[name] then return cache[name] end
-  local position = ZoneMarkers.anchor_position(name)
+  local position = ZoneMarkers.anchor_position_of(zone_snapshot, name)
   if not position then return nil end
   local anchor = { Name = name, Position = position }
   cache[name] = anchor
@@ -135,20 +145,20 @@ local function find_anchor(name, cache)
 end
 
 -- 候选烧烤点是否够得着：锚点按导出的只读几何表查，锚点缺失或超距都算不在。
-local function anchor_reached(character, pos, point, cache)
-  local anchor = find_anchor(point.AnchorName, cache)
+local function anchor_reached(character, pos, point, cache, zone_snapshot)
+  local anchor = find_anchor(point.AnchorName, cache, zone_snapshot)
   local center = anchor and anchor.Position
-  local radius = BodyScale.interaction_radius(character, GrillRules.cfg().Radius) + (GrillRules.cfg().Slack or 0)
+  local radius = BodyRead.interaction_radius(character, GrillRules.cfg().Radius) + (GrillRules.cfg().Slack or 0)
   if center and GrillRules.flat_distance(pos, center) <= radius then return anchor end
   return nil
 end
 
-function GrillRules.anchor_in_range(player, cache)
+function GrillRules.anchor_in_range(player, cache, zone_snapshot)
   local character = player and player.Character
   local pos = character and character.Position
   if not pos then return nil, nil end
   for _, point in ipairs(GrillRules.cfg().Points or {}) do
-    local anchor = anchor_reached(character, pos, point, cache)
+    local anchor = anchor_reached(character, pos, point, cache, zone_snapshot)
     if anchor then
       return point.AnchorName, anchor
     end
@@ -172,38 +182,37 @@ function GrillRules.pending_rate(pending, now)
   return GrillCurve.rate(elapsed, GrillRules.cfg())
 end
 
-local function make_vec3(x, y, z)
-  local v3 = rawget(_G, "Vector3")
-  if type(v3) == "table" and type(v3.New) == "function" then
-    return v3.New(x, y, z)
-  end
+local function plain_vec3(x, y, z)
   return { x = x, y = y, z = z }
 end
 
-local function grill_position(anchor_pos)
+local function grill_position(anchor_pos, make_vec)
   if anchor_pos == nil then return nil end
   local ok, vec = EngineRead.read_vec3(anchor_pos, "GrillRules.visual_props")
   if not ok or vec == nil then return anchor_pos end
   local height = GrillRules.cfg().VisualHeight or 0.5
-  return make_vec3(vec.x, vec.y + height, vec.z)
+  return make_vec(vec.x, vec.y + height, vec.z)
 end
 
 --- 构造烤架上静态展示单位的属性表：已导入整鱼用自定义网格且跳过纯色染色，
 --- 未导入官方整鱼用官方网格与原 VisualColor，非整鱼可烤物沿用占位视觉。
+--- L2 缺省只输出 `{ x, y, z }` 纯表；渲染期可经可选 `vec3_factory`（如 L4 `BodyRead.make_vec3`）构造引擎向量。
 ---@param user_id any
 ---@param item_id string
 ---@param mult number|nil
 ---@param anchor_pos any
+---@param vec3_factory? fun(x: number, y: number, z: number): any
 ---@return table
-function GrillRules.visual_props(user_id, item_id, mult, anchor_pos)
+function GrillRules.visual_props(user_id, item_id, mult, anchor_pos, vec3_factory)
+  local make_vec = type(vec3_factory) == "function" and vec3_factory or plain_vec3
   local species = GameCfg.Fish[item_id]
   local item_def = GameCfg.Items.Definitions[item_id]
   local visual = FishCustomAssets.resolve_context_visual(item_id, species, item_def, "grill", mult)
   local props = {
     Name = "GrillFish" .. tostring(user_id),
-    Position = grill_position(anchor_pos),
+    Position = grill_position(anchor_pos, make_vec),
     RenderMeshId = visual.mesh,
-    Scale = make_vec3(visual.sx, visual.sy, visual.sz),
+    Scale = make_vec(visual.sx, visual.sy, visual.sz),
     PhysicsActive = false, GravityEnabled = false, CanCollide = false, Liftable = false,
   }
   local rot = EngineRead.make_yaw_rotation(visual.yaw_offset)

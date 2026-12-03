@@ -43,13 +43,15 @@ describe('TestAbilitySwingRegistry', function()
         package.loaded['server.ability_api'] = saved.api
     end)
 
-    it('test_add_cast_guard_chains_after_base_guard', function()
+    it('test_set_cast_guard_chains_guard_list', function()
         local baseCalls, extraCalls = 0, 0
-        ctx.api.set_cast_guard(function() baseCalls = baseCalls + 1 return true end)
-        ctx.api.add_cast_guard(function(unit, index)
-            extraCalls = extraCalls + 1
-            return index ~= 2 -- 近战槽无登记时拒绝
-        end)
+        ctx.api.set_cast_guard({
+            function() baseCalls = baseCalls + 1 return true end,
+            function(_unit, index)
+                extraCalls = extraCalls + 1
+                return index ~= 2 -- 近战槽无登记时拒绝
+            end,
+        })
         assert.is_true(ctx.api.cast_ability({}, 0))  -- 非近战槽不受追加守卫影响
         assert.is_false(ctx.api.cast_ability({}, 2)) -- 追加守卫拒绝
         assert.same({ 2, 2 }, { baseCalls, extraCalls })
@@ -57,6 +59,7 @@ describe('TestAbilitySwingRegistry', function()
 
     it('test_expired_or_future_swing_rejected', function()
         ctx.swing = assert(loadfile('server/swing_registry.lua'))()
+        ctx.swing.set_clock(function() return ctx.now end)
         ctx.swing.stage_swing(7, { damage = 5, range = 2 })  -- at=1000
         ctx.now = 1000 + 1.6                              -- TTL 1.5 秒
         assert.is_nil(ctx.swing.peek_swing(7))
@@ -69,6 +72,7 @@ describe('TestAbilitySwingRegistry', function()
 
     it('test_stage_take_once_and_overwrite', function()
         ctx.swing = assert(loadfile('server/swing_registry.lua'))()
+        ctx.swing.set_clock(function() return ctx.now end)
         assert.is_true(ctx.swing.stage_swing(7, { damage = 5, range = 2 }))
         assert.same(5, ctx.swing.peek_swing(7).damage)
         assert.same({ damage = 5, range = 2, at = 1000 }, ctx.swing.take_swing(7))
@@ -81,6 +85,8 @@ describe('TestAbilitySwingRegistry', function()
 
     it('时钟异常时拒绝登记和消费，恢复后不复活旧登记', function()
         local swing = assert(loadfile('server/swing_registry.lua'))()
+        assert.is_false(swing.stage_swing(1, { damage = 5 }))
+        swing.set_clock(function() return ctx.now end)
         assert.is_true(swing.stage_swing(7, { damage = 5 }))
         ctx.now = math.huge
         assert.is_false(swing.stage_swing(7, { damage = 40 }))
@@ -91,12 +97,13 @@ describe('TestAbilitySwingRegistry', function()
         assert.is_nil(swing.peek_swing(8))
         ctx.now = 1000
         assert.is_nil(swing.take_swing(8))
-        _G.game = { GetService = function() error('clock-denied') end }
+        swing.set_clock(function() error('clock-denied') end)
         assert.is_false(swing.stage_swing(9, { damage = 5 }))
     end)
 
     it('过期登记读取后清除，不随时钟回拨复活', function()
         local swing = assert(loadfile('server/swing_registry.lua'))()
+        swing.set_clock(function() return ctx.now end)
         swing.stage_swing(7, { damage = 5 })
         ctx.now = 1002
         assert.is_nil(swing.peek_swing(7))

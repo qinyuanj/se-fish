@@ -108,7 +108,7 @@ local function mount_weak(scope, ctx, survival, clock_now)
 
   scope:effect("SurvivalWeakRefresh", function(es)
     local state = es:d(survival) or {}
-    local ferry_active = FerryView.is_countdown_active(es, ctx.store)
+    local ferry_active = FerryView.is_countdown_active(es, ctx)
     es:d(ctx.clock.second)
     local now = ViewUtil.read_now(clock_now, "SurvivalOverlayView")
     if now == nil then return end

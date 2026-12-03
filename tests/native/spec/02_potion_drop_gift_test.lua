@@ -98,7 +98,6 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         player_data = env.player_data_host,
         save = env.save_host,
         bait_spots = { Enabled = false },
-        bind_item_bar_action = false,
         create_unit = function(mesh, props)
           return {
             Mesh = mesh,

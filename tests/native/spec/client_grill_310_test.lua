@@ -1,6 +1,5 @@
 
 local GameCfg = require("common.game_cfg")
-local ZoneMarkers = require("common.zone_markers")
 local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
@@ -16,6 +15,7 @@ local function mount(store, opts)
   local shared = GrillView.new_shared()
   local root = Eui.node({ Name = "UIRoot" })
   local view = RootView.mount(root, store, {
+    ui_coord = { interact_arbiter = opts.arbiter },
     hud = { GrillView.spec({ shared = shared }) },
     overlays = opts.with_reel and {
       reel = ReelOverlayView.spec(),
@@ -55,21 +55,20 @@ local function child(root, name)
 end
 
 describe("客户端烧烤视图宿主入口（#310）", function()
-  local saved_vector, saved_color, saved_ready, saved_positions
+  local saved_vector, saved_color, arbiter
 
   before_each(function()
     saved_vector = rawget(_G, "Vector2")
     saved_color = rawget(_G, "Color")
-    saved_ready, saved_positions = ZoneMarkers.ready, ZoneMarkers.anchor_positions
     _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
     _G.Color = { New = function(...) return { ... } end }
-    ZoneMarkers.ready = true
-    ZoneMarkers.anchor_positions = { [GameCfg.Grill.Points[1].AnchorName] = { x = 10, y = 0, z = 10 } }
+    arbiter = InteractPromptArbiter.new(nil, {
+      snapshot = { ready = true, AnchorPositions = { [GameCfg.Grill.Points[1].AnchorName] = { x = 10, y = 0, z = 10 } } },
+    })
   end)
 
   after_each(function()
-    InteractPromptArbiter.reset_dynamic()
-    ZoneMarkers.ready, ZoneMarkers.anchor_positions = saved_ready, saved_positions
+    arbiter = nil
     _G.Vector2 = saved_vector
     _G.Color = saved_color
   end)
@@ -142,6 +141,7 @@ describe("客户端烧烤视图宿主入口（#310）", function()
   it("场景气泡触发投入、信物内联确认条（烤/算了）、关闭重开与 GrillResult 提示", function()
     local store, writer = ClientStore.new({ initial_now = 1000 })
     local root, _, sent, notices = mount(store, {
+      arbiter = arbiter,
       anchors = {
         { index = 1, name = GameCfg.Grill.Points[1].AnchorName, position = { x = 10, y = 0, z = 10 } },
       },

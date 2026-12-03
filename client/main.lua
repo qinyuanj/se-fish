@@ -1,8 +1,10 @@
-local ZoneMarkers = require("common.zone_markers")
-ZoneMarkers.start()
-
-local Number = require("common.number")
 local GameCfg = require("common.game_cfg")
+local ZoneMarkers = require("common.zone_markers")
+local zone_snapshot = ZoneMarkers.resolve_baked(GameCfg)
+
+local EngineRead = require("common.engine_read")
+local Number = require("common.number")
+local REUtil = require("common.re_util")
 local SpokeClock = require("common.spoke_clock")
 local Spoke = require("common.packages.spoke.api")
 local ClientStore = require("client.store.client_store")
@@ -13,46 +15,83 @@ local MainHudItemBarView = require("client.views.main_hud_item_bar_view"); local
 local SurvivalOverlayView = require("client.views.survival_overlay_view"); local GroundLootView = require("client.views.ground_loot_view")
 local FishCombatView = require("client.views.fish_combat_view"); local GrillView = require("client.views.grill_view"); local LotteryView = require("client.views.lottery_view")
 local BlindboxView = require("client.views.blindbox_view"); local PlatformShopView = require("client.views.platform_shop_view"); local LotteryInteraction = require("client.views.lottery_interaction")
-require("common.util"); local FerryView = require("client.views.ferry_view")
+local FerryView = require("client.views.ferry_view")
 local ReelOverlayView = require("client.views.reel_overlay_view"); local CastSourceView = require("client.views.cast_source_view"); local ShopView = require("client.views.shop_view")
 local FishermanView = require("client.views.fisherman_view"); local CompendiumView = require("client.views.compendium_view"); local GuideView = require("client.views.guide_view")
 local MessageView = require("client.views.message_view"); local StoryView = require("client.views.story_view"); local GMView = require("client.views.gm_view")
 local HudMenuView = require("client.views.hud_menu_view")
 local UnifiedMenuView = require("client.views.unified_menu_view")
 local LootFeedView = require("client.views.loot_feed_view")
+local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local SquadView = require("client.views.squad_view"); local GameUI = require("client.game_ui"); local ClientHostAdapter = require("client.host_adapter")
 local Task = game:GetService("Task") ---@cast Task Task
 local World = game:GetService("World") ---@cast World World
 local Players = game:GetService("Players") ---@cast Players Players
 local RunService = game:GetService("RunService") ---@type any
+local CameraService = game:GetService("CameraService") ---@type any
+local PhysicsService = game:GetService("PhysicsService") ---@type any
+
+local function ok_or_nil(ok, value)
+    if ok then return value end
+    return nil
+end
 
 local ok_now, initial_now = pcall(function() return World:GetServerTime() end) ---@cast initial_now any
 if not ok_now or not Number.is_finite_number(initial_now) then print("[client.main] 启动读取宿主时钟失败", tostring(initial_now)); initial_now = nil end; local client_clock = SpokeClock.new(initial_now)
 local client_store, client_store_writer = ClientStore.new({ clock = client_clock })
-client_store_writer:bind_host()
-_G.local_msg_notice = function(text, _duration, _text_color) client_store_writer:show_notice(text) end
-local fisherman_shared = {}
-local grill_shared = GrillView.new_shared()
-local host_services = ClientHostAdapter.new({
+---@type table
+local host_services
+local function build_store_host()
+    return {
+        get_re = function(name) return REUtil:get_re(name) end,
+        heartbeat = RunService.Heartbeat,
+        get_server_time = function()
+            local ok, now = EngineRead.call_method(World, "GetServerTime", "ClientMain.store_host.get_server_time")
+            return ok and Number.is_finite_number(now) and now or nil
+        end,
+        get_local_player = function()
+            return ok_or_nil(EngineRead.read_field(Players, "LocalPlayer", "ClientMain.store_host.get_local_player"))
+        end,
+        get_local_character = function()
+            local ok_p, player = EngineRead.read_field(Players, "LocalPlayer", "ClientMain.store_host.get_local_character")
+            if not ok_p then return nil end
+            return ok_or_nil(EngineRead.read_character(player, "ClientMain.store_host.get_local_character"))
+        end,
+        get_local_position = function()
+            local ok_p, player = EngineRead.read_field(Players, "LocalPlayer", "ClientMain.store_host.get_local_position")
+            if not ok_p then return nil end
+            return ok_or_nil(EngineRead.read_player_position(player, "ClientMain.store_host.get_local_position"))
+        end,
+        read_player_attr = function(player, key)
+            return ok_or_nil(EngineRead.read_attribute(player, key, "ClientMain.store_host.read_player_attr"))
+        end,
+        read_char_attr = function(character, key)
+            return ok_or_nil(EngineRead.read_attribute(character, key, "ClientMain.store_host.read_char_attr"))
+        end,
+        get_player_attr_signal = function(player, key)
+            return ok_or_nil(EngineRead.call_method(player, "GetAttributeChangedSignal",
+                "ClientMain.store_host.get_player_attr_signal", key))
+        end,
+        get_player_relay_signal = function(player)
+            return ok_or_nil(EngineRead.read_field(player, "OnRelay", "ClientMain.store_host.get_player_relay_signal"))
+        end,
+        on_relay = function()
+            if host_services ~= nil then
+                host_services.request_initial_sync()
+            end
+        end,
+        get_zones = function() return zone_snapshot.Zones end,
+    }
+end
+
+local store_binding = client_store_writer:bind_host(build_store_host()) ---@type ClientStoreBinding|nil
+local root_view_handle = nil ---@type RootViewHandle|nil
+host_services = ClientHostAdapter.new({
+    store = client_store,
     store_writer = client_store_writer, game_ui = GameUI, players = Players,
-    world = World, zone_markers = ZoneMarkers, grill_shared = grill_shared,
+    world = World, camera_service = CameraService, physics_service = PhysicsService,
+    zone_snapshot = zone_snapshot,
 })
-_G.GM = {
-    coin = function(amount, target) host_services.send_gm({ action = "Coin", amount = amount, target = target }) end,
-    item = function(itemId, count, target) host_services.send_gm({ action = "Item", itemId = itemId, count = count or 1, target = target }) end,
-    set_health = function(value, target) host_services.send_gm({ action = "SetHealth", value = value, target = target }) end,
-    set_hunger = function(value, target) host_services.send_gm({ action = "SetHunger", value = value, target = target }) end,
-    next_fish = function(fishId, target) host_services.send_gm({ action = "NextFish", fishId = fishId, target = target }) end,
-    lock = function(key, value, target) host_services.send_gm({ action = "SetAttrLock", key = key, value = value, target = target }) end,
-    unlock_all = function(target) host_services.send_gm({ action = "ResetAttrLocks", target = target }) end,
-    restore = function(target) host_services.send_gm({ action = "FullRestore", target = target }) end,
-    kill = function(mode, target) host_services.send_gm({ action = "KillSelf", mode = mode, target = target }) end,
-    clear_bag = function(scope, target) host_services.send_gm({ action = "ClearInventory", scope = scope or "all", target = target }) end,
-    reset_save = function(persist, target) host_services.send_gm({ action = "ResetSave", persist = persist == true, target = target }) end,
-    preset = function(id, target) host_services.send_gm({ action = "ApplySavePreset", preset = id, target = target }) end,
-    autosave = function(paused, target) host_services.send_gm({ action = "SetAutosavePaused", paused = paused == true, target = target }) end,
-    status = function(target) host_services.send_gm({ action = "GetState", target = target }) end,
-}
 local studio_services = nil
 if RunService and type(RunService.IsStudio) == "function" then
     local ok_studio, in_studio = pcall(function() return RunService:IsStudio() end) -- 探测 Studio 环境，失败按非 Studio 降级
@@ -62,10 +101,27 @@ if RunService and type(RunService.IsStudio) == "function" then
         studio_services = host_services
     end
 end
-_G.ClientSpoke = studio_services
-    and { Store = client_store, clock = client_store.clock, services = studio_services }
-    or { Store = client_store, clock = client_store.clock }
-_G.PlatformShop = _G.PlatformShop ---@type { open: fun(): boolean }?
+if studio_services ~= nil then
+    _G.GM = {
+        coin = function(amount, target) host_services.send_gm({ action = "Coin", amount = amount, target = target }) end,
+        item = function(itemId, count, target) host_services.send_gm({ action = "Item", itemId = itemId, count = count or 1, target = target }) end,
+        set_health = function(value, target) host_services.send_gm({ action = "SetHealth", value = value, target = target }) end,
+        set_hunger = function(value, target) host_services.send_gm({ action = "SetHunger", value = value, target = target }) end,
+        next_fish = function(fishId, target) host_services.send_gm({ action = "NextFish", fishId = fishId, target = target }) end,
+        lock = function(key, value, target) host_services.send_gm({ action = "SetAttrLock", key = key, value = value, target = target }) end,
+        unlock_all = function(target) host_services.send_gm({ action = "ResetAttrLocks", target = target }) end,
+        restore = function(target) host_services.send_gm({ action = "FullRestore", target = target }) end,
+        kill = function(mode, target) host_services.send_gm({ action = "KillSelf", mode = mode, target = target }) end,
+        clear_bag = function(scope, target) host_services.send_gm({ action = "ClearInventory", scope = scope or "all", target = target }) end,
+        reset_save = function(persist, target) host_services.send_gm({ action = "ResetSave", persist = persist == true, target = target }) end,
+        preset = function(id, target) host_services.send_gm({ action = "ApplySavePreset", preset = id, target = target }) end,
+        autosave = function(paused, target) host_services.send_gm({ action = "SetAutosavePaused", paused = paused == true, target = target }) end,
+        status = function(target) host_services.send_gm({ action = "GetState", target = target }) end,
+    }
+    _G.ClientSpoke = { Store = client_store, clock = client_store.clock, services = studio_services }
+else
+    _G.ClientSpoke = { Store = client_store, clock = client_store.clock }
+end
 
 local function get_players() return Players:GetPlayers() end
 local function get_local_player() return Players.LocalPlayer end
@@ -85,7 +141,7 @@ local squad_rescue_view_state = SquadView.rescue_state({ get_players = get_playe
 local squad_invite_view_state = SquadView.invite_state({ get_players = get_players, get_local_player = get_local_player })
 
 local function collect_anchors(rows, name, extra)
-    local position = ZoneMarkers.anchor_position(name)
+    local position = ZoneMarkers.anchor_position_of(zone_snapshot, name)
     if position then
         extra.name, extra.position = name, position
         rows[#rows + 1] = extra
@@ -139,9 +195,11 @@ Task:Spawn(function()
         print("[client.main] 等待 EUI 根节点超时，跳过 Spoke 根视图树挂载")
         return
     end
-    _G.PlatformShop = { open = host_services.open_platform_shop }
+    if studio_services ~= nil then
+        rawset(_G, "PlatformShop", { open = host_services.open_platform_shop })
+    end
     local shop_anchors, fisherman_anchors, grill_anchors = build_anchors()
-    RootView.mount(ui_root, client_store, {
+    root_view_handle = RootView.mount(ui_root, client_store, {
         services = host_services,
         create_node = function(kind, props) return World:CreateUnit(kind, props) end,
         hud = function(scope, ctx)
@@ -154,19 +212,29 @@ Task:Spawn(function()
                 drop_resolvers = hud_drop_resolvers,
                 menu_panel_bounds = nil,
             }
-            ctx.services.reel = hud_reel
-            ctx.services.hud_bridge = hud_bridge
+            local ferry_countdown = Spoke.State.new("FerryView.store_countdown", false)
+            local ui_coord = {
+                reel = hud_reel,
+                loot_feed = nil,
+                hud_bridge = hud_bridge,
+                interact_arbiter = InteractPromptArbiter.new(scope, { snapshot = zone_snapshot }),
+                blindbox = { seq = 0, last_operation_id = nil, last_delivery_pending = nil },
+                ferry_countdown = ferry_countdown,
+                fisherman_shared = {},
+                grill_shared = GrillView.new_shared(),
+            }
+            ctx.ui_coord = ui_coord
             scope:on_cleanup(function()
-                ctx.services.reel = nil
-                ctx.services.hud_bridge = nil
+                ui_coord.loot_feed = nil
+                hud_bridge.menu_panel_bounds = nil
                 hud_backpack_open:set(false)
                 hud_open_popup:set(nil)
+                ferry_countdown:set(false)
             end)
             return {
                 CameraZoomView.spec(),
                 ShopView.presentation_spec(),
                 FishermanView.presentation_spec({
-                    shared = fisherman_shared,
                     models = build_fisherman_models(),
                     resolve_model = function(index)
                         return find_fisherman_model(GameCfg.Interact.Fishermen[index])
@@ -230,14 +298,14 @@ Task:Spawn(function()
         },
         docks = {
             shop = ShopView.bubble_spec({ anchors = shop_anchors }),
-            fisherman = FishermanView.bubble_spec({ shared = fisherman_shared, anchors = fisherman_anchors }),
-            grill = GrillView.bubble_spec({ shared = grill_shared, anchors = grill_anchors }),
+            fisherman = FishermanView.bubble_spec({ anchors = fisherman_anchors }),
+            grill = GrillView.bubble_spec({ anchors = grill_anchors }),
             rescue = FishermanView.rescue_bubble_spec(rescue_view_state),
             squad_members = SquadView.member_spec(),
             squad_rescue = SquadView.rescue_bubble_spec(squad_rescue_view_state),
             squad_invite = SquadView.invite_bubble_spec(squad_invite_view_state),
             ground_loot = GroundLootView.bubble_spec({ send = host_services.send_item_bar }),
-            ferry = FerryView.legs_spec(),
+            ferry = FerryView.legs_spec({ zone_snapshot = zone_snapshot }),
             fish_combat = FishCombatView.bar_spec(),
             fish_warning = FishCombatView.warning_spec(),
         },
@@ -250,5 +318,21 @@ local function disable_core_gui(name)
     if not ok then print("[client.main] StarterGui:SetCoreGuiEnabled 失败", "CoreGuiType." .. name, tostring(err)) end
 end
 disable_core_gui("LiftButton"); disable_core_gui("Health")
+
+local function shutdown_client()
+    if root_view_handle ~= nil then
+        root_view_handle:dispose()
+        root_view_handle = nil
+    end
+    if store_binding ~= nil then
+        store_binding:dispose()
+        store_binding = nil
+    end
+end
+
+if game ~= nil and type(game.BindToClose) == "function" then
+    local ok_close, err_close = pcall(function() game:BindToClose(shutdown_client) end) -- 宿主退出时对称清理视图树与存储绑定
+    if not ok_close then print("[client.main] BindToClose 绑定失败", tostring(err_close)) end
+end
 
 host_services.request_initial_sync()

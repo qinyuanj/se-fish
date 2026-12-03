@@ -1,3 +1,4 @@
+local EngineRead = require('common.engine_read')
 local GameCfg = require('common.game_cfg')
 local PlayerData = require('server.data.player_data')
 local SaveStore = require('server.host.save_store')
@@ -14,12 +15,15 @@ local SaveOps = require('server.host.save_ops')
 ---@field waiters table
 ---@field next_autosave_at number?
 ---@field player_data any
+---@field clock any
+---@field get_players (fun(): table)?
 ---@field on_ready function?
 ---@field counter integer?
 ---@field QaSlot string?
 ---@field slot_pinned boolean?
 ---@field store_checked boolean?
 ---@field Store any
+---@field zone_snapshot table?
 local SaveHost = {
     SpokeHost = true,
     game_cfg = GameCfg,
@@ -130,26 +134,56 @@ end
 function SaveHost:save_leaving(player, data)
     local s = self.sessions[player.UserId]
     if not s or s.Player ~= player or s.data ~= data then return end
-    if data and data.inited then self:save(player.UserId, data:serialize(), 'leave') end
+    if data and data.inited then
+        local ok, pos = EngineRead.read_player_position(player, 'SaveHost.save_leaving')
+        if type(data.note_safe_point) == 'function' then
+            data:note_safe_point(ok and pos or nil, self.zone_snapshot)
+        end
+        self:save(player.UserId, data:serialize(), 'leave')
+    end
+end
+
+local function resolve_players(host)
+    if type(host.get_players) == 'function' then
+        return host.get_players()
+    end
+    if host.player_data and type(host.player_data.active_players) == 'function' then
+        return host.player_data:active_players()
+    end
+    return nil
 end
 
 local function flush_players_save(host, reason)
     if not host.player_data then return end
-    local players = game:GetService('Players')
-    ---@cast players Players?
-    if not players then return end
-    for _, player in ipairs(players:GetPlayers()) do
+    local players = resolve_players(host)
+    if type(players) ~= 'table' then return end
+    for _, player in ipairs(players) do
         local data = host.player_data:get_data_inst(player)
-        if data then host:save(player.UserId, data:serialize(), reason) end
+        if data then
+            local ok, pos = EngineRead.read_player_position(player, 'SaveHost.flush_players_save')
+            if data.inited and type(data.note_safe_point) == 'function' then
+                data:note_safe_point(ok and pos or nil, host.zone_snapshot)
+            end
+            host:save(player.UserId, data:serialize(), reason)
+        end
     end
+end
+
+local function read_now(host)
+    local clock = host.clock
+    if type(clock) == 'table' and type(clock.now) == 'function' then
+        return clock.now()
+    end
+    if type(clock) == 'function' then
+        return clock()
+    end
+    return nil
 end
 
 function SaveHost:update()
     for userId in pairs(self.pending) do self:drain(userId) end
-    local world = game:GetService('World')
-    ---@cast world World?
-    if not world then error('[SaveHost] World 服务不可用') end
-    local now = world:GetServerTime()
+    local now = read_now(self)
+    if now == nil then error('[SaveHost] clock 未注入') end
     local interval = cfg().AutosaveSec
     if not interval or interval <= 0 then return end
     if not self.next_autosave_at then self.next_autosave_at = now + interval return end
@@ -159,8 +193,10 @@ function SaveHost:update()
 end
 
 function SaveHost:start()
+    if self._bind_to_close_registered then return end
     local ok, err = pcall(function()
         game:BindToClose(function()
+            if next(self.sessions) == nil and not self.player_data then return end
             flush_players_save(self, 'shutdown')
             for _ = 1, 25 do
                 if next(self.pending) == nil and next(self.flying) == nil then return end
@@ -170,7 +206,31 @@ function SaveHost:start()
             print('[SaveHost] 关服刷新未排空，请核对台账')
         end)
     end)
-    if not ok then print('[SaveHost] BindToClose 绑定失败', tostring(err)) end
+    if ok then
+        self._bind_to_close_registered = true
+    else
+        print('[SaveHost] BindToClose 绑定失败', tostring(err))
+    end
+end
+
+function SaveHost:stop()
+    self.ledger = {}
+    self.pending = {}
+    self.flying = {}
+    self.sessions = {}
+    self.waiters = {}
+    self.next_autosave_at = nil
+    self.counter = nil
+    self.QaSlot = nil
+    self.slot_pinned = nil
+    self.store_checked = nil
+    self.Store = nil
+    self.World = nil
+    self.player_data = nil
+    self.clock = nil
+    self.get_players = nil
+    self.on_ready = nil
+    self.zone_snapshot = nil
 end
 
 return SaveHost

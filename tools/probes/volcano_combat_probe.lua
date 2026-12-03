@@ -13,6 +13,7 @@ local ServerRuntime=require('server.server_runtime')
 local FishTree=require('server.gameplay.fish_tree')
 local Data=require('server.host.player_data_host')
 local Cfg=require('common.game_cfg')
+local ZoneMarkers=require('common.zone_markers')
 local function fishHost()
     local runtime=ServerRuntime.current and ServerRuntime.current()
     return (runtime and runtime.fish_host) or FishTree
@@ -31,7 +32,8 @@ function Probe.spawn(player,species,isolated)
     assert(isolated==true,'必须明确使用独立验收会话')
     assert(species=='fish55Elite' or species=='fish56Boss','只允许火山岛战斗目标')
     assert(player and player.Character and not Fish:get_held(player),'需要在线空手玩家')
-    local safe=Cfg.Zones[7].Scene.SafePoint
+    local snap=Fish.zone_snapshot or ZoneMarkers.resolve_baked(Cfg)
+    local safe=snap.Zones[Cfg.Zones[7].Id].SafePoint
     player.Character.Position=Vector3.New(safe.x,safe.y,safe.z)
     local fish,err=Fish:spawn_landed(player,{fishId=species,mult=1},player.Character.Position)
     assert(fish,err)

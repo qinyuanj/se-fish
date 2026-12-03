@@ -2,8 +2,10 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Protocol = require("common.protocol")
+local Spoke = require("common.packages.spoke.api")
 local PlayerLifeController = require("server.gameplay.player_life_controller")
+local RemoteSend = require("server.host.remote_send")
 
 local LifeVitals = {}
 
@@ -58,7 +60,7 @@ end
 
 function LifeVitals.fire_client(self, name, payload)
   local env = self.life_env
-  local ok, _, reason = EngineRead.fire_client(env.remote, name, env.player, payload, "PlayerLife.fire_client")
+  local ok, _, reason = RemoteSend.fire_client(env.remote, name, env.player, payload, "PlayerLife.fire_client")
   if not ok then
     print("[PlayerLife] 下行消息发送失败", env.player and env.player.UserId, tostring(name), tostring(reason))
     return false, reason
@@ -67,7 +69,7 @@ function LifeVitals.fire_client(self, name, payload)
 end
 
 function LifeVitals.reply(self, payload)
-  LifeVitals.fire_client(self, "SurvivalResult", payload)
+  LifeVitals.fire_client(self, Protocol.S2C.SurvivalResult, payload)
 end
 
 function LifeVitals.write_vitals(self)
@@ -108,7 +110,10 @@ function LifeVitals.publish(self)
   local phase = env.states.life_phase:now()
   EngineRead.write_attribute(env.player, "SurvivalPhase", phase, "PlayerLife.write_attr")
   LifeVitals.write_vitals(self)
-  LifeVitals.fire_client(self, "SurvivalState", LifeVitals.phase_payload(self))
+  local payload = LifeVitals.phase_payload(self)
+  env.survival_seq = (env.survival_seq or 0) + 1
+  payload.seq = env.survival_seq
+  LifeVitals.fire_client(self, Protocol.S2C.SurvivalState, payload)
   local mark = LifeVitals.mark_table(self)
   if not mark then return end
   local now = env.clock.now()
@@ -165,7 +170,7 @@ function LifeVitals.enter_downed(self)
   local states, survival_cfg = env.states, env.survival_cfg
   local now = env.clock.now()
   if not LifeVitals.set_controller_health(self, 1) then return false end
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     env.episode:set(env.episode:now() + 1)
     env.rescue:set(nil)
     env.platform:set(nil)
@@ -188,7 +193,7 @@ function LifeVitals.enter_dead(self, from_engine)
   env.rescue:set(nil)
   env.platform:set(nil)
   states.platform_pending:set(false)
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.life_phase:set("dead")
     env.downed_until:set(nil)
     env.dead_until:set(now + survival_cfg.DeadSec)
@@ -227,7 +232,7 @@ function LifeVitals.revive_to(self, health, min_hunger, with_weak, with_reborn)
   end
   LifeVitals.sync_controller_max_health(self, cap)
   if not LifeVitals.set_controller_health(self, next_health) then return false end
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     states.hunger:set(hunger)
     states.life_phase:set("alive")
     env.downed_until:set(nil)

@@ -1,20 +1,4 @@
--- #127 T06 七区兑换与回收（GameSpec §8.1 / 路线图 §8.1 已确认）：每区一个钓鱼佬，
--- 选中**未烤**的本区信物时按本区链 1:1 兑换（精英信物 → 首领饵，首领信物 → 本区产物/最终成就）；
--- 其余选中物品按物品表基础价 × 实例倍率回收金币；烤过的信物不再兑换，只按烤熟价（×1.5）售卖。
--- 容量：先交付选中格、再按交付后的容量校验，用本次交付释放的格位是合法的；最终容量不足时拒绝且不扣物品。
--- 失败方式（先列后写）：
---   1. 七区钓鱼佬缺区、锚点串区，或兑换链串区（第二区 NPC 用了第一区的链）；
---   2. 未烤信物不走本区链而按基础价卖金币；烤过的信物仍走兑换；
---   3. 满格时拒绝兑换（应释放选中格后成交），或产物没落进释放出的格；
---   4. 兑换扣了却没发 / 发了却没扣、动了金币、选中态没归位、没推库存；
---   5. 普通物品（鱼竿、道具、船票）不能回收，或忽略实例倍率、烤熟价没有 ×1.5、鱼获用了商店买入价；
---   6. 第七区最终成就没落进存档（Extra.achievements），或白占道具格；
---   7. 只在本区 NPC 才成交：站在别的区（含锚点范围外）也能用别区链兑换。
--- 迁移自 tests/gameplay/exchange_zones_127_test.lua（#83）。旧 set_up 逐例装配夹具（含把 GameCfg
--- 从模块缓存摘下重装）并预置站位，旧 tear_down 装回缓存与 _G.game；映射为逐例 before_each/after_each，
--- 保留「setup 失败仍完成清理」的行为。it 顺序沿用旧入口的方法名字典序，与迁移前逐条对账。
--- 断言口径：旧 assertEquals 两侧同为 table 时是深比较 → assert.same；标量 → assert.are.equal。
-
+-- #127 T06 七区兑换与回收契约测试。
 local GameCfg = require('common.game_cfg')
 local Host = require('tests.support.shop_feed_host')
 local PlayerData = require('server.data.player_data')
@@ -23,13 +7,8 @@ local function vec(x, y, z) return { x = x, y = y, z = z } end
 describe("TestExchangeZones", function()
   local t
 
-  -- 旧类的 self:xxx 辅助方法（不以 test 开头，旧入口不会收集）在这里还原为闭包函数，
-  -- 统一读 describe 级的 t；before_each 先装好 t 再调用它们。
-
-  -- 每个区的链路用例都从干净库存开始：道具栏只有 2 格，七个区的产物会挤掉后续信物的落点。
-  -- seq 不重置：同会话序号严格递增是客户端契约，重放/旧序号一律拒绝
   local function resetInventory()
-    local fresh = PlayerData.new(t.player)
+    local fresh = PlayerData.new(t.player, nil, { zone_snapshot = t.snap })
     fresh:init()
     local save_meta = t.data.save_meta
     t.data.data, t.data.extra = fresh.data, fresh.extra
@@ -79,7 +58,8 @@ describe("TestExchangeZones", function()
     local env = {}
     t = env
     env.cfg = GameCfg
-    env.host = Host.start()
+    env.snap = require('tests.support.zone_fixtures').snapshot(GameCfg)
+    env.host = Host.start({ zone_snapshot = env.snap })
     env.player, env.data = env.host:join(1, GameCfg.Interact.Fishermen[1].AnchorNames[1])
     env.anchors = env.host.anchors
     env.plays = {}
@@ -161,7 +141,7 @@ describe("TestExchangeZones", function()
     for index, chain in ipairs(t.cfg.Content.Exchanges) do
       local npc = t.cfg.Interact.Fishermen[index]
       assert.are.equal(chain.ZoneId, npc.ZoneId)
-      assert.same({ t.cfg.Zones[index].Scene.fisherman_name }, npc.AnchorNames)
+      assert.same({ t.snap.Zones[t.cfg.Zones[index].Id].fisherman_name }, npc.AnchorNames)
       assert.are.equal(chain.BossBait, npc.Exchange[chain.EliteToken])
       assert.are.equal(chain.Result, npc.Exchange[chain.BossToken])
       -- 串区自检：本区链恰好两条，且不含别区信物

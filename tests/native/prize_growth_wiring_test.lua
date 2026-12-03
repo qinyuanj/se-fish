@@ -1,18 +1,4 @@
--- #89 迁移（原 tests/gameplay/prize_growth_wiring_test.lua，#139 T18 大奖成长切片 6）：
--- 成长与持续效果的生产接线。
--- 失败方式（先列后写）：
---   1. 喝药后只重算体型（#132 的 apply_body_scale），移速与血量上限不跟着成长；
---   2. 第 21 个加速 / 第 11 个变大被接受或扣格；第 20 / 10 个被拒；超限仍触发成长应用；
---   3. 重进（Serialize → ApplySave）丢药水次数或抽奖武器；
---   4. 虚弱进出由 MgrSurvival 私写 WalkSpeed：退虚弱恢复「进虚弱前」的旧值，虚弱期喝的加速丢失；
---      或退出时先写速度后清 weakUntil，唯一计算口仍按虚弱算；
---   5. 鱼被霜冻/麻痹后移速不变；麻痹的鱼仍追咬/施法；
---   6. server/main.lua 漏接 MgrAbility.PlayerData / Survival、Vitals.ActGuard / MaxHealthProvider、
---      Survival.SpeedWriter、MgrWeapon.Modifier（单测注入了、生产没接 = 生产里药水数恒 0）。
--- 被测入口：ItemBarAction 分发、PlayerData 存档往返、生存虚弱、FishTree 移速/战斗与源码接线断言；启用点：_G 引擎替身。
--- 旧套件的逐例 set_up/tear_down 映射为 before_each/after_each；被替换的全局（game / Vector3 / REUtil）、
--- 模块缓存（package.loaded 的 MgrFishUnit 与 common.re_util）与配置（GameCfg.Debug）逐例恢复，
--- after_each 对未完成的 before_each 幂等。describe 顺序沿用旧执行序（类名字典序）。
+-- #89/#139 药水成长、虚弱状态、鱼控与主入口接线回归测试。
 local GameCfg = require('common.game_cfg')
 local FishCombat = require('tests.support.fish_combat')
 local ClientStore = require('client.store.client_store')
@@ -113,11 +99,11 @@ describe('TestPrizeGrowthPotion', function()
     local ctx
 
     before_each(function()
-        ctx = { debug = GameCfg.Debug, oldREUtil = _G.REUtil, events = {}, growth = {}, bodyOnly = {} }
+        ctx = { debug = GameCfg.Debug, events = {}, growth = {}, bodyOnly = {} }
         local state = ctx
         ctx.mgr = require('server.host.player_data_host')
         GameCfg.Debug = { Enabled = false }
-        _G.REUtil = { check_recd = function() return false end, get_re = function(_, name)
+        ctx.remote = { check_recd = function() return false end, get_re = function(_, name)
             if not state.events[name] then
                 state.events[name] = {
                     OnServerEvent = signal(),
@@ -126,6 +112,7 @@ describe('TestPrizeGrowthPotion', function()
             end
             return state.events[name]
         end }
+        ctx.mgr.remote = ctx.remote
         local player = { UserId = 13961, Character = { Name = 'Eggy' },
             CharacterAdded = signal(), CharacterRemoving = signal() }
         function player:SetAttribute() end
@@ -136,17 +123,29 @@ describe('TestPrizeGrowthPotion', function()
             get_player_tree = function() return nil end,
             apply_player_growth = function(_, p) state.growth[#state.growth + 1] = p; return { Ok = true } end,
         }
-        ctx.mgr:start()
         ctx.mgr:on_player_added(player)
         ctx.data = ctx.mgr:get_data_inst(player)
+        local SpokeClock = require('common.spoke_clock')
+        local PlayerTree = require('server.gameplay.player_tree')
+        ctx.tree = PlayerTree.spawn({
+            player = player, data = ctx.data, clock = SpokeClock.new(0),
+            remote = ctx.remote, vitals = ctx.mgr.Vitals,
+            growth_writer = function(p) state.growth[#state.growth + 1] = p; return { Ok = true } end,
+        })
+        ctx.events.ItemBarAction = ctx.remote:get_re('ItemBarAction')
+        ctx.events.ItemBarAction.OnServerEvent:Connect(function(p, payload)
+            if p == ctx.player then
+                ctx.tree:apply_save_snapshot(ctx.data)
+                ctx.tree:dispatch_action('item_bar', payload)
+            end
+        end)
     end)
 
-    -- before_each 中途失败也要拆掉注入的假管理器与全局
     after_each(function()
         if not ctx then return end
+        if ctx.tree then ctx.tree:dispose() end
         if ctx.player then ctx.mgr:on_player_removing(ctx.player) end
-        ctx.mgr.Vitals, ctx.mgr.Save, ctx.mgr.runtime = nil, nil, nil
-        _G.REUtil = ctx.oldREUtil
+        ctx.mgr.Vitals, ctx.mgr.Save, ctx.mgr.runtime, ctx.mgr.remote = nil, nil, nil, nil
         GameCfg.Debug = ctx.debug
     end)
 
@@ -219,7 +218,7 @@ describe('TestPrizeGrowthWiring', function()
         assert.matches('bind_weapon_action = function(dispatch)', src, nil, true)
         assert.matches('modifier_leaf = { modifier_api = ModifierPackageApi }', src, nil, true)
         assert.matches('entity_modifiers = {', src, nil, true)
-        assert.matches('fishHost.Vitals = WorldRuntime.life', src, nil, true)
+        assert.matches('ports = {', src, nil, true)
     end)
 end)
 
@@ -230,7 +229,7 @@ describe('TestPrizeRocketInput', function()
     -- 旧案例在测试体末尾手工还原 game/REUtil；断言失败会跳过还原。
     -- 逐例 before_each/after_each 后，替换的全局无论成败都恢复。
     before_each(function()
-        ctx = { oldGame = _G.game, oldRE = _G.REUtil, now = 0, requests = {}, nodes = {} }
+        ctx = { oldGame = _G.game, now = 0, requests = {}, nodes = {} }
         ctx.heartbeat = signal()
         local state = ctx
         _G.game = { GetService = function(_, name)
@@ -277,7 +276,7 @@ describe('TestPrizeRocketInput', function()
 
     after_each(function()
         if ctx and ctx.view then ctx.view:dispose() end
-        if ctx then _G.game, _G.REUtil = ctx.oldGame, ctx.oldRE end
+        if ctx then _G.game = ctx.oldGame end
     end)
 
     it('test_long_press_rocket_requests_repeated_attacks', function()

@@ -1,5 +1,6 @@
-local BodyScale = require("common.body_scale")
+local ClientHostAdapter = require("client.host_adapter")
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local MainHudLayout = require("client.main_hud_layout")
 local PressGesture = require("client.press_gesture")
 local Tokens = require("client.ui.tokens")
@@ -49,7 +50,7 @@ local function rows_near(position, loot, radius)
 end
 
 local function effective_radius(options, character, base_radius)
-  return options.radius or BodyScale.interaction_radius(character, base_radius)
+  return options.radius or ClientHostAdapter.interaction_radius(character, base_radius)
 end
 
 local function slice_now(store, key)
@@ -97,7 +98,7 @@ function GroundLootView.pick_nearest(store, radius)
   if type(store) ~= "table" then return nil end
   local position = slice_now(store, "position")
   if position == nil then return nil end
-  local effective = BodyScale.interaction_radius(slice_now(store, "local_character"), radius or GameCfg.Loot.PickupRadius)
+  local effective = ClientHostAdapter.interaction_radius(slice_now(store, "local_character"), radius or GameCfg.Loot.PickupRadius)
   local ordered = rows_near(position, slice_now(store, "loot"), effective)
   return ordered[1] ~= nil and row_id(ordered[1]) or nil
 end
@@ -106,43 +107,46 @@ function GroundLootView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   local base_radius = options.radius or GameCfg.Loot.PickupRadius
   return {
-    items = function(es, store)
-      InteractPromptArbiter.watch(es)
+    items = function(es, store, ctx)
+      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+      if arbiter then arbiter:watch(es) end
       local position = es:d(store.position)
       local character = es:d(store.local_character)
       local loot = es:d(store.loot)
       if position == nil then
-        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         return {}
       end
       local radius = effective_radius(options, character, base_radius)
       local rows = rows_near(position, loot, radius)
       if #rows == 0 then
-        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         return {}
       end
       local nearest = rows[1]
       if nearest == nil then
-        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         return {}
       end
       local nx, ny, nz = ViewUtil.read_vec3(nearest)
       if nx == nil then
-        InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         return {}
       end
       local nearest_pos = { x = nx, y = ny, z = nz }
-      InteractPromptArbiter.set_source(ARBITER_SOURCE, {
-        {
-          id = CLUSTER_KEY,
-          position = nearest_pos,
-          radius = radius,
-          kind = "ground_loot",
-          use_xyz = true,
-        },
-      })
-      if not InteractPromptArbiter.is_winner(ARBITER_SOURCE, CLUSTER_KEY, position, character) then
-        return {}
+      if arbiter then
+        arbiter:set_source(ARBITER_SOURCE, {
+          {
+            id = CLUSTER_KEY,
+            position = nearest_pos,
+            radius = radius,
+            kind = "ground_loot",
+            use_xyz = true,
+          },
+        })
+        if not arbiter:is_winner(ARBITER_SOURCE, CLUSTER_KEY, position, character) then
+          return {}
+        end
       end
       return {
         {
@@ -243,7 +247,8 @@ function GroundLootView.bubble_spec(options)
       scope:on_cleanup(function()
         gesture:cancel()
         if ctx.is_alive ~= nil and not ctx.is_alive:now() then
-          InteractPromptArbiter.clear_source(ARBITER_SOURCE)
+          local arbiter = ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+          if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         end
       end)
     end,
@@ -280,7 +285,7 @@ function GroundLootView.aim_toggle_spec(options)
       end)
 
       scope:subscribe(ctx.store.on_server_event, function(event)
-        if type(event) == "table" and event.channel == "LootResult"
+        if type(event) == "table" and event.channel == Protocol.S2C.LootResult
           and type(event.payload) == "table" and event.payload.reason == "full" then
           ViewUtil.notify(ctx, "背包已满")
         end

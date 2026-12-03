@@ -5,7 +5,6 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
-local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 
 local State = Spoke.State
 local RescueView = {}
@@ -103,6 +102,7 @@ function RescueView.driver_spec(shared, config)
     name = driver_name,
     mount = function(scope, ctx)
       local watch_active = State.new(driver_name .. ".watch_active", false)
+      local arbiter = ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
       local function refresh()
         local position = ctx.store.position:now()
         local list, has_downed
@@ -121,7 +121,7 @@ function RescueView.driver_spec(shared, config)
             kind = arbiter_kind,
           }
         end
-        InteractPromptArbiter.set_source(source_key, candidates)
+        if arbiter then arbiter:set_source(source_key, candidates) end
         if watch_active:now() ~= has_downed then watch_active:set(has_downed) end
       end
 
@@ -134,7 +134,7 @@ function RescueView.driver_spec(shared, config)
         ps:subscribe(ctx.clock.on_frame, refresh)
       end)
       scope:on_cleanup(function()
-        InteractPromptArbiter.clear_source(source_key)
+        if arbiter then arbiter:clear_source(source_key) end
       end)
     end,
   }
@@ -145,14 +145,15 @@ function RescueView.bubble_spec(shared, config)
   local fail_label = config.fail_label or "抢救按钮创建失败"
   local source_key = config.arbiter_source or "rescue:world"
   return {
-    items = function(es, store)
-      InteractPromptArbiter.watch(es)
+    items = function(es, store, ctx)
+      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
+      if arbiter then arbiter:watch(es) end
       local rows = es:d(shared.rows)
       local position, character = es:d(store.position), es:d(store.local_character)
       if position == nil or type(rows) ~= "table" or #rows == 0 then return {} end
       local winners = {}
       for _, row in ipairs(rows) do
-        if InteractPromptArbiter.is_winner(source_key, tostring(row.userId), position, character) then
+        if not arbiter or arbiter:is_winner(source_key, tostring(row.userId), position, character) then
           winners[#winners + 1] = row
         end
       end

@@ -78,10 +78,12 @@ function FishAirEscape:set_up()
     end }
     -- #102 现场同步：合同安全点移到区内侧（离本区水岸线 62.5 米），而本文件的时序是按「起点在水岸线外
     -- 32 米」调的（1.05 秒仍在岸上、5 秒后飞进水面被回收），所以起点按本区水岸线自己取，不借 SafePoint。
-    local water = Cfg.Zones[6].Scene.Waters[1]
+    self.zone_snapshot = require('tests.support.zone_fixtures').snapshot(Cfg)
+    local s6 = self.zone_snapshot.Zones[Cfg.Zones[6].Id]
+    local water = s6.Waters[1]
     local startZ = water.Center.z - (water.HalfZ + 32)
     self.player = { UserId = 5701, Character = {
-        Position = vec(water.Center.x, Cfg.Zones[6].Scene.SafePoint.y, startZ), Rotation = _G.Quaternion.FromEulerAngles(0, 0, 0),
+        Position = vec(water.Center.x, s6.SafePoint.y, startZ), Rotation = _G.Quaternion.FromEulerAngles(0, 0, 0),
         Controller = { Lift = function() end },
     } }
     _G.game = { GetService = function(_, name)
@@ -92,6 +94,7 @@ function FishAirEscape:set_up()
     self.carrier.damage_publisher = function() end
     local Spoke = require('common.packages.spoke.api')
     self.mgr = require('server.gameplay.fish_tree')
+    self.mgr.zone_snapshot = self.zone_snapshot
     self.mgr.clock = {
         now = function() return env.now end,
         on_frame = Spoke.Trigger.new('TestFishAirEscapeFrame'),
@@ -101,6 +104,7 @@ function FishAirEscape:set_up()
     local SpokeClock = require('common.spoke_clock')
     self.runtime = ServerRuntime.new({
         clock = SpokeClock.new(self.now), initial_now = self.now,
+        zone_snapshot = self.zone_snapshot,
         remote = { get_re = function() return { FireAllClients = function() end, FireClient = function() end, OnServerEvent = { Connect = function() return { Disconnect = function() end } end } } end, check_recd = function() return false end },
         create_unit = function(_, props)
             local unit = { Destroyed = false, Position = props.Position, ItemId = nil }
@@ -221,7 +225,7 @@ describe('TestFishAirEscape', function()
             assert.near(Cfg.Fish[id].Speed * 1.05, body.Position.z - start.z, 1e-6, id)
             assert.near(0, body.LinearVelocity.x, 1e-6, id)
             assert.is_true(body.LinearVelocity.z > 0, id)
-            assert.is_nil(WaterJudge.hit_zone(Cfg.Water.Zones,
+            assert.is_nil(WaterJudge.hit_zone(env.zone_snapshot.Waters,
                 { x = body.Position.x, y = 2, z = body.Position.z }), id)
             assert.same(body.Position, receiver.Position, id)
             assert.are.equal(Cfg.Fish[id].Health, receiver.Controller.Health, id)

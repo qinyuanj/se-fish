@@ -74,105 +74,67 @@ function M.derive(scale, base)
     return derived
 end
 
-function M.interaction_radius(character, baseRadius)
-    if not character or not character.GetAttribute then return baseRadius end
-    local range = character:GetAttribute('InteractRange')
-    if isBadNumber(range) or range <= 0 or cfg().InteractRange <= 0 then return baseRadius end
-    return baseRadius * M.sanitize(range / cfg().InteractRange)
-end
-
-local function read_attr(character, key)
-    local ok, val = pcall(function() -- 引擎 userdata 缺失 GetAttribute 或已销毁时访问抛错
-        if type(character.GetAttribute) == 'function' then
-            return character:GetAttribute(key)
-        end
-    end)
-    if ok and not isBadNumber(val) and val > 0 then
-        return val
-    end
-    return nil
-end
-
-local function read_scale_x(character)
-    local ok, sx = pcall(function() -- 引擎 userdata 缺失 Scale 或已销毁时读取抛错
-        local scale = character.Scale
-        return scale and scale.x or nil
-    end)
-    if ok and not isBadNumber(sx) and sx > 0 then
-        return sx
-    end
-    return nil
-end
-
---- 安全读取角色当前体型倍率，按 InteractRange -> Scale.x -> Base 回退并钳位 [1, 3]。
----@param character any
+---@param interact_range any
+---@param base_radius number
 ---@return number
-function M.scale_of(character)
+function M.interaction_radius_from_range(interact_range, base_radius)
+    local base_range = cfg().InteractRange
+    if isBadNumber(interact_range) or interact_range <= 0 or isBadNumber(base_range) or base_range <= 0 then
+        return base_radius
+    end
+    return base_radius * M.sanitize(interact_range / base_range)
+end
+
+--- 根据交互半径或模型 X 轴缩放解析体型倍率，按 InteractRange -> Scale.x -> Base 回退并钳位 [Base, Max]。
+---@param interact_range any
+---@param scale_x any
+---@return number
+function M.resolve_scale(interact_range, scale_x)
     local c = cfg()
-    if character == nil then return c.Base end
-    local interact = read_attr(character, 'InteractRange')
-    if interact and c.InteractRange > 0 then
-        return M.sanitize(interact / c.InteractRange)
+    if not isBadNumber(interact_range) and interact_range > 0 and c.InteractRange > 0 then
+        return M.sanitize(interact_range / c.InteractRange)
     end
-    local sx = read_scale_x(character)
-    if sx then return M.sanitize(sx) end
+    if not isBadNumber(scale_x) and scale_x > 0 then
+        return M.sanitize(scale_x)
+    end
     return c.Base
-end
-
---- 优先读 Spoke memos.body_scale 快照，缺失时回退角色属性读取。
----@param memos any
----@param character any
----@return number
-function M.read_memo_or_character(memos, character)
-    local sig = type(memos) == 'table' and memos.body_scale or nil
-    if sig and type(sig.now) == 'function' then
-        return M.sanitize(sig:now())
-    end
-    return M.scale_of(character)
 end
 
 local function finite_or_zero(v)
     return isBadNumber(v) and 0 or v
 end
 
---- 按体型倍率缩放三维挂点偏移（保留负号，支持后背等负分量偏移）。
----@param offset any
+--- 按体型倍率缩放三维挂点偏移（仅接受 {x,y,z} 纯表或 nil，保留负号）。
+---@param offset? { x?: number, y?: number, z?: number }
 ---@param scale any
 ---@return { x: number, y: number, z: number }
 function M.scale_offset(offset, scale)
     local factor = M.sanitize(scale)
-    if offset == nil then
-        return { x = 0, y = 0, z = 0 }
-    end
-    local ok, ox, oy, oz = pcall(function() return offset.x, offset.y, offset.z end) -- 兼容引擎 Vector3 userdata 与普通表，非法对象抛错时退回零向量
-    if not ok then
+    if type(offset) ~= 'table' then
         return { x = 0, y = 0, z = 0 }
     end
     return {
-        x = finite_or_zero(ox) * factor,
-        y = finite_or_zero(oy) * factor,
-        z = finite_or_zero(oz) * factor,
+        x = finite_or_zero(offset.x) * factor,
+        y = finite_or_zero(offset.y) * factor,
+        z = finite_or_zero(offset.z) * factor,
     }
 end
 
---- 按体型倍率等比缩放三维向量（表/userdata）或正标量。
----@param vec any
+--- 按体型倍率等比缩放三维向量（仅接受 {x,y,z} 纯表或正标量）。
+---@param vec? number|{ x?: number, y?: number, z?: number }
 ---@param scale any
 ---@return { x: number, y: number, z: number }
 function M.scale_vec(vec, scale)
     local factor = M.sanitize(scale)
-    if not isBadNumber(vec) and vec > 0 then
+    if type(vec) == 'number' and not isBadNumber(vec) and vec > 0 then
         local s = vec * factor
         return { x = s, y = s, z = s }
     end
-    if vec ~= nil and type(vec) ~= 'number' then
-        local ok, vx, vy, vz = pcall(function() return vec.x, vec.y, vec.z end) -- 兼容引擎 Vector3 userdata 与普通表，非法对象抛错时按单位向量缩放
-        if ok then
-            local x = (not isBadNumber(vx) and vx > 0) and vx or 1
-            local y = (not isBadNumber(vy) and vy > 0) and vy or 1
-            local z = (not isBadNumber(vz) and vz > 0) and vz or 1
-            return { x = x * factor, y = y * factor, z = z * factor }
-        end
+    if type(vec) == 'table' then
+        local x = (not isBadNumber(vec.x) and vec.x > 0) and vec.x or 1
+        local y = (not isBadNumber(vec.y) and vec.y > 0) and vec.y or 1
+        local z = (not isBadNumber(vec.z) and vec.z > 0) and vec.z or 1
+        return { x = x * factor, y = y * factor, z = z * factor }
     end
     return { x = factor, y = factor, z = factor }
 end

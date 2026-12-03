@@ -1,8 +1,8 @@
 local EngineRead = require("common.engine_read")
 local InventoryStack = require("common.inventory_stack")
 local Number = require("common.number")
-local BodyScale = require("common.body_scale")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local BodyRead = require("server.host.body_read")
+local Spoke = require("common.packages.spoke.api")
 local GroundLootSlots = require("server.gameplay.ground_loot_slots")
 local GroundLootUndo = require("server.gameplay.ground_loot_undo")
 
@@ -38,9 +38,9 @@ local function persist_player_inventory(helpers, env, player, reason)
     data = tree and tree.data or nil
   end
   if data == nil or not data.inited or type(data.serialize) ~= "function" then return end
-  -- 外层 Spoke batch/trigger 未退出时 reaction 尚未 flush，序列化前显式镜像最新状态
-  if tree ~= nil and type(tree.mirror_to_data) == "function" then
-    tree:mirror_to_data()
+  -- 外层 Spoke batch/trigger 未退出时 reaction 尚未 flush，序列化前显式落入最新状态
+  if tree ~= nil and type(tree.flush_to_data) == "function" then
+    tree:flush_to_data(true)
   end
   save:save(uid, data:serialize(), reason)
 end
@@ -69,7 +69,7 @@ local function try_pickup(helpers, self, player, loot_id)
   if not ok_ch or character == nil then return false, "far" end
   local ok_pos, pos = EngineRead.read_position(character, "GroundLoot.within_reach")
   if not ok_pos or pos == nil then return false, "far" end
-  local radius = BodyScale.interaction_radius(character, loot_cfg.PickupRadius) + (loot_cfg.PickupSlack or 0)
+  local radius = BodyRead.interaction_radius(character, loot_cfg.PickupRadius) + (loot_cfg.PickupSlack or 0)
   if distance(helpers.read_pos, pos, { x = row.x, y = row.y, z = row.z }) > radius then return false, "far" end
   if not GroundLootSlots.can_accept(items_cfg, tree, row.itemId, row.count or 1, row) then
     helpers.reply(env, player, { ok = false, action = "Pickup", id = id, reason = "full" })
@@ -77,7 +77,7 @@ local function try_pickup(helpers, self, player, loot_id)
   end
 
   local committed = false
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     local current = env.records[id]
     if current == nil or is_undoing(env, id) or not player_can_act(tree) or save_busy(env, player) then return end
     if not GroundLootSlots.can_accept(items_cfg, tree, current.itemId, current.count or 1, current) then return end
@@ -169,14 +169,14 @@ local function try_pickup_all(helpers, self, player, ids)
   if not ok_ch or character == nil then return fail("far") end
   local ok_pos, pos = EngineRead.read_position(character, "GroundLoot.within_reach")
   if not ok_pos or pos == nil then return fail("far") end
-  local radius = BodyScale.interaction_radius(character, loot_cfg.PickupRadius) + (loot_cfg.PickupSlack or 0)
+  local radius = BodyRead.interaction_radius(character, loot_cfg.PickupRadius) + (loot_cfg.PickupSlack or 0)
   local candidates, collect_err = collect_pickup_candidates(helpers, env, pos, radius, ids)
   if candidates == nil then return fail(collect_err or "bad") end
   if #candidates == 0 then return fail("empty") end
 
   local picked_rows = {}
   local any_full = false
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     if not player_can_act(tree) or save_busy(env, player) then return end
     for _, cand in ipairs(candidates) do
       local id = cand.id
@@ -286,7 +286,7 @@ local function try_drop(helpers, self, player, container, index, pre_taken, drop
 
   ---@type string?, table<string, any>?
   local drop_id, dropped_spec = nil, nil
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     if not player_can_act(tree) or (pre_taken == nil and save_busy(env, player)) then return end
     local prev_items, prev_selected, prev_held
     if pre_taken == nil then

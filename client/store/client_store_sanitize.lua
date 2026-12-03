@@ -281,23 +281,6 @@ function ClientStoreSanitize.clone_vec3(v)
   return nil
 end
 
-local function valid_positive(value)
-  return Number.is_finite_number(value) and value > 0
-end
-
----@param p any
----@return boolean
-function ClientStoreSanitize.valid_notice(p)
-  if type(p) ~= "table" or not Number.is_finite_number(p.fishId)
-      or p.fishId == 0 or p.fishId ~= math.floor(p.fishId) then
-    return false
-  end
-  if p.kind == "clear" then return true end
-  if p.kind ~= "lock" or (p.width ~= nil and not valid_positive(p.width)) then return false end
-  return ClientStoreSanitize.clone_vec3(p.position) ~= nil and Number.is_finite_number(p.yaw)
-    and valid_positive(p.range) and valid_positive(p.duration)
-end
-
 ---@param entry any
 ---@param now any
 ---@return boolean

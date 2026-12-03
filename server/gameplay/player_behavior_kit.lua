@@ -60,12 +60,12 @@ local function sync_frame_active_of(self, spec)
   env.frame_active:set(frame_active_value(PlayerBehaviorKit.bag(env.data, spec.bag_key)))
 end
 
--- 存档草稿落账后同步回树；已销毁不再同步。
+-- 存档事务提交后回写进树；已销毁不再回写。
 ---@param self table 玩家树
 ---@param spec table
-local function sync_tree_of(self, spec)
+local function apply_snapshot_of(self, spec)
   local env = env_of(self, spec)
-  if not env.lifecycle.disposed then env.tree:sync_from_data(env.data) end
+  if not env.lifecycle.disposed then env.tree:apply_save_snapshot(env.data) end
 end
 
 -- 本回合的平台会话令牌；没有会话时返回 nil。
@@ -83,9 +83,9 @@ end
 ---@param self table 玩家树
 ---@param env table
 ---@param done fun(ok: boolean|nil, result: any, operation: table)
-local function after_write(methods, self, env, done, ok, result, operation)
+local function after_write(methods, self, env, done, ok, result, operation, synced_by_tx)
   env.working = nil
-  if ok then methods.sync_tree(self) end
+  if ok and not synced_by_tx then methods.sync_tree(self) end
   methods.sync_frame_active(self)
   done(ok, result, operation)
 end
@@ -104,13 +104,19 @@ local function write_of(behavior, methods, self, spec, kind, transform, done)
   local operation, reason = env.save:next_operation(env.player, kind)
   if not operation then return false, reason or "pending" end
   env.working = true
-  local accepted, failure = env.save:execute(env.player, env.data, operation, transform,
-    function(ok, result) after_write(methods, self, env, done, ok, result, operation) end)
+  local accepted, failure
+  if env.tree and type(env.tree.execute_tx) == "function" then
+    accepted, failure = env.tree:execute_tx(env.save, operation, transform,
+      function(ok, result) after_write(methods, self, env, done, ok, result, operation, true) end)
+  else
+    accepted, failure = env.save:execute(env.player, env.data, operation, transform,
+      function(ok, result) after_write(methods, self, env, done, ok, result, operation, false) end)
+  end
   if not accepted then
     env.working = nil
     behavior.reply(self, { ok = false, reason = failure, deliveryPending = true })
   end
-  return accepted, failure
+  return accepted == true, failure
 end
 
 --- 造一套意图推进方法，并交回对应的取袋函数。
@@ -124,7 +130,7 @@ function PlayerBehaviorKit.methods(behavior, spec)
   local function bag(data) return PlayerBehaviorKit.bag(data, spec.bag_key) end
 
   function methods.sync_frame_active(self) return sync_frame_active_of(self, spec) end
-  function methods.sync_tree(self) return sync_tree_of(self, spec) end
+  function methods.sync_tree(self) return apply_snapshot_of(self, spec) end
   function methods.current_token(self) return current_token_of(self, spec) end
   function methods.write(self, kind, transform, done)
     return write_of(behavior, methods, self, spec, kind, transform, done)

@@ -4,19 +4,17 @@ local AbilityAPI = { behavior_services = {} }
 local package_cast_ability = AbilityPackageAPI.CastAbility
 local package_accumulate_ability = AbilityPackageAPI.AccumulateAbility
 local package_switch_next_ability = AbilityPackageAPI.SwitchNextAbility
-local cast_guard
-local extra_guards = {}
+local cast_guards = {}
+local guard_order = {}
 
 local function check_cast_guards(unit, ability_index)
-	if cast_guard then
-		local ok, allowed = pcall(cast_guard, unit, ability_index)
-		if not ok then print('[AbilityAPI] 施法守卫失败', tostring(unit), tostring(ability_index), tostring(allowed)) end
-		if not ok or allowed ~= true then return false end
-	end
-	for _, guard in ipairs(extra_guards) do
-		local ok, allowed = pcall(guard, unit, ability_index)
-		if not ok then print('[AbilityAPI] 追加施法守卫失败', tostring(unit), tostring(ability_index), tostring(allowed)) end
-		if not ok or allowed ~= true then return false end
+	for _, slot in ipairs(guard_order) do
+		local guard = cast_guards[slot]
+		if guard then
+			local ok, allowed = pcall(guard, unit, ability_index)
+			if not ok then print('[AbilityAPI] 施法守卫失败', tostring(slot), tostring(unit), tostring(ability_index), tostring(allowed)) end
+			if not ok or allowed ~= true then return false end
+		end
 	end
 	return true
 end
@@ -48,14 +46,56 @@ if type(package_switch_next_ability) == "function" then
 	AbilityPackageAPI.SwitchNextAbility = guarded_switch_next
 end
 
-function AbilityAPI.add_cast_guard(guard)
-	if type(guard) ~= 'function' then error('[AbilityAPI] CastGuard 必须是函数', 2) end
-	extra_guards[#extra_guards + 1] = guard
+local function clear_guards()
+	cast_guards = {}
+	guard_order = {}
 end
 
-function AbilityAPI.set_cast_guard(guard)
-	if guard ~= nil and type(guard) ~= 'function' then error('[AbilityAPI] CastGuard 必须是函数', 2) end
-	cast_guard = guard
+local function register_guard_slot(slot, guard)
+	if guard == nil then
+		if cast_guards[slot] ~= nil then
+			cast_guards[slot] = nil
+			for i = #guard_order, 1, -1 do
+				if guard_order[i] == slot then
+					table.remove(guard_order, i)
+				end
+			end
+		end
+		return
+	end
+	if type(guard) ~= "function" then error("[AbilityAPI] CastGuard 必须是函数", 2) end
+	if cast_guards[slot] == nil then
+		guard_order[#guard_order + 1] = slot
+	end
+	cast_guards[slot] = guard
+end
+
+function AbilityAPI.set_cast_guard(guard, slot)
+	if slot ~= nil then
+		register_guard_slot(slot, guard)
+		return
+	end
+	clear_guards()
+	if guard == nil then return end
+	if type(guard) == "function" then
+		register_guard_slot("default", guard)
+		return
+	end
+	if type(guard) == "table" then
+		local keys = {}
+		for k in pairs(guard) do keys[#keys + 1] = k end
+		table.sort(keys, function(a, b)
+			if type(a) == "number" and type(b) == "number" then return a < b end
+			return tostring(a) < tostring(b)
+		end)
+		for _, k in ipairs(keys) do
+			local fn = guard[k]
+			if type(fn) ~= "function" then error("[AbilityAPI] CastGuard 必须是函数", 2) end
+			register_guard_slot(k, fn)
+		end
+		return
+	end
+	error("[AbilityAPI] CastGuard 必须是函数", 2)
 end
 
 function AbilityAPI.cast_ability(unit, ability_index, release_point, release_dir, release_target)

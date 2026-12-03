@@ -49,25 +49,23 @@ local function rect_of(node)
 end
 
 describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为回归", function()
-  local old_v2, old_v3, old_v4, old_color, saved_ready, saved_positions
+  local old_v2, old_v3, old_v4, old_color, arbiter, snap
 
   before_each(function()
     old_v2, old_v3, old_v4, old_color = rawget(_G, "Vector2"), rawget(_G, "Vector3"), rawget(_G, "Vector4"), rawget(_G, "Color")
-    saved_ready, saved_positions = ZoneMarkers.ready, ZoneMarkers.anchor_positions
     _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
     _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
     _G.Vector4 = { New = function(l, t, r, b) return { x = l, y = t, z = r, w = b } end }
     _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
-    ZoneMarkers.ready = true
-    ZoneMarkers.anchor_positions = {}
-    InteractPromptArbiter.reset_dynamic()
+    snap = { ready = true, Zones = ZoneMarkers.resolve_baked(GameCfg).Zones, AnchorPositions = {} }
+    arbiter = InteractPromptArbiter.new(nil, { snapshot = snap })
     ReelOverlayView.reset_state()
   end)
 
   after_each(function()
-    InteractPromptArbiter.reset_dynamic()
+    arbiter:reset_dynamic()
+    arbiter = nil
     ReelOverlayView.reset_state()
-    ZoneMarkers.ready, ZoneMarkers.anchor_positions = saved_ready, saved_positions
     _G.Vector2, _G.Vector3, _G.Vector4, _G.Color = old_v2, old_v3, old_v4, old_color
   end)
 
@@ -75,10 +73,11 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     local store, writer = ClientStore.new({ initial_now = 100 })
     local stand = GameCfg.Shop.Stands[1]
     local shop_pos = { x = 0, y = 0, z = 0 }
-    ZoneMarkers.anchor_positions[stand.AnchorName] = shop_pos
+    snap.AnchorPositions[stand.AnchorName] = shop_pos
     local root = Eui.node({ Name = "UIRoot" })
     local view = RootView.mount(root, store, {
       create_node = make_create_node(),
+      ui_coord = { interact_arbiter = arbiter },
       services = {
         get_device_resolution = function() return { x = 1920, y = 1080 } end,
         open_modal = function(id, payload) writer:open_modal(id, payload) end,
@@ -103,7 +102,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     assert.is_not_nil(child(root, "PanelShopKeeper"))
 
     -- 同位置出现更高优先级抢救气泡抢占 is_exclusive：气泡被卸载，但 shop_keeper 不应被误关
-    InteractPromptArbiter.set_source("rescue", {
+    arbiter:set_source("rescue", {
       { id = "p2", kind = "rescue", position = shop_pos, radius = 3 },
     })
     assert.is_nil(child(root, "BtnShopEnter_" .. stand.AnchorName))
@@ -114,7 +113,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     assert.is_nil(store.active_modal:now())
 
     -- 撤掉抢救气泡并走回范围内：世界气泡 -> shop_keeper -> 看看商品 -> shop
-    InteractPromptArbiter.clear_source("rescue")
+    arbiter:clear_source("rescue")
     writer:update_spatial(shop_pos, {})
     assert.is_true(Eui.click(child(root, "BtnShopEnter_" .. stand.AnchorName)))
     assert.is_true(Eui.click(child(root, "BtnDialogueSkip")))
@@ -122,7 +121,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     assert.equals("shop", store.active_modal:now())
 
     -- 打开 shop 后被抢占不误关，真正离开范围关闭
-    InteractPromptArbiter.set_source("rescue", {
+    arbiter:set_source("rescue", {
       { id = "p2", kind = "rescue", position = shop_pos, radius = 3 },
     })
     assert.equals("shop", store.active_modal:now())
@@ -191,11 +190,12 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     local npc = GameCfg.Interact.Fishermen[1]
     local anchor_name = npc.AnchorNames[1]
     local npc_pos = { x = 10, y = 0, z = 10 }
-    ZoneMarkers.anchor_positions[anchor_name] = npc_pos
+    snap.AnchorPositions[anchor_name] = npc_pos
     local sent, seq = {}, 0
     local root = Eui.node({ Name = "UIRoot" })
     local view = RootView.mount(root, store, {
       create_node = make_create_node(),
+      ui_coord = { interact_arbiter = arbiter },
       services = {
         get_device_resolution = function() return { x = 1920, y = 1080 } end,
         open_modal = function(id, payload) writer:open_modal(id, payload) end,
@@ -256,7 +256,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     assert.is_true(Eui.click(child(root, "BtnFishermanSellAll")))
     assert.equals("confirm", store.active_modal:now())
 
-    InteractPromptArbiter.set_source("rescue", {
+    arbiter:set_source("rescue", {
       { id = "p2", kind = "rescue", position = npc_pos, radius = 3 },
     })
     assert.equals("confirm", store.active_modal:now())
@@ -298,13 +298,14 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
 
   it("中低危#2/#11：抽奖机气泡文案为「抽奖机 · 抽奖」，玩家静止时随仲裁让位且不误关已开抽奖窗口", function()
     local store, writer = ClientStore.new({ initial_now = 10 })
-    local anchor_name = GameCfg.Lottery.machine_anchors()[1]
+    local anchor_name = GameCfg.Lottery.machine_anchors(snap)[1]
     local pos = { x = 0, y = 0, z = 0 }
-    ZoneMarkers.anchor_positions[anchor_name] = pos
+    snap.AnchorPositions[anchor_name] = pos
     local root = Eui.node({ Name = "UIRoot" })
     local scene_nodes = {}
     local view = RootView.mount(root, store, {
       create_node = make_create_node(),
+      ui_coord = { interact_arbiter = arbiter },
       services = {
         open_modal = function(id, payload) writer:open_modal(id, payload) end,
         close_modal = function(id) writer:close_modal(id) end,
@@ -328,14 +329,14 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     assert.equals("lottery", store.active_modal:now())
 
     -- 玩家静止不动，抢救动态气泡抢占 is_exclusive：气泡隐藏，但 lottery 窗口不被误关
-    InteractPromptArbiter.set_source("rescue", {
+    arbiter:set_source("rescue", {
       { id = "p2", kind = "rescue", position = pos, radius = 3 },
     })
     assert.is_false(scene_nodes[1].Visible)
     assert.equals("lottery", store.active_modal:now())
 
     -- 动态气泡消失后抽奖机气泡自动恢复
-    InteractPromptArbiter.clear_source("rescue")
+    arbiter:clear_source("rescue")
     assert.is_true(scene_nodes[1].Visible)
 
     -- 真正走远后关闭 lottery 窗口
@@ -403,12 +404,13 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
     local store, writer = ClientStore.new({ initial_now = 1000 })
     local grill_anchor = GameCfg.Grill.Points[1].AnchorName
     local grill_pos = { x = 10, y = 0, z = 10 }
-    ZoneMarkers.anchor_positions[grill_anchor] = grill_pos
+    snap.AnchorPositions[grill_anchor] = grill_pos
     local notices = {}
     local shared = GrillView.new_shared()
     local root = Eui.node({ Name = "UIRoot" })
     local view = RootView.mount(root, store, {
       create_node = make_create_node(),
+      ui_coord = { interact_arbiter = arbiter },
       services = {
         get_device_resolution = function() return { x = 1920, y = 1080 } end,
         now = function() return store.clock.now() end,

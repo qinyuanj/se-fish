@@ -8,6 +8,7 @@
 local cfg = require('common.game_cfg')
 local pd = require('server.host.player_data_host')
 local curve = require('common.grill_curve')
+local REUtil = require('common.re_util')
 local world, task = game:GetService('World'), game:GetService('Task')
 local player = game:GetService('Players'):GetPlayers()[1]
 if not player then print('GRILL137 ABORT 没有玩家') return end
@@ -103,12 +104,12 @@ if not entryA then log('ABORT 没有未烤鱼获，请先钓鱼') return end
 selectEntry(cidA, idxA)
 log('场景A 投入', entryA.itemId, 'mult=' .. tostring(entryA.mult), 'token=' .. tostring(tokenA))
 if tokenA then
-    _G.REUtil:get_re('GrillAction'):FireServer({ action = 'Start', seq = nextSeq() })
+    REUtil:get_re('GrillAction'):FireServer({ action = 'Start', seq = nextSeq() })
     log('场景A 信物未确认请求已发（期望 token-warn 且不扣物）')
     task:Wait(0.3)
     log('场景A 信物仍在库存', data:item_count(entryA.itemId))
 end
-_G.REUtil:get_re('GrillAction'):FireServer({ action = 'Start', seq = nextSeq(), confirm = true })
+REUtil:get_re('GrillAction'):FireServer({ action = 'Start', seq = nextSeq(), confirm = true })
 
 task:Spawn(function()
     local session = waitSession()
@@ -117,7 +118,7 @@ task:Spawn(function()
     local startedAt = session.startedAt
     local waitA = 2 - (world:GetServerTime() - startedAt)
     if waitA > 0 then task:Wait(waitA) end
-    _G.REUtil:get_re('GrillAction'):FireServer({ action = 'Takeout', seq = nextSeq() })
+    REUtil:get_re('GrillAction'):FireServer({ action = 'Takeout', seq = nextSeq() })
     task:Wait(0.5) -- 取出同样是异步落账
     local elapsed = world:GetServerTime() - startedAt
     local back = findCooked(entryA.itemId)
@@ -132,7 +133,7 @@ task:Spawn(function()
     if not entryB then log('场景B 跳过：没有第二条未烤的非信物鱼获') log('观察结束') return end
     selectEntry(cidB, idxB)
     log('场景B 投入', entryB.itemId)
-    _G.REUtil:get_re('GrillAction'):FireServer({ action = 'Start', seq = nextSeq() })
+    REUtil:get_re('GrillAction'):FireServer({ action = 'Start', seq = nextSeq() })
     local sessionB = waitSession()
     if not sessionB then log('场景B ABORT 开烤未成立') log('观察结束') return end
     local before = health()

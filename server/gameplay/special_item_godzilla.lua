@@ -2,8 +2,11 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local SpecialItem = require("common.special_item")
+local RemoteSend = require("server.host.remote_send")
 local SpecialItemShared = require("server.gameplay.special_item_shared")
+local WorldQuery = require("server.host.world_query")
 
 local SpecialItemGodzilla = {}
 
@@ -36,12 +39,7 @@ end
 ---@param payload table<string, any>
 local function publish_breath_notice(env, payload)
   if not env.remote then return end
-  local ok_ev, ev, reason_ev = EngineRead.call_method(env.remote, "get_re", "SpecialItemPhase.publish_breath_notice", "GarBiteNotice")
-  if not ok_ev or not ev then
-    print("[SpecialItemPhase] GarBiteNotice 获取通道失败", tostring(env.player and env.player.UserId), tostring(reason_ev or "missing"))
-    return
-  end
-  local ok_send, _, reason_send = EngineRead.call_method(ev, "FireAllClients", "SpecialItemPhase.publish_breath_notice", payload)
+  local ok_send, _, reason_send = RemoteSend.broadcast(env.remote, Protocol.S2C.GarBiteNotice, payload, "SpecialItemPhase.publish_breath_notice")
   if not ok_send then
     print("[SpecialItemPhase] GarBiteNotice 广播失败", tostring(env.player and env.player.UserId), tostring(reason_send))
   end
@@ -101,7 +99,9 @@ local function collect_breath_targets(tree, env)
   local targets, player = {}, env.player
   if type(env.online_players) == "function" then
     local ok, list = pcall(env.online_players)
-    if ok and type(list) == "table" then
+    if not ok then
+      print("[SpecialItemPhase] 读取在线玩家失败", tostring(list))
+    elseif type(list) == "table" then
       for _, other in ipairs(list) do
         if other ~= player then
           local ok_pos, pos = EngineRead.read_player_position(other, "SpecialItemPhase.breath_targets")
@@ -124,6 +124,9 @@ local function collect_breath_targets(tree, env)
   local fish = env.fish_units
   if type(fish) == "function" then
     local ok, list = pcall(fish)
+    if not ok then
+      print("[SpecialItemPhase] 读取鱼列表失败", tostring(list))
+    end
     fish = ok and list or nil
   end
   if type(fish) ~= "table" then fish = tree.fish_units end
@@ -172,16 +175,11 @@ local function play_breath_animation(env)
   local visual = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Special and GameCfg.PlaceholderAssets.Special.godzilla
   local anim_name = visual and visual.AttackAnim
   if type(anim_name) ~= "string" or anim_name == "" then return false end
-  local ok_fn, play_fn = pcall(function() return model.PlayAnimation end)
-  if not ok_fn or type(play_fn) ~= "function" then
-    return false -- 静态 WorldUnit 降级或无动画接口时静默降级
+  local ok_play, reason = WorldQuery.play_animation(model, anim_name, { looped = false, speed = 1 })
+  if not ok_play and reason ~= "missing" and reason ~= "missing-play-animation" then
+    print("[SpecialItemPhase] 哥斯拉吐息动画播放失败，静默降级", tostring(env.player and env.player.UserId), tostring(reason))
   end
-  local ok_play, err = pcall(play_fn, model, anim_name, { looped = false, speed = 1 })
-  if not ok_play then
-    print("[SpecialItemPhase] 哥斯拉吐息动画播放失败，静默降级", tostring(env.player and env.player.UserId), tostring(err))
-    return false
-  end
-  return true
+  return ok_play
 end
 
 --- 按时间推进激活中的哥斯拉吐息协程、同步就绪补播与走廊伤害结算。
@@ -280,7 +278,7 @@ function SpecialItemGodzilla.cast_breath(env)
     range = bc.Range, halfAngleDeg = 0, duration = math.max(bc.WindupSec or 0, bc.DurationSec or 0, 1.2),
     shape = "line", width = bc.Width, move = "playerBreath", notice = "playerBreath",
   })
-  fire_client(env, "SpecialItemResult", { ok = true, action = "breath", endsAt = current + bc.DurationSec })
+  fire_client(env, Protocol.S2C.SpecialItemResult, { ok = true, action = "breath", endsAt = current + bc.DurationSec })
   publish(env)
   return true
 end

@@ -10,7 +10,6 @@
 local GameCfg = require("common.game_cfg")
 local BodyScale = require("common.body_scale")
 local SpokeClock = require("common.spoke_clock")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local PlayerTree = require("server.gameplay.player_tree")
 local PlayerEffects = require("server.gameplay.player_effects")
 local EntityEffects = require("server.gameplay.entity_effects")

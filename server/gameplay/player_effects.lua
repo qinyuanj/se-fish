@@ -7,7 +7,6 @@ local AttrModel = require("common.attr_model")
 local BodyScale = require("common.body_scale")
 local Number = require("common.number")
 local Spoke = require("common.packages.spoke.api")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 
 local State = Spoke.State
 
@@ -141,7 +140,7 @@ function EffectsBehavior.clear_modifier(self, kind)
     return false
   end
   env.active_effects[kind] = nil
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     EffectsBehavior.sync_flag(self, kind, false)
     env.modifier_signals[kind]:set(nil)
     if not EffectsBehavior.is_tree_disposed(self) then env.modifier_dock:drop(kind) end
@@ -228,7 +227,7 @@ function EffectsBehavior.apply_modifier(self, kind, apply_opts)
     else
       existing.expires_at = now + duration
     end
-    SpokeRuntime.batch(function()
+    Spoke.batch(function()
       EffectsBehavior.sync_flag(self, kind, true)
       EffectsBehavior.emit_signal(self, kind)
     end)
@@ -253,7 +252,7 @@ function EffectsBehavior.apply_modifier(self, kind, apply_opts)
   }
   active_effects[kind] = entry
 
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     EffectsBehavior.sync_flag(self, kind, true)
     EffectsBehavior.emit_signal(self, kind)
     EffectsBehavior.mount_slot(self, kind, entry)
@@ -262,7 +261,7 @@ function EffectsBehavior.apply_modifier(self, kind, apply_opts)
 end
 
 function EffectsBehavior.clear_all_modifiers(self, keep_weak)
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     for _, kind in ipairs(ALL_KINDS) do
       if not (keep_weak and kind == "weak") then EffectsBehavior.clear_modifier(self, kind) end
     end
@@ -272,7 +271,7 @@ end
 function EffectsBehavior.clear_modifiers_by_source(self, source)
   local env = self.effects_env
   if source == nil then return end
-  SpokeRuntime.batch(function()
+  Spoke.batch(function()
     for _, kind in ipairs(ALL_KINDS) do
       local entry = env.active_effects[kind]
       if entry and entry.source == source then EffectsBehavior.clear_modifier(self, kind) end
@@ -358,7 +357,7 @@ function EffectsBehavior.wire(s2, tree)
     if character == env.last_character then return end
     local prev_character = env.last_character
     env.last_character = character
-    SpokeRuntime.batch(function()
+    Spoke.batch(function()
       states.base_speed:set(nil)
       if character ~= nil then EffectsBehavior.capture_base_speed(tree, character) end
       for _, kind in ipairs(ALL_KINDS) do

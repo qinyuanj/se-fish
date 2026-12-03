@@ -18,7 +18,9 @@ function M.new(options)
   env.store, env.writer = ClientStore.new()
   env.root = Eui.node({ Name = "UIRoot" })
   env.view = RootView.mount(env.root, env.store, {
+    ui_coord = options.ui_coord,
     services = {
+      zone_snapshot = options.zone_snapshot,
       open_modal = function(id, payload) env.writer:open_modal(id, payload) end,
       close_modal = function(id) env.writer:close_modal(id) end,
       set_menu_tab = function(tab) env.writer:set_menu_tab(tab) end,

@@ -1,6 +1,6 @@
 -- token 预算基线（ADR-0041）：由 lua tools/cli.lua size --update-baseline 写入。
 -- 逐行格式：相对路径:token 数；棘轮只许减少，基线外的新超限文件由门禁拦住。
-common/game_cfg.lua:13069
+common/game_cfg.lua:8647
 common/cfg/fish.lua:12596
 common/cfg/items.lua:10113
 common/cfg/boss_moves.lua:6330

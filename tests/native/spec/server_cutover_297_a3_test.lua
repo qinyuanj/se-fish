@@ -6,7 +6,7 @@
 --   4. server/main.lua 未移除旧 MgrAttr / MgrModifier 或未将 MgrPlayerData 同步接线至 PlayerTree。
 
 local GameCfg = require("common.game_cfg")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local ServerRuntime = require("server.server_runtime")
 
 local function make_signal()
@@ -234,7 +234,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     assert.equals(1, #dot_hits)
     assert.are.equal(fish, dot_hits[1].target)
 
-    -- sync_from_data(d1) 不得触发反向 mirror_stage1_to_data 覆写替换 d1 内部子表引用
+    -- apply_save_snapshot(d1) 不得触发反向投影覆写替换 d1 内部子表引用
     local ref_item_bar = d1.data.containers.itemBar
     local ref_bait = d1.data.Bait
     local ref_weapons = d1.data.weapons
@@ -244,7 +244,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     local ref_cooldowns = d1.extra.cooldowns
     d1.data.FishCoin = 321
     d1.extra.growth.potions.item168 = 3
-    assert.is_true(pt1:sync_from_data(d1))
+    assert.is_true(pt1:apply_save_snapshot(d1))
     assert.equals(321, pt1.states.coin:now())
     assert.equals(480, pt1.memos.max_health:now())
     assert.are.equal(ref_item_bar, d1.data.containers.itemBar)
@@ -463,7 +463,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
         require = function(path)
           if path == "common.re_util" then return remote_util end
           if path == "server.MgrUtil" then return { Start = function() end } end
-          if path == "common.zone_markers" then return { start = function() end } end
+          if path == "common.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
           if path == "server.packages.attr_rule.api" then return attr_api_stub end
           if path == "server.packages.modifier_system.api" then return modifier_api_stub end
           if path == "server.packages.ability_system.api" then return ability_api_stub end
@@ -540,15 +540,15 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
 
       local before_batch_pushes = #item_bar_pushes
       local data = mgrs.player_data_host:get_data_inst(p)
-      SpokeRuntime.batch(function()
+      Spoke.batch(function()
         pt:set_coin(888)
         pt:set_upgrade_level(1)
         data.data.FishCoin = 888
         data.data.upgrade_level = 1
         data.data.selected_slot = nil
-        mgrs.player_data_host:sync_player_tree(p)
+        pt:apply_save_snapshot(data)
         data.data.FishCoin = 999
-        mgrs.player_data_host:sync_player_tree(p)
+        pt:apply_save_snapshot(data)
       end)
       assert.equals(before_batch_pushes + 1, #item_bar_pushes)
       assert.equals(999, item_bar_pushes[#item_bar_pushes].payload.coin)
@@ -559,6 +559,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
 
       data.extra.growth.potions.item168 = 2
       data.extra.growth.potions.item167 = 5
+      pt:apply_save_snapshot(data)
       assert.is_true(runtime:apply_player_growth(p).Ok)
       assert.equals(420, runtime.life:max_health_of(p))
       assert.near(1.4, ch.scale, 1e-9)

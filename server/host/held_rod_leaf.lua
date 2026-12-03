@@ -1,3 +1,4 @@
+local BodyRead = require("server.host.body_read")
 local BodyScale = require("common.body_scale")
 local EngineRead = require("common.engine_read")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
@@ -76,7 +77,7 @@ function HeldRodLeaf.resolve_visual_item_id(held, selected_slot, item_bar, selec
 end
 
 local function destroy_quietly(unit)
-  if unit then pcall(function() unit:Destroy() end) end
+  if unit then EngineRead.destroy_unit(unit, "HeldRodLeaf.destroy_quietly") end
 end
 
 local function create_visual_with_spec(create_unit, user_id, character, cfg, visual, scale_factor)
@@ -96,7 +97,11 @@ local function create_visual_with_spec(create_unit, user_id, character, cfg, vis
   end
 
   local ok_m, mount = pcall(create_unit, "SkeletalSocketMount", mount_props)
-  if not ok_m or not mount then return nil, nil, "mount-failed:" .. tostring(mount) end
+  if not ok_m or not mount then
+    local reason = "mount-failed:" .. tostring(mount)
+    print("[HeldRodLeaf]", user_id, reason)
+    return nil, nil, reason
+  end
 
   local sc = BodyScale.scale_vec({ x = visual.sx, y = visual.sy, z = visual.sz }, scale_factor)
   local model_props = {
@@ -120,7 +125,9 @@ local function create_visual_with_spec(create_unit, user_id, character, cfg, vis
   if ok_u and model then return mount, model, nil end
 
   destroy_quietly(mount)
-  return nil, nil, "model-failed:" .. tostring(model)
+  local reason = "model-failed:" .. tostring(model)
+  print("[HeldRodLeaf]", user_id, reason)
+  return nil, nil, reason
 end
 
 --- 单向创建手部挂点与视觉模型；失败时自动清理半成品并返回 nil, nil, err。
@@ -139,7 +146,7 @@ function HeldRodLeaf.create_visual(create_unit, user_id, character, item_id, bod
   if not has_socket(item) then return nil, nil, "no-visual" end
   assert(item)
   local cfg, visual = resolve_held_spec(item_id, item)
-  local scale_factor = body_scale ~= nil and BodyScale.sanitize(body_scale) or BodyScale.scale_of(character)
+  local scale_factor = body_scale ~= nil and BodyScale.sanitize(body_scale) or BodyRead.scale_of(character)
   return create_visual_with_spec(create_unit, user_id, character, cfg, visual, scale_factor)
 end
 
@@ -169,7 +176,7 @@ function HeldRodLeaf.mount(s, player_tree, opts)
     assert(item)
     local cfg, visual = resolve_held_spec(item_id, item)
     local body_scale_sig = type(player_tree.memos) == "table" and player_tree.memos.body_scale or nil
-    local initial_scale = BodyScale.read_memo_or_character(player_tree.memos, character)
+    local initial_scale = BodyRead.read_memo_or_character(player_tree.memos, character)
 
     local mount, model, err = create_visual_with_spec(
       opts.create_unit, player_tree.user_id, character, cfg, visual, initial_scale

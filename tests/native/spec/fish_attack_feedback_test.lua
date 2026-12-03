@@ -288,7 +288,8 @@ describe("PlayerSession：weapon_fish_unit 默认接入 env.fish_host", function
 
 	it("未显式传 opts.fish_unit 时，投掷落水爆炸仍经 env.fish_host 结算保底鱼", function()
 		local GameCfg = require("common.game_cfg")
-		local water_zone = assert(GameCfg.Water.Zones[1], "缺少默认水区配置")
+		local snap = require("tests.support.zone_fixtures").snapshot(GameCfg)
+		local water_zone = assert(snap.Waters[1], "缺少默认水区配置")
 		local player = {
 			UserId = 701,
 			Name = "tester",
@@ -334,6 +335,7 @@ describe("PlayerSession：weapon_fish_unit 默认接入 env.fish_host", function
 		local dispatch_weapon
 		runtime = ServerRuntime.new({
 			initial_now = 1000,
+			zone_snapshot = snap,
 			remote = {
 				get_re = function()
 					return {

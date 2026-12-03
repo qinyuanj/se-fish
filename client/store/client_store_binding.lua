@@ -1,58 +1,12 @@
 -- ClientStore 宿主环境绑定与传感器生命周期（归属 L3 client.store，由 client_store 单向引用）。
 
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local Spoke = require("common.packages.spoke.api")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
-local EngineRead = require("common.engine_read")
+local Protocol = require("common.protocol")
 local ClientStoreSanitize = require("client.store.client_store_sanitize")
 
 local ClientStoreBinding = {}
-
-local function ok_or_nil(ok, value)
-  if ok then return value end
-  return nil
-end
-
-local function default_host()
-  local REUtil = require("common.re_util")
-  local ZoneMarkers = require("common.zone_markers")
-  local Players = game:GetService("Players")
-  ---@type any
-  local RunService = game:GetService("RunService")
-  local World = game:GetService("World")
-  return {
-    get_re = function(name) return REUtil:get_re(name) end,
-    heartbeat = RunService.Heartbeat,
-    get_server_time = function()
-      local ok, now = EngineRead.call_method(World, "GetServerTime", "ClientStore.default_host.get_server_time")
-      return ok and ClientStoreSanitize.finite_or(now) or nil
-    end,
-    get_local_player = function()
-      return ok_or_nil(EngineRead.read_field(Players, "LocalPlayer", "ClientStore.default_host.get_local_player"))
-    end,
-    get_local_character = function()
-      local ok_p, player = EngineRead.read_field(Players, "LocalPlayer", "ClientStore.default_host.get_local_character")
-      if not ok_p then return nil end
-      return ok_or_nil(EngineRead.read_character(player, "ClientStore.default_host.get_local_character"))
-    end,
-    get_local_position = function()
-      local ok_p, player = EngineRead.read_field(Players, "LocalPlayer", "ClientStore.default_host.get_local_position")
-      if not ok_p then return nil end
-      return ok_or_nil(EngineRead.read_player_position(player, "ClientStore.default_host.get_local_position"))
-    end,
-    read_player_attr = function(player, key)
-      return ok_or_nil(EngineRead.read_attribute(player, key, "ClientStore.default_host.read_player_attr"))
-    end,
-    read_char_attr = function(character, key)
-      return ok_or_nil(EngineRead.read_attribute(character, key, "ClientStore.default_host.read_char_attr"))
-    end,
-    get_player_attr_signal = function(player, key)
-      return ok_or_nil(EngineRead.call_method(player, "GetAttributeChangedSignal",
-        "ClientStore.default_host.get_player_attr_signal", key))
-    end,
-    get_zones = function() return ZoneMarkers.Zones end,
-  }
-end
 
 local function disconnect_all(list)
   for i = #list, 1, -1 do
@@ -115,12 +69,44 @@ function BindingBehavior.sync_player_vitals(self, player, include_coin)
 end
 
 ---@param self ClientStoreBinding
+---@return boolean
+function BindingBehavior.on_relay(self)
+  if self.disposed then return false end
+  self.writer:reset_session("relay")
+  if type(self.resolved.on_relay) == "function" then
+    self.resolved.on_relay()
+  elseif type(self.resolved.get_re) == "function" then
+    local re = self.resolved.get_re(Protocol.C2S.RequestItemBar)
+    if re ~= nil and type(re.FireServer) == "function" then
+      re:FireServer()
+    end
+  end
+  return true
+end
+
+---@param self ClientStoreBinding
 ---@param player any
 function BindingBehavior.ensure_player_bound(self, player)
   if player == self.bound_player then return end
   self:clear_player_attr_conns()
   if player == nil then return end
   self.bound_player = player
+  local relay_sig = nil
+  if type(self.resolved.get_player_relay_signal) == "function" then
+    relay_sig = self.resolved.get_player_relay_signal(player)
+  elseif type(player) == "table" then
+    relay_sig = player.OnRelay
+  else
+    local ok_sig, sig = pcall(function() return player.OnRelay end) -- 探测宿主 Player.OnRelay 信号（非表 userdata）
+    if ok_sig then relay_sig = sig end
+  end
+  if relay_sig ~= nil and type(relay_sig.Connect) == "function" then
+    local conn = relay_sig:Connect(function()
+      if self.disposed or self.bound_player ~= player then return end
+      self:on_relay()
+    end)
+    if conn ~= nil then self.player_attr_conns[#self.player_attr_conns + 1] = conn end
+  end
   if type(self.get_player_attr_signal) == "function" then
     local coin_sig = self.get_player_attr_signal(player, "FishCoin")
     if coin_sig ~= nil and type(coin_sig.Connect) == "function" then
@@ -156,7 +142,7 @@ function BindingBehavior.connect_heartbeat(self)
     local resolved = self.resolved
     local now = type(resolved.get_server_time) == "function" and resolved.get_server_time() or nil
     self.writer:step_clock(dt, now)
-    SpokeRuntime.batch(function()
+    Spoke.batch(function()
       if type(resolved.get_local_position) == "function" then
         local zones = type(resolved.get_zones) == "function" and resolved.get_zones() or nil
         self.writer:update_spatial(resolved.get_local_position(), zones)
@@ -182,11 +168,14 @@ function BindingBehavior.dispose(self)
 end
 
 ---@param writer table
----@param host table|nil
+---@param host table
 ---@param default_channels string[]
 ---@return ClientStoreBinding binding
 function ClientStoreBinding.bind_host(writer, host, default_channels)
-  local resolved = host or default_host()
+  if type(host) ~= "table" then
+    error("ClientStoreBinding.bind_host 需要显式传入 host 表", 2)
+  end
+  local resolved = host
   ---@type ClientStoreBinding
   local binding = {
     writer = writer,

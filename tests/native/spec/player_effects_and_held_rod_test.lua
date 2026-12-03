@@ -11,7 +11,6 @@ local GameCfg = require("common.game_cfg")
 local BodyScale = require("common.body_scale")
 local SpokeClock = require("common.spoke_clock")
 local spoke = require("common.packages.spoke.api")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local PlayerTree = require("server.gameplay.player_tree")
 local PlayerEffects = require("server.gameplay.player_effects")
 local HeldRodLeaf = require("server.host.held_rod_leaf")
@@ -117,7 +116,7 @@ describe("PlayerEffects：确定性属性派生（AttrModel / BodyScale）", fun
     assert.near(1.2, pt.memos.weapon_damage_scales:now().melee, 1e-9)
 
     -- 封顶成长：10 变大（900 血、3 倍体型）、20 加速（3 倍速）
-    SpokeRuntime.batch(function()
+    spoke.batch(function()
       pt.states.potion_big_count:set(99)
       pt.states.potion_speed_count:set(99)
       pt.states.shop_upgrades:set({ melee = 5, ranged = 2, explosive = 1 })

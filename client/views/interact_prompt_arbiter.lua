@@ -1,10 +1,9 @@
 -- 跨设施与世界交互气泡统一互斥仲裁（ADR-0013 / #410）：
 -- 在全图 5 类静态设施（商店/渔民/抽奖/烧烤/摆渡）与动态世界交互（抢救/地面掉落物/组队邀请）中
 -- 按「距离优先 + 平距按优先级决胜 + 标识字典序兜底」选出唯一激活气泡，防止叠字误触。
-local BodyScale = require("common.body_scale")
+local ClientHostAdapter = require("client.host_adapter")
 local GameCfg = require("common.game_cfg")
 local Spoke = require("common.packages.spoke.api")
-local ZoneMarkers = require("common.zone_markers")
 local ViewUtil = require("client.views.view_util")
 
 local State = Spoke.State
@@ -39,14 +38,6 @@ InteractPromptArbiter.PROMPTS = {
 
 local PRIORITY = InteractPromptArbiter.PRIORITY
 
----@type { name: string, base_radius: number, kind: string, rank: integer }[]|nil
-local cached_facilities = nil
-
----@type table<string, table[]>
-local dynamic_sources = {}
-
-local dynamic_revision = State.new("InteractPromptArbiter.dynamic_revision", 0)
-
 --- 将气泡主体名与动词统一格式化为「名字 · 动词」。
 ---@param name string|nil
 ---@param verb string|nil
@@ -70,20 +61,6 @@ function InteractPromptArbiter.facility_prompt(kind, verb_override)
     return InteractPromptArbiter.format_prompt(nil, verb_override)
   end
   return InteractPromptArbiter.format_prompt(entry.name, verb_override ~= nil and verb_override or entry.verb)
-end
-
---- 在 Spoke 响应式作用域中订阅动态气泡候选变更。
----@param scope table EffectScope / MemoScope
----@return integer
-function InteractPromptArbiter.watch(scope)
-  if type(scope) == "table" and type(scope.d) == "function" then
-    return scope:d(dynamic_revision)
-  end
-  return dynamic_revision:now()
-end
-
-local function bump_revision()
-  dynamic_revision:set(dynamic_revision:now() + 1)
 end
 
 local function normalize_candidates(candidates)
@@ -124,41 +101,6 @@ local function candidates_equal(a, b)
   return true
 end
 
---- 注册或更新一个动态气泡候选源（如 ground_loot / rescue:squad / squad_invite）。
----@param source_key string
----@param candidates table[]|nil
-function InteractPromptArbiter.set_source(source_key, candidates)
-  if type(source_key) ~= "string" or source_key == "" then return end
-  local next_list = normalize_candidates(candidates)
-  if #next_list == 0 then
-    if dynamic_sources[source_key] ~= nil then
-      dynamic_sources[source_key] = nil
-      bump_revision()
-    end
-    return
-  end
-  if candidates_equal(dynamic_sources[source_key], next_list) then return end
-  dynamic_sources[source_key] = next_list
-  bump_revision()
-end
-
---- 注销一个动态气泡候选源。
----@param source_key string
-function InteractPromptArbiter.clear_source(source_key)
-  if type(source_key) ~= "string" or source_key == "" then return end
-  if dynamic_sources[source_key] ~= nil then
-    dynamic_sources[source_key] = nil
-    bump_revision()
-  end
-end
-
---- 清空所有动态气泡候选源（重连复位或测试收尾用）。
-function InteractPromptArbiter.reset_dynamic()
-  if next(dynamic_sources) == nil then return end
-  dynamic_sources = {}
-  bump_revision()
-end
-
 --- 登记一个静态候选设施；名称或半径非法时跳过（只读导出表可能缺字段）。
 ---@param list table[]
 ---@param name any
@@ -185,9 +127,9 @@ local function collect_fishermen(list)
   end
 end
 
-local function collect_lottery(list)
+local function collect_lottery(list, snapshot)
   local machine_anchors = GameCfg.Lottery and GameCfg.Lottery.machine_anchors
-  local names = machine_anchors and machine_anchors() or nil
+  local names = machine_anchors and machine_anchors(snapshot) or nil
   for _, name in ipairs(names or {}) do
     add_facility(list, name, GameCfg.Lottery.Radius, "lottery", PRIORITY.lottery)
   end
@@ -207,20 +149,6 @@ local function collect_ferry(list)
   end
 end
 
---- 构建全图 5 类设施的扁平配置清单并缓存，避免心跳热路径重复遍历配置与分配临时表。
----@return { name: string, base_radius: number, kind: string, rank: integer }[]
-local function facility_list()
-  if cached_facilities then return cached_facilities end
-  local list = {}
-  collect_shop(list)
-  collect_fishermen(list)
-  collect_lottery(list)
-  collect_grill(list)
-  collect_ferry(list)
-  cached_facilities = list
-  return list
-end
-
 --- 候选是否优于当前最优：先比距离平方，平距再比优先级，最后比标识字典序以保证结果唯一。
 ---@param candidate { source: string, id: string, dist_sq: number, rank: integer }
 ---@param best { source: string|nil, id: string|nil, dist_sq: number, rank: integer }
@@ -233,19 +161,112 @@ local function candidate_better(candidate, best)
   return candidate.source < tostring(best.source)
 end
 
+---@class InteractPromptArbiterInstance
+---@field current_snapshot table|nil
+---@field cached_facilities { name: string, base_radius: number, kind: string, rank: integer }[]|nil
+---@field cached_facilities_snapshot table|nil
+---@field dynamic_sources table<string, table[]>
+---@field dynamic_revision table
+local ArbiterBehavior = {}
+
+function ArbiterBehavior.bump_revision(self)
+  self.dynamic_revision:set(self.dynamic_revision:now() + 1)
+end
+
+---@param snapshot table|nil
+function ArbiterBehavior.set_snapshot(self, snapshot)
+  self.current_snapshot = snapshot
+  self.cached_facilities = nil
+  self.cached_facilities_snapshot = nil
+end
+
+---@return table|nil
+function ArbiterBehavior.get_snapshot(self)
+  return self.current_snapshot
+end
+
+--- 在 Spoke 响应式作用域中订阅动态气泡候选变更。
+---@param scope table EffectScope / MemoScope
+---@return integer
+function ArbiterBehavior.watch(self, scope)
+  if type(scope) == "table" and type(scope.d) == "function" then
+    return scope:d(self.dynamic_revision)
+  end
+  return self.dynamic_revision:now()
+end
+
+--- 注册或更新一个动态气泡候选源（如 ground_loot / rescue:squad / squad_invite）。
+---@param source_key string
+---@param candidates table[]|nil
+function ArbiterBehavior.set_source(self, source_key, candidates)
+  if type(source_key) ~= "string" or source_key == "" then return end
+  local next_list = normalize_candidates(candidates)
+  if #next_list == 0 then
+    if self.dynamic_sources[source_key] ~= nil then
+      self.dynamic_sources[source_key] = nil
+      self:bump_revision()
+    end
+    return
+  end
+  if candidates_equal(self.dynamic_sources[source_key], next_list) then return end
+  self.dynamic_sources[source_key] = next_list
+  self:bump_revision()
+end
+
+--- 注销一个动态气泡候选源。
+---@param source_key string
+function ArbiterBehavior.clear_source(self, source_key)
+  if type(source_key) ~= "string" or source_key == "" then return end
+  if self.dynamic_sources[source_key] ~= nil then
+    self.dynamic_sources[source_key] = nil
+    self:bump_revision()
+  end
+end
+
+--- 清空所有动态气泡候选源。
+function ArbiterBehavior.reset_dynamic(self)
+  if next(self.dynamic_sources) == nil then return end
+  self.dynamic_sources = {}
+  self:bump_revision()
+end
+
+--- 构建全图 5 类设施的扁平配置清单并缓存在实例上，避免心跳热路径重复遍历配置与分配临时表。
+---@param snapshot table|nil
+---@return { name: string, base_radius: number, kind: string, rank: integer }[]
+function ArbiterBehavior.facility_list(self, snapshot)
+  if self.cached_facilities and self.cached_facilities_snapshot == snapshot then return self.cached_facilities end
+  local list = {}
+  collect_shop(list)
+  collect_fishermen(list)
+  collect_lottery(list, snapshot)
+  collect_grill(list)
+  collect_ferry(list)
+  self.cached_facilities = list
+  self.cached_facilities_snapshot = snapshot
+  return list
+end
+
+function ArbiterBehavior.resolve_snapshot(self, snapshot)
+  local snap = snapshot or self.current_snapshot
+  if type(snap) ~= "table" or not snap.ready then return nil end
+  return snap
+end
+
 --- 在静态设施与所有已注册动态气泡候选中选出唯一最优候选。
 ---@param position any
 ---@param character any
+---@param snapshot? table
 ---@return { source: string, id: string, kind: string, dist_sq: number, rank: integer }|nil
-function InteractPromptArbiter.nearest_candidate(position, character)
+function ArbiterBehavior.nearest_candidate(self, position, character, snapshot)
   if position == nil then return nil end
   ---@type { source: string|nil, id: string|nil, kind: string|nil, dist_sq: number, rank: integer }
   local best = { source = nil, id = nil, kind = nil, dist_sq = math.huge, rank = 99 }
 
-  if ZoneMarkers.ready and type(ZoneMarkers.anchor_positions) == "table" then
-    local positions = ZoneMarkers.anchor_positions
-    local scale_factor = BodyScale.interaction_radius(character, 1)
-    for _, entry in ipairs(facility_list()) do
+  local snap = self:resolve_snapshot(snapshot)
+  local positions = snap and snap.AnchorPositions
+  if type(positions) == "table" then
+    local scale_factor = ClientHostAdapter.interaction_radius(character, 1)
+    for _, entry in ipairs(self:facility_list(snap)) do
       local center = positions[entry.name]
       if center ~= nil then
         local dist_sq = ViewUtil.distance_sq_xz(position, center)
@@ -260,7 +281,7 @@ function InteractPromptArbiter.nearest_candidate(position, character)
     end
   end
 
-  for source_key, list in pairs(dynamic_sources) do
+  for source_key, list in pairs(self.dynamic_sources) do
     for _, entry in ipairs(list) do
       local dist_sq = entry.use_xyz
         and ViewUtil.distance_sq_xyz(position, entry.position)
@@ -286,15 +307,14 @@ end
 --- 若当前唯一胜者是动态交互（如抢救/掉落物），则返回 nil，让静态设施退让。
 ---@param position any
 ---@param character any
+---@param snapshot? table
 ---@return string|nil
-function InteractPromptArbiter.nearest_anchor(position, character)
-  if position == nil or not ZoneMarkers.ready then
+function ArbiterBehavior.nearest_anchor(self, position, character, snapshot)
+  local snap = self:resolve_snapshot(snapshot)
+  if position == nil or not snap or type(snap.AnchorPositions) ~= "table" then
     return nil
   end
-  if type(ZoneMarkers.anchor_positions) ~= "table" then
-    return nil
-  end
-  local winner = InteractPromptArbiter.nearest_candidate(position, character)
+  local winner = self:nearest_candidate(position, character, snap)
   if winner ~= nil and winner.source == "facility" then
     return winner.id
   end
@@ -305,19 +325,18 @@ end
 ---@param position any
 ---@param character any
 ---@param anchor_name string|nil
+---@param snapshot? table
 ---@return boolean
-function InteractPromptArbiter.is_exclusive(position, character, anchor_name)
+function ArbiterBehavior.is_exclusive(self, position, character, anchor_name, snapshot)
   if type(anchor_name) ~= "string" or anchor_name == "" then
     return false
   end
-  if not ZoneMarkers.ready then
-    return false
-  end
-  local positions = ZoneMarkers.anchor_positions
+  local snap = self:resolve_snapshot(snapshot)
+  local positions = snap and snap.AnchorPositions
   if type(positions) ~= "table" or positions[anchor_name] == nil then
     return false
   end
-  return InteractPromptArbiter.nearest_anchor(position, character) == anchor_name
+  return self:nearest_anchor(position, character, snap) == anchor_name
 end
 
 --- 判断目标动态交互候选是否拥有当前唯一世界交互气泡提示权。
@@ -325,13 +344,40 @@ end
 ---@param id string|nil
 ---@param position any
 ---@param character any
+---@param snapshot? table
 ---@return boolean
-function InteractPromptArbiter.is_winner(source_key, id, position, character)
+function ArbiterBehavior.is_winner(self, source_key, id, position, character, snapshot)
   if type(source_key) ~= "string" or source_key == "" or type(id) ~= "string" or id == "" then
     return false
   end
-  local winner = InteractPromptArbiter.nearest_candidate(position, character)
+  local winner = self:nearest_candidate(position, character, snapshot)
   return winner ~= nil and winner.source == source_key and winner.id == id
+end
+
+--- 构造挂载作用域隔离的交互提示仲裁器实例。
+---@param scope table|nil Spoke scope（非空时随 scope:on_cleanup 自动清空缓存与动态源）
+---@param opts table|nil { snapshot? }
+---@return InteractPromptArbiterInstance
+function InteractPromptArbiter.new(scope, opts)
+  opts = type(opts) == "table" and opts or {}
+  ---@type InteractPromptArbiterInstance
+  local self = ViewUtil.merge_methods({
+    current_snapshot = opts.snapshot,
+    cached_facilities = nil,
+    cached_facilities_snapshot = nil,
+    dynamic_sources = {},
+    dynamic_revision = State.new("InteractPromptArbiter.dynamic_revision", 0),
+  }, ArbiterBehavior)
+  if type(scope) == "table" and type(scope.on_cleanup) == "function" then
+    scope:on_cleanup(function()
+      self.dynamic_sources = {}
+      self.cached_facilities = nil
+      self.cached_facilities_snapshot = nil
+      self.current_snapshot = nil
+      self.dynamic_revision:set(0)
+    end)
+  end
+  return self
 end
 
 return InteractPromptArbiter

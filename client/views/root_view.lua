@@ -6,6 +6,7 @@
 local Spoke = require("common.packages.spoke.api")
 local SpokeEggy = require("common.packages.spoke_eggy.api")
 local Tokens = require("client.ui.tokens")
+local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local ViewUtil = require("client.views.view_util")
 
 local Effect = Spoke.Effect
@@ -119,7 +120,7 @@ local function mount_dock_specs(bs, ctx, dock_specs, active_docks)
       if type(spec.items) == "function" and type(spec.key_of) == "function" then
         bs:effect("DockSync:" .. dock_id, function(es)
           local seen = {}
-          for _, item in ipairs(spec.items(es, ctx.store) or {}) do
+          for _, item in ipairs(spec.items(es, ctx.store, ctx) or {}) do
             local key = spec.key_of(item)
             if type(key) == "string" and key ~= "" then
               seen[key] = true
@@ -151,6 +152,18 @@ local function mount_root_body(bs, ctx, sources)
   end
 
   local hud_specs = type(sources.hud) == "function" and sources.hud(bs, ctx) or sources.hud
+  if type(ctx.ui_coord) ~= "table" then ctx.ui_coord = {} end
+  if ctx.ui_coord.interact_arbiter == nil then
+    local default_arbiter = InteractPromptArbiter.new(bs, {
+      snapshot = type(ctx.services) == "table" and ctx.services.zone_snapshot or nil,
+    })
+    ctx.ui_coord.interact_arbiter = default_arbiter
+    bs:on_cleanup(function()
+      if type(ctx.ui_coord) == "table" and ctx.ui_coord.interact_arbiter == default_arbiter then
+        ctx.ui_coord.interact_arbiter = nil
+      end
+    end)
+  end
   for index, spec in ipairs(hud_specs) do
     if type(spec.mount) == "function" then
       bs:effect("Hud:" .. (spec.name or ("Hud_" .. tostring(index))), function(hs) spec.mount(hs, ctx) end)
@@ -170,19 +183,27 @@ local function mount_root_body(bs, ctx, sources)
   mount_dock_specs(bs, ctx, sources.docks, sources.active_docks)
 end
 
+---@class RootViewHandle
+---@field behaviour table
+---@field root table
+---@field is_alive table
+---@field get_dock fun(self: RootViewHandle, dock_id: string): table|nil
+---@field dispose fun(self: RootViewHandle)
+
 ---@param root_node table 宿主根 UI 节点（须带 Destroying 信号）
 ---@param store table 只读 ClientStore
----@param options table|nil { name?, logger?, services?, create_node?, hud?, modals?, overlays?, docks? }
----@return table view_handle
+---@param options table|nil { name?, logger?, services?, ui_coord?, create_node?, hud?, modals?, overlays?, docks? }
+---@return RootViewHandle view_handle
 function RootView.mount(root_node, store, options)
   if root_node == nil then error("RootView.mount 需要非空 root_node", 2) end
   if type(store) ~= "table" then error("RootView.mount 需要只读 ClientStore", 2) end
 
   options = options or {}
-  local node_factory = options.create_node or function(kind, props)
-    local world = game:GetService("World")
-    ---@cast world World
-    return world:CreateUnit(kind, props)
+  if options.create_node ~= nil and type(options.create_node) ~= "function" then
+    error("RootView.mount 的 options.create_node 必须为函数", 2)
+  end
+  local node_factory = options.create_node or function(kind)
+    error("RootView.mount 缺少 options.create_node 建点工厂，无法创建节点: " .. tostring(kind), 2)
   end
   local active_docks = {}
   local services = {}
@@ -199,12 +220,15 @@ function RootView.mount(root_node, store, options)
   local behaviour = SpokeEggy.behaviour(root_node, function(s, self)
     local ctx = {
       root_node = root_node, store = store, clock = store.clock, services = services,
+      ui_coord = type(options.ui_coord) == "table" and options.ui_coord or {},
       is_alive = self.is_alive, own_node = own_node, connect = connect_scoped,
       create_node = function(scope, kind, props) return create_ctx_node(root_node, node_factory, scope, kind, props) end,
     }
     -- 当 store.on_reconnect 触发时，RootBody 自动逆序清理上一轮全部子节点与监听，再以干净状态重建
-    s:effect("RootBody", function(bs) mount_root_body(bs, ctx, sources) end,
-      store.on_reconnect ~= nil and { store.on_reconnect } or nil)
+    s:effect("RootBody", function(bs)
+      if type(options.ui_coord) ~= "table" then ctx.ui_coord = {} end
+      mount_root_body(bs, ctx, sources)
+    end, store.on_reconnect ~= nil and { store.on_reconnect } or nil)
   end, { name = options.name or "ClientRootView", services = services, logger = options.logger })
 
   return {

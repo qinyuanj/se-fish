@@ -399,8 +399,8 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
 
     local view = RootView.mount(root_node, store, {
       create_node = create_node,
+      ui_coord = { hud_bridge = hud_bridge },
       services = {
-        hud_bridge = hud_bridge,
         get_device_resolution = function() return { x = 1920, y = 1080 } end,
         open_modal = function(id, payload) writer:open_modal(id, payload) end,
         close_modal = function(id) writer:close_modal(id) end,

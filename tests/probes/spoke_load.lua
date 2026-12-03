@@ -22,6 +22,7 @@ for _, n in ipairs(names) do
   if type(spoke[n]) ~= "table" then missing[#missing + 1] = n end
 end
 check("13 个公共类", #missing == 0, table.concat(missing, ","))
+check("公开 batch 函数", type(spoke.batch) == "function", type(spoke.batch))
 check("内部类型不外露", spoke.SpokeRuntime == nil and spoke.Heap == nil)
 
 local State, Effect, SpokeTree = spoke.State, spoke.Effect, spoke.SpokeTree

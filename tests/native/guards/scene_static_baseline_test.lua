@@ -115,9 +115,9 @@ describe('scene_static_baseline (#411)', function()
 
     it('test_interaction_points_resolve_from_anchor_snapshot_only', function()
         local InteractionPoints = require('server.host.interaction_points')
-        local saved = ZoneMarkers.anchor_positions
+        local saved = InteractionPoints.zone_snapshot
         local ok, err = pcall(function()
-            ZoneMarkers.anchor_positions = { Z1_Shop = { x = 12, y = 3, z = 4 } }
+            InteractionPoints.zone_snapshot = { AnchorPositions = { Z1_Shop = { x = 12, y = 3, z = 4 } } }
             local anchor = InteractionPoints:find_anchor('Z1_Shop')
             assert.is_not_nil(anchor)
             assert.same('Z1_Shop', anchor.Name)
@@ -125,7 +125,7 @@ describe('scene_static_baseline (#411)', function()
             assert.same(4, anchor.Position.z)
             assert.is_nil(InteractionPoints:find_anchor('TGUnitShop'))
         end)
-        ZoneMarkers.anchor_positions = saved
+        InteractionPoints.zone_snapshot = saved
         assert.is_true(ok, tostring(err))
 
         -- 7 个钓鱼佬外观与锚点分离：模型名齐全、锚点来自导出表（模型保持非静态，见 #407）。
@@ -149,7 +149,8 @@ describe('scene_static_baseline (#411)', function()
         -- client/main.lua 白名单：严禁调用阻塞 wait_for_child，只允许对非静态钓鱼佬外观（npc.ModelName）
         -- 调用 1 次非阻塞 FindFirstChild，严禁对任何交互锚点调用 FindFirstChild。
         local client_code = LuaSourceStrip.strip_comments_and_strings(read_source('client/main.lua'))
-        assert.is_not_nil(client_code:match('ZoneMarkers%.anchor_position%s*%('))
+        assert.is_not_nil(client_code:match('ZoneMarkers%.resolve_baked%s*%('))
+        assert.is_not_nil(client_code:match('ZoneMarkers%.anchor_position_of%s*%('))
         assert.is_nil(client_code:match('wait_for_child%s*%('),
             'client/main.lua 不得调用阻塞 wait_for_child（避免 HUD 初始化串行阻塞）')
         local find_calls = {}
@@ -168,7 +169,7 @@ describe('scene_static_baseline (#411)', function()
             'client/views/lottery_interaction.lua',
         }) do
             local view_code = LuaSourceStrip.strip_comments_and_strings(read_source(view_path))
-            assert.is_not_nil(view_code:match('InteractPromptArbiter%.is_exclusive%s*%('),
+            assert.is_not_nil(view_code:match('interact_arbiter') and view_code:match(':is_exclusive%s*%('),
                 '交互视图缺少跨设施互斥校验: ' .. view_path)
         end
     end)

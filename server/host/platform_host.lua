@@ -1,19 +1,25 @@
 local EngineRead = require('common.engine_read')
 local GameCfg = require('common.game_cfg')
+local Protocol = require('common.protocol')
+local RemoteSend = require('server.host.remote_send')
+local WorldSignalRouter = require('server.host.world_signal_router')
 
 ---@class PlatformHost
 ---@field SpokeHost boolean
 ---@field flows table<any, any>
 ---@field next_flow_id integer
 ---@field shop_action (fun(player: any, payload: table): boolean)?
+---@field remote any
+---@field router any
 local PlatformHost = { SpokeHost = true, flows = {}, next_flow_id = 0 }
 
 function PlatformHost:now()
     return EngineRead.server_time(self)
 end
 
-function PlatformHost.reply(_self, player, payload)
-    _G.REUtil:get_re('PlatformResult'):FireClient(player, payload)
+function PlatformHost:reply(player, payload)
+    local remote = (self and self.remote) or WorldSignalRouter.default_remote()
+    RemoteSend.fire_client(remote, Protocol.S2C.PlatformResult, player, payload, 'PlatformHost.reply')
 end
 
 ---@return boolean
@@ -224,27 +230,64 @@ function PlatformHost:on_player_removing(player)
     self.flows[player.UserId] = nil
 end
 
+local function disconnect_signals(self)
+    if type(self._conns) ~= 'table' then
+        self._conns = nil
+        return
+    end
+    for i = #self._conns, 1, -1 do
+        local conn = self._conns[i]
+        self._conns[i] = nil
+        EngineRead.disconnect(conn, 'PlatformHost.stop')
+    end
+    self._conns = nil
+end
+
 function PlatformHost:start()
-    local ok_svc, commodity = pcall(function() return game:GetService('CommodityService') end)
+    disconnect_signals(self)
+    self._conns = {}
+    local ok_svc, commodity = EngineRead.get_service('CommodityService', 'PlatformHost.start')
     ---@cast commodity CommodityService?
     if ok_svc and commodity and commodity.GoodsPurchaseCompleted then
-        local ok, err = pcall(function()
-            commodity.GoodsPurchaseCompleted:Connect(function(goodsId, goodsNum, player)
+        local ok, conn = pcall(function()
+            return commodity.GoodsPurchaseCompleted:Connect(function(goodsId, goodsNum, player)
                 self:on_goods_purchase_completed(goodsId, goodsNum, player)
             end)
         end)
-        if not ok then print('[PlatformHost] 订阅购买完成信号失败', tostring(err)) end
+        if ok and conn then
+            self._conns[#self._conns + 1] = conn
+        elseif not ok then
+            print('[PlatformHost] 订阅购买完成信号失败', tostring(conn))
+        end
     else
         print('[PlatformHost] CommodityService 不可用，平台购买入口全部降级为不可用')
     end
-    _G.REUtil:get_re('PlatformAction').OnServerEvent:Connect(function(player, payload)
-        if _G.REUtil:check_recd(player, 'PlatformAction', GameCfg.Platform.ActionCooldownSec) then return end
-        self:handle_action(player, payload)
-    end)
-    _G.REUtil:get_re('PlatformTestAction').OnServerEvent:Connect(function(player, payload)
-        if _G.REUtil:check_recd(player, 'PlatformTestAction', 0.2) then return end
-        self:handle_test_action(player, payload)
-    end)
+    local target = self.router or self.remote or WorldSignalRouter.default()
+    if target then
+        local c1 = WorldSignalRouter.bind_re(target, Protocol.C2S.PlatformAction, {
+            cooldown = GameCfg.Platform.ActionCooldownSec,
+        }, function(player, payload)
+            self:handle_action(player, payload)
+        end)
+        if c1 then self._conns[#self._conns + 1] = c1 end
+        local c2 = WorldSignalRouter.bind_re(target, Protocol.C2S.PlatformTestAction, {
+            cooldown = 0.2,
+        }, function(player, payload)
+            self:handle_test_action(player, payload)
+        end)
+        if c2 then self._conns[#self._conns + 1] = c2 end
+    end
+end
+
+function PlatformHost:stop()
+    disconnect_signals(self)
+    self.flows = {}
+    self.next_flow_id = 0
+    self.Save = nil
+    self.player_data = nil
+    self.shop_action = nil
+    self.remote = nil
+    self.router = nil
 end
 
 return PlatformHost

@@ -135,6 +135,7 @@ function M:set_up()
     local Spoke = require('common.packages.spoke.api')
     local env = self
     self.mgr = assert(loadfile('server/gameplay/fish_tree.lua'))()
+    self.mgr.zone_snapshot = require('tests.support.zone_fixtures').snapshot()
     self.mgr.clock = {
         now = function() return env.now end,
         on_frame = Spoke.Trigger.new('TestFishLiftFrame'),

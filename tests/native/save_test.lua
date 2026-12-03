@@ -90,6 +90,8 @@ describe('TestSave', function()
             BindToClose = function(_, cb) env.boundClose = cb end,
         }
         env.save = assert(loadfile('server/host/save_host.lua'))()
+        env.save.clock = { now = function() return env.now end }
+        env.save.get_players = function() return env.players end
         env.syncs = 0
         env.save.player_data = {
             send_item_bar = function() env.syncs = env.syncs + 1 end,

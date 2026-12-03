@@ -51,7 +51,7 @@ describe('条款 17-18：分享任务的占位入口', function()
 
     before_each(function()
         assert_wiring()
-        saved = { re = rawget(_G, 'REUtil'), debug = GameCfg.Debug.Enabled,
+        saved = { debug = GameCfg.Debug.Enabled,
             placeholderEnabled = GameCfg.Platform.Placeholder.Enabled,
             placeholderAllowInPublish = GameCfg.Platform.Placeholder.AllowInPublish }
         -- #249 占位闸门：分享的占位入口随调试构建放行；发布构建默认关闭（见文件末尾的闸门用例）
@@ -59,11 +59,12 @@ describe('条款 17-18：分享任务的占位入口', function()
         GameCfg.Platform.Placeholder.AllowInPublish = false
         env = { now = 0, posts = nil }
         env.re = channels()
-        _G.REUtil = { get_re = env.re.get_re, check_recd = function() return false end }
+        env.remote = { get_re = env.re.get_re, check_recd = function() return false end }
         env.player = { UserId = 26303, SetAttribute = function() end }
         env.data = assert(loadfile('server/data/player_data.lua'))().new(env.player, function() end)
         env.data:init()
         env.platform = assert(loadfile('server/host/platform_host.lua'))()
+        env.platform.remote = env.remote
         env.platform.player_data = { get_data_inst = function(_, player) return player == env.player and env.data end,
             send_item_bar = function() end }
         env.platform.Save = { next_operation = function() return { id = '26303:1' } end,
@@ -77,7 +78,6 @@ describe('条款 17-18：分享任务的占位入口', function()
     end)
 
     after_each(function()
-        _G.REUtil = saved.re
         GameCfg.Debug.Enabled = saved.debug
         GameCfg.Platform.Placeholder.Enabled = saved.placeholderEnabled
         GameCfg.Platform.Placeholder.AllowInPublish = saved.placeholderAllowInPublish

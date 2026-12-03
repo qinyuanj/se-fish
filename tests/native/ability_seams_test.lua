@@ -128,6 +128,8 @@ describe('TestFishAbilitySeams', function()
         package.loaded['server.gameplay.fish_phases.boss'] = nil
         package.loaded['server.gameplay.fish_tree'] = nil
         ctx.mgr = assert(loadfile('server/gameplay/fish_tree.lua'))()
+        ctx.zone_snapshot = require('tests.support.zone_fixtures').snapshot(GameCfg)
+        ctx.mgr.zone_snapshot = ctx.zone_snapshot
         ctx.mgr.World = _G.game:GetService('World')
         ctx.mgr.Vitals = {
             can_take_damage = function() return true end,
@@ -172,7 +174,7 @@ describe('TestFishAbilitySeams', function()
 
     -- 失败方式 5：阶段首领入水咬中结算伤害并叼走玩家
     it('test_boss_phase_bite_lands_damage_and_grabs_the_player', function()
-        local safe = GameCfg.Zones[7].Scene.SafePoint
+        local safe = ctx.zone_snapshot.Zones[GameCfg.Zones[7].Id].SafePoint
         local fish = newFish(3, 'fish56Boss', { x = safe.x, y = safe.y, z = safe.z })
         ctx.mgr.Fish[fish.Id] = fish
         local player = new_player(9, { x = safe.x + 1, y = safe.y, z = safe.z })
@@ -235,16 +237,13 @@ describe('TestFishAbilitySeams', function()
 
     -- 失败方式 3：飞行边界先取本区场景，未知鱼种回落兜底围栏且仍是有限值
     it('test_flight_bounds_come_from_the_zone_scene_then_the_fallback', function()
-        local zone = nil
-        for _, entry in ipairs(GameCfg.Zones) do
-            if entry.Id == 'reefIsland' then zone = entry.Scene end
-        end
+        local zone = ctx.zone_snapshot.Zones.reefIsland
         local bounds = ctx.mgr:flight_bounds('fish47Elite')
         assert.same(zone.Boundary.MinX, bounds.MinX)
         assert.same(zone.SafePoint.y + GameCfg.Ability.Flight.MaxHeight, bounds.ceiling_y)
         -- 未知鱼种用兜底围栏，仍然是有限边界
         local fallback = ctx.mgr:flight_bounds('noSuchFish')
-        assert.same(GameCfg.Ability.Flight.FallbackBounds.MaxX, fallback.MaxX)
+        assert.same(ctx.zone_snapshot.FallbackBounds.MaxX, fallback.MaxX)
         assert.is_not.same(math.huge, fallback.ceiling_y)
     end)
 
@@ -271,7 +270,7 @@ describe('TestFishAbilitySeams', function()
 
     -- 失败方式 3：航线亮起俯冲只在标记帧点亮 dive_active，等爬升收尾才按水平半径结算命中
     it('test_flight_dive_marks_then_lands_on_the_target', function()
-        local safe = GameCfg.zone_scene('reefIsland').SafePoint
+        local safe = GameCfg.zone_scene('reefIsland', ctx.zone_snapshot).SafePoint
         local fish = newFish(6, 'fish48Boss', { x = safe.x, y = safe.y + GameCfg.Ability.Flight.CruiseHeight, z = safe.z })
         ctx.mgr.Fish[fish.Id] = fish
         local player = new_player(11, { x = safe.x + 1, y = safe.y, z = safe.z })
@@ -304,7 +303,7 @@ describe('TestFishAbilitySeams', function()
 
     -- 失败方式 3：目标在俯冲半径外时只清算标记，不结算命中
     it('test_flight_dive_outside_the_radius_clears_without_damage', function()
-        local safe = GameCfg.zone_scene('reefIsland').SafePoint
+        local safe = GameCfg.zone_scene('reefIsland', ctx.zone_snapshot).SafePoint
         local fish = newFish(7, 'fish48Boss', { x = safe.x, y = safe.y + 2, z = safe.z })
         ctx.mgr.Fish[fish.Id] = fish
         ctx.players = { new_player(12, { x = safe.x + 20, y = safe.y, z = safe.z }) }
@@ -388,8 +387,10 @@ describe('TestAbilityApiGuardAndAnchors', function()
         local unit = { Name = 'PlayerChar' }
         local allow_base = false
         local allow_extra = true
-        api.set_cast_guard(function(u, idx) return allow_base and u == unit and idx == 0 end)
-        api.add_cast_guard(function() return allow_extra end)
+        api.set_cast_guard({
+            function(u, idx) return allow_base and u == unit and idx == 0 end,
+            function() return allow_extra end,
+        })
 
         -- 模拟官方包 RE 直连：fromClient == true 必须走 castGuard，拒绝时不调用原始包实现
         assert.is_false(vendor_stub.CastAbility(unit, 0, nil, nil, nil, true))

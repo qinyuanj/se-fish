@@ -481,15 +481,15 @@ function LootFeedView.mount(scope, ctx, options)
     clear = function(_) state.entries = {}; render() end,
   }
 
-  if type(ctx.services) == "table" then ctx.services.loot_feed = controller end
+  if type(ctx.ui_coord) == "table" then ctx.ui_coord.loot_feed = controller end
   scope:on_cleanup(function()
     for i = #state.entries, 1, -1 do state.entries[i] = nil end
     for k in pairs(recent_event_gains) do recent_event_gains[k] = nil end
     for k in pairs(recent_snapshot_gains) do recent_snapshot_gains[k] = nil end
     for k in pairs(recent_undo_results) do recent_undo_results[k] = nil end
     last_landed_cast_id = nil
-    if type(ctx.services) == "table" and ctx.services.loot_feed == controller then
-      ctx.services.loot_feed = nil
+    if type(ctx.ui_coord) == "table" and ctx.ui_coord.loot_feed == controller then
+      ctx.ui_coord.loot_feed = nil
     end
   end)
 

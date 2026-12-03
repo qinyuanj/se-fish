@@ -216,8 +216,9 @@ describe("client/store 拆分后的边界行为（切片 12）", function()
     assert.equals(4, store.shop:now().upgrade_level)
   end)
 
-  it("玩家绑定：属性读回非数回落到配置上限，换玩家要断开旧连接", function()
+  it("玩家绑定：缺 host 报错，属性读回非数回落到配置上限，换玩家要断开旧连接", function()
     local store, writer = new_store()
+    assert.has_error(function() writer:bind_host() end)
     local player_a, player_b = { UserId = 1 }, { UserId = 2 }
     local attrs = { Health = "abc", MaxHealth = "abc", Hunger = "abc", MaxHunger = "abc", FishCoin = "5" }
     local sigs = { [player_a] = {}, [player_b] = {} }

@@ -1,6 +1,9 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
+local RemoteSend = require("server.host.remote_send")
+local WorldQuery = require("server.host.world_query")
 
 local LifeFacade = {}
 -- 生命行为表：拆分前 LifeFacade.new 体内的闭包，依赖统一从 life.life_env 读取。
@@ -67,10 +70,8 @@ end
 ---@param result table
 ---@return table
 local function rescue_reply(env, player, result)
-  local remote = env.opts.remote
-  if remote and type(remote.get_re) == "function" then
-    remote:get_re("InteractResult"):FireClient(player, result)
-  end
+  local remote = (env.ports and env.ports.net.remote) or env.opts.remote
+  RemoteSend.fire_client(remote, Protocol.S2C.InteractResult, player, result, "LifeFacade.rescue_reply")
   return result
 end
 
@@ -160,6 +161,7 @@ function LifeBehavior.max_health_of(_, player)
   if type(fn) == "function" then
     local ok, value = pcall(fn, player)
     if ok and Number.is_finite_number(value) and value >= 1 then return math.floor(value) end
+    if not ok then print("[LifeFacade] max_health_of 回调失败", tostring(value)) end
   end
   local tree = tree_of(env, player)
   local value = tree and tree.memos.max_health and tree.memos.max_health:now()
@@ -262,8 +264,10 @@ function LifeBehavior.rescue_action(self, player, payload)
     return false
   end
   local opts = env.opts
-  local data = opts.player_data and opts.player_data:get_data_inst(player)
-  local save = opts.save
+  local storage = env.ports and env.ports.storage or nil
+  local player_data = (storage and storage.player_data) or opts.player_data
+  local data = player_data and player_data:get_data_inst(player)
+  local save = (storage and storage.save) or opts.save
   local request_id = payload.operation
   if not data or not save or (request_id ~= nil and type(request_id) ~= "table") then return false end
   local operation, mode = save:resolve_request(player, data, "rescue", request_id ~= nil and request_id or seq)
@@ -347,16 +351,17 @@ function LifeBehavior.weapon_cast_guard(_, unit, index)
   return true
 end
 
---- 走引擎 Players 服务把角色反查成玩家；服务缺失或调用报错返回 nil（can_cast 的引擎兜底段）。
+--- 走 L4 WorldQuery 经 Players 服务把角色反查成玩家；服务缺失或调用报错返回 nil。
 ---@param env table
 ---@param unit any
 ---@return any
 local function players_service_player(env, unit)
-  local players = env.opts.players_service or (game and game.GetService and game:GetService("Players"))
-  if not (players and players.GetPlayerFromCharacter) then return nil end
-  local ok, found = pcall(players.GetPlayerFromCharacter, players, unit)
+  local players = (env.ports and env.ports.world_query.players_service) or env.opts.players_service
+  local ok, found, reason = WorldQuery.player_from_character(players, unit)
   if ok then return found end
-  print("[LifeFacade] 玩家解析失败", tostring(found))
+  if reason and reason ~= "missing-players-service" and reason ~= "missing" then
+    print("[LifeFacade] 玩家解析失败", tostring(reason))
+  end
   return nil
 end
 
@@ -387,6 +392,7 @@ function LifeFacade.new(ctx)
       player_trees = ctx.player_trees,
       active_players = ctx.active_players,
       opts = opts,
+      ports = ctx.ports,
       get_max_health_of = ctx.get_max_health_of,
       get_damage_filter = ctx.get_damage_filter,
       set_damage_filter = ctx.set_damage_filter,

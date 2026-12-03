@@ -3,7 +3,6 @@ local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local GroundLootView = require("client.views.ground_loot_view")
-local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local GameCfg = require("common.game_cfg")
 local SpokeClock = require("common.spoke_clock")
 
@@ -81,10 +80,6 @@ local function button_text(btn)
 end
 
 describe("地面气泡与瞄准拾取（#301 客户端宿主）", function()
-  after_each(function()
-    InteractPromptArbiter.reset_dynamic()
-  end)
-
   it("范围内单件建世界锚点主气泡并显示物品名，离开范围或物品消失后零残留", function()
     local env = mount()
     local tilapia_name = GameCfg.Items.Definitions.tilapia and GameCfg.Items.Definitions.tilapia.Name

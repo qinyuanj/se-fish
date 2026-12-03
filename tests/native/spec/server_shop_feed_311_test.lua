@@ -1,6 +1,6 @@
 
 local GameCfg = require("common.game_cfg")
-local ZoneMarkers = require("common.zone_markers")
+local InteractionPoints = require("server.host.interaction_points")
 local ServerRuntime = require("server.server_runtime")
 
 local function signal()
@@ -75,11 +75,11 @@ describe("服务端商店与钓鱼佬原子事务（#311）", function()
       end,
       SetAsync = function(_, key, value) ctx.values[key] = value end,
     }
-    ctx.old_anchor_positions = ZoneMarkers.anchor_positions
-    ZoneMarkers.anchor_positions = {}
+    ctx.old_zone_snapshot = InteractionPoints.zone_snapshot
+    ctx.anchor_positions = {}
     ctx.anchors = {}
     for _, stand in ipairs(GameCfg.Shop.Stands) do
-      ZoneMarkers.anchor_positions[stand.AnchorName] = vec(0, 0, 0)
+      ctx.anchor_positions[stand.AnchorName] = vec(0, 0, 0)
       ctx.anchors[stand.AnchorName] = { Name = stand.AnchorName, Position = vec(0, 0, 0) }
     end
     for _, npc in ipairs(GameCfg.Interact.Fishermen) do
@@ -90,7 +90,7 @@ describe("服务端商店与钓鱼佬原子事务（#311）", function()
         }
       end
       for _, name in ipairs(npc.AnchorNames) do
-        ZoneMarkers.anchor_positions[name] = vec(100, 0, 0)
+        ctx.anchor_positions[name] = vec(100, 0, 0)
         ctx.anchors[name] = {
           Name = name,
           Position = vec(100, 0, 0),
@@ -98,6 +98,8 @@ describe("服务端商店与钓鱼佬原子事务（#311）", function()
         }
       end
     end
+    ctx.zone_snapshot = { AnchorPositions = ctx.anchor_positions, Zones = {}, ready = true }
+    InteractionPoints.zone_snapshot = ctx.zone_snapshot
     _G.game = { GetService = function(_, name)
       if name == "Task" then
         return { Spawn = function(_, fn) ctx.queue[#ctx.queue + 1] = fn end, Wait = function() end }
@@ -134,9 +136,11 @@ describe("服务端商店与钓鱼佬原子事务（#311）", function()
     }
     ctx.player_data = assert(loadfile("server/data/player_data.lua"))()
     ctx.save = assert(loadfile("server/host/save_host.lua"))()
+    ctx.save.zone_snapshot = ctx.zone_snapshot
     ctx.runtime = ServerRuntime.new({
       initial_now = 1000,
       remote = _G.REUtil,
+      zone_snapshot = ctx.zone_snapshot,
       player_data = { get_data_inst = function(_, player) return ctx.datas[player.UserId] end },
       save = ctx.save,
       players_service = _G.game:GetService("Players"),
@@ -157,7 +161,7 @@ describe("服务端商店与钓鱼佬原子事务（#311）", function()
 
   after_each(function()
     if ctx.runtime then ctx.runtime:shutdown() end
-    ZoneMarkers.anchor_positions = ctx.old_anchor_positions
+    InteractionPoints.zone_snapshot = ctx.old_zone_snapshot
     _G.game, _G.REUtil = ctx.old_game, ctx.old_re
     GameCfg.Debug = ctx.old_debug
   end)

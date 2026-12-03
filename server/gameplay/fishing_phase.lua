@@ -1,10 +1,12 @@
-local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local FishCatch = require("common.fish_catch")
+local Protocol = require("common.protocol")
 local RateLimit = require("common.rate_limit")
 local ReelProgress = require("common.reel_progress")
 local State = require("common.packages.spoke.api").State
 local FishingPhaseRead = require("server.gameplay.fishing_phase_read")
+local PlayerInventoryActions = require("server.gameplay.player_inventory_actions")
+local RemoteSend = require("server.host.remote_send")
 
 local FishingPhase = {}
 local FishingBehavior = {}
@@ -71,12 +73,20 @@ end
 local function fire_on(channel, tag)
   return function(self, payload)
     local env = self.fishing_env
-    EngineRead.fire_client(env.remote, channel, env.player, payload, tag)
+    RemoteSend.fire_client(env.remote, channel, env.player, payload, tag)
   end
 end
 
-FishingBehavior.fire_cast = fire_on("CastState", "FishingBehavior.fire_cast")
-FishingBehavior.fire_reel = fire_on("ReelInRE", "FishingBehavior.fire_reel")
+function FishingBehavior.fire_cast(self, payload)
+  local env = self.fishing_env
+  if type(payload) == "table" and payload.seq == nil then
+    env.cast_state_seq = (env.cast_state_seq or 0) + 1
+    payload.seq = env.cast_state_seq
+  end
+  RemoteSend.fire_client(env.remote, Protocol.S2C.CastState, env.player, payload, "FishingBehavior.fire_cast")
+end
+
+FishingBehavior.fire_reel = fire_on(Protocol.S2C.ReelIn, "FishingBehavior.fire_reel")
 
 function FishingBehavior.holding_info(self)
   local env = self.fishing_env
@@ -84,6 +94,7 @@ function FishingBehavior.holding_info(self)
   if fish_unit and type(fish_unit.held_info) == "function" then
     local ok, info = pcall(fish_unit.held_info, fish_unit, env.player)
     if ok then return copy_holding(info) end
+    print("[FishingPhase] 读取持鱼信息失败", tostring(info))
   end
   return nil
 end
@@ -118,15 +129,13 @@ end
 function FishingBehavior.consume_bait(self)
   local env = self.fishing_env
   local tree = env.tree
-  local data = tree.data
-  if type(data) ~= "table" or type(data.consume_selected_bait) ~= "function" then return false, nil end
-  local ok, success, bait_id = pcall(data.consume_selected_bait, data)
+  ---@type boolean, any, string?
+  local ok, res, bait_id = pcall(PlayerInventoryActions.consume_selected_bait, tree)
   if not ok then
-    print("[FishingPhase] 消耗鱼饵失败", env.player.UserId, tostring(success))
+    print("[FishingPhase] 消耗鱼饵失败", env.player.UserId, tostring(res))
     return false, nil
   end
-  if tree.sync_from_data then tree:sync_from_data(data) end
-  return success == true, bait_id
+  return res == true, bait_id
 end
 
 function FishingBehavior.can_cast(self)
@@ -149,7 +158,7 @@ function FishingBehavior.begin_cast(self, payload)
   end
   local allowed, deny = self:can_cast()
   if not allowed then self:publish(deny); return false end
-  if tree.sync_from_data then tree:sync_from_data(tree.data) end
+  if tree.refresh_character then tree:refresh_character() end
 
   local slot, entry, definition = selected_rod(tree, payload)
   if not entry then self:publish("invalidRod"); return false end
@@ -157,7 +166,7 @@ function FishingBehavior.begin_cast(self, payload)
   if not character then self:publish("unavailable"); return false end
 
   ---@type boolean, any
-  local ok_l, landing, zone = pcall(cast_landing, character)
+  local ok_l, landing, zone = pcall(cast_landing, character, env.zone_snapshot)
   if not (ok_l and landing and zone) then
     if ok_l then
       self:fire_cast({ phase = "idle", result = { reason = landing and "invalidLanding" or "unavailable", landing = landing }, holding = self:holding_info() })
@@ -169,7 +178,7 @@ function FishingBehavior.begin_cast(self, payload)
   end
 
   if env.remote and type(env.remote.check_recd) == "function"
-    and env.remote:check_recd(env.player, "CastAction", GameCfg.Casting.ActionCooldownSec) then
+    and env.remote:check_recd(env.player, Protocol.C2S.CastAction, GameCfg.Casting.ActionCooldownSec) then
     self:publish("cooldown")
     return false
   end
@@ -203,8 +212,10 @@ function FishingBehavior.hook_now(self)
   if not session or session.phase ~= "cast" or now_of(tree) < session.hookAt then return end
   local boss = session.baitId and GameCfg.Casting.BossBait and GameCfg.Casting.BossBait[session.baitId] or nil
   local forced = (GameCfg.Debug and GameCfg.Debug.Enabled == true) and self.next_fish or nil
+  local pool = (env.zone_snapshot and env.zone_snapshot.Casting and env.zone_snapshot.Casting[session.zoneId])
+    or GameCfg.Casting.Zones[session.zoneId]
   local fish_id = forced and (forced.fishId or boss) or boss
-    or FishCatch.select(GameCfg.Casting.Zones[session.zoneId], session.rodLevel, session.baitId, env.random_fn)
+    or FishCatch.select(pool, session.rodLevel, session.baitId, env.random_fn)
   if not fish_id then self:clear_session("noFish"); return end
 
   self.next_reel_id = self.next_reel_id + 1
@@ -348,7 +359,7 @@ function FishingBehavior.reel_back(self)
   local env, session = self.fishing_env, self.session
   if not session or (session.phase ~= "cast" and session.phase ~= "unhooked") then return false end
   if env.remote and type(env.remote.check_recd) == "function"
-    and env.remote:check_recd(env.player, "CastAction", GameCfg.Casting.ActionCooldownSec) then
+    and env.remote:check_recd(env.player, Protocol.C2S.CastAction, GameCfg.Casting.ActionCooldownSec) then
     return false
   end
   self:clear_session()
@@ -360,7 +371,7 @@ function FishingBehavior.drop_held(self)
   local fish_unit = env.fish_unit
   if not fish_unit or type(fish_unit.drop) ~= "function" then return false end
   if env.remote and type(env.remote.check_recd) == "function"
-    and env.remote:check_recd(env.player, "CastAction", GameCfg.Casting.ActionCooldownSec) then
+    and env.remote:check_recd(env.player, Protocol.C2S.CastAction, GameCfg.Casting.ActionCooldownSec) then
     return false
   end
   fish_unit:drop(env.player)
@@ -468,6 +479,7 @@ function FishingPhase.mount(scope, tree, opts)
     scope = scope, tree = tree, player = tree.player, remote = opts.remote,
     fish_unit = opts.fish_unit, compendium = opts.compendium, quest = opts.quest,
     random_fn = opts.random or math.random, world = opts.world, create_unit = opts.create_unit,
+    zone_snapshot = opts.zone_snapshot,
   }
   for name, method in pairs(FishingBehavior) do handle[name] = method end
 

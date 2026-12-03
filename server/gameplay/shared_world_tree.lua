@@ -9,6 +9,7 @@ local SpokeClock = require("common.spoke_clock")
 local GroundLoot = require("server.gameplay.ground_loot")
 local FerryRoute = require("server.gameplay.ferry_route")
 local SquadDock = require("server.gameplay.squad_dock")
+local InteractionPoints = require("server.host.interaction_points")
 
 local SpokeTree = Spoke.SpokeTree
 local Effect = Spoke.Effect
@@ -75,6 +76,7 @@ local function ground_loot_opts(opts, scope)
     create_unit = opts.create_unit,
     remote = opts.remote,
     bait_spots = opts.bait_spots,
+    zone_snapshot = opts.zone_snapshot,
     player_data = opts.player_data,
     save = opts.save,
     logger = opts.logger,
@@ -111,7 +113,8 @@ local function mount_shared_docks(world, opts)
     remote = opts.remote,
     player_data = opts.player_data,
     save = opts.save,
-    interact = opts.interact,
+    interact = opts.interact or InteractionPoints,
+    zone_snapshot = opts.zone_snapshot,
     players_service = opts.players_service,
     lookup_tree = opts.lookup_tree,
   })

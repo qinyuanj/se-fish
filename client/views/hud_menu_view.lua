@@ -4,6 +4,7 @@
 local GameCfg = require("common.game_cfg")
 local InventoryStack = require("common.inventory_stack")
 local Number = require("common.number")
+local Protocol = require("common.protocol")
 local MainHudLayout = require("client.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
@@ -82,16 +83,16 @@ local function bind_compendium_sync(s, ctx)
     s:subscribe(ctx.store.on_server_event, function(event)
       if type(event) ~= "table" then return end
       local payload = event.payload
-      if event.channel == "ReelInRE" and type(payload) == "table" and payload.action == "landed" then
+      if event.channel == Protocol.S2C.ReelIn and type(payload) == "table" and payload.action == "landed" then
         pending_after_land = true
         pull(false)
-      elseif event.channel == "CastState" and type(payload) == "table" and payload.phase == "landed" then
+      elseif event.channel == Protocol.S2C.CastState and type(payload) == "table" and payload.phase == "landed" then
         pending_after_land = true
         pull(false)
-      elseif event.channel == "QuestState" and pending_after_land then
+      elseif event.channel == Protocol.S2C.QuestState and pending_after_land then
         pending_after_land = false
         pull(false)
-      elseif event.channel == "ItemBarState" and type(payload) == "table" then
+      elseif event.channel == Protocol.S2C.ItemBarState and type(payload) == "table" then
         local next_fish = fish_counts_of(payload)
         if has_new_fish(prev_fish, next_fish) then
           prev_fish = next_fish

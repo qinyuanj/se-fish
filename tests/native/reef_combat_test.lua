@@ -35,11 +35,11 @@ describe('TestReefCombat', function()
 
     -- 首领在别处水域被召唤时，飞行边界仍取当前区，不跟着水区换。
     it('test_boss_summoned_at_other_water_keeps_the_current_zone_flight_bounds', function()
-        local safe = Cfg.Zones[1].Scene.SafePoint
+        local safe = env.zone_snapshot.Zones[Cfg.Zones[1].Id].SafePoint
         env.player.Character.Position = env.vec(safe.x, safe.y, safe.z)
         local fish = env:drop('fish48Boss')
         env:advance(0.05)
-        local b = Cfg.Zones[1].Scene.Boundary
+        local b = env.zone_snapshot.Zones[Cfg.Zones[1].Id].Boundary
         assert.is_true(fish.carrier.body.Position.x >= b.MinX and fish.carrier.body.Position.x <= b.MaxX)
     end)
 
@@ -103,8 +103,9 @@ describe('TestReefCombat', function()
     -- 失败方式：俯冲不能跟着目标游出本区围栏（越区追击）。
     it('test_dive_cannot_follow_a_target_outside_reef_boundary', function()
         local fish = env:drop('fish47Elite')
-        local b = Cfg.Zones[6].Scene.Boundary
-        env.player.Character.Position = env.vec(b.MaxX + 10, 6, Cfg.Zones[6].Scene.SafePoint.z)
+        local s6 = env.zone_snapshot.Zones[Cfg.Zones[6].Id]
+        local b = s6.Boundary
+        env.player.Character.Position = env.vec(b.MaxX + 10, 6, s6.SafePoint.z)
         env:advance(20)
         while env.now < 21.75 do
             env:advance(env.now + 0.05)
@@ -115,7 +116,7 @@ describe('TestReefCombat', function()
     -- 失败方式：飞过水面即消失。真机契约是鱼群在水面上方存活，受击体与本体同帧跟随。
     it('test_flying_above_water_survives_and_receiver_follows_same_frame', function()
         local fish = env:drop('fish47Elite')
-        local water = Cfg.Zones[6].Scene.Waters[1]
+        local water = env.zone_snapshot.Zones[Cfg.Zones[6].Id].Waters[1]
         fish.carrier.body.Position = env.vec(water.Center.x, water.SurfaceY + 12, water.Center.z)
         -- 重新起飞以这条真实世界坐标作为轨迹起点。
         env.mgr:start_flight(fish, env.now)

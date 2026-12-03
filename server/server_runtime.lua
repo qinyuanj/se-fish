@@ -9,6 +9,7 @@ local FishTree = require("server.gameplay.fish_tree")
 local PkDamageFilter = require("server.gameplay.pk_damage_filter")
 local PlayerGM = require("server.gameplay.player_gm")
 local LifeFacade = require("server.gameplay.life_facade")
+local HostLifecycle = require("server.runtime.host_lifecycle")
 local HostWiring = require("server.runtime.host_wiring")
 local PlayerSession = require("server.runtime.player_session")
 local FishSnapshot = require("server.runtime.fish_snapshot")
@@ -30,10 +31,11 @@ end
 ---@return table
 local function build_fish_host(env)
   local opts = env.opts
+  local net, wq, combat = env.ports.net, env.ports.world_query, env.ports.combat
   ---@type table<string, any>
-  local fish_host = FishTree.new({ clock = env.clock })
+  local fish_host = FishTree.new({ clock = env.clock, zone_snapshot = env.zone_snapshot })
   -- clock 已在构造期显式注入
-  fish_host.ai_projection = opts.ai
+  fish_host.ai_projection = combat.ai
   fish_host.logger = opts.logger
   fish_host.get_player_tree = function(_, player)
     return HostWiring.is_valid_player(player) and env.player_trees[player.UserId] or nil
@@ -41,13 +43,16 @@ local function build_fish_host(env)
   fish_host.on_state_changed = function()
     env.fish_dirty = true
   end
-  fish_host.CreateUnit = opts.create_unit
-  fish_host.World = opts.world_service
-  fish_host.cast = opts.cast
-  fish_host.ai = opts.fish_ai
-  fish_host.ability_api = opts.ability_api
-  fish_host.Ability = opts.fish_ability
+  fish_host.CreateUnit = wq.create_unit
+  fish_host.World = wq.world_service
+  fish_host.physics = wq.physics
+  fish_host.players_service = wq.players_service
+  fish_host.cast = combat.cast
+  fish_host.ai = combat.fish_ai
+  fish_host.ability_api = combat.ability_api
+  fish_host.Ability = combat.fish_ability
   fish_host.Modifier = env.modifier_service
+  fish_host.remote = net.remote
   fish_host.now = function() return env.clock.now() end
   fish_host.players = function() return HostWiring.active_player_list(env) end
   return fish_host
@@ -63,7 +68,7 @@ function RuntimeBehavior.start(self)
   self.world = HostWiring.spawn_world(self)
   HostWiring.bind_world_actions(self)
   HostWiring.bind_core_actions(self)
-  HostWiring.start_host_services(self)
+  HostLifecycle.start_host_services(self)
   return self.world
 end
 
@@ -111,16 +116,13 @@ function RuntimeBehavior.get_player_tree(self, user_id)
   return self.runtime_env.player_trees[user_id]
 end
 
---- 将 PlayerData 同步至 PlayerTree，并单向投影体型、血量上限与移速。
+--- 读取 PlayerTree 并单向投影体型、血量上限与移速。
 ---@param self table
 ---@param player any
 ---@return table
 function RuntimeBehavior.apply_player_growth(self, player)
   local env = self.runtime_env
   local tree = HostWiring.is_valid_player(player) and env.player_trees[player.UserId]
-  if tree and HostWiring.has_method(env.player_data, "sync_player_tree") then
-    env.player_data:sync_player_tree(player)
-  end
   return PlayerGrowth.apply_growth(tree, self.life, player)
 end
 
@@ -194,6 +196,38 @@ function RuntimeBehavior.is_leaving(self, user_id)
   return self.runtime_env.leaving_players[user_id] ~= nil
 end
 
+---@param self table
+---@param user_id any
+---@return boolean
+function RuntimeBehavior.is_client_lost(self, user_id)
+  return self.runtime_env.client_lost_players[user_id] ~= nil
+end
+
+--- 玩家客户端掉线/失联（LoseClient）：标记失联态并暂停自动存盘窗口。
+---@param self table
+---@param player any
+---@return boolean
+function RuntimeBehavior.on_player_lose_client(self, player)
+  return PlayerSession.on_player_lose_client(self, player)
+end
+
+--- 清理掉线标记并按需恢复自动存盘窗口。
+---@param self table
+---@param player any
+---@return boolean
+function RuntimeBehavior.clear_client_lost(self, player)
+  if not HostWiring.is_valid_player(player) then return false end
+  return PlayerSession.clear_client_lost(self.runtime_env, player.UserId, true)
+end
+
+--- 玩家原地重连/顶号就绪（OnRelay）：清除失联标记、恢复 autosave 并强制下发全量 ItemBarState 快照。
+---@param self table
+---@param player any
+---@return boolean
+function RuntimeBehavior.on_player_relay(self, player)
+  return PlayerSession.on_player_relay(self, player)
+end
+
 --- 交互动作：救援目标转生命门面，其余交玩家树的分发器。
 ---@param self table
 ---@param actor any
@@ -242,11 +276,12 @@ function RuntimeBehavior.step(self, dt, now)
   end
   local env = self.runtime_env
   local opts = env.opts
+  local combat = env.ports.combat
   env.clock:step(dt, resolve_now(now))
   update_host(opts, "save_update", env.save)
   update_host(opts, "platform_update", env.platform)
-  update_host(opts, "fish_ability_update", opts.fish_ability, dt)
-  update_host(opts, "fish_carrier_update", opts.fish_carrier, dt)
+  update_host(opts, "fish_ability_update", combat.fish_ability, dt)
+  update_host(opts, "fish_carrier_update", combat.fish_carrier, dt)
   if env.entity_modifiers then
     env.entity_modifiers:step(env.clock.now())
   end
@@ -341,16 +376,25 @@ end
 ---@param self table
 function RuntimeBehavior.shutdown(self)
   local env = self.runtime_env
+  local router = env.router or env.ports.net.router
   PlayerSession.dispose_players(env)
   for _, fish in ipairs(FishSnapshot.sorted_fish_list(env)) do
     env.fish_host:remove(fish)
   end
-  HostWiring.dispose_connections(self)
-  HostWiring.release_bound_handlers(self)
+  HostLifecycle.dispose_connections(self)
+  HostLifecycle.release_bound_handlers(self)
   if self.world then
     self.world:dispose()
   end
-  HostWiring.reset_state(self)
+  if router and type(router.shutdown) == "function" then
+    router:shutdown()
+  end
+  HostLifecycle.stop_host_services(self)
+  if env.bound_gm_get_tree ~= nil and PlayerGM.get_tree == env.bound_gm_get_tree then
+    PlayerGM.configure({})
+  end
+  env.bound_gm_get_tree = nil
+  HostLifecycle.reset_state(self)
   if current_runtime == self then
     current_runtime = nil
   end
@@ -362,14 +406,17 @@ end
 ---@param runtime table
 ---@param env table
 local function wire_hooks(runtime, env)
-  local opts = env.opts
+  local net, storage, wq = env.ports.net, env.ports.storage, env.ports.world_query
   env.fish_host.Quest = {
     notify = function(_, kind, owner, fact) return runtime:notify_quest(kind, owner, fact) end,
   }
+  env.bound_gm_get_tree = function(user_id) return runtime:get_player_tree(user_id) end
   PlayerGM.configure({
-    player_data = opts.player_data,
-    save = opts.save,
-    get_tree = function(user_id) return runtime:get_player_tree(user_id) end,
+    player_data = storage.player_data,
+    save = storage.save,
+    remote = net.remote,
+    players_service = wq.players_service or function() return HostWiring.active_player_list(env) end,
+    get_tree = env.bound_gm_get_tree,
     cast = { set_next_fish = function(_, target, fishId) return runtime:set_next_fish(target, fishId) end },
     vitals = {
       set_health = function(_, target, value) return runtime.life:set_health(target, value) end,
@@ -391,23 +438,23 @@ end
 ---@param runtime table
 ---@param env table
 local function wire_fish_ability(runtime, env)
-  local opts = env.opts
+  local combat = env.ports.combat
   local services = {
     Vitals = runtime.life,
     Modifier = env.modifier_service,
     GM = PlayerGM,
-    FishCarrier = opts.fish_carrier,
+    FishCarrier = combat.fish_carrier,
   }
-  if opts.ability_api then
-    opts.ability_api.behavior_services = services
-    if type(opts.ability_api.set_cast_guard) == "function" then
-      opts.ability_api.set_cast_guard(function(unit, _index) return runtime.life:can_cast(unit) end)
+  if combat.ability_api then
+    combat.ability_api.behavior_services = services
+    if type(combat.ability_api.set_cast_guard) == "function" then
+      combat.ability_api.set_cast_guard(function(unit, _index) return runtime.life:can_cast(unit) end, "life")
     end
   end
-  if not opts.fish_ability then return end
-  opts.fish_ability.Modifier = env.modifier_service
-  opts.fish_ability.ai = opts.fish_ai
-  opts.fish_ability.behavior_services = services
+  if not combat.fish_ability then return end
+  combat.fish_ability.Modifier = env.modifier_service
+  combat.fish_ability.ai = combat.fish_ai
+  combat.fish_ability.behavior_services = services
 end
 
 --- 尾部服务接线（拆分前 new 体内的伤害过滤、生命门面与宿主挂载），顺序与拆分前一致。
@@ -415,7 +462,8 @@ end
 ---@param env table
 local function wire_services(runtime, env)
   local opts = env.opts
-  local damage_filter = opts.damage_filter
+  local wq, combat = env.ports.world_query, env.ports.combat
+  local damage_filter = combat.damage_filter
   if damage_filter == nil then
     damage_filter = PkDamageFilter.make({
       party = {
@@ -424,11 +472,12 @@ local function wire_services(runtime, env)
           return squad and squad:same_party(source, target) or false
         end,
       },
-      zone_markers = opts.zone_markers,
-      zones = opts.zones,
+      zone_snapshot = env.zone_snapshot,
+      zone_markers = wq.zone_markers,
+      zones = wq.zones,
     })
   end
-  runtime._max_health_of = opts.max_health_of
+  runtime._max_health_of = combat.max_health_of
   runtime._damage_filter = function()
     return damage_filter
   end
@@ -436,12 +485,13 @@ local function wire_services(runtime, env)
     player_trees = env.player_trees,
     active_players = env.active_players,
     opts = opts,
+    ports = env.ports,
     get_max_health_of = function() return runtime._max_health_of end,
     get_damage_filter = function() return damage_filter end,
     set_damage_filter = function(filter) damage_filter = filter end,
   })
   env.fish_host.Vitals = runtime.life
-  HostWiring.wire_hosts(runtime, env)
+  HostLifecycle.wire_hosts(runtime, env)
   wire_fish_ability(runtime, env)
 end
 
@@ -449,14 +499,14 @@ end
 ---@param env table
 ---@return table
 local function build_runtime(env)
-  local opts = env.opts
+  local storage, combat = env.ports.storage, env.ports.combat
   ---@type table<string, any>
   local runtime = {
     clock = env.clock,
     world = nil,
     entity_modifiers = env.entity_modifiers,
     modifier = env.modifier_service,
-    platform = opts.platform,
+    platform = storage.platform,
     fish_host = env.fish_host,
     runtime_env = env,
     _started = false,
@@ -464,7 +514,7 @@ local function build_runtime(env)
   for name, method in pairs(RuntimeBehavior) do
     runtime[name] = method
   end
-  if not opts.cast then
+  if not combat.cast then
     env.fish_host.cast = {
       PushState = function(_, player) return runtime:push_cast_state(player) end,
       abort = function(_, player) return runtime:abort_cast(player) end,

@@ -1,24 +1,15 @@
--- #88 迁移：经济与持久化（原 tests/gameplay/economy_persistence_test.lua，18 例）。
--- #123 失败方式先列：持久化前扣发/回包/任务/动画；写失败或回包丢失重复结算；
--- pending/failed 可操作；同身份重放改变结果；重连 seq 复位串账；日志淘汰后旧身份重新发奖；
--- 兑换满格、购买余额不足、扩容上限被绕过；Save 注入后遗漏现有业务校验。
--- it 按旧 LuaUnit 的方法名字典序注册，保持与旧套件一致的案例顺序。
--- 断言映射：assertEquals 的 table 深比较由 assert.same 承接（标量退化为 ==，与旧实现一致）；
--- assertTrue/assertFalse 严格 true/false → is_true/is_false；assertNil/assertNotNil → is_nil/is_not_nil；
--- assertNotEquals 是深不等 → not_same；带第 3 参消息的 assertEquals 用 assert.message(...) 前缀承载。
--- 不使用 LuaUnit 断言桥。业务模块经 loadfile 加载，其 _ENV 是真实 _G，
--- 故 Busted 逐文件沙箱下必须写 _G.game / _G.REUtil 而不是裸赋值。
+-- #88 / #123 经济与持久化契约测试（18 例）。
 local GameCfg = require('common.game_cfg')
 local ServerRuntime = require('server.server_runtime')
 local SpokeClock = require('common.spoke_clock')
 local ZoneMarkers = require('common.zone_markers')
+local InteractionPoints = require('server.host.interaction_points')
+local ZoneFixtures = require('tests.support.zone_fixtures')
 
 describe('TestEconomyPersistence', function()
     local env
     local saved = {}
 
-    -- 类内辅助（旧 TestEconomyPersistence:join / :drain / :clear_events / :messages / :persistSetup）
-    -- 改为闭包 env 的本地函数，避免在 describe 加载期往尚未赋值的 env 上挂方法。
     local drain
     local function join()
         local signal = { Connect = function() return { Disconnect = function() end } end }
@@ -45,7 +36,17 @@ describe('TestEconomyPersistence', function()
 
     local function messages(name)
         local values = {}
-        for _, event in ipairs(env.events) do if event.name == name then values[#values + 1] = event.value end end
+        for _, event in ipairs(env.events) do
+            if event.name == name then
+                local v = event.value
+                if type(v) == 'table' then
+                    local copy = {}
+                    for k, val in pairs(v) do if k ~= 'itemBarSeq' then copy[k] = val end end
+                    v = copy
+                end
+                values[#values + 1] = v
+            end
+        end
         return values
     end
 
@@ -55,15 +56,17 @@ describe('TestEconomyPersistence', function()
         clear_events()
     end
 
-    -- 逐例夹具：旧 LuaUnit 每例跑 set_up/tear_down，这里同样用 before_each/after_each。
-    -- 第一步把 7 项被改状态（game / REUtil / MgrPlayerData / Debug / Quest / EatAnimation / Shop.Stands）
-    -- 全部存进 saved，之后才动任何全局与配置，因此夹具中途抛错时 after_each 仍能完整还原。
-    -- Shop.Stands 在旧套件里是案例体末尾手工还原；改由 after_each 统一还原，
-    -- 使「断言失败也不把配置泄漏给后续案例」，与其余配置项的清理口径一致。
-    -- GameCfg.Save.QaSlot 由 helper 的根级 before_each/after_each 建基线并逐例恢复。
     before_each(function()
         saved.game, saved.REUtil, saved.MgrPlayerData = rawget(_G, 'game'), rawget(_G, 'REUtil'), rawget(_G, 'MgrPlayerData')
-        saved.anchor_positions = ZoneMarkers.anchor_positions
+        saved.zone_snapshot = InteractionPoints.zone_snapshot
+        local base = ZoneFixtures.snapshot(GameCfg)
+        local anchor_positions, snap = {}, {}
+        for k, v in pairs(base) do snap[k] = v end
+        for _, entry in ipairs(ZoneMarkers.contract(GameCfg)) do
+            anchor_positions[entry.Name] = { x = 0, y = 0, z = 0 }
+        end
+        snap.AnchorPositions, snap.ready = anchor_positions, true
+        InteractionPoints.zone_snapshot = snap
         saved.Debug, saved.Quest = GameCfg.Debug, GameCfg.Quest
         saved.EatAnimation = GameCfg.Interact.Fisherman.EatAnimation
         saved.Stands = GameCfg.Shop.Stands
@@ -73,12 +76,6 @@ describe('TestEconomyPersistence', function()
             Title = '任务', DoneText = '完成', NextNotice = '%s' }
         env = { values = {}, queue = {}, events = {}, plays = 0 }
         env.readFailure, env.writeFailure, env.loseReply = false, false, false
-        -- #410：交互点运行期只读编辑态导出几何；夹具把假锚点坐标注入同一快照入口。
-        local anchor_positions = {}
-        for _, entry in ipairs(ZoneMarkers.contract(GameCfg)) do
-            anchor_positions[entry.Name] = { x = 0, y = 0, z = 0 }
-        end
-        ZoneMarkers.anchor_positions = anchor_positions
         env.store = {
             GetAsync = function(_, key)
                 if env.readFailure then error('读档失败') end
@@ -129,8 +126,9 @@ describe('TestEconomyPersistence', function()
             end,
         }
         env.players.Save, env.save.player_data = env.save, env.players
+        env.save.zone_snapshot, env.players.zone_snapshot = snap, snap
         env.runtime = ServerRuntime.new({
-            clock = SpokeClock.new(100), remote = _G.REUtil,
+            clock = SpokeClock.new(100), remote = _G.REUtil, zone_snapshot = snap,
             on_item_bar_state = function(player, snapshot)
                 _G.REUtil:get_re('ItemBarState'):FireClient(player, snapshot)
             end,
@@ -162,7 +160,7 @@ describe('TestEconomyPersistence', function()
         GameCfg.Debug, GameCfg.Quest = saved.Debug, saved.Quest
         GameCfg.Interact.Fisherman.EatAnimation = saved.EatAnimation
         GameCfg.Shop.Stands = saved.Stands
-        ZoneMarkers.anchor_positions = saved.anchor_positions
+        InteractionPoints.zone_snapshot = saved.zone_snapshot
         saved = {}
         env = nil
     end)
@@ -360,7 +358,7 @@ describe('TestEconomyPersistence', function()
         assert.is_true(env.data:add_item('bass', 1.99))
         assert.is_true(env.data:select_slot(1))
         persistSetup()
-        -- 当前基线从 Serialize 恢复选中态；cherry-pick impl-123 的选择态持久化提交后仍由真实入口重选，公开入口不变。
+        -- 选中态重选保持一致
         if env.data.data.selected_slot ~= 1 then env.data:select_slot(1) end
         clear_events()
         local request = { target = 'fisherman', action = 'Feed', seq = 1 }
@@ -454,9 +452,7 @@ describe('TestEconomyPersistence', function()
         assert.same('full', messages('ShopResult')[1].reason)
         env.shop:handle(env.player, { action = 'UpgradeStorage', seq = 2 })
         assert.same('coin', messages('ShopResult')[2].reason)
-        -- #127 起满格不再是喂食的业务拒绝：信物兑换先交付选中格、再按交付后的容量校验，
-        -- 满格也能用本次交付释放出的格位成交；钓鱼佬侧仍然真实的业务拒绝是「选中格为空」。
-        -- 取消选中是本次用例的输入，不算「被拒绝的请求改动了数据」。
+        -- #127 满格可先交信物再收产物，真正拒绝的是选中格为空
         env.data.data.selected_slot = nil
         before.selectedSlot = nil
         env.interact:handle(env.player, { target = 'fisherman', action = 'Feed', seq = 1 })

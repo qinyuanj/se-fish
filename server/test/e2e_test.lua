@@ -27,6 +27,14 @@ local SUITES = {
         status = "IMPLEMENTED",
         load = function() return require("server.test.e2e.shop_purchase_test") end,
     },
+    {
+        id = "reconnect_shop_seq",
+        name = "跨端重连商店权威一致性与乱序 seq E2E 套件",
+        fixtures = { "online_player", "qa_slot", "client_e2e_listener" },
+        evidence = { "relay_authoritative_shop", "ordered_seq_drop", "dual_realm_restore" },
+        status = "IMPLEMENTED",
+        load = function() return require("server.test.e2e.reconnect_shop_seq_test") end,
+    },
 }
 
 local function ensure_studio()
@@ -112,8 +120,12 @@ function E2ETest.RunForTest(player, context, suite_name)
             return tostring(ctx.runId) .. ":" .. tostring(tag) .. ":" .. tostring(req_seq)
         end
 
-        local first_suite = runtime_ctx.selected and runtime_ctx.selected[1]
-        local default_suite_id = first_suite and first_suite.id or suite_name
+        local selected_suite_ids = {}
+        for index, suite in ipairs(runtime_ctx.selected or {}) do
+            selected_suite_ids[index] = suite.id
+        end
+        local is_single_suite = type(suite_name) == "string" and suite_name ~= ""
+        local default_suite_id = is_single_suite and suite_name or "ALL"
 
         local function send_command(op, fields)
             local payload = {
@@ -255,7 +267,10 @@ function E2ETest.RunForTest(player, context, suite_name)
 
         -- 4) 启动客户端子 run：BEGIN_RUN -> STARTED
         local target_suite = default_suite_id
-        local begin_req = send_command("BEGIN_RUN", { suite = target_suite })
+        local begin_req = send_command("BEGIN_RUN", {
+            suite = target_suite,
+            data = { suites = selected_suite_ids },
+        })
         local begin_reply, begin_err = wait_reply(begin_req, "wait_client_started")
         if not begin_reply then
             return Framework.BlockForTest(ctx, "CLIENT_BEGIN_" .. tostring(begin_err))

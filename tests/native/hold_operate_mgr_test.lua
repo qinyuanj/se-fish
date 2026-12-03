@@ -1,8 +1,7 @@
--- #86 迁移（原 tests/gameplay/hold_operate_mgr_test.lua，#124 统一分发失败方式）：
--- 首次即消费、重复点击重复扣物、丢弃未接地面物品接口仍扣物、
--- 分发不写回包客户端无从重试、绕开 Vitals 直接扣食。
--- 被测入口：PlayerDataHost 请求分发入口；启用点：注入 RemoteEvent 与 Vitals 替身。
+-- #86 持有操作的服务端分发（L2 PlayerTree/PlayerInventoryActions）。
 local GameCfg = require('common.game_cfg')
+local SpokeClock = require('common.spoke_clock')
+local PlayerTree = require('server.gameplay.player_tree')
 local Mgr = require('server.host.player_data_host')
 
 local function signal()
@@ -26,8 +25,7 @@ describe("持有操作的服务端分发", function()
         ctx = { events = {}, eaten = {} }
         ctx.debug = GameCfg.Debug
         GameCfg.Debug = { Enabled = false }
-        ctx.oldREUtil = _G.REUtil
-        _G.REUtil = { check_recd = function() return false end, get_re = function(_, name)
+        ctx.remote = { check_recd = function() return false end, get_re = function(_, name)
             if not ctx.events[name] then
                 ctx.events[name] = {
                     OnServerEvent = signal(),
@@ -36,6 +34,7 @@ describe("持有操作的服务端分发", function()
             end
             return ctx.events[name]
         end }
+        Mgr.remote = ctx.remote
         ctx.player = { UserId = 34010, Character = { Name = 'Eggy' },
             CharacterAdded = signal(), CharacterRemoving = signal() }
         function ctx.player:SetAttribute() end
@@ -44,18 +43,27 @@ describe("持有操作的服务端分发", function()
                 ctx.eaten[#ctx.eaten + 1] = { player = player, itemId = itemId }
             end }
         Mgr.Save = nil
-        Mgr:start()
         Mgr:on_player_added(ctx.player)
         ctx.data = Mgr:get_data_inst(ctx.player)
+        local save_proxy = setmetatable({}, { __index = function(_, k) return Mgr.Save and Mgr.Save[k] end })
+        ctx.tree = PlayerTree.spawn({ player = ctx.player, data = ctx.data, clock = SpokeClock.new(0),
+            remote = ctx.remote, save = save_proxy, vitals = Mgr.Vitals })
+        ctx.remote:get_re('ItemBarAction').OnServerEvent:Connect(function(p, payload)
+            if p == ctx.player then
+                ctx.tree:apply_save_snapshot(ctx.data)
+                ctx.tree:dispatch_action('item_bar', payload)
+            end
+        end)
     end)
 
-    -- 分发夹具逐例回收；set_up 中途失败时仍恢复全局与配置（MgrPlayerData 是双端共享单例）。
     after_each(function()
+        Mgr.Save = nil
+        if ctx.tree then ctx.tree:dispose() end
         if ctx.player then Mgr:on_player_removing(ctx.player) end
         Mgr.Vitals = nil
         Mgr.Save = nil
         Mgr.Loot = nil
-        _G.REUtil = ctx.oldREUtil
+        Mgr.remote = nil
         GameCfg.Debug = ctx.debug
     end)
 
@@ -115,9 +123,7 @@ describe("持有操作的服务端分发", function()
         assert.same(before, ctx.data:get_item_bar_snapshot())
     end)
 
-    -- 切手持与实际使用分两次：首次只切手持不消费，再次才经 Vitals 吃掉。
-    -- 两条入口同一 happy path：非持久直接改会话数据；持久走 MgrSave 的 resolve_request+execute，
-    -- 两步语义整体落在隔离 draft 上（回包与副作用一致，额外核对解析出的操作种类）。
+    -- 首次切手持不消费，再次经 Vitals 吃掉（直改 vs 持久草稿）
     it("test_operate_eat_first_hold_then_eat", function()
         local entries = {
             { name = 'direct', persistent = false },
@@ -161,7 +167,7 @@ describe("持有操作的服务端分发", function()
         end
     end)
 
-    -- 持久模式重放：同 seq 重试只回原结果，不重复扣食。
+    -- 同 seq 重放只回原结果，不重复扣食
     it("test_operate_persistent_replay_returns_recorded_result", function()
         local recorded = {}
         Mgr.Save = {
@@ -197,7 +203,7 @@ describe("持有操作的服务端分发", function()
         Mgr.Save = nil
     end)
 
-    -- 药水走同一 eat 通道：两步语义不变；按 PotionLimits 累计，超限拒绝且不扣格。
+    -- 药水按 PotionLimits 累计，超限拒绝且不扣格
     it("test_operate_potion_counts_and_caps", function()
         assert.is_true(ctx.data:add_item('item167', 1.5))
         local first = operate({ action = 'Operate', op = 'eat', slot = 1 })
@@ -216,7 +222,7 @@ describe("持有操作的服务端分发", function()
         assert.same(GameCfg.Items.PotionLimits.item167, ctx.data:potion_count('item167'))
     end)
 
-    -- 真实玩家路径（选中即手持）：先经 SelectSlot 选中食物/药水格（同步置 held），点一次 Operate 直接吃掉，不再需两步点击。
+    -- 选中即手持：先 SelectSlot 再 Operate 一步使用
     it("test_operate_eat_succeeds_after_selecting_slot_first", function()
         local entries = {
             { name = 'direct', persistent = false },

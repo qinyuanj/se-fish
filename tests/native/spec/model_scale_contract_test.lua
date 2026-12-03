@@ -8,6 +8,7 @@
 --   6. melee_hit：spawn_weapon 按 BodyScale 缩放挂点与武器模型，绝不改 MeleeHitBox；
 --   7. PlayerWeapon / PlayerWeaponThrow：投掷物视觉 TriggerUnit 按爆炸物 Visual.Scale 缩放，轨迹与爆炸判定不变；
 --   8. FishCarrier：活体极品鱼 PrimeVfx 缩放随载体实际 Scale（含 Calibration）联动。
+local BodyRead = require("server.host.body_read")
 local BodyScale = require("common.body_scale")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.game_cfg")
@@ -114,17 +115,21 @@ describe("模型展示缩放单一真源（FishCustomAssets）", function()
 end)
 
 describe("BodyScale 挂点工具与武器配置真源", function()
-  it("scale_of 三级安全回退与钳位，scale_offset 保留负号，scale_vec 等比缩放", function()
-    assert.equals(1, BodyScale.scale_of(nil))
-    assert.near(2.0, BodyScale.scale_of({
+  it("resolve_scale 与 BodyRead.scale_of 回退钳位，scale_offset 保留负号，scale_vec 等比缩放", function()
+    assert.equals(1, BodyScale.resolve_scale(nil, nil))
+    assert.near(2.0, BodyScale.resolve_scale(4, 3), 1e-6)
+    assert.near(2.5, BodyScale.resolve_scale(nil, 2.5), 1e-6)
+    assert.near(3.0, BodyScale.interaction_radius_from_range(4, 1.5), 1e-6)
+    assert.equals(1, BodyRead.scale_of(nil))
+    assert.near(2.0, BodyRead.scale_of({
       GetAttribute = function(_, k)
         if k == "InteractRange" then return 4 end
       end,
       Scale = { x = 3 },
     }), 1e-6)
-    assert.near(2.5, BodyScale.scale_of({ Scale = { x = 2.5 } }), 1e-6)
-    assert.equals(3, BodyScale.scale_of({ Scale = { x = 99 } }))
-    assert.equals(1, BodyScale.scale_of({ Scale = { x = -1 } }))
+    assert.near(2.5, BodyRead.scale_of({ Scale = { x = 2.5 } }), 1e-6)
+    assert.equals(3, BodyRead.scale_of({ Scale = { x = 99 } }))
+    assert.equals(1, BodyRead.scale_of({ Scale = { x = -1 } }))
 
     local off = BodyScale.scale_offset({ x = 0, y = 1, z = -0.3 }, 3)
     assert.near(0, off.x, 1e-6)

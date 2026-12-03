@@ -28,7 +28,7 @@ end
 
 --- 收线是否仍在进行：没有 reel 服务或服务没有 active 方法时一律算进行中。
 local function reel_busy(ctx, state)
-  local reel = ctx.services and ctx.services.reel
+  local reel = ctx.ui_coord and ctx.ui_coord.reel
   if not reel then return true end
   if type(reel.active) ~= "function" then return true end
   return reel.active(state and state.reelSession)
@@ -184,7 +184,7 @@ function CastSourceBehavior.on_frame(self)
   local dx, dy, dz = target_vec(target)
   local ox, oy, oz = hook_vec(state)
   if dx == nil or ox == nil then return end
-  local t = lerp_factor(reel_progress(ctx.services and ctx.services.reel))
+  local t = lerp_factor(reel_progress(ctx.ui_coord and ctx.ui_coord.reel))
   local ok_v, p = EngineRead.new_vector3(
     ox + (dx - ox) * t,
     oy + (dy + 2 - oy) * t,

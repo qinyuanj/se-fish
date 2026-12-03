@@ -54,7 +54,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     end
     env = { now = 100, sent = {}, broadcasts = {}, events = {}, values = {}, queue = {},
       defer = false, writeFailure = false, loseReply = false }
-    env.cfg = require('tests.support.zone_fixtures').load()
+    env.cfg, env.snap = require('tests.support.zone_fixtures').load()
     env.cfg.Debug = { Enabled = false }
     env.routes = env.cfg.Ferry.Routes
     env.route = env.routes[1]
@@ -63,15 +63,15 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     package.loaded['server.data.player_data'] = nil
     env.PlayerDataClass = require('server.data.player_data')
     env.anchors = {}
-    for _, zone in ipairs(env.cfg.Zones) do
-      for _, entity in ipairs(zone.Scene.Entities) do
+    for _, scene in pairs(env.snap.Zones) do
+      for _, entity in ipairs(scene.Entities) do
         if entity.role == 'Ferry' then
           env.anchors[entity.Name] = { Position = vec(entity.Position.x, entity.Position.y, entity.Position.z) }
         end
       end
     end
     local boat = env.anchors[env.route.Outbound.AnchorName].Position
-    local safePoint = env.cfg.Zones[1].Scene.SafePoint
+    local safePoint = env.snap.Zones[env.cfg.Zones[1].Id].SafePoint
     env.players = {
       new_player(1, boat.x, boat.y, boat.z),
       new_player(2, boat.x + 1, boat.y, boat.z + 1.5),
@@ -79,7 +79,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     }
     env.data = {}
     for _, player in ipairs(env.players) do
-      env.data[player.UserId] = env.PlayerDataClass.new(player, function() end)
+      env.data[player.UserId] = env.PlayerDataClass.new(player, function() end, { zone_snapshot = env.snap })
       env.data[player.UserId]:init()
     end
 
@@ -146,6 +146,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     end }
     -- 每例重建存档宿主：模块表要新，源码不必重新编译（helper 装的 module_cache 复用编译结果）。
     env.save = assert(ModuleCache.loadfile('server/host/save_host.lua'))()
+    env.save.zone_snapshot = env.snap
     env.mgr.Save = env.save
     for _, player in ipairs(env.players) do env.save:load_into(player, env.data[player.UserId]) end
 
@@ -153,6 +154,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.runtime = ServerRuntime.new({
       initial_now = env.now,
       zones = env.cfg.Zones,
+      zone_snapshot = env.snap,
       remote = reStub,
       player_data = env.mgr.player_data,
       save = env.save,
@@ -359,7 +361,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     local operation = last_reply(1).operation
     sail()
     local player = new_player(1, 100, 6, 103)
-    local data = env.PlayerDataClass.new(player)
+    local data = env.PlayerDataClass.new(player, nil, { zone_snapshot = env.snap })
     env.players[1], env.data[1] = player, data
     env.save:load_into(player, data)
     assert.is_true(env.mgr:handle(player, { action = 'Board', route_id = env.route.Id, seq = 1,
@@ -376,7 +378,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     board(1, 1)
     sail()
     local player = new_player(1, 100, 6, 103)
-    local data = env.PlayerDataClass.new(player)
+    local data = env.PlayerDataClass.new(player, nil, { zone_snapshot = env.snap })
     env.players[1], env.data[1] = player, data
     env.save:load_into(player, data)
     env.mgr:update()
@@ -400,7 +402,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.is_nil(env.data[1].extra.travel.arrived[env.route.ToZoneId])
     assert.same(1, env.data[1]:item_count(env.route.Outbound.Ticket))
     assert.same('not_aboard', last_reply(1).reason)
-    assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'empty' },
+    assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'empty', seq = 2 },
       env.broadcasts[2])
     assert.same(2, #env.broadcasts)
     env.mgr:update()
@@ -421,7 +423,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same('not_aboard', last_reply(1).reason)
     assert.same(1, env.players[2].teleports)
     assert.same({ ok = true, action = 'Board', route_id = env.route.Id }, last_reply(2))
-    assert.same({ phase = 'departed', route_id = env.route.Id, operation = operation }, env.broadcasts[2])
+    assert.same({ phase = 'departed', route_id = env.route.Id, operation = operation, seq = 2 }, env.broadcasts[2])
     assert.same(2, #env.broadcasts)
   end)
 
@@ -437,7 +439,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same(1, env.data[1]:item_count(env.route.Outbound.Ticket))
     assert.same('teleport', last_reply(1).reason)
     assert.same(1, env.players[2].teleports)
-    assert.same({ phase = 'departed', route_id = env.route.Id, operation = operation }, env.broadcasts[2])
+    assert.same({ phase = 'departed', route_id = env.route.Id, operation = operation, seq = 2 }, env.broadcasts[2])
   end)
 
   it('test_departure_skips_player_without_character', function()
@@ -453,7 +455,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
     assert.is_true(board(1, 1))
     sail()
-    local dest = env.route.Outbound.destination
+    local dest = env.snap.FerryDestinations[env.route.Id].Outbound
     for _, userId in ipairs({ 1, 2 }) do
       assert.same(1, env.players[userId].teleports)
       assert.same(vec(dest.x, dest.y, dest.z), env.players[userId].Character.Position)
@@ -464,8 +466,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same('fishPond', env.data[3].data.Zone)
     local operation = last_reply(1).operation.id
     assert.same({
-      { phase = 'countdown', route_id = env.route.Id, operation = operation, seconds = 5 },
-      { phase = 'departed', route_id = env.route.Id, operation = operation },
+      { phase = 'countdown', route_id = env.route.Id, operation = operation, seconds = 5, seq = 1 },
+      { phase = 'departed', route_id = env.route.Id, operation = operation, seq = 2 },
     }, env.broadcasts)
     assert.same({ ok = true, action = 'Board', route_id = env.route.Id, price = nil,
       operation = last_reply(1).operation, reason = nil, seconds = nil }, last_reply(1))
@@ -487,7 +489,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       assert.message('去程不收金币').same(0, data.data.FishCoin)
       sail(route)
       assert.same(index * 2 - 1, player.teleports)
-      local destination = route.Outbound.destination
+      local destination = env.snap.FerryDestinations[route.Id].Outbound
       assert.same(vec(destination.x, destination.y, destination.z), player.Character.Position)
       assert.same(route.ToZoneId, data.data.Zone)
       assert.message('到达记录要落进存档').same(1, data.extra.travel.arrived[route.ToZoneId])
@@ -498,7 +500,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       assert.message('第' .. index .. '条航线应能返程').is_true(back(1, seq, route))
       assert.message('返程价只扣一次').same(0, data.data.FishCoin)
       assert.same(index * 2, player.teleports)
-      local backPoint = route.Return.destination
+      local backPoint = env.snap.FerryDestinations[route.Id].Return
       assert.same(vec(backPoint.x, backPoint.y, backPoint.z), player.Character.Position)
       assert.same(route.FromZoneId, data.data.Zone)
     end
@@ -572,8 +574,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     local operation = last_reply(1).operation.id
     assert.same('anchor', last_reply(1).reason)
     assert.same({
-      { phase = 'countdown', route_id = env.route.Id, operation = operation, seconds = 5 },
-      { phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'anchor' },
+      { phase = 'countdown', route_id = env.route.Id, operation = operation, seconds = 5, seq = 1 },
+      { phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'anchor', seq = 2 },
     }, env.broadcasts)
   end)
 
@@ -610,13 +612,13 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     local operationA, operationB = last_reply(1).operation.id, last_reply(2).operation.id
     env.mgr:on_player_removing(env.players[1])
     assert.same({ phase = 'cancelled', route_id = routeA.Id, operation = operationA,
-      reason = 'payer_left' }, env.broadcasts[3])
+      reason = 'payer_left', seq = 3 }, env.broadcasts[3])
     assert.same(3, #env.broadcasts)
     -- B 到点照常开船，把 B 船上的人带走，且没有另一班次的 cancelled。
     env.now = env.now + routeB.Outbound.CountdownSec
     env.mgr:update()
     assert.same(routeB.ToZoneId, env.data[2].data.Zone)
-    assert.same({ phase = 'departed', route_id = routeB.Id, operation = operationB }, env.broadcasts[4])
+    assert.same({ phase = 'departed', route_id = routeB.Id, operation = operationB, seq = 4 }, env.broadcasts[4])
     assert.same(4, #env.broadcasts)
   end)
 
@@ -644,7 +646,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.mgr:on_player_added(env.players[3])
     assert.same(sent + 1, #env.sent.FerryState)
     assert.same({ userId = 3, payload = { phase = 'countdown', route_id = env.route.Id,
-      operation = operation, seconds = 3 } }, env.sent.FerryState[#env.sent.FerryState])
+      operation = operation, seconds = 3, seq = 2 } }, env.sent.FerryState[#env.sent.FerryState])
     assert.same(1, #env.broadcasts)
     env.now = env.now + 2.9
     env.mgr:update()
@@ -674,7 +676,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same(broadcasts, #env.broadcasts)
     env.now = env.now + env.route.Outbound.CountdownSec
     env.mgr:update()
-    assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'payer_left' },
+    assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'payer_left', seq = 2 },
       env.broadcasts[#env.broadcasts])
   end)
 
@@ -719,7 +721,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.data[2].data.Zone = env.route.ToZoneId
     assert.is_true(back(1, 1))
     assert.same(0, env.data[1].data.FishCoin)
-    assert.same(vec(point.destination.x, point.destination.y, point.destination.z),
+    local retDest = env.snap.FerryDestinations[env.route.Id].Return
+    assert.same(vec(retDest.x, retDest.y, retDest.z),
       env.players[1].Character.Position)
     assert.same(env.route.FromZoneId, env.data[1].data.Zone)
     -- 没付费的搭不了返程
@@ -770,7 +773,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.message('返回服务端操作身份供跨会话补发').is_not_nil(operation)
     env.mgr:on_player_removing(player)
     player = new_player(1, 101, 6, 103)
-    data = assert(ModuleCache.loadfile('server/data/player_data.lua'))().new(player)
+    data = assert(ModuleCache.loadfile('server/data/player_data.lua'))().new(player, nil, { zone_snapshot = env.snap })
     env.players[1], env.data[1] = player, data
     env.save:load_into(player, data)
     assert.is_true(env.mgr:handle(player,
@@ -873,7 +876,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     end
     assert.is_true(back(1, 1))
     assert.same({ 1 }, calls)
-    assert.same(env.route.Return.destination.x, env.players[1].Character.Position.x)
+    assert.same(env.snap.FerryDestinations[env.route.Id].Return.x, env.players[1].Character.Position.x)
   end)
 
   -- #365 失败方式：摆渡传送前挂起特殊道具失败若继续传送，会带特殊道具强行跨区且跳过失败退票。

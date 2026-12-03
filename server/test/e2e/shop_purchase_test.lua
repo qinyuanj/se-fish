@@ -59,8 +59,8 @@ function ShopPurchaseTest.RunForTest(ctx, e2e_ctx)
         if coin_before_buy < WORM_PRICE then
             data:update_data(function(d) d.FishCoin = WORM_PRICE end, false)
             coin_before_buy = data.data.FishCoin
-            if session.data_host and type(session.data_host.sync_player_tree) == "function" then
-                session.data_host:sync_player_tree(session.player, true)
+            if session.tree and type(session.tree.apply_save_snapshot) == "function" then
+                session.tree:apply_save_snapshot(data, { force_push = true })
             end
         end
         local worm_before_buy = data.data.Bait[WORM_BAIT_ID] or 0

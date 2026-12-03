@@ -86,8 +86,9 @@ function Host.new(opts)
     end,
   }
   for _, name in ipairs({ "CastAction", "ReelInRE", "CloseReelIn", "CastState", "RequestCastState" }) do channel(name) end
+  env.zone_snapshot = opts.zone_snapshot or require("tests.support.zone_fixtures").snapshot(GameCfg)
   env.player = make_player(opts.user_id or 1, opts)
-  env.data = PlayerData.new(env.player)
+  env.data = PlayerData.new(env.player, nil, { zone_snapshot = env.zone_snapshot })
   env.data:init()
   assert(env.data:select_slot(1))
   if opts.bait and GameCfg.Casting.BossBait[opts.bait] then
@@ -114,6 +115,7 @@ function Host.new(opts)
   env.runtime = ServerRuntime.new({
     initial_now = env.now,
     remote = remote,
+    zone_snapshot = env.zone_snapshot,
     player_data = {
       get_data_inst = function(_, target) if target == env.player then return env.data end end,
       send_item_bar = function() end,

@@ -11,7 +11,6 @@
 local GameCfg = require("common.game_cfg")
 local SpokeClock = require("common.spoke_clock")
 local spoke = require("common.packages.spoke.api")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local LambdaEpoch = spoke.LambdaEpoch
 
 local function make_signal()
@@ -272,7 +271,7 @@ describe("服务端 Spoke 主干：PlayerTree 因果顺序、双层相位与逆�
 
     -- 同一 batch 内同时改写上游存档状态与虚弱标记，校验下游严格按 1 -> 2 -> 3 -> 4 重算且只看到最终组合值
     order = {}
-    SpokeRuntime.batch(function()
+    spoke.batch(function()
       pt.states.potion_big_count:set(2)
       pt.states.potion_speed_count:set(5)
       pt.states.is_weak:set(true)
@@ -960,7 +959,7 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
       require = function(path)
         if path == "common.re_util" then return remote_util end
         if path == "server.MgrUtil" then return { Start = function() end } end
-        if path == "common.zone_markers" then return { start = function() end } end
+        if path == "common.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
         if path == "server.packages.attr_rule.api" then return attr_api_stub end
         if path == "server.packages.modifier_system.api" then return modifier_api_stub end
         if path == "server.packages.ability_system.api" then return ability_api_stub end
@@ -1086,17 +1085,17 @@ describe("服务端 Spoke 主干：PlayerTree 相位块增删与钓竿阶段入�
       end)
     end
     pt:mount_phase("alive", "probe", block)
-    SpokeRuntime.batch(function() pt.states.potion_big_count:set(1) end)
+    spoke.batch(function() pt.states.potion_big_count:set(1) end)
     local mounted = runs
     assert.is_true(mounted > 0, "挂到活跃相位上的块必须随状态重算运行")
     assert.equals(1, last)
 
     pt:unmount_phase("alive", "probe")
-    SpokeRuntime.batch(function() pt.states.potion_big_count:set(2) end)
+    spoke.batch(function() pt.states.potion_big_count:set(2) end)
     assert.equals(mounted, runs, "卸载后该块不得再运行")
 
     pt:mount_phase("alive", "probe", block)
-    SpokeRuntime.batch(function() pt.states.potion_big_count:set(3) end)
+    spoke.batch(function() pt.states.potion_big_count:set(3) end)
     assert.is_true(runs > mounted, "重新挂上后必须恢复运行")
     assert.equals(3, last)
 

@@ -1,5 +1,6 @@
 -- 钓竿阶段的只读辅助（L2 server.gameplay）：从 fishing_phase.lua 原样搬出的环境读取与落点几何，
 -- 行为不变，只依赖 common.game_cfg、common.number、common.math_water_judge；不持有阶段状态、不改任何登记表。
+local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local MathWaterJudge = require("common.math_water_judge")
 local Number = require("common.number")
@@ -18,11 +19,11 @@ end
 
 -- 角色宿主对象：状态未就绪时读取会抛错，按「取不到」处理。
 function FishingPhaseRead.character_of(tree)
-  local ok, character = pcall(function()
-    return tree.states.character:now() or tree.player.Character
-  end)
-  if ok then return character end
-  return nil
+  local char_state = type(tree) == "table" and type(tree.states) == "table" and tree.states.character or nil
+  local character = (char_state and type(char_state.now) == "function") and char_state:now() or nil
+  if character ~= nil then return character end
+  local ok_ch, ch = EngineRead.read_character(type(tree) == "table" and tree.player or nil, "FishingPhaseRead.character_of")
+  return ok_ch and ch or nil
 end
 
 -- 槽位条目：槽位不是数字就没有选中任何东西。
@@ -57,8 +58,9 @@ function FishingPhaseRead.selected_rod(tree, payload)
 end
 
 -- 落点所在水域：取第一个命中的水域配置。
-local function water_zone(x, z)
-  local zones = GameCfg.Water and GameCfg.Water.Zones or {}
+local function water_zone(x, z, zone_snapshot)
+  local zones = (type(zone_snapshot) == "table" and zone_snapshot.Waters)
+    or (GameCfg.Water and GameCfg.Water.Zones) or {}
   for _, candidate in ipairs(zones) do
     if MathWaterJudge.in_zone(candidate, { x = x, y = candidate.SurfaceY, z = z }) then
       return candidate
@@ -78,7 +80,7 @@ local function forward_vector(character)
 end
 
 -- 抛竿落点：角色朝向水平单位向量外推施法距离，返回落点与所在水域。
-function FishingPhaseRead.cast_landing(character)
+function FishingPhaseRead.cast_landing(character, zone_snapshot)
   local origin = character and character.Position
   if not origin then return nil end
   local forward = forward_vector(character)
@@ -87,7 +89,7 @@ function FishingPhaseRead.cast_landing(character)
   if length < 0.01 then return nil end
   local x = origin.x + GameCfg.Casting.Distance * forward.x / length
   local z = origin.z + GameCfg.Casting.Distance * forward.z / length
-  local zone = water_zone(x, z)
+  local zone = water_zone(x, z, zone_snapshot)
   return { x = x, y = zone and zone.SurfaceY or origin.y, z = z }, zone
 end
 

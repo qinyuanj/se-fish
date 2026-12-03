@@ -1,4 +1,5 @@
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local RateLimit = require("common.rate_limit")
 local ReelDisplay = require("common.reel_display")
 local Spoke = require("common.packages.spoke.api")
@@ -312,9 +313,9 @@ end
 ---@param event any
 function ReelBehavior.on_server_event(self, event)
   if type(event) ~= "table" then return end
-  if event.channel == "CastState" then
+  if event.channel == Protocol.S2C.CastState then
     self:apply_cast_state(event.payload)
-  elseif event.channel == "ReelInRE" then
+  elseif event.channel == Protocol.S2C.ReelIn then
     self:apply_reel_payload(event.payload)
   end
 end
@@ -369,9 +370,9 @@ function ReelBehavior.mount_view(self, scope, ctx)
   self.aggregator = session ~= nil and new_aggregator(session) or nil
   local now = session ~= nil and self:now_of() or nil
   self.display = now ~= nil and ReelDisplay.new(now, GameCfg.ReelIn) or nil
-  local services = type(ctx) == "table" and ctx.services or nil
+  local ui_coord = type(ctx) == "table" and ctx.ui_coord or nil
   self.controller = self.options.controller
-    or (type(services) == "table" and services.reel)
+    or (type(ui_coord) == "table" and ui_coord.reel)
     or {}
 
   self:create_nodes()

@@ -6,6 +6,7 @@ local GarBiteNotice = require('common.gar_bite_notice')
 local BossMoves = require('common.cfg.boss_moves')
 local BossFlight = require('server.gameplay.fish_phases.boss_flight')
 local BossAquatic = require('server.gameplay.fish_phases.boss_aquatic')
+local WorldQuery = require('server.host.world_query')
 
 ---@class FishBossAttackConfig
 ---@field Range number
@@ -32,13 +33,15 @@ local BossAquatic = require('server.gameplay.fish_phases.boss_aquatic')
 local BossPhase = {}
 local BossBehavior = {}
 
-local function scene_at(pos, game_cfg)
+local function scene_at(pos, game_cfg, zone_snapshot)
+    local scenes = type(zone_snapshot) == 'table' and (zone_snapshot.Zones or zone_snapshot) or nil
     for _, zone in ipairs((game_cfg or GameCfg).Zones) do
         ---@cast zone FishTreeZone
-        local boundary = zone.Scene and zone.Scene.Boundary
+        local scene = (scenes and scenes[zone.Id]) or zone.Scene
+        local boundary = scene and scene.Boundary
         if boundary and pos.x >= boundary.MinX and pos.x <= boundary.MaxX
             and pos.z >= boundary.MinZ and pos.z <= boundary.MaxZ then
-            return zone.Scene
+            return scene
         end
     end
     return nil
@@ -89,7 +92,7 @@ function BossBehavior.update_boss_phase(self, fish, now, pos)
     ---@type number
     local dt = math.max(0, now - (fish.phase_at or now))
     fish.phase_at = now
-    pcall(function() fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0) end)
+    WorldQuery.set_velocity(fish.carrier.body, Vector3.New(0, 0, 0))
     local events = CommonBossPhase.update(state, now, dt, {
         Health = fish.carrier.Health, MaxHealth = fish.carrier.MaxHealth,
         alive = not fish.carrier.dead, Target = tpos, pos = pos,
@@ -178,7 +181,7 @@ function BossPhase.install(Mgr, context)
     end
     env.carrier_host = env.carrier_host or MgrFishCarrier
     env.game_cfg = env.game_cfg or GameCfg
-    env.scene_at = function(pos) return scene_at(pos, env.game_cfg) end
+    env.scene_at = function(pos, zone_snapshot) return scene_at(pos, env.game_cfg, zone_snapshot) end
     env.hit_players_in_radius = hit_players_in_radius
     Mgr.boss_env = env
     for _, behavior in ipairs({ BossBehavior, BossFlight, BossAquatic }) do

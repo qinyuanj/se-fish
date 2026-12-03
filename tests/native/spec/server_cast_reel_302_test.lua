@@ -157,7 +157,8 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     channel("RequestCastState")
     player = make_player(overrides.user_id or 1)
     if overrides.position then player.Character.Position = overrides.position end
-    data = PlayerData.new(player)
+    local snap = ZoneFixtures.snapshot(GameCfg)
+    data = PlayerData.new(player, nil, { zone_snapshot = snap })
     data:init()
     assert.is_true(data:select_slot(1))
     if overrides.bait == "duck" then
@@ -171,6 +172,7 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     local runtime_holder = {}
     runtime_holder.runtime = ServerRuntime.new({
       initial_now = 1000,
+      zone_snapshot = snap,
       remote = re,
       player_data = {
         get_data_inst = function(_, target)

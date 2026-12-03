@@ -160,11 +160,11 @@ describe('TestMainCombatWiring', function()
     it('test_combat_managers_are_wired_to_unified_entry', function()
         local src = readSource('server/main.lua') .. '\n' .. readSource('server/server_runtime.lua')
         for _, needle in ipairs({
-            'opts.ability_api.behavior_services = services',
+            'combat.ability_api.behavior_services = services',
             'runtime.life:can_cast(unit)',
             'function RuntimeBehavior.damage_fish',
             'Vitals = runtime.life',
-            'local fishHost = WorldRuntime.fish_host',
+            'env.fish_host.Vitals = runtime.life',
             'local FishTree = require("server.gameplay.fish_tree")',
             'Modifier = env.modifier_service',
             'GM = PlayerGM',

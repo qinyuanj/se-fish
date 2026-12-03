@@ -1,6 +1,8 @@
 local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local Spoke = require("common.packages.spoke.api")
+local RemoteSend = require("server.host.remote_send")
 local FerryRouteTravel = require("server.gameplay.ferry_route_travel")
 
 local LambdaEpoch = Spoke.LambdaEpoch
@@ -18,25 +20,36 @@ local FerryBehavior = {}
 local log = FerryRouteTravel.log
 local is_valid_player = FerryRouteTravel.is_valid_player
 local is_paused = FerryRouteTravel.is_paused
-local event = FerryRouteTravel.event
 local data_of = FerryRouteTravel.data_of
 local sync_recovery_watch = FerryRouteTravel.sync_recovery_watch
 local reset_route_states = FerryRouteTravel.reset_route_states
 local drop_stale_watch = FerryRouteTravel.drop_stale_watch
 
 function FerryBehavior.reply(self, player, payload)
-  local channel, err = event(self.ferry_env, "FerryResult")
-  if not channel then return false, err end
-  local ok, _, reason = EngineRead.call_method(channel, "FireClient", "FerryRoute.reply", player, payload)
-  if not ok then log("FerryResult 下发失败", player and player.UserId, tostring(reason)); return false, reason end
+  local ok, _, reason = RemoteSend.fire_client(self.ferry_env.remote, Protocol.S2C.FerryResult, player, payload, "FerryRoute.reply")
+  if not ok then
+    if reason == "read_error" or reason == "missing" then
+      log("获取远程通道失败", Protocol.S2C.FerryResult, tostring(reason))
+    else
+      log("FerryResult 下发失败", player and player.UserId, tostring(reason))
+    end
+    return false, reason
+  end
   return true
 end
 
 function FerryBehavior.broadcast(self, payload)
-  local channel, err = event(self.ferry_env, "FerryState")
-  if not channel then return false, err end
-  local ok, _, reason = EngineRead.call_method(channel, "FireAllClients", "FerryRoute.broadcast", payload)
-  if not ok then log("FerryState 广播失败", tostring(reason)); return false, reason end
+  local body = {}
+  if type(payload) == "table" then
+    for k, v in pairs(payload) do body[k] = v end
+  end
+  self.state_seq = (self.state_seq or 0) + 1
+  body.seq = self.state_seq
+  local ok, _, reason = RemoteSend.broadcast(self.ferry_env.remote, Protocol.S2C.FerryState, body, "FerryRoute.broadcast")
+  if not ok then
+    log("FerryState 广播失败", tostring(reason))
+    return false, reason
+  end
   return true
 end
 
@@ -114,16 +127,15 @@ function FerryBehavior.on_player_added(self, player)
   local env = self.ferry_env
   if not is_valid_player(player) then return false, "invalid-player" end
   env.left_players[player.UserId] = nil
-  local now, channel, ch_err = env.world.clock.now(), nil, nil
+  local now = env.world.clock.now()
   for _, route in ipairs(GameCfg.Ferry.Routes) do
     local flight = self.flights[route.Id]
     if flight and flight.depart_at and now < flight.depart_at then
-      if channel == nil and ch_err == nil then channel, ch_err = event(env, "FerryState") end
-      if channel then
-        local ok_send, _, reason_send = EngineRead.call_method(channel, "FireClient", "FerryRoute.on_player_added",
-          player, { phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = flight.depart_at - now })
-        if not ok_send then log("入场同步航班倒计时失败", player.UserId, route.Id, tostring(reason_send)) end
-      end
+      self.state_seq = (self.state_seq or 0) + 1
+      local ok_send, _, reason_send = RemoteSend.fire_client(env.remote, Protocol.S2C.FerryState, player, {
+        seq = self.state_seq, phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = flight.depart_at - now,
+      }, "FerryRoute.on_player_added")
+      if not ok_send then log("入场同步航班倒计时失败", player.UserId, route.Id, tostring(reason_send)) end
     end
   end
   local data, data_err = data_of(env, player)
@@ -211,11 +223,12 @@ end
 function FerryRoute.mount(world, opts)
   opts = type(opts) == "table" and opts or {}
   local handle = {
-    last_seq = {}, recoveries = {}, return_pending = {}, flights = {}, board_pending = {}, disposed = false,
+    last_seq = {}, state_seq = 0, recoveries = {}, return_pending = {}, flights = {}, board_pending = {}, disposed = false,
   }
   handle.ferry_env = {
     world = world, opts = opts, game_cfg = GameCfg, remote = opts.remote, player_data = opts.player_data, save = opts.save,
     interact = opts.interact, players_service = opts.players_service, lookup_tree = opts.lookup_tree,
+    zone_snapshot = opts.zone_snapshot,
     route_states = {}, route_sailing = {}, left_players = setmetatable({}, { __mode = "v" }),
     recovery_watch_users = {}, recovery_watch_active = State.new("FerryRoute.recovery_watch", false),
   }

@@ -121,13 +121,13 @@ describe('架构分层门禁', function()
 
   it('扫描真实 require，忽略注释字符串和 _trigger', function()
     local names = Arch.requires([[
-      local A = require('common.util')
+      local A = require('common.number')
       local B = require("server.ability_api")
       -- require('client.NotReal')
       local text = "require('server.NotReal')"
       obj.require('client.NotReal')
     ]])
-    assert.same({ 'common.util', 'server.ability_api' }, names)
+    assert.same({ 'common.number', 'server.ability_api' }, names)
 
     local graph = scan_real()
     assert.is_true(#graph.modules > 100)
@@ -156,9 +156,9 @@ describe('架构分层门禁', function()
 
   it('三端与 tools 不得 require 测试代码', function()
     local result = Arch.check(Arch.policy, {
-      modules = { 'common.util' },
+      modules = { 'common.number' },
       edges = {
-        { from = 'common.util', to = 'tests.support.baseline' },
+        { from = 'common.number', to = 'tests.support.baseline' },
         { from = 'tools.gen_config_anchor_probe', to = 'tests.support.zone_fixtures' },
         { from = 'tests.support.baseline', to = 'tests.support.zone_fixtures' },
       },
@@ -166,7 +166,7 @@ describe('架构分层门禁', function()
     assert.is_false(result.ok)
     local found = {}
     for _, item in ipairs(result.violations) do found[#found + 1] = item.rule .. ': ' .. item.from end
-    assert.same({ 'no_test_imports: common.util', 'no_test_imports: tools.gen_config_anchor_probe' }, found)
+    assert.same({ 'no_test_imports: common.number', 'no_test_imports: tools.gen_config_anchor_probe' }, found)
   end)
 
   describe('扫描 tools 对测试代码的依赖', function()
@@ -177,9 +177,9 @@ describe('架构分层门禁', function()
       fs.rmrf(root)
       fs.mkdirp(root .. '/client')
       fs.mkdirp(root .. '/server')
-      fs.write_file(root .. '/common/util.lua', 'return {}\n')
+      fs.write_file(root .. '/common/number.lua', 'return {}\n')
       fs.write_file(root .. '/tools/probes/gen.lua',
-        "local Fixtures = require('tests.support.zone_fixtures')\nlocal Util = require('common.util')\n")
+        "local Fixtures = require('tests.support.zone_fixtures')\nlocal Number = require('common.number')\n")
       local result = Arch.check(Arch.policy, assert(Arch.scan(root, Arch.policy)))
       assert.is_false(result.ok)
       assert.equals('forbidden_dependency: tools.probes.gen -> tests.support.zone_fixtures', result.message)
@@ -189,7 +189,7 @@ describe('架构分层门禁', function()
   it('三端正式业务与 tools 不得 require 三端 Studio 测试层，测试层允许单向依赖正式层且不跨端', function()
     local allowed = Arch.check(Arch.policy, {
       modules = {
-        'common.util', 'common.test.framework', 'server.server_runtime', 'server.test.e2e_test',
+        'common.number', 'common.test.framework', 'server.server_runtime', 'server.test.e2e_test',
         'client.main', 'client.test.e2e_client',
       },
       edges = {
@@ -203,7 +203,7 @@ describe('架构分层门禁', function()
 
     local rejected = Arch.check(Arch.policy, {
       modules = {
-        'common.util', 'common.test.framework', 'server.server_runtime', 'server.test.e2e_test',
+        'common.number', 'common.test.framework', 'server.server_runtime', 'server.test.e2e_test',
         'client.main', 'client.test.e2e_client',
       },
       edges = {
@@ -303,6 +303,56 @@ describe('架构分层门禁', function()
     assert.is_true(by_edge['client.main -> client.packages.ability_system.ui.UIManager'])
     assert.is_true(by_edge['tools.cli -> server.packages.official_ai_feature.behavior_runtime'])
     assert.is_true(by_gameplay_edge['server.gameplay.entity_effects -> server.packages.modifier_system.api'])
+  end)
+
+  it('禁止包外模块深 require spoke 或 spoke_eggy 内部模块，仅放行 api 与包内互访', function()
+    local allowed = Arch.check(Arch.policy, {
+      modules = {
+        'common.spoke_clock',
+        'client.views.root_view',
+        'server.gameplay.player_tree',
+        'common.packages.spoke.api',
+        'common.packages.spoke.runtime.spoke_runtime',
+        'common.packages.spoke_eggy.api',
+      },
+      edges = {
+        { from = 'common.spoke_clock', to = 'common.packages.spoke.api' },
+        { from = 'client.views.root_view', to = 'common.packages.spoke.api' },
+        { from = 'client.views.root_view', to = 'common.packages.spoke_eggy.api' },
+        { from = 'server.gameplay.player_tree', to = 'common.packages.spoke.api' },
+        { from = 'common.packages.spoke.api', to = 'common.packages.spoke.runtime.spoke_runtime' },
+        { from = 'common.packages.spoke_eggy.api', to = 'common.packages.spoke.api' },
+      },
+    })
+    assert.is_true(allowed.ok, allowed.message)
+
+    local rejected = Arch.check(Arch.policy, {
+      modules = {
+        'common.spoke_clock',
+        'client.store.client_store',
+        'server.gameplay.player_tree',
+        'common.packages.spoke.runtime.spoke_runtime',
+        'common.packages.spoke.reactive.state',
+        'common.packages.spoke_eggy.internal',
+      },
+      edges = {
+        { from = 'common.spoke_clock', to = 'common.packages.spoke.runtime.spoke_runtime' },
+        { from = 'client.store.client_store', to = 'common.packages.spoke.reactive.state' },
+        { from = 'server.gameplay.player_tree', to = 'common.packages.spoke.runtime.spoke_runtime' },
+        { from = 'tools.cli', to = 'common.packages.spoke_eggy.internal' },
+      },
+    })
+    assert.is_false(rejected.ok)
+    local by_edge = {}
+    for _, item in ipairs(rejected.violations) do
+      if item.kind == 'forbidden_dependency' and item.rule == 'no_spoke_internals' then
+        by_edge[item.from .. ' -> ' .. item.to] = true
+      end
+    end
+    assert.is_true(by_edge['common.spoke_clock -> common.packages.spoke.runtime.spoke_runtime'])
+    assert.is_true(by_edge['client.store.client_store -> common.packages.spoke.reactive.state'])
+    assert.is_true(by_edge['server.gameplay.player_tree -> common.packages.spoke.runtime.spoke_runtime'])
+    assert.is_true(by_edge['tools.cli -> common.packages.spoke_eggy.internal'])
   end)
 
   it('源码图 levels 与门禁声明一致且 packages 最底', function()

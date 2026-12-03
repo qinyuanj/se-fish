@@ -9,7 +9,7 @@ local EngineRead = require("common.engine_read")
 local GameCfg = require("common.game_cfg")
 local Number = require("common.number")
 local Spoke = require("common.packages.spoke.api")
-local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local ZoneMarkers = require("common.zone_markers")
 local TreeSync = require("server.gameplay.player_tree_sync")
 local TreeStages = require("server.gameplay.player_tree_stages")
 
@@ -22,6 +22,90 @@ local is_non_negative_int = TreeSync.is_non_negative_int
 local normalize_held = TreeSync.normalize_held
 
 local PlayerTree = {}
+
+local function fail_port(msg)
+  error("PlayerTree.spawn: " .. msg, 3)
+end
+
+local function require_port(ports, name)
+  local sub = ports[name]
+  if type(sub) ~= "table" then
+    fail_port("缺少窄端口 ports." .. name)
+  end
+  return sub
+end
+
+local function normalize_ports(opts)
+  if opts.ports ~= nil then
+    if type(opts.ports) ~= "table" then
+      fail_port("ports 必须是 table")
+    end
+    local net = require_port(opts.ports, "net")
+    local storage = require_port(opts.ports, "storage")
+    local wq = require_port(opts.ports, "world_query")
+    local combat = require_port(opts.ports, "combat")
+    if net.remote ~= nil and (type(net.remote) ~= "table" or type(net.remote.get_re) ~= "function") then
+      fail_port("ports.net.remote 缺少 get_re")
+    end
+    if storage.save ~= nil and storage.save ~= false then
+      local save = storage.save
+      if type(save) ~= "table"
+          or (type(save.execute) ~= "function" and type(save.load_into) ~= "function"
+              and type(save.resolve_request) ~= "function") then
+        fail_port("ports.storage.save 缺少必需方法")
+      end
+    end
+    if type(wq.zone_snapshot) ~= "table" then
+      fail_port("ports.world_query.zone_snapshot 缺失")
+    end
+    return { net = net, storage = storage, world_query = wq, combat = combat }
+  end
+  return {
+    net = {
+      remote = opts.remote,
+      on_item_bar_state = opts.on_item_bar_state,
+    },
+    storage = {
+      save = opts.save,
+      player_data = opts.player_data,
+      platform = opts.platform,
+      records = opts.records,
+      delivery_epoch = opts.delivery_epoch,
+      compendium = opts.compendium,
+      quest = opts.quest,
+    },
+    world_query = {
+      zone_snapshot = opts.zone_snapshot or ZoneMarkers.resolve_baked(GameCfg),
+      world_service = opts.world_service,
+      players_service = opts.players_service,
+      physics = opts.physics,
+      task_service = opts.task_service,
+      archive_service = opts.archive_service,
+      story_service = opts.story_service,
+      create_unit = opts.create_unit,
+      lottery_in_range = opts.lottery_in_range,
+      fish_units = opts.fish_units,
+      players = opts.players,
+      lookup_tree = opts.lookup_tree,
+      random = opts.random,
+    },
+    combat = {
+      vitals = opts.vitals,
+      ability = opts.ability,
+      fish_unit = opts.weapon_fish_unit or opts.fish_unit,
+      fish_carrier = opts.fish_carrier,
+      new_hit = opts.new_hit,
+      apply_hit = opts.apply_hit,
+      apply_effect = opts.apply_effect,
+      damage_filter = opts.damage_filter,
+      damage_context = opts.damage_context,
+      speed_writer = opts.speed_writer,
+      growth_writer = opts.growth_writer,
+      max_health_of = opts.max_health_of,
+      on_downed = opts.on_downed,
+    },
+  }
+end
 
 -- handle 行为表：方法名/参数/返回同拆分前；upvalue 统一从 self.tree_env 读。
 local TreeBehavior = {}
@@ -50,6 +134,7 @@ end
 ---handle 行为表与树构建段共用的上下文，由 PlayerTree.spawn 装配。
 ---@class PlayerTreeEnv
 ---@field opts table
+---@field ports table
 ---@field player table
 ---@field data table
 ---@field clock table
@@ -65,8 +150,10 @@ end
 ---@field finalized boolean
 ---@field last_synced_coin any
 ---@field last_pushed_snapshot any
+---@field item_bar_seq integer
+---@field reserved_item_bar_seq integer|nil
 ---@field stage1_dirty boolean
----@field syncing_from_data boolean
+---@field committing_tx boolean
 ---@field weak_touched boolean
 ---@field survival_dirty boolean
 
@@ -74,7 +161,7 @@ function TreeBehavior.batch(_, fn)
   if type(fn) ~= "function" then
     error("PlayerTree:batch 需要函数", 2)
   end
-  return SpokeRuntime.batch(fn)
+  return Spoke.batch(fn)
 end
 
 function TreeBehavior.set_coin(self, value)
@@ -150,6 +237,8 @@ function TreeBehavior.set_upgrade_level(self, level)
   return true
 end
 
+TreeBehavior.set_shop_purchases = list_setter("shop_purchases")
+
 TreeBehavior.set_shop_upgrades = list_setter("shop_upgrades")
 
 function TreeBehavior.set_shop_upgrade(self, kind, level)
@@ -194,6 +283,13 @@ function TreeBehavior.get_item_bar_snapshot(self)
   return DeepCopy.copy(memos.item_bar_snapshot:now())
 end
 
+function TreeBehavior.get_item_bar_seq(self)
+  local env = self.tree_env
+  if not env then return nil end
+  local seq = math.max(env.item_bar_seq or 0, env.reserved_item_bar_seq or 0)
+  return seq > 0 and seq or nil
+end
+
 function TreeBehavior.push_item_bar_state(self)
   local env = self.tree_env
   local memos, session_alive = self.memos, self.session_alive
@@ -206,15 +302,25 @@ function TreeBehavior.push_item_bar_state(self)
   return true
 end
 
-function TreeBehavior.mirror_to_data(self)
+function TreeBehavior.flush_to_data(self, force_all)
   local env = self.tree_env
-  TreeSync.mirror_to_data(env, true)
+  TreeSync.project_to_data(env, force_all ~= false)
+end
+
+function TreeBehavior.refresh_character(self)
+  if self:is_disposed() then return false end
+  return TreeSync.refresh_character(self)
 end
 
 function TreeBehavior.dispatch_action(self, action, payload)
   local session_alive = self.session_alive
+  if self:is_disposed() or session_alive:now() == false then return false end
+  if action == "item_bar" and self.inventory_actions and type(self.inventory_actions.handle) == "function" then
+    self.inventory_actions.handle(payload)
+    return true
+  end
   local trigger = self.actions[action]
-  if not trigger or self:is_disposed() or session_alive:now() == false then return false end
+  if not trigger then return false end
   local event = { payload = payload, result = false }
   trigger:invoke(event)
   return event.result
@@ -307,18 +413,19 @@ function TreeBehavior.fault(self)
   return self.tree.fault
 end
 
---- 外部最新字段单批同步进 Stage 1，仅变更项触发下游重算。
+--- 持久化快照回写进 Stage 1，仅变更项触发下游重算。
 ---@param source_data? table
 ---@param sync_opts? { force_push?: boolean }
-function TreeBehavior.sync_from_data(self, source_data, sync_opts)
+function TreeBehavior.apply_save_snapshot(self, source_data, sync_opts)
   local env = self.tree_env
   if self:is_disposed() then return false end
-  local updates, from_own_data = TreeSync.collect_sync_updates(self, source_data)
+  local updates, from_own_data, has_item_bar_update = TreeSync.collect_save_updates(self, source_data)
   if updates == nil then return false end
+  local prev_seq = env.item_bar_seq or 0
   local prev_pushed_snapshot = env.last_pushed_snapshot
-  local prev_syncing = env.syncing_from_data
-  if from_own_data then env.syncing_from_data = true end
-  local ok, err = pcall(SpokeRuntime.batch, function() -- 仅保证异常时恢复 syncing_from_data，不吞错
+  local prev_committing = env.committing_tx
+  if from_own_data then env.committing_tx = true end
+  local ok, err = pcall(Spoke.batch, function() -- 仅保证异常时恢复 committing_tx，不吞错
     for i = 1, #updates do
       updates[i][1]:set(updates[i][2])
     end
@@ -326,13 +433,33 @@ function TreeBehavior.sync_from_data(self, source_data, sync_opts)
       self.states.held_rod_retry:set(self.states.held_rod_retry:now() + 1)
     end
   end)
-  env.syncing_from_data = prev_syncing
+  env.committing_tx = prev_committing
   if not ok then error(err, 0) end
+  if has_item_bar_update and (env.item_bar_seq or 0) == prev_seq
+      and self.session_alive:now() ~= false and TreeSync.has_item_bar_sink(env) then
+    env.reserved_item_bar_seq = math.max(env.reserved_item_bar_seq or 0, prev_seq) + 1
+  end
   local force_push = type(sync_opts) == "table" and sync_opts.force_push == true
   if force_push and env.last_pushed_snapshot == prev_pushed_snapshot then
     self:push_item_bar_state()
   end
   return true
+end
+
+--- 统一围绕 PlayerTree 执行 SaveHost CAS 事务：提交成功后将持久快照回写 Tree。
+function TreeBehavior.execute_tx(self, save_host, operation, transform, callback)
+  if self:is_disposed() then
+    if type(callback) == "function" then callback(false, "disposed") end
+    return false, "disposed"
+  end
+  return save_host:execute(self.player, self.data, operation, transform, function(written, result)
+    if written and not self:is_disposed() then
+      self:apply_save_snapshot(self.data)
+    end
+    if type(callback) == "function" then
+      callback(written, result)
+    end
+  end)
 end
 
 ---@param opts table { player: table, data: table, clock: table, world?: table, logger?: table, effects?: table, create_unit?: function, on_item_bar_state?: function, on_leave_finalize?: function, mounts?: table }
@@ -352,6 +479,7 @@ function PlayerTree.spawn(opts)
     error("PlayerTree.spawn 仅允许在存档就绪后生成（LoadState=" .. tostring(data.load_state) .. "）", 2)
   end
 
+  local ports = normalize_ports(opts)
   local mounts = TreeSync.tbl_or_empty(opts.mounts)
   local raw = TreeSync.read_raw_sections(data)
   local ok_char, initial_character = EngineRead.read_character(player, { context = "PlayerTree.spawn", logger = opts.logger })
@@ -377,6 +505,7 @@ function PlayerTree.spawn(opts)
     docks = docks,
     actions = {
       weapon = Trigger.new("PlayerTree.weapon"),
+      item_bar = Trigger.new("PlayerTree.item_bar"),
       grill = Trigger.new("PlayerTree.grill"),
       shop = Trigger.new("PlayerTree.shop"),
       interact = Trigger.new("PlayerTree.interact"),
@@ -392,6 +521,7 @@ function PlayerTree.spawn(opts)
   ---@type PlayerTreeEnv
   local env = {
     opts = opts,
+    ports = ports,
     player = player,
     data = data,
     clock = clock,
@@ -407,8 +537,10 @@ function PlayerTree.spawn(opts)
     finalized = false,
     last_synced_coin = nil,
     last_pushed_snapshot = nil,
+    item_bar_seq = 0,
+    reserved_item_bar_seq = nil,
     stage1_dirty = false,
-    syncing_from_data = false,
+    committing_tx = false,
     weak_touched = (raw.survival.weakRemaining or 0) > 0,
     survival_dirty = false,
   }
@@ -438,8 +570,6 @@ function PlayerTree.spawn(opts)
     end
     handle._pending_leave_finalizers = nil
   end
-
-  handle:sync_from_data(data)
 
   return handle
 end

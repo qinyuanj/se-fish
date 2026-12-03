@@ -8,12 +8,13 @@
 -- 全部走 require，spawn_landed / drop / update 与对外预警都在真实实现上观察。
 -- 因此这不是编辑器 E2E 证据。
 local Cfg = require('common.game_cfg')
+local ZoneFixtures = require('tests.support.zone_fixtures')
 
 local M = {}
 
 local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish_tree',
-    'common.re_util', 'client.views.GarBiteWarning' }
-local GLOBALS = { 'game', 'Vector3', 'Quaternion', 'REUtil', 'Color', 'RemoteEvent' }
+    'server.host.remote_send', 'common.re_util', 'client.views.GarBiteWarning' }
+local GLOBALS = { 'game', 'Vector3', 'Quaternion', 'Color', 'RemoteEvent' }
 
 local function signal()
     local slots = {}
@@ -31,8 +32,9 @@ end
 --- 「岸边干地」起点：本区中线上、水岸线向内 32 米处（干地）。
 --- #102 现场同步后合同安全点挪到了区内侧（离本区水岸线 62.5 米），而入水/逃脱类用例的时序是按
 --- 「起点在水岸线外 32 米」调的 —— 这些用例要的只是「岸边」这个位置，所以按水岸线自己取，不借 SafePoint。
-function M.shore_dry_point(zoneIndex)
-    local scene = Cfg.Zones[zoneIndex].Scene
+function M.shore_dry_point(zoneIndex, snap)
+    snap = snap or ZoneFixtures.snapshot(Cfg)
+    local scene = snap.Zones[Cfg.Zones[zoneIndex].Id]
     local water = scene.Waters[1]
     local boundary = scene.Boundary
     local halfZ = water.HalfZ or water.HalfXZ or 0
@@ -89,19 +91,23 @@ function M.new(zoneIndex)
         FireAllClients = function(_, p) if name == 'GarBiteNotice' then env.notices[#env.notices + 1] = p end end,
         FireClient = function(_, player, p) if name == 'CastState' then env.castStates[#env.castStates + 1] = p end end,
         OnServerEvent = signal(), OnClientEvent = signal() } end }
+    env.remote = { get_re = function(_, name) return _G.RemoteEvent.New(name) end }
     local Spoke = require('common.packages.spoke.api')
     env.carrier = require('server.host.fish_carrier')
     env.mgr = require('server.gameplay.fish_tree')
+    env.zone_snapshot = ZoneFixtures.snapshot(Cfg)
+    env.mgr.zone_snapshot = env.zone_snapshot
+    env.carrier.remote, env.mgr.remote = env.remote, env.remote
     env.mgr.clock = {
         now = function() return env.now end,
         on_frame = Spoke.Trigger.new('TestIsleCombatFrame'),
     }
     local LifeHost = require('tests.support.life_host')
-    env.lifeHost = LifeHost.start({ now = 0, fish_carrier = env.carrier })
+    env.lifeHost = LifeHost.start({ now = 0, fish_carrier = env.carrier, zone_snapshot = env.zone_snapshot })
     env.vitals = env.lifeHost.runtime.life
     env.mgr.Vitals = env.vitals
     env.mgr:start()
-    local safe = M.shore_dry_point(zoneIndex or 6)
+    local safe = M.shore_dry_point(zoneIndex or 6, env.zone_snapshot)
     local c = { Health = 300, HealthChanged = signal(), Died = signal(), Lift = function() end }
     function c:TakeDamage(d) self.Health = math.max(0, self.Health - d); self.HealthChanged:Fire(self.Health) end
     env.player = { UserId = 3701, Character = { Controller = c, Position = vec(safe.x, safe.y, safe.z),

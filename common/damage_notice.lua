@@ -11,10 +11,6 @@ local function validHeight(height)
     return nil
 end
 
-function DamageNotice.publish(payload)
-    require('common.re_util'):get_re('DamageNotice'):FireAllClients(payload)
-end
-
 function DamageNotice.from_health(target_id, previous, current, position, critical, target_type, height)
     if not validNumber(previous) or not validNumber(current)
         or type(target_id) ~= 'number' or not position then return nil end

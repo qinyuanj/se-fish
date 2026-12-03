@@ -2,6 +2,7 @@
 local EngineRead = require("common.engine_read")
 local FlightPath = require("common.flight_path")
 local GameCfg = require("common.game_cfg")
+local Protocol = require("common.protocol")
 local SpecialItem = require("common.special_item")
 local SpecialItemShared = require("server.gameplay.special_item_shared")
 
@@ -85,7 +86,7 @@ function SpecialItemWings.update_flight(env, dt)
     publish(env)
     return
   end
-  local scene = GameCfg.zone_scene(env.states.zone_id:now())
+  local scene = GameCfg.zone_scene(env.states.zone_id:now(), env.zone_snapshot)
   local bounds = scene and FlightPath.bounds_of(scene, GameCfg.Ability.Flight)
   if not bounds then return end
   if not env.flight_ground_y then env.flight_ground_y = pos.y end
@@ -123,7 +124,7 @@ end
 ---@return boolean|nil
 function SpecialItemWings.handle_fly(env, payload)
   local release = payload.holding ~= true
-  if not release and rate_limited(env, "SpecialItemAction") then return nil end
+  if not release and rate_limited(env, Protocol.C2S.SpecialItemAction) then return nil end
   if env.restoring or env.effect ~= "wings" or env.memos.can_act:now() ~= true then
     env.holding = false
     return fail(env, "fly", "not-wings")

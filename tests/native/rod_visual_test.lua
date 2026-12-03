@@ -30,7 +30,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
       game = _G.game,
       Vector3 = _G.Vector3,
       Color = _G.Color,
-      REUtil = _G.REUtil,
+      remote = Mgr.remote,
     }
     env = { failKind = nil, created = {}, events = {} }
     require('common.game_cfg').Debug = { Enabled = true, InitialGrants = restore.GrantDebug.InitialGrants }
@@ -46,7 +46,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
     -- 鱼竿模型带 ModelColor1，服务端要 Color.New；原生逐例隔离后不能再蹭别的套件的残留全局。
     _G.Color = { New = function(...) return { ... } end }
-    _G.REUtil = { check_recd = function() return false end, get_re = function(_, name)
+    env.remote = { check_recd = function() return false end, get_re = function(_, name)
       if not env.events[name] then
         env.events[name] = {
           OnServerEvent = signal(),
@@ -55,17 +55,19 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
       end
       return env.events[name]
     end }
+    Mgr.remote = env.remote
     env.player = { UserId = 34001, Character = { Name = 'Eggy' },
       CharacterAdded = signal(), CharacterRemoving = signal() }
     function env.player:SetAttribute() end
     env.runtime = ServerRuntime.new({
+      remote = env.remote,
       player_data = Mgr,
       bait_spots = { Enabled = false },
       create_unit = function(kind, props)
         return world:CreateUnit(kind, props)
       end,
       on_item_bar_state = function(p, snapshot)
-        _G.REUtil:get_re('ItemBarState'):FireClient(p, snapshot)
+        env.remote:get_re('ItemBarState'):FireClient(p, snapshot)
       end,
     })
     env.runtime:start()
@@ -78,6 +80,11 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     env.leave = function(p)
       env.runtime:on_player_removing(p)
     end
+    local function sync()
+      local t = env.runtime:get_player_tree(env.player.UserId)
+      if t then t:apply_save_snapshot(Mgr:get_data_inst(env.player), { force_push = true }) end
+    end
+    env.sync = sync
     env.join(env.player)
   end)
 
@@ -96,7 +103,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
       _G.game = restore.game
       _G.Vector3 = restore.Vector3
       _G.Color = restore.Color
-      _G.REUtil = restore.REUtil
+      Mgr.remote = restore.remote
     end
     env = nil
     restore = nil
@@ -114,6 +121,11 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     assert.is_true(model.Destroyed)
     env.player.CharacterAdded:Fire({ Name = 'late' })
     assert.same(2, #env.created)
+    local function sync()
+      local t = env.runtime:get_player_tree(env.player.UserId)
+      if t then t:apply_save_snapshot(Mgr:get_data_inst(env.player), { force_push = true }) end
+    end
+    env.sync = sync
     env.join(env.player)
     env.failKind = 'WorldUnit'
     select(1)
@@ -121,7 +133,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     assert.same(3, #env.created)
     env.failKind = nil
     Mgr:send_item_bar(env.player)
-    Mgr:sync_player_tree(env.player)
+    env.sync()
     assert.same(5, #env.created)
     assert.is_false(env.created[4].Destroyed)
     assert.is_false(env.created[5].Destroyed)
@@ -153,7 +165,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     Mgr:get_data_inst(env.player):update_data(function(data)
       data.containers[GameCfg.Items.ContainerId.ItemBar][1].count = 0
     end, true)
-    Mgr:sync_player_tree(env.player)
+    env.sync()
     assert.is_true(env.created[3].Destroyed)
     assert.is_true(env.created[4].Destroyed)
     assert.is_nil(env.player.lastState.selectedSlot)
@@ -178,6 +190,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
 
   it('test_selected_before_character_spawns_on_character_added', function()
     env.player.Character = nil
+    env.runtime:get_player_tree(env.player.UserId):refresh_character()
     select(1)
     assert.same(0, #env.created)
     assert.same(1, env.player.lastState.selectedSlot)
@@ -201,7 +214,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     assert.is_false(model.PhysicsActive)
     assert.is_false(model.CanCollide)
     Mgr:send_item_bar(env.player)
-    Mgr:sync_player_tree(env.player)
+    env.sync()
     assert.same(2, #env.created)
     select(1)
     assert.is_true(mount.Destroyed)
@@ -228,7 +241,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     }))
     assert.is_true(data:grant_weapon('item134', 1))
     assert.is_true(data:grant_weapon('item137', 1))
-    Mgr:sync_player_tree(env.player)
+    env.sync()
 
     local function operate_weapon(weapon_id, seq)
       env.events.ItemBarAction.OnServerEvent:Fire(env.player, {
@@ -296,7 +309,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
 
     -- 5. 右侧按钮 hold_slot(3) 持占位极品鱼（eelHead），再选槽 1 鱼竿不被残留 held.kind == 'slot' 屏蔽
     assert.is_true(data:hold_slot(3))
-    Mgr:sync_player_tree(env.player)
+    env.sync()
     assert.is_true(fish_model.Destroyed)
     assert.is_true(fish_mount.Destroyed)
     units = held_units()
@@ -329,7 +342,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     -- 7. 取消选中槽 5 后通过 selected_weapon 回退渲染远程武器（item137）
     select(5)
     assert.is_true(data:select_weapon('item137'))
-    Mgr:sync_player_tree(env.player)
+    env.sync()
     units = held_units()
     assert.same(14, #units)
     assert.same('r_weapon', units[13].SocketName)
@@ -339,7 +352,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
 
     -- 8. 取消选中武器：彻底销毁零残留
     assert.is_true(data:select_weapon(nil))
-    Mgr:sync_player_tree(env.player)
+    env.sync()
     assert.is_true(units[14].Destroyed)
     assert.is_true(units[13].Destroyed)
     assert.is_nil(tree.held_visual_model)

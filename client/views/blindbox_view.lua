@@ -15,26 +15,29 @@ local PANEL_W, PANEL_H, PAD = 928, 640, Tokens.SPACE.PANEL_PAD
 ---@field last_operation_id any
 ---@field last_delivery_pending any
 
--- 以 store 为弱键保存单次会话的盲盒状态，面板关闭重开不丢序号，重连时归零。
----@type table<table, BlindboxSessionState|nil>
-local session_by_store = setmetatable({}, { __mode = "k" })
-
----@param store table|nil
+---@param scope table|nil
+---@param ctx table|nil
 ---@return BlindboxSessionState
-local function get_session(store)
-  if type(store) ~= "table" then return { seq = 0, last_operation_id = nil, last_delivery_pending = nil } end
-  local existing = session_by_store[store]
-  if existing then return existing end
+local function get_session(scope, ctx)
+  local ui_coord = type(ctx) == "table" and ctx.ui_coord or nil
   ---@type BlindboxSessionState
-  local created = { seq = 0, last_operation_id = nil, last_delivery_pending = nil }
-  session_by_store[store] = created
-  local on_reconnect = store.on_reconnect
-  if type(on_reconnect) == "table" and type(on_reconnect.subscribe) == "function" then
-    on_reconnect:subscribe(function()
-      created.seq, created.last_operation_id, created.last_delivery_pending = 0, nil, nil
+  local session
+  if type(ui_coord) == "table" then
+    if type(ui_coord.blindbox) ~= "table" then
+      ui_coord.blindbox = { seq = 0, last_operation_id = nil, last_delivery_pending = nil }
+    end
+    session = ui_coord.blindbox
+  else
+    session = { seq = 0, last_operation_id = nil, last_delivery_pending = nil }
+  end
+  local on_reconnect = type(ctx) == "table" and type(ctx.store) == "table" and ctx.store.on_reconnect or nil
+  if type(scope) == "table" and type(scope.subscribe) == "function"
+    and type(on_reconnect) == "table" and type(on_reconnect.subscribe) == "function" then
+    scope:subscribe(on_reconnect, function()
+      session.seq, session.last_operation_id, session.last_delivery_pending = 0, nil, nil
     end)
   end
-  return created
+  return session
 end
 
 local function prize_names()
@@ -260,7 +263,7 @@ function BlindboxView.mount_content(scope, ctx, parent, opts)
     pad = opts.pad ~= nil and opts.pad or PAD,
     top_offset = opts.top_offset ~= nil and opts.top_offset or 8,
     bottom_pad = opts.bottom_pad ~= nil and opts.bottom_pad or 16,
-    session = get_session(ctx.store),
+    session = get_session(scope, ctx),
     awaiting = false, awaiting_elapsed = 0, pity_count = 0,
   }, BlindboxBehavior)
   self:create_content_nodes()

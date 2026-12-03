@@ -209,11 +209,16 @@ function ModifierLeaf.push_modifier(modifier_api, owner, kind, duration, source,
   local add_cfg = ModifierLeaf.build_add_config(kind, resolved_duration, source)
   local ok_add, result = pcall(api.AddModifier, owner, preset, add_cfg)
   if not ok_add or not is_add_ok(api, result) then
+    report_error(type(opts) == "table" and opts or {}, "AddModifier(" .. tostring(kind) .. ")", result)
     return nil, tostring(result)
   end
   local ok_get, list = pcall(api.GetUnitModifiers, owner, preset)
+  if not ok_get then
+    report_error(type(opts) == "table" and opts or {}, "GetUnitModifiers(" .. tostring(kind) .. ")", list)
+    return nil, tostring(list)
+  end
   local preferred = type(opts) == "table" and opts.preferred_entity or nil
-  local entity = ok_get and pick_modifier_entity(list, preferred) or nil
+  local entity = pick_modifier_entity(list, preferred)
   if not entity then return nil, "modifier-instance-missing" end
   return entity, nil
 end

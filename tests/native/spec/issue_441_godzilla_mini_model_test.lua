@@ -130,7 +130,7 @@ describe("特殊道具「哥斯拉」迷你自定义模型与吐息动作（#441
     local bar = record.data.containers[GameCfg.Items.ContainerId.ItemBar]
     bar[1] = item_id and { itemId = item_id, count = 1 } or nil
     record.data.selected_slot = item_id and 1 or nil
-    runtime:get_player_tree(target.UserId):sync_from_data(record)
+    runtime:get_player_tree(target.UserId):apply_save_snapshot(record)
   end
 
   local function act(target, payload)
