@@ -6,6 +6,13 @@ end
 
 local Framework = require("common.test.framework")
 local Fixtures = require("common.test.fixtures")
+local GameCfg = require("common.game_cfg")
+local SpokeClock = require("common.spoke_clock")
+local ZoneMarkers = require("common.zone_markers")
+local PlayerData = require("server.data.player_data")
+local PlayerTree = require("server.gameplay.player_tree")
+local InteractionPoints = require("server.host.interaction_points")
+local PortsFixture = require("server.test.utility.runtime_ports_fixture")
 
 local LoseClientSyncTest = {}
 local SUITE_ID = "lose_client_sync"
@@ -19,7 +26,7 @@ end
 ---@return integer
 function LoseClientSyncTest.CaseCountForTest()
     ensure_studio()
-    return 2
+    return 3
 end
 
 ---@param ctx table
@@ -79,6 +86,106 @@ function LoseClientSyncTest.RunForTest(ctx, runtime_ctx)
         local seq_after = tree.tree_env and tree.tree_env.item_bar_seq or 0
         fx:AssertForTest("seq_strictly_increasing", "item_bar_seq 严格单调递增", seq_mid > seq_before and seq_after > seq_mid)
     end, { scope = "server_shop_snapshot_and_seq" })
+
+    Framework.CaseForTest(ctx, SUITE_ID, "shop_dispatch_item_bar_seq_strictly_aligned", "PlayerTree:dispatch_action 连续购物的 ShopResult.itemBarSeq 与 ItemBarState.seq 严格对齐", function()
+        local fx = Fixtures.NewForTest(ctx, { scope = "case" })
+        local zone_snap = ZoneMarkers.resolve_baked(GameCfg)
+        local stand = GameCfg.Shop and GameCfg.Shop.Stands and GameCfg.Shop.Stands[1]
+        local shop_pos = stand and ZoneMarkers.anchor_position_of(zone_snap, stand.AnchorName) or { x = 0, y = 0, z = 0 }
+        local prev_zone_snap = InteractionPoints.zone_snapshot
+        InteractionPoints.zone_snapshot = zone_snap
+
+        local test_player = {
+            UserId = 900902,
+            attrs = {},
+            SetAttribute = function(self, k, v) self.attrs[k] = v end,
+            GetAttribute = function(self, k) return self.attrs[k] end,
+            Character = { Position = { x = shop_pos.x, y = shop_pos.y, z = shop_pos.z } },
+        }
+        local data = PlayerData.new(test_player, nil, { zone_snapshot = zone_snap }) ---@type any
+        fx:AssertForTest("isolated_data_ready", "隔离 PlayerData 就绪", data:complete_load(nil) == true)
+        data:add_coin(50)
+
+        local next_op_seq = 0
+        local sync_save_host = {
+            resolve_request = function(_, _p, _d, kind, req_id)
+                next_op_seq = next_op_seq + 1
+                return {
+                    id = tostring(test_player.UserId) .. ":" .. tostring(next_op_seq),
+                    sequence = next_op_seq,
+                    kind = kind,
+                    request_key = "test:" .. tostring(kind) .. ":" .. tostring(req_id),
+                }, "new"
+            end,
+            execute = function(_, _p, cur_data, _op, transform, done)
+                local snap = cur_data:serialize()
+                local draft = PlayerData.new({ UserId = test_player.UserId, SetAttribute = function() end }, nil, {
+                    zone_snapshot = zone_snap,
+                })
+                draft:init()
+                draft:apply_save(snap)
+                local res, err = transform(draft)
+                if type(res) ~= "table" then
+                    done(false, err)
+                    return false
+                end
+                cur_data:apply_save(draft:serialize())
+                done(true, res)
+                return true
+            end,
+        }
+
+        local remote = PortsFixture.make_remote_stub()
+        local pushed_bars = {}
+        local tree = PlayerTree.spawn({
+            player = test_player,
+            data = data,
+            clock = SpokeClock.new(100),
+            ports = {
+                net = {
+                    remote = remote,
+                    on_item_bar_state = function(_p, snap)
+                        pushed_bars[#pushed_bars + 1] = snap
+                    end,
+                },
+                storage = { save = sync_save_host },
+                world_query = { zone_snapshot = zone_snap },
+                combat = {},
+            },
+        })
+        fx:TrackForTest("cleanup_isolated_shop_tree", function()
+            InteractionPoints.zone_snapshot = prev_zone_snap
+            if tree and not tree:is_disposed() then tree:dispose() end
+            return true
+        end)
+
+        fx:AssertForTest("dispatch_buy_1_ok", "第 1 笔 dispatch_action('shop') 成功",
+            tree:dispatch_action("shop", { action = "Buy", number = 13, seq = 1 }) == true)
+        fx:AssertForTest("dispatch_buy_2_ok", "第 2 笔 dispatch_action('shop') 成功",
+            tree:dispatch_action("shop", { action = "Buy", number = 13, seq = 2 }) == true)
+
+        local shop_ev = remote.events.ShopResult
+        local results = shop_ev and shop_ev.clients or {}
+        fx:AssertEqualForTest("shop_result_count", "收到 2 条 ShopResult", #results, 2)
+        fx:AssertEqualForTest("item_bar_push_count", "收到 2 条 ItemBarState", #pushed_bars, 2)
+        if #results >= 2 and #pushed_bars >= 2 then
+            local r1, r2 = results[1].payload, results[2].payload
+            local b1, b2 = pushed_bars[1], pushed_bars[2]
+            ---@cast b1 table<string, any>
+            ---@cast b2 table<string, any>
+            local b1_purchases = type(b1.shopPurchases) == "table" and b1.shopPurchases or {}
+            local b2_purchases = type(b2.shopPurchases) == "table" and b2.shopPurchases or {}
+            fx:AssertForTest("buy1_ok", "第 1 笔 ShopResult.ok 为 true", r1.ok == true)
+            fx:AssertForTest("buy2_ok", "第 2 笔 ShopResult.ok 为 true", r2.ok == true)
+            fx:AssertEqualForTest("buy1_seq_aligned", "ShopResult#1.itemBarSeq == ItemBarState#1.seq == 1", r1.itemBarSeq, 1)
+            fx:AssertEqualForTest("bar1_seq_is_1", "ItemBarState#1.seq == 1", b1.seq, 1)
+            fx:AssertEqualForTest("buy2_seq_aligned", "ShopResult#2.itemBarSeq == ItemBarState#2.seq == 2", r2.itemBarSeq, 2)
+            fx:AssertEqualForTest("bar2_seq_is_2", "ItemBarState#2.seq == 2", b2.seq, 2)
+            fx:AssertEqualForTest("buy2_purchase_total", "第 2 笔累计限购为 2", r2.purchaseTotal, 2)
+            fx:AssertEqualForTest("bar1_purchase_total", "ItemBarState#1 限购为 1", b1_purchases["13"], 1)
+            fx:AssertEqualForTest("bar2_purchase_total", "ItemBarState#2 限购为 2", b2_purchases["13"], 2)
+        end
+    end, { scope = "server_shop_dispatch_seq_alignment" })
 end
 
 return LoseClientSyncTest

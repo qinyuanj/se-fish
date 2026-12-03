@@ -186,6 +186,12 @@ function TreeSync.project_to_data(env, force_all)
   end
 end
 
+function TreeSync.has_item_bar_sink(env)
+  local opts = env.opts
+  local on_item_bar_state = (env.ports and env.ports.net and env.ports.net.on_item_bar_state) or (opts and opts.on_item_bar_state)
+  return type(on_item_bar_state) == "function"
+end
+
 function TreeSync.emit_item_bar_state(env, snapshot)
   local opts, player, handle = env.opts, env.player, env.handle
   local on_item_bar_state = (env.ports and env.ports.net and env.ports.net.on_item_bar_state) or opts.on_item_bar_state
@@ -194,8 +200,12 @@ function TreeSync.emit_item_bar_state(env, snapshot)
   end
   local out = DeepCopy.copy(snapshot)
   if type(out) == "table" and out.seq == nil then
-    env.item_bar_seq = (env.item_bar_seq or 0) + 1
-    out.seq = env.item_bar_seq
+    local next_seq = math.max((env.item_bar_seq or 0) + 1, env.reserved_item_bar_seq or 0)
+    env.item_bar_seq = next_seq
+    if next_seq >= (env.reserved_item_bar_seq or 0) then
+      env.reserved_item_bar_seq = nil
+    end
+    out.seq = next_seq
   end
   local ok, err = pcall(on_item_bar_state, player, out, handle) -- 隔离外围推送回调异常，防止打断树状态同步
   if not ok then
@@ -243,38 +253,42 @@ function TreeSync.collect_save_updates(self, source_data)
   if type(src) ~= "table" then return nil end
   local raw = TreeSync.read_raw_sections(src)
   local cid = self.tree_env.container_ids
-  local updates = {}
+  local updates, has_item_bar_update = {}, false
   local scalars = {
-    { "coin", raw.data.FishCoin or 0 },
-    { "zone_id", raw.data.Zone or states.zone_id:now() },
-    { "upgrade_level", raw.data.upgrade_level or 0 },
-    { "selected_slot", raw.data.selected_slot },
-    { "selected_bait", raw.data.selected_bait },
-    { "selected_weapon", raw.data.selected_weapon },
-    { "potion_big_count", raw.potions.item168 or 0 },
-    { "potion_speed_count", raw.potions.item167 or 0 },
+    { "coin", raw.data.FishCoin or 0, true },
+    { "zone_id", raw.data.Zone or states.zone_id:now(), false },
+    { "upgrade_level", raw.data.upgrade_level or 0, true },
+    { "selected_slot", raw.data.selected_slot, true },
+    { "selected_bait", raw.data.selected_bait, true },
+    { "selected_weapon", raw.data.selected_weapon, true },
+    { "potion_big_count", raw.potions.item168 or 0, false },
+    { "potion_speed_count", raw.potions.item167 or 0, false },
   }
   for _, item in ipairs(scalars) do
     local sig = states[item[1]]
-    if sig:now() ~= item[2] then updates[#updates + 1] = { sig, item[2] } end
+    if sig:now() ~= item[2] then
+      updates[#updates + 1] = { sig, item[2] }
+      if item[3] then has_item_bar_update = true end
+    end
   end
   local tables = {
-    { "item_bar", raw.containers[cid.ItemBar] or {}, true },
-    { "backpack", raw.containers[cid.Backpack] or {}, true },
-    { "weapons", raw.data.weapons or raw.inventory.weapons or {}, true },
-    { "bait", raw.data.Bait or {}, true },
-    { "held", normalize_held(raw.selection.held), false },
-    { "shop_purchases", raw.purchases, true },
-    { "shop_upgrades", raw.upgrades, true },
-    { "cooldowns", raw.cooldowns, true },
+    { "item_bar", raw.containers[cid.ItemBar] or {}, true, true },
+    { "backpack", raw.containers[cid.Backpack] or {}, true, true },
+    { "weapons", raw.data.weapons or raw.inventory.weapons or {}, true, true },
+    { "bait", raw.data.Bait or {}, true, true },
+    { "held", normalize_held(raw.selection.held), false, true },
+    { "shop_purchases", raw.purchases, true, true },
+    { "shop_upgrades", raw.upgrades, true, true },
+    { "cooldowns", raw.cooldowns, true, false },
   }
   for _, item in ipairs(tables) do
     local sig = states[item[1]]
     if not TreeSync.deep_equal(sig:now(), item[2]) then
       updates[#updates + 1] = { sig, item[3] and DeepCopy.copy(item[2]) or item[2] }
+      if item[4] then has_item_bar_update = true end
     end
   end
-  return updates, src == self.data
+  return updates, src == self.data, has_item_bar_update
 end
 
 return TreeSync

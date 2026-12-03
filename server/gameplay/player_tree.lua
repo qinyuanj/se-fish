@@ -151,6 +151,7 @@ end
 ---@field last_synced_coin any
 ---@field last_pushed_snapshot any
 ---@field item_bar_seq integer
+---@field reserved_item_bar_seq integer|nil
 ---@field stage1_dirty boolean
 ---@field committing_tx boolean
 ---@field weak_touched boolean
@@ -284,7 +285,8 @@ end
 
 function TreeBehavior.get_item_bar_seq(self)
   local env = self.tree_env
-  local seq = env and env.item_bar_seq or 0
+  if not env then return nil end
+  local seq = math.max(env.item_bar_seq or 0, env.reserved_item_bar_seq or 0)
   return seq > 0 and seq or nil
 end
 
@@ -417,8 +419,9 @@ end
 function TreeBehavior.apply_save_snapshot(self, source_data, sync_opts)
   local env = self.tree_env
   if self:is_disposed() then return false end
-  local updates, from_own_data = TreeSync.collect_save_updates(self, source_data)
+  local updates, from_own_data, has_item_bar_update = TreeSync.collect_save_updates(self, source_data)
   if updates == nil then return false end
+  local prev_seq = env.item_bar_seq or 0
   local prev_pushed_snapshot = env.last_pushed_snapshot
   local prev_committing = env.committing_tx
   if from_own_data then env.committing_tx = true end
@@ -432,6 +435,10 @@ function TreeBehavior.apply_save_snapshot(self, source_data, sync_opts)
   end)
   env.committing_tx = prev_committing
   if not ok then error(err, 0) end
+  if has_item_bar_update and (env.item_bar_seq or 0) == prev_seq
+      and self.session_alive:now() ~= false and TreeSync.has_item_bar_sink(env) then
+    env.reserved_item_bar_seq = math.max(env.reserved_item_bar_seq or 0, prev_seq) + 1
+  end
   local force_push = type(sync_opts) == "table" and sync_opts.force_push == true
   if force_push and env.last_pushed_snapshot == prev_pushed_snapshot then
     self:push_item_bar_state()
@@ -531,6 +538,7 @@ function PlayerTree.spawn(opts)
     last_synced_coin = nil,
     last_pushed_snapshot = nil,
     item_bar_seq = 0,
+    reserved_item_bar_seq = nil,
     stage1_dirty = false,
     committing_tx = false,
     weak_touched = (raw.survival.weakRemaining or 0) > 0,

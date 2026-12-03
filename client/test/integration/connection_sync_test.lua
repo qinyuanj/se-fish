@@ -288,6 +288,24 @@ function ConnectionSyncTest.RunForTest(ctx, runtime_ctx)
         fx:AssertEqualForTest("purchases_not_reverted_by_item_bar", "旧 ItemBarState 未回退 purchases[13]", shop.purchases[13], 4)
         fx:AssertForTest("no_string_key_after_stale_bar", "旧 ItemBarState 未写入字符串键 '13'", shop.purchases["13"] == nil)
         fx:AssertEqualForTest("coin_not_reverted_by_item_bar", "旧 ItemBarState 未回退金币", store.coin:now(), 480)
+
+        -- 服务端连购对齐序列：ShopResult#2 (itemBarSeq=2) 先于 ItemBarState#1 (seq=1) 到达 ClientStore 不发生回退
+        local seq2_store, seq2_writer = ClientStore.new({ initial_now = 100 })
+        fx:AssertForTest("shop_result_2_first", "ShopResult#2 (itemBarSeq=2) 先到达", seq2_writer:ingest_event(Protocol.S2C.ShopResult, {
+            ok = true,
+            itemBarSeq = 2,
+            number = "13",
+            coinAfter = 48,
+            purchaseTotal = 2,
+        }))
+        fx:AssertForTest("item_bar_1_late", "ItemBarState#1 (seq=1) 后到达", seq2_writer:ingest_event(Protocol.S2C.ItemBarState, {
+            seq = 1,
+            slots = {},
+            coin = 49,
+            shopPurchases = { ["13"] = 1 },
+        }))
+        fx:AssertEqualForTest("seq2_coin_kept", "ShopResult#2 先行下金币保持 48", seq2_store.coin:now(), 48)
+        fx:AssertEqualForTest("seq2_purchases_kept", "ShopResult#2 先行下限购保持 2", seq2_store.shop:now().purchases[13], 2)
     end, { scope = "cross_channel_newer_shop_result_blocks_stale_item_bar" })
 end
 
