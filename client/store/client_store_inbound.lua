@@ -152,7 +152,9 @@ local function apply_shop_result(states, _, payload)
   for k, v in pairs(previous.upgrade_levels or {}) do upgrade_levels[k] = v end
   local upgrade_level = previous.upgrade_level or 0
   if payload.ok then
-    if payload.number then purchases[payload.number] = (purchases[payload.number] or 0) + 1 end
+    local delta = (Number.is_finite_number(payload.count) and payload.count >= 1)
+      and math.floor(payload.count) or 1
+    if payload.number then purchases[payload.number] = (purchases[payload.number] or 0) + delta end
     if payload.kind and payload.level then
       upgrade_levels[payload.kind] = math.max(upgrade_levels[payload.kind] or 0, payload.level)
     end

@@ -12,7 +12,33 @@ local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local State = Spoke.State
 local FerryView = {}
 
-local BUBBLE_W, BUBBLE_H = 160, 56
+local BUBBLE_W, BUBBLE_H = 200, 56
+
+---@type table<table, any>
+local countdown_state_by_store = setmetatable({}, { __mode = "k" })
+
+local function get_countdown_state(store)
+  if type(store) ~= "table" then return nil end
+  local state = countdown_state_by_store[store]
+  if state == nil then
+    state = State.new("FerryView.store_countdown", false)
+    countdown_state_by_store[store] = state
+  end
+  return state
+end
+
+--- 查询指定 store 当前是否正在展示渡船倒计时（供 SurvivalWeakBg 在 hint_secondary 避让防重叠）。
+---@param es table|nil
+---@param store table|nil
+---@return boolean
+function FerryView.is_countdown_active(es, store)
+  local state = get_countdown_state(store)
+  if state == nil then return false end
+  if type(es) == "table" and type(es.d) == "function" then
+    return es:d(state) == true
+  end
+  return state:now() == true
+end
 local FAIL_REASONS = {
   route = "找不到这条航线，请重进本图",
   ticket = "需要本区船票（本区首领信物喂钓鱼佬可换）",
@@ -88,10 +114,12 @@ local function render_label(view, ctx, label_state, label)
 end
 
 function FerryView.mount(scope, ctx)
+  local has_countdown = get_countdown_state(ctx.store) or State.new("FerryView.has_countdown", false)
+  has_countdown:set(false)
   ---@type { countdowns: table<string, table>, has_countdown: any, version: any }
   local view = {
     countdowns = {},
-    has_countdown = State.new("FerryView.has_countdown", false),
+    has_countdown = has_countdown,
     version = State.new("FerryView.version", 0),
   }
 
@@ -133,7 +161,10 @@ function FerryView.mount(scope, ctx)
     ps:subscribe(ctx.clock.on_second, function() render_label(view, ctx, label_state, label) end)
   end)
 
-  scope:on_cleanup(function() view.countdowns = {} end)
+  scope:on_cleanup(function()
+    view.countdowns = {}
+    view.has_countdown:set(false)
+  end)
 end
 
 function FerryView.spec()
@@ -154,13 +185,14 @@ function FerryView.legs_spec()
   local seq = 0
   return {
     items = function(es, store)
+      InteractPromptArbiter.watch(es)
       local position, character = es:d(store.position), es:d(store.local_character)
       if not position then return {} end
       local list = {}
       for index, route in ipairs(GameCfg.Ferry.Routes) do
         for _, leg in ipairs({
-          { point = route.Outbound, action = "Board", text = "乘船" },
-          { point = route.Return, action = "Return", text = "返程" },
+          { point = route.Outbound, action = "Board", text = InteractPromptArbiter.facility_prompt("ferry") },
+          { point = route.Return, action = "Return", text = InteractPromptArbiter.facility_prompt("ferry_return") },
         }) do
           local point = leg.point
           local center = anchor_of(point.AnchorName)

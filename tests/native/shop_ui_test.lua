@@ -41,7 +41,10 @@ describe("钓场商店统一视图行为", function()
     ctx.store, ctx.writer = ClientStore.new({ initial_now = 1000 })
     ctx.root = Eui.node({ Name = "UIRoot" })
     RootView.mount(ctx.root, ctx.store, {
-      modals = { shop = ShopView.modal_spec() },
+      modals = {
+        shop = ShopView.modal_spec(),
+        shop_keeper = ShopView.keeper_dialogue_spec(),
+      },
       docks = { shop = ShopView.bubble_spec({ anchors = { {
         stand = ctx.stand, name = ctx.stand.AnchorName, position = { x = 0, y = 0, z = 0 },
       } } }) },
@@ -69,7 +72,13 @@ describe("钓场商店统一视图行为", function()
     })
     ctx.writer:set_coin(77)
     ctx.writer:update_spatial({ x = 0, y = 0, z = 0 }, {})
+    -- 从世界气泡触达店主对话框，再经「看看商品」进入商店面板
     assert.is_true(Eui.click(child(ctx.root, "BtnShopEnter_" .. ctx.stand.AnchorName)))
+    assert.equals("shop_keeper", ctx.store.active_modal:now())
+    assert.is_not_nil(child(ctx.root, "PanelShopKeeper"))
+    assert.is_true(Eui.click(child(ctx.root, "BtnDialogueSkip")))
+    assert.is_true(Eui.click(child(ctx.root, "BtnShopKeeperBrowse")))
+    assert.equals("shop", ctx.store.active_modal:now())
   end)
 
   after_each(function()

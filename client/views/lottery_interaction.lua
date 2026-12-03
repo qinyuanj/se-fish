@@ -42,21 +42,21 @@ function LotteryBehavior.update(self, stored_pos, stored_character)
   local pos = stored_pos or (current and current.Position or nil)
   local radius = BodyScale.interaction_radius(current, GameCfg.Lottery.Radius)
   local radius_sq = radius * radius
-  local near_machine = nil
+  local in_range_machine = nil
   for _, bubble in ipairs(self.bubbles) do
     local dist_sq = pos ~= nil and ViewUtil.distance_sq_xz(pos, bubble.center) or nil
-    local near = dist_sq ~= nil and dist_sq <= radius_sq
-      and InteractPromptArbiter.is_exclusive(pos, current, bubble.name)
-    if near then near_machine = bubble end
+    local in_range = dist_sq ~= nil and dist_sq <= radius_sq
+    if in_range then in_range_machine = bubble end
+    local near = in_range and InteractPromptArbiter.is_exclusive(pos, current, bubble.name)
     if bubble.near ~= near then
       bubble.near = near
       local ok, err = pcall(function() bubble.node.Visible = near end)
       if not ok then print("[LotteryInteraction] 气泡显隐失败", tostring(err)) end
     end
   end
-  if self.machine == near_machine then return end
-  self.machine = near_machine
-  if not near_machine and self.ctx.store.active_modal:now() == "lottery"
+  if self.machine == in_range_machine then return end
+  self.machine = in_range_machine
+  if not in_range_machine and self.ctx.store.active_modal:now() == "lottery"
     and type(self.services.close_modal) == "function" then
     self.services.close_modal("lottery")
   end
@@ -87,7 +87,7 @@ function LotteryBehavior.create_bubble(self, anchor)
   Primitives.label(self.scope, self.ctx, {
     name = "LabelLotteryEnterTheme", parent = node,
     rect = Layout.rect(BUBBLE_W / 2, BUBBLE_H / 2, BUBBLE_W - 24, BUBBLE_H - 16),
-    text = GameCfg.Lottery.HintText, font_size = Tokens.FONT_SIZE.BODY, bold = true,
+    text = InteractPromptArbiter.facility_prompt("lottery"), font_size = Tokens.FONT_SIZE.BODY, bold = true,
     color = Tokens.COLOR.WHITE, outline = true, outline_color = Tokens.COLOR.OUTLINE_GOLD, z_order = 2,
   })
   node.Visible = false
@@ -109,6 +109,7 @@ end
 ---@param self LotteryInteractionHandle
 ---@param es table EffectScope
 function LotteryBehavior.on_position_sync(self, es)
+  InteractPromptArbiter.watch(es)
   self:update(es:d(self.ctx.store.position), es:d(self.ctx.store.local_character))
 end
 

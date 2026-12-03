@@ -12,7 +12,10 @@ local function mount(store, options)
   options = options or {}
   local root = Eui.node({ Name = "UIRoot" })
   local view = RootView.mount(root, store, {
-    modals = { shop = ShopView.modal_spec() },
+    modals = {
+      shop = ShopView.modal_spec(),
+      shop_keeper = ShopView.keeper_dialogue_spec(),
+    },
     docks = { shop = ShopView.bubble_spec({ anchors = options.anchors or {} }) },
     services = {
       next_seq = options.next_seq,
@@ -68,6 +71,10 @@ describe("客户端商店弹窗与场景气泡（#311）", function()
     local enter = child(root, "BtnShopEnter_" .. stand.AnchorName)
     assert.is_not_nil(enter)
     assert.is_true(Eui.click(enter))
+    assert.equals("shop_keeper", store.active_modal:now())
+    assert.is_not_nil(child(root, "PanelShopKeeper"))
+    assert.is_true(Eui.click(child(root, "BtnDialogueSkip")))
+    assert.is_true(Eui.click(child(root, "BtnShopKeeperBrowse")))
     local panel = child(root, "PanelShop")
     local close = child(root, "BtnShopClose")
     assert.is_not_nil(panel)

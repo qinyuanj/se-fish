@@ -44,7 +44,7 @@ end
 local function make_state(opts, body_w)
   local lines = normalize_lines(opts.lines)
   return {
-    speaker = tostring(opts.speaker or "NPC"),
+    speaker = opts.speaker ~= nil and tostring(opts.speaker) or "NPC",
     lines = lines,
     page = 1,
     body_w = body_w,
@@ -54,6 +54,8 @@ local function make_state(opts, body_w)
     chars_per_sec = opts.chars_per_sec or DEFAULT_CHARS_PER_SEC,
     finished = false,
     choice_buttons = {},
+    choice_variants = {},
+    choice_disabled = {},
     opts = opts,
   }
 end
@@ -74,8 +76,12 @@ end
 
 local function render_state(state)
   local total = #state.lines
-  local suffix = total > 1 and string.format("  %d/%d", state.page, total) or ""
-  state.title_label.Text = state.speaker .. suffix
+  local suffix = total > 1 and string.format("%d/%d", state.page, total) or ""
+  if state.speaker ~= "" and suffix ~= "" then
+    state.title_label.Text = state.speaker .. "  " .. suffix
+  else
+    state.title_label.Text = state.speaker ~= "" and state.speaker or suffix
+  end
   if state.revealed >= #state.chars then
     state.body_label.Text = table.concat(state.chars)
   elseif state.revealed <= 0 then
@@ -89,9 +95,18 @@ local function render_state(state)
   state.finished = all_done
 
   local has_choices = #state.choice_buttons > 0
-  for _, btn in ipairs(state.choice_buttons) do
+  for index, btn in ipairs(state.choice_buttons) do
     btn.Visible = all_done
-    btn.TouchEnabled = all_done
+    local enabled = all_done and not state.choice_disabled[index]
+    if state.choice_disabled[index] then
+      Controls.set_button_enabled(btn, false, state.choice_variants[index] or "blue")
+    else
+      btn.Disabled = false
+      btn.TouchEnabled = enabled
+      if state.choice_variants[index] ~= nil then
+        Controls.set_button_style(btn, state.choice_variants[index])
+      end
+    end
   end
 
   if state.confirm_btn ~= nil then
@@ -142,6 +157,17 @@ local function handle_skip(state)
   end
 end
 
+local function handle_backdrop_click(state, allow_dismiss)
+  if not state.finished then
+    return handle_advance(state)
+  end
+  if allow_dismiss and type(state.opts.on_close) == "function" then
+    state.opts.on_close(state)
+    return "dismissed"
+  end
+  return "ignored"
+end
+
 --- 挂载底部对话框。
 ---@param scope table
 ---@param ctx table
@@ -160,7 +186,7 @@ function DialogueBoxView.mount(scope, ctx, opts)
     width = res.x,
     height = res.y,
     z_order = opts.z_mask or Tokens.Z.MODAL_MASK,
-    on_dismiss = allow_dismiss and opts.on_close or nil,
+    on_dismiss = nil,
     animate = opts.animate,
   })
 
@@ -220,7 +246,7 @@ function DialogueBoxView.mount(scope, ctx, opts)
     name = opts.title_name or "DialogueTitle",
     parent = panel,
     rect = Layout.from_top_left(box_h, content_left, 20, title_w, 36),
-    text = tostring(opts.speaker or "NPC"),
+    text = opts.speaker ~= nil and tostring(opts.speaker) or "NPC",
     font_size = Tokens.FONT_SIZE.BUTTON,
     bold = true,
     color = Tokens.COLOR.TEXT_DARK,
@@ -245,10 +271,12 @@ function DialogueBoxView.mount(scope, ctx, opts)
     on_click = function() handle_skip(state) end,
   })
 
+  local has_detail = opts.detail_text ~= nil or opts.detail_name ~= nil
+  local body_top, body_h = has_detail and 64 or 68, has_detail and 72 or 108
   state.body_label = Primitives.label(scope, ctx, {
     name = opts.body_name or "DialogueBody",
     parent = panel,
-    rect = Layout.from_top_left(box_h, content_left, 68, body_w, 108),
+    rect = Layout.from_top_left(box_h, content_left, body_top, body_w, body_h),
     text = "",
     font_size = Tokens.FONT_SIZE.BODY,
     color = Tokens.COLOR.TEXT_DARK,
@@ -256,20 +284,36 @@ function DialogueBoxView.mount(scope, ctx, opts)
     align_y = 0,
     z_order = 2,
   })
+  if has_detail then
+    state.detail_label = Primitives.label(scope, ctx, {
+      name = opts.detail_name or "DialogueDetail",
+      parent = panel,
+      rect = Layout.from_top_left(box_h, content_left, 144, body_w, 36),
+      text = tostring(opts.detail_text or ""),
+      font_size = Tokens.FONT_SIZE.CAPTION,
+      bold = true,
+      color = Tokens.COLOR.TEXT_GOLD_DARK,
+      align_x = 0,
+      align_y = 1,
+      z_order = 2,
+    })
+  end
 
   local footer_top, footer_h = 188, 52
   if type(opts.choices) == "table" and #opts.choices > 0 then
     local n = #opts.choices
     local gap = 12
-    local btn_w = Layout.snap4(math.min(208, math.floor((body_w - gap * (n - 1)) / n)), 112)
+    local raw_w = math.min(208, math.floor((body_w - gap * (n - 1)) / n))
+    local btn_w = math.max(96, math.floor(raw_w / 4) * 4)
     for i, choice in ipairs(opts.choices) do
       local bx = content_left + (i - 1) * (btn_w + gap)
+      local variant = choice.variant or "blue"
       local btn = Controls.button(scope, ctx, {
         name = choice.name or ("BtnDialogueChoice_" .. tostring(i)),
         parent = panel,
         rect = Layout.from_top_left(box_h, bx, footer_top, btn_w, footer_h),
         text = choice.text or "",
-        variant = choice.variant or "blue",
+        variant = variant,
         font_size = Tokens.FONT_SIZE.CAPTION,
         z_order = 3,
         visible = false,
@@ -279,6 +323,8 @@ function DialogueBoxView.mount(scope, ctx, opts)
         end,
       })
       state.choice_buttons[i] = btn
+      state.choice_variants[i] = variant
+      state.choice_disabled[i] = choice.disabled == true
     end
   elseif type(opts.confirm_button) == "table" then
     local cb = opts.confirm_button
@@ -309,6 +355,9 @@ function DialogueBoxView.mount(scope, ctx, opts)
     z_order = 2,
   })
 
+  if backdrop.OnClicked ~= nil then
+    ctx.connect(scope, backdrop.OnClicked, function() handle_backdrop_click(state, allow_dismiss) end)
+  end
   if panel.OnClicked ~= nil then
     ctx.connect(scope, panel.OnClicked, function() handle_advance(state) end)
   end
@@ -337,10 +386,20 @@ function DialogueBoxView.mount(scope, ctx, opts)
     advance = function() return handle_advance(state) end,
     skip = function() handle_skip(state) end,
     set_dialogue = function(speaker, lines, instant)
-      state.speaker = tostring(speaker or state.speaker)
+      state.speaker = speaker ~= nil and tostring(speaker) or state.speaker
       state.lines = normalize_lines(lines)
       state.page = 1
       prepare_page(state, instant == true)
+      render_state(state)
+    end,
+    set_detail = function(text)
+      if state.detail_label ~= nil then
+        state.detail_label.Text = tostring(text or "")
+      end
+    end,
+    set_choice_enabled = function(index, enabled, variant)
+      if variant ~= nil then state.choice_variants[index] = variant end
+      state.choice_disabled[index] = not (enabled == true)
       render_state(state)
     end,
   }

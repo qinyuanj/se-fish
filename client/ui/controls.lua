@@ -89,11 +89,16 @@ end
 
 local safe_write = Primitives.safe_write
 
+-- 弱表记录自定义 label_name 按钮的子标签，供运行时切样式/文案同步字色。
+---@type table<any, any>
+local button_labels = setmetatable({}, { __mode = "kv" })
+
 local function find_button_label(button)
   local ok, sub = pcall(function()
     return button.FindFirstChild and button:FindFirstChild(BUTTON_LABEL_NAME, false) or nil
   end)
-  return ok and sub or nil
+  if ok and sub ~= nil then return sub end
+  return button_labels[button]
 end
 
 local function pick(value, fallback)
@@ -246,6 +251,7 @@ function Controls.button(scope, ctx, opts)
       z_order = 1,
       visible = true,
     })
+    button_labels[btn] = sub_label
   end
   if type(opts.on_click) == "function" and btn.OnClicked ~= nil then
     ctx.connect(scope, btn.OnClicked, opts.on_click)

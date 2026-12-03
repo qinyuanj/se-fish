@@ -155,6 +155,8 @@ function ClientHostAdapter.new(opts)
       fire_re(state, "RequestLoot")
       fire_re(state, "RequestQuest")
       fire_re(state, "RequestStory")
+      state.compendium_seq = state.compendium_seq + 1
+      fire_re(state, "CompendiumRequest", { seq = state.compendium_seq })
     end,
     open_platform_shop = function()
       store_call(state, "open_modal", "platform")

@@ -6,6 +6,7 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local FerryView = require("client.views.ferry_view")
 
 local State = Spoke.State
 local SurvivalOverlayView = {}
@@ -103,13 +104,17 @@ local function mount_weak(scope, ctx, survival, clock_now)
     outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1, visible = false,
   })
 
+  local stacked_rect = Layout.rect(pill_rect.x, pill_rect.y - pill_rect.h - 8, pill_rect.w, pill_rect.h)
+
   scope:effect("SurvivalWeakRefresh", function(es)
     local state = es:d(survival) or {}
+    local ferry_active = FerryView.is_countdown_active(es, ctx.store)
     es:d(ctx.clock.second)
     local now = ViewUtil.read_now(clock_now, "SurvivalOverlayView")
     if now == nil then return end
     local left = math.max(0, math.ceil((state.weakUntil or 0) - now))
     local active = left > 0
+    Layout.apply(bg, ferry_active and stacked_rect or pill_rect)
     bg.Visible, label.Visible = active, active
     label.Text = GameCfg.Survival.WeakText .. "（" .. tostring(left) .. " 秒）"
   end)
