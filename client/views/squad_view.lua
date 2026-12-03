@@ -4,13 +4,16 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local RescueView = require("client.views.rescue_view")
+local SquadMenuPanel = require("client.views.squad_menu_panel")
 
 local SquadView = {}
 
 local SAFE_ZONE_ID = GameCfg.Zones[1].Id
 local EXCLUDED_INVITE_PHASES = { downed = true, rescuing = true, dead = true }
 local INVITE_BUBBLE_HEIGHT = 2.0
+local INVITE_ARBITER_SOURCE = "squad_invite"
 
 local NOTICE_TEXT = {
   disbanded = "DisbandText", left = "LeftText", restored = "RestoredText",
@@ -92,9 +95,6 @@ end
 local function apply_party_hud(ctx, view, hud, party, hud_visible)
   local in_party = hud_visible and party.state == "party"
   view.panel.Visible = in_party
-  view.leave_btn.Visible = in_party
-  if view.leave_label ~= nil then view.leave_label.Visible = in_party end
-  Controls.set_button_enabled(view.leave_btn, in_party, "danger")
   apply_invitation(ctx, view, party.invite, hud)
 end
 
@@ -127,16 +127,6 @@ function SquadView.hud_spec()
       })
 
       local send = ctx.services and ctx.services.send_party
-      local leave_left = Layout.snap4(party_rect.x - party_rect.w / 2)
-      local leave_top = Layout.snap4(hud.MarginTop + panel_h + 8)
-      local leave_btn, leave_label = Controls.button(scope, ctx, {
-        name = "BtnPartyLeave", parent = ctx.root_node,
-        rect = Layout.from_top_left(screen.y, leave_left, leave_top, 88, 36),
-        text = "离队", variant = "danger", font_size = Tokens.FONT_SIZE.CAPTION,
-        z_order = Tokens.Z.HUD_CONTENT, visible = false, touch = false,
-        on_click = function() party_send(send, "Leave") end,
-      })
-
       local zone_badge_w = screen.x >= 1600 and 296 or 256
       local zone_badge_h = 40
       local zone_badge = Primitives.strip(scope, ctx, {
@@ -191,7 +181,7 @@ function SquadView.hud_spec()
       scope:subscribe(ctx.store.on_server_event, function(event) notice_from_event(ctx, event) end)
 
       local hud_view = {
-        panel = panel, leave_btn = leave_btn, leave_label = leave_label,
+        panel = panel,
         invite = invite, invite_text = text, invite_countdown = countdown,
         accept = accept, decline = decline, badge = zone_badge, badge_text = zone_badge_label,
         invite_memo = {}, zone_state = {},
@@ -362,6 +352,16 @@ function SquadView.invite_driver_spec(shared)
           shared, ctx.store.party:now(), ctx.store.position:now(), ctx.store.hud_visible:now()
         )
         shared.rows:set(list)
+        local candidates = {}
+        for _, row in ipairs(list) do
+          candidates[#candidates + 1] = {
+            id = tostring(row.userId),
+            position = row.position,
+            radius = GameCfg.Party.InviteRange,
+            kind = "squad_invite",
+          }
+        end
+        InteractPromptArbiter.set_source(INVITE_ARBITER_SOURCE, candidates)
         sync_invite_node_positions(shared, list)
         if watch_active:now() ~= has_candidates then watch_active:set(has_candidates) end
       end
@@ -373,13 +373,28 @@ function SquadView.invite_driver_spec(shared)
       scope:phase("SquadInviteDriverWatchPhase", watch_active, function(ps)
         ps:subscribe(ctx.clock.on_frame, refresh)
       end)
+      scope:on_cleanup(function()
+        InteractPromptArbiter.clear_source(INVITE_ARBITER_SOURCE)
+      end)
     end,
   }
 end
 
 function SquadView.invite_bubble_spec(shared)
   return {
-    items = function(es) return es:d(shared.rows) end,
+    items = function(es, store)
+      InteractPromptArbiter.watch(es)
+      local rows = es:d(shared.rows)
+      local position, character = es:d(store.position), es:d(store.local_character)
+      if position == nil or type(rows) ~= "table" or #rows == 0 then return {} end
+      local winners = {}
+      for _, row in ipairs(rows) do
+        if InteractPromptArbiter.is_winner(INVITE_ARBITER_SOURCE, tostring(row.userId), position, character) then
+          winners[#winners + 1] = row
+        end
+      end
+      return winners
+    end,
     key_of = function(row) return "party_invite:" .. tostring(row.userId) end,
     mount = function(scope, ctx, item_signal)
       local row = item_signal:now()
@@ -419,5 +434,7 @@ function SquadView.invite_bubble_spec(shared)
     end,
   }
 end
+
+SquadView.mount_content = SquadMenuPanel.mount_content
 
 return SquadView

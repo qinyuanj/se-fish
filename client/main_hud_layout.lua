@@ -50,6 +50,7 @@ local COIN_ICON, COIN_LABEL_W, COIN_LABEL_H = 40, 120, 40
 local MENU_W, MENU_H = 128, 52
 local MENU_DRAWER_W, MENU_ITEM_H, MENU_ITEM_GAP, MENU_PAD = 224, 48, 8, 16
 local QUEST_W, QUEST_TOGGLE_H, QUEST_PANEL_H = 360, 48, 112
+local LOOT_FEED_W, LOOT_FEED_MAX_H, LOOT_FEED_MIN_H = QUEST_W, 168, 48
 local CELL, SLOT_STEP, GROUP_GAP = 80, 84, 12
 local BACKPACK_W, ATTACK = 128, 176
 local ACTION_W, ACTION_H = 176, 64
@@ -101,13 +102,20 @@ function MainHudLayout.compute(input)
     hints.hint_secondary = rect(W / 2, bottom(hints.hint_primary) - 8 - 24, 520, 48)
     hints.hint_transient = rect(W / 2, bottom(hints.hint_secondary) - 8 - 28, 720, 56)
 
-    local questTop, questBottom = floor4(barCenterY - BAR_H / 2 - GAP - 4), ceil4(top(stickZone) + GAP)
+    local questTop = floor4(barCenterY - BAR_H / 2 - GAP - 4)
     local questLeft = SAFE + 4
     local quest = {
         quest_toggle = rect(questLeft + QUEST_W / 2, questTop - QUEST_TOGGLE_H / 2, QUEST_W, QUEST_TOGGLE_H),
     }
     quest.quest_panel = rect(questLeft + QUEST_W / 2, bottom(quest.quest_toggle) - 8 - QUEST_PANEL_H / 2, QUEST_W, QUEST_PANEL_H)
-    local questBounds = fromEdges(questLeft, questLeft + QUEST_W, questBottom, questTop)
+    local questBounds = bounds(quest, 4)
+
+    local lootBottom = ceil4(top(stickZone) + GAP)
+    local lootMaxTop = floor4(bottom(quest.quest_panel) - GAP)
+    local lootH = math.max(LOOT_FEED_MIN_H, math.min(LOOT_FEED_MAX_H, floor4(lootMaxTop - lootBottom)))
+    local lootFeed = {
+        loot_feed = rect(questLeft + LOOT_FEED_W / 2, lootBottom + lootH / 2, LOOT_FEED_W, lootH),
+    }
 
     local bandLeft, bandRight = ceil4(right(stickZone) + GAP), floor4(left(zone.SkillKey) - GAP)
     local barY = ceil4(top(zone.Version) + GAP + 8 + CELL / 2)
@@ -149,6 +157,7 @@ function MainHudLayout.compute(input)
         StatusTopLeft = { bounds = bounds(status, 4), controls = status },
         EntriesTopRight = { bounds = bounds(entries, 4), controls = entries },
         QuestLeft = { bounds = questBounds, controls = quest },
+        LootFeedLeft = { bounds = bounds(lootFeed, 4), controls = lootFeed },
         HintTop = { bounds = bounds(hints, 4), controls = hints },
         EquipBottom = { bounds = equipBounds, controls = equip },
         ActionRight = { bounds = bounds(action, 4), controls = action },

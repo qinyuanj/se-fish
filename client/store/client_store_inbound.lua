@@ -46,11 +46,88 @@ local function apply_story_snapshot(states, normalized)
 end
 
 ---@param states table<string, table>
----@param _ table
+---@param key string
+local function mark_red_dot(states, key)
+  if states.red_dots == nil then return end
+  if states.active_modal:now() == "menu" and states.menu_tab:now() == key then return end
+  local cur = states.red_dots:now()
+  if type(cur) == "table" and cur[key] == true then return end
+  local next_dots = {
+    backpack = type(cur) == "table" and cur.backpack == true or false,
+    compendium = type(cur) == "table" and cur.compendium == true or false,
+  }
+  next_dots[key] = true
+  states.red_dots:set(ClientStoreSanitize.freeze_snapshot(next_dots, 0, "ClientStore.red_dots"))
+end
+
+---@param snapshot any
+---@return table<string, number>
+local function count_inventory_items(snapshot)
+  local counts = {}
+  if type(snapshot) ~= "table" then return counts end
+  for _, list_key in ipairs({ "slots", "backpack" }) do
+    local list = snapshot[list_key]
+    if type(list) == "table" then
+      for _, entry in pairs(list) do
+        if type(entry) == "table" then
+          local id = entry.itemId or entry.id
+          if type(id) == "string" and id ~= "" then
+            local n = Number.is_finite_number(entry.count) and math.max(1, math.floor(entry.count)) or 1
+            counts[id] = (counts[id] or 0) + n
+          end
+        end
+      end
+    end
+  end
+  return counts
+end
+
+---@param prev any
+---@param cur any
+---@return boolean
+local function has_new_inventory_item(prev, cur)
+  if type(prev) ~= "table" or type(cur) ~= "table" then return false end
+  local prev_counts = count_inventory_items(prev)
+  local cur_counts = count_inventory_items(cur)
+  for id, count in pairs(cur_counts) do
+    if count > (prev_counts[id] or 0) then return true end
+  end
+  return false
+end
+
+---@param prev any
+---@param cur any
+---@return boolean
+local function has_new_compendium_fish(prev, cur)
+  if type(prev) ~= "table" or type(cur) ~= "table" then return false end
+  local prev_unlocked = type(prev.unlocked) == "table" and prev.unlocked or {}
+  local cur_unlocked = type(cur.unlocked) == "table" and cur.unlocked or {}
+  for id, unlocked in pairs(cur_unlocked) do
+    if unlocked == true and prev_unlocked[id] ~= true then return true end
+  end
+  return false
+end
+
+---@param states table<string, table>
+---@param normalized table
 ---@param payload any
-local function apply_item_bar_snapshot(states, _, payload)
+---@param prev any
+local function apply_item_bar_snapshot(states, normalized, payload, prev)
   if type(payload) == "table" and Number.is_finite_number(payload.coin) then
     states.coin:set(math.floor(payload.coin))
+  end
+  if has_new_inventory_item(prev, normalized) then
+    mark_red_dot(states, "backpack")
+  end
+end
+
+---@param states table<string, table>
+---@param normalized table
+---@param _ any
+---@param prev any
+local function apply_compendium_snapshot(states, normalized, _, prev)
+  if has_new_compendium_fish(prev, normalized) then
+    mark_red_dot(states, "compendium")
   end
 end
 
@@ -147,6 +224,7 @@ function ClientStoreInbound.snapshot_handlers_of(states)
     CompendiumState = {
       state = states.compendium,
       normalize = ClientStoreSanitize.normalize_compendium,
+      after = apply_compendium_snapshot,
       ordered_seq = true,
     },
     RecordsState = {

@@ -33,6 +33,8 @@ local function initial_state_values()
     shop = ClientStoreSanitize.default_shop(),
     hud_visible = true,
     overlays = ClientStoreSanitize.freeze_snapshot({}, 0, "ClientStore.overlays"),
+    menu_tab = "backpack",
+    red_dots = ClientStoreSanitize.default_red_dots(),
   }
 end
 
@@ -135,10 +137,11 @@ function WriterBehavior.ingest_event(self, channel, payload)
     local normalized = entry.normalize(payload)
     if normalized == nil then return false end
     if seq ~= nil then self.snapshot_seq[channel] = seq end
+    local prev = entry.state:now()
     SpokeRuntime.batch(function()
       states.connected:set(true)
       entry.state:set(normalized)
-      if entry.after ~= nil then entry.after(states, normalized, payload) end
+      if entry.after ~= nil then entry.after(states, normalized, payload, prev) end
       self.on_server_event:invoke({ channel = channel, payload = normalized })
     end)
     return true
@@ -222,6 +225,56 @@ function WriterBehavior.set_hud_visible(self, flag)
   self.states.hud_visible:set(flag == true)
 end
 
+local MENU_MODAL_REDIRECTS = {
+  compendium = { tab = "compendium" },
+  blindbox = { tab = "mall", mall_sub_tab = "blindbox" },
+  platform = { tab = "mall", mall_sub_tab = "platform" },
+  platform_shop = { tab = "mall", mall_sub_tab = "platform" },
+  squad = { tab = "squad" },
+  settings = { tab = "settings" },
+  help = { tab = "settings" },
+}
+
+local function update_red_dot(states, key, flag)
+  if key ~= "backpack" and key ~= "compendium" then return end
+  local cur = states.red_dots:now()
+  local cur_flag = type(cur) == "table" and cur[key] == true or false
+  local next_flag = flag == true
+  if cur_flag == next_flag then return end
+  local next_dots = {
+    backpack = type(cur) == "table" and cur.backpack == true or false,
+    compendium = type(cur) == "table" and cur.compendium == true or false,
+  }
+  next_dots[key] = next_flag
+  states.red_dots:set(ClientStoreSanitize.freeze_snapshot(next_dots, 0, "ClientStore.red_dots"))
+end
+
+---@param self ClientStoreHandle
+---@param key any
+---@param flag any
+function WriterBehavior.set_red_dot(self, key, flag)
+  update_red_dot(self.states, key, flag == true)
+end
+
+---@param self ClientStoreHandle
+---@param key any
+function WriterBehavior.clear_red_dot(self, key)
+  update_red_dot(self.states, key, false)
+end
+
+---@param self ClientStoreHandle
+---@param tab any
+---@return boolean
+function WriterBehavior.set_menu_tab(self, tab)
+  if type(tab) ~= "string" or not ClientStoreSanitize.VALID_MENU_TABS[tab] then return false end
+  local states = self.states
+  SpokeRuntime.batch(function()
+    states.menu_tab:set(tab)
+    update_red_dot(states, tab, false)
+  end)
+  return true
+end
+
 ---@param self ClientStoreHandle
 ---@param modal_id any
 ---@param payload any
@@ -230,6 +283,39 @@ function WriterBehavior.open_modal(self, modal_id, payload)
     error("ClientStore writer:open_modal 需要非空字符串 modal_id", 2)
   end
   local states = self.states
+  local redirect = MENU_MODAL_REDIRECTS[modal_id]
+  if redirect ~= nil then
+    local merged = {}
+    if type(payload) == "table" then
+      for k, v in pairs(payload) do merged[k] = v end
+    end
+    merged.tab = redirect.tab
+    if redirect.mall_sub_tab ~= nil and merged.mall_sub_tab == nil then
+      merged.mall_sub_tab = redirect.mall_sub_tab
+    end
+    merged.redirect_from = modal_id
+    local cloned = ClientStoreSanitize.freeze_snapshot(merged, 0, "ClientStore.Snapshot")
+    SpokeRuntime.batch(function()
+      states.menu_tab:set(redirect.tab)
+      update_red_dot(states, redirect.tab, false)
+      states.active_modal:set("menu")
+      states.modal_payload:set(cloned)
+    end)
+    return
+  end
+  if modal_id == "menu" then
+    local requested_tab = type(payload) == "table" and payload.tab or nil
+    local target_tab = (type(requested_tab) == "string" and ClientStoreSanitize.VALID_MENU_TABS[requested_tab])
+      and requested_tab or states.menu_tab:now()
+    local cloned = ClientStoreSanitize.freeze_snapshot(payload, 0, "ClientStore.Snapshot")
+    SpokeRuntime.batch(function()
+      states.menu_tab:set(target_tab)
+      update_red_dot(states, target_tab, false)
+      states.active_modal:set("menu")
+      states.modal_payload:set(cloned)
+    end)
+    return
+  end
   local cloned = ClientStoreSanitize.freeze_snapshot(payload, 0, "ClientStore.Snapshot")
   SpokeRuntime.batch(function()
     states.active_modal:set(modal_id)
@@ -249,7 +335,12 @@ end
 ---@param expected_id any
 function WriterBehavior.close_modal(self, expected_id)
   local states = self.states
-  if expected_id ~= nil and states.active_modal:now() ~= expected_id then return end
+  if expected_id ~= nil then
+    local current = states.active_modal:now()
+    if current ~= expected_id and not (current == "menu" and MENU_MODAL_REDIRECTS[expected_id] ~= nil) then
+      return
+    end
+  end
   SpokeRuntime.batch(function()
     states.active_modal:set(nil)
     states.modal_payload:set(nil)

@@ -96,6 +96,8 @@ local SIMPLE_SENDERS = {
 local STORE_METHODS = {
   open_modal = "open_modal",
   close_modal = "close_modal",
+  set_menu_tab = "set_menu_tab",
+  clear_red_dot = "clear_red_dot",
   set_overlay = "set_overlay",
   notify = "show_notice",
 }
@@ -125,6 +127,12 @@ function ClientHostAdapter.new(opts)
       local body = shallow_copy(payload)
       body.seq, body.action = next_action_seq(state), "Operate"
       fire_re(state, "ItemBarAction", body)
+    end,
+    undo_discard = function(entry)
+      local drop_id = type(entry) == "table" and (entry.drop_id or entry.loot_id) or nil
+      if drop_id == nil then return false end
+      fire_re(state, "ItemBarAction", { action = "UndoDiscard", drop_id = drop_id })
+      return true
     end,
     send_grill = function(payload)
       if type(payload) ~= "table" then return end

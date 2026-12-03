@@ -7,8 +7,10 @@ local MainHudLayout = require("client.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
+local PressGesture = require("client.press_gesture")
 local ViewUtil = require("client.views.view_util")
 local HudWidgets = require("client.views.hud_widgets")
+local ItemDetailPopover = require("client.views.item_detail_popover")
 local MainHudEquipCandidates = require("client.views.main_hud_equip_candidates")
 
 local State = Spoke.State
@@ -17,6 +19,7 @@ local MainHudEquipPopups = {}
 
 local CELL_FONT = Tokens.FONT_SIZE.MICRO
 local CELL_PAD = 8
+local LONG_PRESS_SEC = 0.35
 
 local COLORS = {
   WHITE = Tokens.COLOR.WHITE,
@@ -81,6 +84,100 @@ function PopupBehavior.watch_external_popup(self)
 end
 
 ---@param self MainHudEquipPopupsHandle
+---@return number|nil
+function PopupBehavior.now_sec(self)
+  if type(self.clock_now) ~= "function" then return nil end
+  return ViewUtil.read_now(self.clock_now, "MainHudEquipPopups")
+end
+
+---@param self MainHudEquipPopupsHandle
+---@param kind string
+---@return string|nil, number|nil
+function PopupBehavior.resolve_bar_detail_item(self, kind)
+  return MainHudEquipCandidates.resolve_bar_detail_item(self.ctx.store.item_bar:now(), kind)
+end
+
+---@param self MainHudEquipPopupsHandle
+---@param kind string
+---@param touch any
+function PopupBehavior.on_bar_touch_began(self, kind, touch)
+  if self.ctx.store.hud_visible:now() == false or self.backpack_open:now() then return end
+  if self:resolve_bar_detail_item(kind) == nil then return end
+  local now = self:now_sec()
+  if now == nil then return end
+  local began = ViewUtil.read_touch_xy(touch, "BeganPosition")
+  local gesture = PressGesture.new({ long_press_sec = LONG_PRESS_SEC })
+  gesture:begin(now, began)
+  self.bar_press = { kind = kind, gesture = gesture }
+  self.press_active:set(true)
+end
+
+---@param self MainHudEquipPopupsHandle
+---@param kind string
+---@param touch any
+function PopupBehavior.on_bar_touch_moved(self, kind, touch)
+  local press = self.bar_press
+  if press == nil or press.kind ~= kind then return end
+  local moved = ViewUtil.read_touch_xy(touch, "MovedPosition") or ViewUtil.read_touch_xy(touch, "Position")
+  if moved ~= nil then
+    press.gesture:move(moved)
+    if press.gesture.canceled then
+      self.bar_press = nil
+      self.press_active:set(false)
+    end
+  end
+end
+
+---@param self MainHudEquipPopupsHandle
+---@param kind string
+---@param touch any
+function PopupBehavior.on_bar_touch_ended(self, kind, touch)
+  local press = self.bar_press
+  self.bar_press = nil
+  self.press_active:set(false)
+  if press == nil or press.kind ~= kind then return end
+  if self.ctx.store.hud_visible:now() == false or self.backpack_open:now() then return end
+  local now = self:now_sec()
+  if now == nil then return end
+  local ended = ViewUtil.read_touch_xy(touch, "EndedPosition")
+  local result = press.gesture:finish(now, ended)
+  if result == "long" and self.detail_kind:now() ~= kind then
+    self.long_handled = { kind = kind, valid = true }
+    self.open_popup:set(nil)
+    self.detail_kind:set(kind)
+  end
+end
+
+---@param self MainHudEquipPopupsHandle
+---@param kind string
+function PopupBehavior.on_bar_touch_canceled(self, kind)
+  if self.bar_press ~= nil and self.bar_press.kind == kind then
+    self.bar_press = nil
+    self.press_active:set(false)
+  end
+end
+
+---@param self MainHudEquipPopupsHandle
+function PopupBehavior.tick_bar_press(self)
+  local press = self.bar_press
+  if press == nil or self.ctx.store.hud_visible:now() == false or self.backpack_open:now() then
+    self.bar_press = nil
+    self.press_active:set(false)
+    return
+  end
+  local now = self:now_sec()
+  if now == nil then return end
+  if press.gesture:update(now) then
+    local kind = press.kind
+    self.bar_press = nil
+    self.press_active:set(false)
+    self.long_handled = { kind = kind, valid = true }
+    self.open_popup:set(nil)
+    self.detail_kind:set(kind)
+  end
+end
+
+---@param self MainHudEquipPopupsHandle
 function PopupBehavior.create_equip_bars(self)
   local ctx, s = self.ctx, self.s
   local open_popup, backpack_open = self.open_popup, self.backpack_open
@@ -97,8 +194,27 @@ function PopupBehavior.create_equip_bars(self)
       text = "", font_size = CELL_FONT, text_color = make_color(COLORS.WHITE), z_order = Tokens.Z.HUD_ACCENT,
     })
     self.equip_bars[bar_kind] = { button = btn, label = label }
+    if btn.OnTouchBegan ~= nil then
+      ctx.connect(s, btn.OnTouchBegan, function(touch) self:on_bar_touch_began(bar_kind, touch) end)
+    end
+    if btn.OnTouchMoved ~= nil then
+      ctx.connect(s, btn.OnTouchMoved, function(touch) self:on_bar_touch_moved(bar_kind, touch) end)
+    end
+    if btn.OnTouchEnded ~= nil then
+      ctx.connect(s, btn.OnTouchEnded, function(touch) self:on_bar_touch_ended(bar_kind, touch) end)
+    end
+    local ok_cancel, cancel_sig = pcall(function() return btn.OnTouchCanceled end) -- 宿主引擎可能未暴露 OnTouchCanceled
+    if ok_cancel and cancel_sig ~= nil then
+      ctx.connect(s, cancel_sig, function() self:on_bar_touch_canceled(bar_kind) end)
+    end
     ctx.connect(s, btn.OnClicked, function()
+      local handled = self.long_handled
+      if handled ~= nil and handled.kind == bar_kind and handled.valid then
+        handled.valid = false
+        return
+      end
       if ctx.store.hud_visible:now() == false or backpack_open:now() then return end
+      self.detail_kind:set(nil)
       open_popup:set(open_popup:now() ~= bar_kind and bar_kind or nil)
     end)
   end
@@ -149,6 +265,42 @@ function PopupBehavior.bind_popup_phase(self)
     return ViewUtil.overlay_active(ms, self.ctx.store, self.open_popup, self.backpack_open)
   end)
   s:phase("EquipPopupPhase", popup_active, function(ps) self:mount_popup(ps) end)
+  s:phase("EquipPressPhase", self.press_active, function(ps)
+    local clock = self.ctx.clock
+    if clock and clock.on_frame then
+      ps:subscribe(clock.on_frame, function() self:tick_bar_press() end)
+    end
+  end)
+  local detail_active = s:memo("EquipDetailActive", function(ms)
+    return ViewUtil.overlay_active(ms, self.ctx.store, self.detail_kind, self.backpack_open)
+  end)
+  s:phase("EquipDetailPhase", detail_active, function(ps) self:mount_detail_popover(ps) end)
+  s:on_cleanup(function()
+    self.bar_press, self.long_handled = nil, nil
+    self.press_active:set(false)
+    self.detail_kind:set(nil)
+  end)
+end
+
+---@param self MainHudEquipPopupsHandle
+---@param ps table
+function PopupBehavior.mount_detail_popover(self, ps)
+  local kind = self.detail_kind:now()
+  local item_id, count = self:resolve_bar_detail_item(kind)
+  if item_id == nil then
+    self.detail_kind:set(nil)
+    return
+  end
+  local cur_layout = self.layout_sig:now()
+    or MainHudLayout.from_resolution(self.resolution, ViewUtil.item_bar_slots(self.ctx.store.item_bar:now(), false))
+  local anchor = cur_layout and cur_layout.rects and cur_layout.rects[kind .. "Bar"] or nil
+  ItemDetailPopover.mount(ps, self.ctx, {
+    anchor_rect = anchor,
+    resolution = self.resolution,
+    item_id = item_id,
+    count = count,
+    on_close = function() self.detail_kind:set(nil) end,
+  })
 end
 
 ---@param self MainHudEquipPopupsHandle
@@ -211,7 +363,9 @@ end
 ---@return table
 function PopupBehavior.popup_candidates(self, kind, state)
   if state == nil then return {} end
-  if kind == "Weapon" then return MainHudEquipCandidates.build_weapon_candidates(state, self.send_operate) end
+  if kind == "Weapon" then
+    return MainHudEquipCandidates.build_weapon_candidates(state, self.send_operate, self.send_action)
+  end
   if kind == "Bait" then return MainHudEquipCandidates.build_bait_candidates(state, self.send_action) end
   return {}
 end
@@ -276,12 +430,25 @@ end
 ---@param resolution table|nil
 ---@return MainHudEquipPopupsHandle
 local function new_view(s, ctx, options, resolution)
+  local clock_now = nil
+  if type(options.now_sec) == "function" then
+    clock_now = options.now_sec
+  elseif type(ctx) == "table" then
+    if type(ctx.services) == "table" and type(ctx.services.now) == "function" then
+      clock_now = ctx.services.now
+    elseif type(ctx.clock) == "table" and type(ctx.clock.now) == "function" then
+      clock_now = ctx.clock.now
+    end
+  end
   ---@type MainHudEquipPopupsHandle
   local view = {
-    s = s, ctx = ctx, options = options, resolution = resolution, op_seq = 0,
+    s = s, ctx = ctx, options = options, resolution = resolution, op_seq = 0, clock_now = clock_now,
     open_popup = options.open_popup or State.new("MainHudEquipPopups.open_popup", nil),
     external_popup = options.open_popup ~= nil,
     backpack_open = options.backpack_open or State.new("MainHudEquipPopups.backpack_open", false),
+    detail_kind = State.new("MainHudEquipPopups.detail_kind", nil),
+    press_active = State.new("MainHudEquipPopups.press_active", false),
+    bar_press = nil, long_handled = nil,
     equip_bars = {},
   }
   ViewUtil.merge_methods(view, PopupBehavior)

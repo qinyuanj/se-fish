@@ -108,122 +108,55 @@ describe("Spoke 2A 主 HUD 菜单视图（HudMenuView）", function()
     }
   end
 
-  it("右上角单一菜单按钮对齐 MenuEntry，点击展开纯 EUILayout 收起层与 3 个入口，点空白收起零残留", function()
+  it("右上角单一背包按钮对齐 MenuEntry，带红点徽章，点击直接打开统一菜单背包页（无旧抽屉）", function()
     GameCfg.Debug.Enabled = false
     local env = mount_menu({ height = 1080 })
     local layout = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = GameCfg.Items.ItemBarSlots })
 
     local entry = env.nodes.BtnMenuEntry
+    local dot = env.nodes.MenuEntryRedDot
     assert_at(entry, layout.rects.MenuEntry, "BtnMenuEntry")
     assert.equals("", entry.ButtonText)
-    assert.equals("菜单", entry:FindFirstChild("LabelButtonText", false).Text)
+    assert.equals("背包", entry:FindFirstChild("LabelButtonText", false).Text)
+    assert.is_not_nil(dot)
+    assert.is_false(dot.Visible)
     assert.is_nil(env.nodes.HudMenuDismiss)
     assert.is_nil(env.nodes.MenuDrawerPanel)
 
-    -- 点击展开浮层
+    -- 背包/图鉴红点亮起时入口徽章显示
+    env.writer:set_red_dot("compendium", true)
+    assert.is_true(dot.Visible)
+
+    -- 点击打开统一菜单（默认停在 backpack 页）
     assert.is_true(Eui.click(entry))
-    local dismiss = env.nodes.HudMenuDismiss
-    local drawer = env.nodes.MenuDrawerPanel
-    local btn_comp = env.nodes.BtnMenuCompendium
-    local btn_box = env.nodes.BtnMenuBlindbox
-    local btn_shop = env.nodes.BtnMenuPlatformShop
-    assert.is_not_nil(dismiss)
-    assert.equals("EUILayout", dismiss.Kind)
-    assert.equals(Tokens.Z.HUD_POPUP_MASK, dismiss.LocalZOrder)
-    assert.equals(Tokens.Z.HUD_POPUP_BG, drawer.LocalZOrder)
-    assert.equals(Tokens.Z.HUD_POPUP_CONTENT, btn_comp.LocalZOrder)
-    assert.is_nil(env.nodes.BtnMenuGM)
+    assert.equals("menu", env.calls.modals[1].id)
+    assert.same({ tab = "backpack" }, env.calls.modals[1].payload)
+    assert.equals("menu", env.store.active_modal:now())
+    assert.equals("backpack", env.store.menu_tab:now())
+    assert.is_nil(env.nodes.MenuDrawerPanel)
 
-    local drawer_rect, item_rects = MainHudLayout.menu_items(layout, 3)
-    assert_at(drawer, drawer_rect, "MenuDrawerPanel")
-    assert_at(btn_comp, item_rects[1], "BtnMenuCompendium")
-    assert_at(btn_box, item_rects[2], "BtnMenuBlindbox")
-    assert_at(btn_shop, item_rects[3], "BtnMenuPlatformShop")
-    assert.equals("", btn_comp.ButtonText)
-    assert.equals("", btn_box.ButtonText)
-    assert.equals("", btn_shop.ButtonText)
-
-    -- 点击空白收起层：全部浮层节点销毁且连接归零
-    assert.is_true(Eui.click(dismiss))
-    assert.is_true(dismiss.Destroyed)
-    assert.is_true(drawer.Destroyed)
-    assert.is_true(btn_comp.Destroyed)
-    assert.equals(0, dismiss.OnClicked:Count())
-    assert.equals(0, btn_comp.OnClicked:Count())
+    -- 切到图鉴页清除图鉴红点，徽章随之隐藏
+    env.writer:set_menu_tab("compendium")
+    assert.is_false(dot.Visible)
 
     env.view:dispose()
   end)
 
-  it("点击图鉴/盲盒/地图商店立即收起菜单再打开对应弹窗，Debug=true 时追加 GM 调试项", function()
-    GameCfg.Debug.Enabled = true
+  it("hud_visible=false 或打开任意模态弹窗时禁用入口，根 UI 销毁零残留", function()
     local env = mount_menu({ height = 1080 })
 
-    -- 1. 图鉴
-    assert.is_true(Eui.click(env.nodes.BtnMenuEntry))
-    local drawer1 = env.nodes.MenuDrawerPanel
-    assert.is_not_nil(env.nodes.BtnMenuGM)
-    assert.is_true(Eui.click(env.nodes.BtnMenuCompendium))
-    assert.is_true(drawer1.Destroyed)
-    assert.equals("compendium", env.calls.modals[1].id)
-    assert.equals(1, env.calls.compendium)
-    env.writer:close_modal("compendium")
-    -- 关闭弹窗后菜单保持收起态
-    assert.is_true(env.nodes.MenuDrawerPanel.Destroyed)
-
-    -- 2. 盲盒
-    assert.is_true(Eui.click(env.nodes.BtnMenuEntry))
-    local drawer2 = env.nodes.MenuDrawerPanel
-    assert.is_true(Eui.click(env.nodes.BtnMenuBlindbox))
-    assert.is_true(drawer2.Destroyed)
-    assert.equals("blindbox", env.calls.modals[2].id)
-    assert.equals(1, env.calls.blindbox)
-    env.writer:close_modal("blindbox")
-
-    -- 3. 地图商店
-    assert.is_true(Eui.click(env.nodes.BtnMenuEntry))
-    local drawer3 = env.nodes.MenuDrawerPanel
-    assert.is_true(Eui.click(env.nodes.BtnMenuPlatformShop))
-    assert.is_true(drawer3.Destroyed)
-    assert.equals(1, env.calls.platform)
-    env.writer:close_modal("platform")
-
-    -- 4. GM 调试
-    assert.is_true(Eui.click(env.nodes.BtnMenuEntry))
-    local drawer4 = env.nodes.MenuDrawerPanel
-    assert.is_true(Eui.click(env.nodes.BtnMenuGM))
-    assert.is_true(drawer4.Destroyed)
-    assert.equals("gm", env.calls.modals[#env.calls.modals].id)
-
-    env.view:dispose()
-  end)
-
-  it("hud_visible=false 或外部打开 modal 自动收起浮层，根 UI 销毁零残留", function()
-    local env = mount_menu({ height = 1080 })
-
-    -- 展开后外部打开弹窗 -> 立即收起
-    assert.is_true(Eui.click(env.nodes.BtnMenuEntry))
-    local drawer1 = env.nodes.MenuDrawerPanel
-    assert.is_nil(drawer1.Destroyed)
     env.writer:open_modal("shop")
-    assert.is_true(drawer1.Destroyed)
     assert.is_false(env.nodes.BtnMenuEntry.TouchEnabled)
     env.writer:close_modal("shop")
     assert.is_true(env.nodes.BtnMenuEntry.TouchEnabled)
-    assert.is_true(env.nodes.MenuDrawerPanel.Destroyed)
 
-    -- 展开后关屏 hud_visible=false -> 收起且入口隐藏
-    assert.is_true(Eui.click(env.nodes.BtnMenuEntry))
-    local drawer2 = env.nodes.MenuDrawerPanel
     env.writer:set_hud_visible(false)
-    assert.is_true(drawer2.Destroyed)
     assert.is_false(env.nodes.BtnMenuEntry.Visible)
     assert.is_false(env.nodes.BtnMenuEntry.TouchEnabled)
 
-    -- 重开屏恢复可见且菜单不弹开
     env.writer:set_hud_visible(true)
     assert.is_true(env.nodes.BtnMenuEntry.Visible)
     assert.is_true(env.nodes.BtnMenuEntry.TouchEnabled)
-    assert.is_true(env.nodes.MenuDrawerPanel.Destroyed)
 
     env.root_node:Destroy()
     for _, node in ipairs(env.created) do

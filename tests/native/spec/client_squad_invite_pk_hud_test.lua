@@ -11,6 +11,7 @@ local Controls = require("client.ui.controls")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local SquadView = require("client.views.squad_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
 local Eui = require("tests.support.eui_double")
 
 local function child(root, name)
@@ -81,11 +82,18 @@ local function mount(options)
       SquadView.hud_spec(),
       SquadView.invite_driver_spec(invite_state),
     },
+    modals = {
+      menu = UnifiedMenuView.modal_spec({ invite_state = invite_state }),
+    },
     docks = {
       squad_members = SquadView.member_spec(),
       squad_invite = SquadView.invite_bubble_spec(invite_state),
     },
     services = {
+      open_modal = function(id, payload) writer:open_modal(id, payload) end,
+      close_modal = function(id) writer:close_modal(id) end,
+      set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
+      clear_red_dot = function(key) writer:clear_red_dot(key) end,
       send_party = options.send_party,
       notify = options.notify,
       get_device_resolution = options.get_device_resolution or function()
@@ -236,7 +244,7 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
     ctx.root:Destroy()
   end)
 
-  it("9-23 入队显示离队按钮并发送 Leave，多分辨率下 PartyHud/BtnPartyLeave/ZonePvpBadge 零重叠", function()
+  it("9-23 PartyHud 队友血条常驻右上零重叠，离队按钮迁入统一菜单组队页并发送 Leave", function()
     local sent = {}
     local resolutions = {
       { 1920, 1080 },
@@ -254,10 +262,8 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
         end,
       })
 
-      local leave_btn = child(ctx.root, "BtnPartyLeave")
-      assert.is_not_nil(leave_btn)
-      assert.is_false(leave_btn.Visible)
-      assert.is_false(leave_btn.TouchEnabled)
+      -- HUD 上不再常驻 BtnPartyLeave
+      assert.is_nil(child(ctx.root, "BtnPartyLeave"))
 
       ctx.writer:update_spatial({ x = 0, y = 0, z = 0 }, make_zones())
       ctx.writer:ingest_event("PartyState", snapshot({
@@ -268,30 +274,17 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
       local party_hud = child(ctx.root, "PartyHud")
       local zone_badge = child(ctx.root, "ZonePvpBadge")
       assert.is_true(party_hud.Visible)
-      assert.is_true(leave_btn.Visible)
-      assert.is_true(leave_btn.TouchEnabled)
       assert.is_true(zone_badge.Visible)
-      assert.equals("", leave_btn.ButtonText)
-      assert.equals("离队", leave_btn:FindFirstChild(Controls.BUTTON_LABEL_NAME, false).Text)
 
       local party_r = node_rect(party_hud)
-      local leave_r = node_rect(leave_btn)
       local badge_r = node_rect(zone_badge)
       local screen_r = Layout.rect(w / 2, h / 2, w, h)
       local main_layout = MainHudLayout.compute({ width = w, height = h, reeling = true })
 
       assert.is_true(Layout.inside(party_r, screen_r))
-      assert.is_true(Layout.inside(leave_r, screen_r))
       assert.is_true(Layout.inside(badge_r, screen_r))
-
-      -- 离队按钮在 PartyHud 正下方且三者互不重叠
-      assert.is_true(leave_r.y + leave_r.h / 2 < party_r.y - party_r.h / 2)
-      assert.is_false(Layout.overlaps(party_r, leave_r))
       assert.is_false(Layout.overlaps(party_r, badge_r))
-      assert.is_false(Layout.overlaps(leave_r, badge_r))
 
-      -- 与左上 HealthBar / StatusTopLeft、QuestLeft、右上 MenuEntry、CenterClear、WarningKey 零交集；
-      -- 在 1920 宽设计分辨率（1920x1080 / 1920x886）下进一步确保与 HintTop、MenuDrawer 零交集
       local forbidden = {
         { name = "HealthBar", rect = main_layout.rects.HealthBar },
         { name = "StatusTopLeft", rect = main_layout.regions.StatusTopLeft.bounds },
@@ -301,7 +294,6 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
       }
       if w >= 1920 then
         forbidden[#forbidden + 1] = { name = "HintTop", rect = main_layout.regions.HintTop.bounds }
-        forbidden[#forbidden + 1] = { name = "MenuDrawer", rect = main_layout.panels.MenuDrawer }
       end
       for _, reserved in ipairs(main_layout.reserved) do
         if reserved.name == "WarningKey" or reserved.name == "SystemButtons" then
@@ -310,7 +302,6 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
       end
       for _, other in ipairs(forbidden) do
         assert.is_false(Layout.overlaps(party_r, other.rect), w .. "x" .. h .. " PartyHud overlaps " .. other.name)
-        assert.is_false(Layout.overlaps(leave_r, other.rect), w .. "x" .. h .. " BtnPartyLeave overlaps " .. other.name)
         assert.is_false(Layout.overlaps(badge_r, other.rect), w .. "x" .. h .. " ZonePvpBadge overlaps " .. other.name)
       end
       assert.is_false(
@@ -318,7 +309,15 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
         w .. "x" .. h .. " ZonePvpBadge overlaps HintTop"
       )
 
-      -- 点击离队发送 Leave，退队后隐藏并禁用
+      -- 打开统一菜单组队页，BtnPartyLeave 可见并发送 Leave，退队后隐藏并禁用
+      ctx.writer:open_modal("squad")
+      local leave_btn = child(ctx.root, "BtnPartyLeave")
+      assert.is_not_nil(leave_btn)
+      assert.is_true(leave_btn.Visible)
+      assert.is_true(leave_btn.TouchEnabled)
+      assert.equals("", leave_btn.ButtonText)
+      assert.equals("退出队伍", leave_btn:FindFirstChild(Controls.BUTTON_LABEL_NAME, false).Text)
+
       local before = #sent
       assert.is_true(Eui.click(leave_btn))
       assert.same({ action = "Leave" }, sent[before + 1])

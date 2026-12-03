@@ -2,6 +2,7 @@ local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local BlindboxView = require("client.views.blindbox_view")
 local CompendiumView = require("client.views.compendium_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
 local Eui = require("tests.support.eui_double")
 
 local function child(root, name)
@@ -33,10 +34,13 @@ describe("Issue #423：盲盒跨面板持久序号与图鉴全服纪录去重前
         get_device_resolution = function() return { x = 1920, y = 1080 } end,
         open_modal = function(id, payload) writer:open_modal(id, payload) end,
         close_modal = function(id) writer:close_modal(id) end,
+        set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
+        clear_red_dot = function(key) writer:clear_red_dot(key) end,
         send_blindbox = function(payload) sent.blindbox[#sent.blindbox + 1] = payload end,
         request_records = function(fish_id) sent.records[#sent.records + 1] = fish_id end,
       },
       modals = {
+        menu = UnifiedMenuView.modal_spec(),
         blindbox = BlindboxView.modal_spec(),
         compendium = CompendiumView.modal_spec(),
       },
@@ -62,7 +66,7 @@ describe("Issue #423：盲盒跨面板持久序号与图鉴全服纪录去重前
 
   it("盲盒关闭重开面板后序号严格单调递增，重连后归位 seq=1", function()
     writer:open_modal("blindbox")
-    local first_panel = child(root, "ScreenBlindbox")
+    local first_panel = child(root, "PanelUnifiedMenu")
     assert.is_not_nil(first_panel)
 
     Eui.click(child(root, "BtnBlindboxSingle"))
@@ -80,7 +84,7 @@ describe("Issue #423：盲盒跨面板持久序号与图鉴全服纪录去重前
     assert.is_true(first_panel.Destroyed)
 
     writer:open_modal("blindbox")
-    local second_panel = child(root, "ScreenBlindbox")
+    local second_panel = child(root, "PanelUnifiedMenu")
     assert.is_not_nil(second_panel)
 
     Eui.click(child(root, "BtnBlindboxTen"))

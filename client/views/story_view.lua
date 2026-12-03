@@ -1,13 +1,11 @@
+-- 剧情底部对话框视图（归属 L2 client.views）：
+-- 复用 DialogueBoxView，强制 backdrop_dismiss = false（防止误触点背关闭关键剧情）。
+
 local Tokens = require("client.ui.tokens")
-local Layout = require("client.ui.layout")
-local Primitives = require("client.ui.primitives")
-local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local DialogueBoxView = require("client.views.dialogue_box_view")
 
 local StoryView = {}
-
-local PANEL_H = 440
-local PAD = Tokens.SPACE.PANEL_PAD
 
 local function as_payload(value)
   return type(value) == "table" and value or nil
@@ -21,29 +19,10 @@ local function story_lines(payload)
   return { payload.text or payload.fallbackText or "" }
 end
 
-local function render_story(state)
-  local payload = state.payload
-  local lines = story_lines(payload)
-  state.page = math.max(1, math.min(state.page, #lines))
-  local suffix = #lines > 1 and ("  " .. state.page .. "/" .. #lines) or ""
-  state.title.Text = tostring(payload.title or "钓鱼佬") .. suffix
-  state.body.Text = ViewUtil.wrap_text(lines[state.page], math.max(12, math.floor(state.body_w / Tokens.FONT_SIZE.BODY)))
-  local btn_text = state.page < #lines and "下一段"
-    or (payload.read_key and "已读，开始钓鱼" or "知道了")
-  Controls.set_button_text(state.confirm_btn, btn_text)
-  Controls.set_button_enabled(state.confirm_btn, true, "gold")
-end
-
-local function advance_story(state, ctx)
-  local lines = story_lines(state.payload)
-  if state.page < #lines then
-    state.page = state.page + 1
-    render_story(state)
-    return
-  end
-  local services = ctx.services or {}
-  if type(services.send_story) == "function" then
-    services.send_story({ action = "read", read_key = state.payload.read_key or "opening" })
+local function send_read(ctx, payload)
+  local services = type(ctx) == "table" and ctx.services or nil
+  if type(services) == "table" and type(services.send_story) == "function" then
+    services.send_story({ action = "read", read_key = payload.read_key or "opening" })
   end
 end
 
@@ -53,57 +32,44 @@ function StoryView.modal_spec(options)
     local resolution = ViewUtil.get_resolution(ctx, options)
     if resolution == nil then return end
 
-    local width = Layout.snap4(math.min(928, resolution.x - PAD * 2), 480)
-    local shell = Controls.modal_shell(scope, ctx, {
-      name = "ScreenStory",
-      title = "钓鱼佬",
-      title_name = "DialogueTitle",
-      width = width,
-      height = PANEL_H,
-      show_close = false,
-      get_resolution = function() return resolution end,
-    })
-
-    local body_w = width - PAD * 2
-    local body = Primitives.label(scope, ctx, {
-      name = "DialogueBody",
-      parent = shell.panel,
-      rect = Layout.from_top_left(PANEL_H, PAD, 96, body_w, 224),
-      text = "",
-      font_size = Tokens.FONT_SIZE.BODY,
-      color = Tokens.COLOR.TEXT_DARK,
-      align_x = 0,
-      align_y = 0,
-      z_order = 2,
-    })
-
     local state = {
       payload = as_payload(ctx.store.modal_payload:now()) or as_payload(ctx.store.story:now()) or {},
-      page = 1,
-      body_w = body_w,
-      title = shell.title_label,
-      body = body,
-      confirm_btn = nil,
     }
-    state.confirm_btn = Controls.button(scope, ctx, {
-      name = "BtnStoryConfirm",
-      parent = shell.panel,
-      rect = Layout.bottom_center(width, PAD, 300, 64),
-      text = "已读，开始钓鱼",
-      variant = "gold",
-      font_size = Tokens.FONT_SIZE.BUTTON,
-      z_order = 2,
-      on_click = function()
-        advance_story(state, ctx)
+
+    local box = DialogueBoxView.mount(scope, ctx, {
+      name = "ScreenStory",
+      title_name = "DialogueTitle",
+      body_name = "DialogueBody",
+      speaker = tostring(state.payload.title or "钓鱼佬"),
+      portrait_text = "剧",
+      portrait_color = Tokens.COLOR.GOLD,
+      lines = story_lines(state.payload),
+      backdrop_dismiss = false,
+      get_resolution = function() return resolution end,
+      confirm_button = {
+        name = "BtnStoryConfirm",
+        text = state.payload.read_key and "已读，开始钓鱼" or "知道了",
+        width = 240,
+        variant = "gold",
+      },
+      confirm_text = function(dlg)
+        if dlg.revealed < #dlg.chars then return "继续" end
+        if dlg.page < #dlg.lines then return "下一段" end
+        return state.payload.read_key and "已读，开始钓鱼" or "知道了"
+      end,
+      on_finish = function()
+        send_read(ctx, state.payload)
+      end,
+      on_skip = function()
+        send_read(ctx, state.payload)
       end,
     })
 
-    render_story(state)
     scope:effect("StoryProjection", function(es)
       local value = es:d(ctx.store.story)
-      if type(value) == "table" then
-        if value ~= state.payload then state.payload, state.page = value, 1 end
-        render_story(state)
+      if type(value) == "table" and value ~= state.payload then
+        state.payload = value
+        box.set_dialogue(tostring(value.title or "钓鱼佬"), story_lines(value), false)
       end
     end)
   end

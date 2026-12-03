@@ -3,10 +3,12 @@ local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local GroundLootView = require("client.views.ground_loot_view")
+local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
+local GameCfg = require("common.game_cfg")
 local SpokeClock = require("common.spoke_clock")
 
-local function row(id, x, z, warn)
-  return { id = id, kind = "item", itemId = "tilapia", x = x, y = 0, z = z, warn = warn == true }
+local function row(id, x, z, item_id, warn)
+  return { id = id, kind = "item", itemId = item_id or "tilapia", x = x, y = 0, z = z, warn = warn == true }
 end
 
 local function mount(opts)
@@ -73,40 +75,87 @@ local function node_named(env, name)
   end
 end
 
+local function button_text(btn)
+  local sub = btn and btn:FindFirstChild("LabelButtonText", false) or nil
+  return sub and sub.Text or nil
+end
+
 describe("地面气泡与瞄准拾取（#301 客户端宿主）", function()
-  it("范围内建气泡，离开范围或物品消失后零残留，点击只发拾取", function()
+  after_each(function()
+    InteractPromptArbiter.reset_dynamic()
+  end)
+
+  it("范围内单件建世界锚点主气泡并显示物品名，离开范围或物品消失后零残留", function()
     local env = mount()
+    local tilapia_name = GameCfg.Items.Definitions.tilapia and GameCfg.Items.Definitions.tilapia.Name
     assert.is_true(env.writer:ingest_event("LootState", { list = { row("loot-1", 1, 1), row("loot-2", 40, 40) } }))
     env.writer:update_spatial({ x = 1, y = 0, z = 1 }, {})
-    assert.equals(1, alive_named(env, "BtnPickup_"))
-    local btn = node_named(env, "BtnPickup_loot-1")
+    assert.equals(1, alive_named(env, "BtnPickupCluster"))
+    local scene_node = node_named(env, "SceneNodeGroundLoot")
+    local btn = node_named(env, "BtnPickupCluster")
+    assert.is_not_nil(scene_node)
     assert.is_not_nil(btn)
+    assert.equals(scene_node, btn.Parent)
+    assert.equals("", btn.ButtonText)
+    local expected_single = tilapia_name and ("拾取 · " .. tilapia_name) or "拾取"
+    assert.equals(expected_single, button_text(btn))
     assert.is_true(Eui.click(btn))
     assert.same({ { action = "Pickup", value = "loot-1" } }, env.sent)
 
     env.writer:update_spatial({ x = 30, y = 0, z = 30 }, {})
-    assert.equals(0, alive_named(env, "BtnPickup_"))
+    assert.equals(0, alive_named(env, "BtnPickupCluster"))
     assert.equals(0, btn.OnClicked:Count())
 
     env.writer:update_spatial({ x = 40, y = 0, z = 40 }, {})
-    assert.equals(1, alive_named(env, "BtnPickup_"))
+    assert.equals(1, alive_named(env, "BtnPickupCluster"))
     assert.is_true(env.writer:ingest_event("LootState", { list = {} }))
-    assert.equals(0, alive_named(env, "BtnPickup_"))
+    assert.equals(0, alive_named(env, "BtnPickupCluster"))
     env.view:dispose()
-    assert.equals(0, alive_named(env, "BtnPickup_"))
+    assert.equals(0, alive_named(env, "BtnPickupCluster"))
   end)
 
-  it("单行消失只销毁自己的气泡，其余保留", function()
+  it("多件掉落物合并为单个「拾取 (N)」主气泡：点按拾取最近一件，长按全部拾取", function()
     local env = mount()
-    assert.is_true(env.writer:ingest_event("LootState", { list = { row("a", 1, 0), row("b", 0, 1) } }))
+    assert.is_true(env.writer:ingest_event("LootState", {
+      list = {
+        row("far", 1.5, 0),
+        row("near", 0.4, 0),
+        row("mid", 0.9, 0),
+      },
+    }))
     env.writer:update_spatial({ x = 0, y = 0, z = 0 }, {})
-    assert.equals(2, alive_named(env, "BtnPickup_"))
-    assert.is_true(env.writer:ingest_event("LootState", { list = { row("b", 0, 1) } }))
-    assert.equals(1, alive_named(env, "BtnPickup_"))
-    assert.is_not_nil(node_named(env, "BtnPickup_b"))
-    assert.is_nil(node_named(env, "BtnPickup_a"))
+    assert.equals(1, alive_named(env, "BtnPickupCluster"))
+    local btn = node_named(env, "BtnPickupCluster")
+    assert.equals("拾取 (3)", button_text(btn))
+
+    -- 点按（TouchBegan -> 短时 TouchEnded）：只拾取最近的一件
+    btn.OnTouchBegan:Fire({ BeganPosition = { x = 100, y = 100 } })
+    env.writer:advance_clock(0.1)
+    btn.OnTouchEnded:Fire({ EndedPosition = { x = 100, y = 100 } })
+    -- 紧随其后的引擎 OnClicked 不重复触发
+    Eui.click(btn)
+    assert.same({ { action = "Pickup", value = "near" } }, env.sent)
+
+    -- 剩余 2 件时气泡原地更新为「拾取 (2)」
+    assert.is_true(env.writer:ingest_event("LootState", {
+      list = { row("far", 1.5, 0), row("mid", 0.9, 0) },
+    }))
+    assert.equals(btn, node_named(env, "BtnPickupCluster"))
+    assert.equals("拾取 (2)", button_text(btn))
+
+    -- 长按（>= 0.35s）：按距离由近到远全部拾取
+    btn.OnTouchBegan:Fire({ BeganPosition = { x = 100, y = 100 } })
+    env.writer:advance_clock(0.4)
+    btn.OnTouchEnded:Fire({ EndedPosition = { x = 100, y = 100 } })
+    Eui.click(btn)
+    assert.same({
+      { action = "Pickup", value = "near" },
+      { action = "Pickup", value = "mid" },
+      { action = "Pickup", value = "far" },
+    }, env.sent)
+
     env.view:dispose()
-    assert.equals(0, alive_named(env, "BtnPickup_"))
+    assert.equals(0, alive_named(env, "BtnPickupCluster"))
   end)
 
   it("瞄准蒙版只在瞄准态存在，退出或销毁根后零残留", function()

@@ -1,23 +1,25 @@
--- Spoke 主 HUD 背包入口与背包面板视图（ADR-0032 / #297-B3c，归属 L2 client.views）：
--- 常驻入口 BtnBackpack 实时显示「背包 N 格」，展开态 BackpackPanel 由 Phase + Dock 管理生命周期。
+-- Spoke 主 HUD 背包面板视图（ADR-0032 / #297-B3c，归属 L2 client.views）：
+-- 底部快捷栏的「背包 N 格」常驻入口已下线（省出宽度给快捷栏格子，入口统一归右上角菜单）；
+-- 保留 backpack_open Phase、跨容器 drop_resolvers 协调与独立两栏背包弹窗挂载。
 
 local Spoke = require("common.packages.spoke.api")
 local GameCfg = require("common.game_cfg")
-local Number = require("common.number")
 local MainHudLayout = require("client.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
+local Primitives = require("client.ui.primitives")
+local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
-local HudWidgets = require("client.views.hud_widgets")
 local MainHudBackpackPanel = require("client.views.main_hud_backpack_panel")
 
 local State = Spoke.State
 
 local MainHudBackpackView = {}
 
+local PANEL_PAD = Tokens.SPACE.LG
+local HEADER_H, CLOSE_W, CLOSE_H = 48, 68, 64
 local COLORS = MainHudBackpackPanel.COLORS
 local make_color = ViewUtil.color
-local LABEL_INSET_X, LABEL_INSET_Y = 12, 8
 
 ---@class MainHudBackpackHandle: table<string, any>
 ---@type MainHudBackpackHandle
@@ -55,54 +57,6 @@ function BackpackBehavior.release(self)
 end
 
 ---@param self MainHudBackpackHandle
-function BackpackBehavior.create_entry_nodes(self)
-  local ctx, s = self.ctx, self.s
-  local entry_rect = self.initial_layout.rects.backpack_button
-  local label_rect = Layout.inset(entry_rect, LABEL_INSET_X, LABEL_INSET_Y, 2)
-  self.btn_backpack = HudWidgets.button(ctx, s, {
-    name = "BtnBackpack", x = entry_rect.x, y = entry_rect.y, w = entry_rect.w, h = entry_rect.h,
-    image = Tokens.ASSET.BTN_PILL_BLUE, press_image = Tokens.ASSET.BTN_PILL_BLUE_PRESS,
-    disable_image = Tokens.ASSET.BTN_DISABLED, normal = Tokens.COLOR.TINT_WHITE,
-    press = Tokens.COLOR.BLUE_PRESS, disabled = COLORS.DISABLED, z_order = Tokens.Z.HUD_CONTENT,
-  })
-  self.label_backpack = HudWidgets.label(ctx, s, {
-    name = "LabelBackpack", x = label_rect.x, y = label_rect.y, w = label_rect.w, h = label_rect.h,
-    text = "背包", font_size = Tokens.FONT_SIZE.CAPTION, bold = true, outline = true,
-    text_color = make_color(COLORS.WHITE), z_order = Tokens.Z.HUD_ACCENT,
-  })
-end
-
----@param self MainHudBackpackHandle
-function BackpackBehavior.bind_entry_click(self)
-  self.ctx.connect(self.s, self.btn_backpack.OnClicked, function()
-    if self.ctx.store.hud_visible:now() == false then return end
-    self:set_backpack_open(not self.backpack_open:now())
-  end)
-end
-
----@param self MainHudBackpackHandle
----@param es table
-function BackpackBehavior.project_entry(self, es)
-  local store = self.ctx.store
-  local state = es:d(store.item_bar)
-  local hud_visible = es:d(store.hud_visible) ~= false
-  local layout = es:d(self.layout_sig) or MainHudLayout.from_resolution(self.resolution, ViewUtil.item_bar_slots(state, true))
-  local is_open = es:d(self.backpack_open) == true
-  local highlighted = hud_visible and is_open
-  local button_z = highlighted and Tokens.Z.BACKPACK_CONTENT or Tokens.Z.HUD_CONTENT
-  local label_z = highlighted and Tokens.Z.BACKPACK_LABEL or Tokens.Z.HUD_ACCENT
-
-  HudWidgets.place(self.btn_backpack, layout.rects.backpack_button)
-  HudWidgets.place(self.label_backpack, Layout.inset(layout.rects.backpack_button, LABEL_INSET_X, LABEL_INSET_Y, 2))
-  self.btn_backpack.Visible, self.btn_backpack.TouchEnabled = hud_visible, hud_visible
-  self.label_backpack.Visible = hud_visible
-  self.btn_backpack.LocalZOrder, self.label_backpack.LocalZOrder = button_z, label_z
-  self.btn_backpack.ButtonNormalColor = make_color(highlighted and COLORS.SELECTED or Tokens.COLOR.TINT_WHITE)
-  self.label_backpack.Text = (type(state) == "table" and Number.is_finite_number(state.backpackCount))
-    and ("背包 " .. tostring(math.floor(state.backpackCount)) .. " 格") or "背包"
-end
-
----@param self MainHudBackpackHandle
 ---@param es table
 function BackpackBehavior.sync_occlusion(self, es)
   local is_open = es:d(self.backpack_open) == true
@@ -122,16 +76,46 @@ end
 ---@param self MainHudBackpackHandle
 ---@param ps table
 function BackpackBehavior.mount_panel(self, ps)
-  local panel_handle = MainHudBackpackPanel.new(self, ps, Spoke)
-  panel_handle:create_nodes()
-  ps:on_cleanup(function() panel_handle:release() end)
-  ps:effect("BackpackPanelSync", function(es) panel_handle:sync(es) end)
+  local ctx = self.ctx
+  local cur_layout = self.layout_sig:now()
+    or MainHudLayout.from_resolution(self.resolution, ViewUtil.item_bar_slots(ctx.store.item_bar:now(), true))
+  local p_rect = cur_layout.panels.BackpackPanel
+  local res = self.resolution or Primitives.resolution(ctx) or { x = 1920, y = 1080 }
+  Primitives.modal_backdrop(ps, ctx, {
+    name = "BackpackBackdrop", width = res.x, height = res.y, z_order = Tokens.Z.BACKPACK_MASK,
+    on_dismiss = function() self:set_backpack_open(false) end,
+  })
+  local panel = Primitives.image(ps, ctx, {
+    name = "BackpackPanel", parent = ctx.root_node, rect = p_rect,
+    image = Tokens.ASSET.MODAL_MEDIUM, color = COLORS.PANEL_BG, opacity = Tokens.OPACITY.SOLID,
+    z_order = Tokens.Z.BACKPACK_PANEL, touch = true, swallow = true,
+  })
+  panel.Color = make_color(COLORS.PANEL_BG)
+  Primitives.tween_fade_in(panel, Tokens.OPACITY.SOLID, Tokens.ANIM.NORMAL)
+  local close_r = Layout.from_top_right(p_rect.w, p_rect.h, PANEL_PAD, 8, CLOSE_W, CLOSE_H)
+  local title_w = Layout.snap4(p_rect.w - PANEL_PAD * 2 - CLOSE_W - PANEL_PAD, 160)
+  Primitives.label(ps, ctx, {
+    name = "BackpackTitle", parent = panel, rect = Layout.from_top_left(p_rect.h, PANEL_PAD, 16, title_w, HEADER_H),
+    text = "背包", font_size = Tokens.FONT_SIZE.SUBTITLE, bold = true,
+    color = COLORS.TEXT_DARK, outline = false, align_x = 0, align_y = 1, z_order = 2,
+  })
+  Controls.button(ps, ctx, {
+    name = "BtnBackpackClose", parent = panel, rect = close_r, variant = "close", z_order = 3,
+    on_click = function() self:set_backpack_open(false) end,
+  })
+  local content_top = 76
+  local content_rect = Layout.from_top_left(p_rect.h, PANEL_PAD, content_top, p_rect.w - PANEL_PAD * 2, math.max(240.0, p_rect.h - content_top - PANEL_PAD))
+  MainHudBackpackPanel.mount_content(ps, ctx, panel, content_rect, {
+    send_action = self.options and self.options.send_action or nil, send_item_bar = self.send_item_bar,
+    resolve_drop_target = self.resolve_drop_target, selected_slot = self.selected_slot,
+    active_slot_rects = self.active_slot_rects, z_base = 2,
+    screen_origin = { left = p_rect.x - p_rect.w / 2, bottom = p_rect.y - p_rect.h / 2 },
+  })
 end
 
 ---@param self MainHudBackpackHandle
 function BackpackBehavior.bind_effects(self)
   local s = self.s
-  s:effect("BackpackEntryProjection", function(es) self:project_entry(es) end)
   s:effect("BackpackOcclusionSync", function(es) self:sync_occlusion(es) end)
   local panel_active = s:memo("BackpackPanelActive", function(ms) return self:panel_visible(ms) end)
   s:phase("BackpackPanelPhase", panel_active, function(ps) self:mount_panel(ps) end)
@@ -154,17 +138,32 @@ local function new_view(s, ctx, options, resolution)
     active_slot_rects = {},
   }
   ViewUtil.merge_methods(view, BackpackBehavior)
-  view.send_action = options.send_action or function(action, value)
+  view.send_item_bar = options.send_item_bar or function(payload)
     local services = type(ctx) == "table" and ctx.services or nil
     if type(services) == "table" and type(services.send_item_bar) == "function" then
-      services.send_item_bar({ action = action, value = value })
+      services.send_item_bar(payload)
+      return
     end
+    if type(options.send_action) == "function" then
+      options.send_action(payload.action, payload.value ~= nil and payload.value or payload)
+    end
+  end
+  view.send_action = options.send_action or function(action, value)
+    if action == "MoveSlot" and type(value) == "table" then
+      view.send_item_bar({
+        action = "MoveSlot",
+        from = value.from,
+        index = value.index,
+        target = value.target,
+        slot = value.slot,
+      })
+      return
+    end
+    view.send_item_bar({ action = action, value = value })
   end
   view.layout_sig = options.layout or s:memo("BackpackLayout", function(ms)
     return MainHudLayout.from_resolution(resolution, ViewUtil.item_bar_slots(ms:d(ctx.store.item_bar), true))
   end)
-  view.initial_layout = (options.layout ~= nil and options.layout:now())
-    or MainHudLayout.from_resolution(resolution, ViewUtil.item_bar_slots(ctx.store.item_bar:now(), true))
   view.resolve_own_slot_fn = function(pos) return view:resolve_own_slot(pos) end
   return view
 end
@@ -178,8 +177,6 @@ function MainHudBackpackView.mount(s, ctx, options)
   local view = new_view(s, ctx, options, resolution)
   view:register_drop_resolver()
   s:on_cleanup(function() view:release() end)
-  view:create_entry_nodes()
-  view:bind_entry_click()
   view:bind_effects()
   return {
     backpack_open = view.backpack_open,

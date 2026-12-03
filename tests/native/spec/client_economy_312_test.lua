@@ -3,6 +3,7 @@ local RootView = require("client.views.root_view")
 local LotteryView = require("client.views.lottery_view")
 local BlindboxView = require("client.views.blindbox_view")
 local PlatformShopView = require("client.views.platform_shop_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
 local Eui = require("tests.support.eui_double")
 
 local function child(root, name)
@@ -23,12 +24,15 @@ describe("客户端抽奖机、盲盒与地图商店模态弹窗（#312）", fun
       services = {
         open_modal = function(id, payload) writer:open_modal(id, payload) end,
         close_modal = function(id) writer:close_modal(id) end,
+        set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
+        clear_red_dot = function(key) writer:clear_red_dot(key) end,
         send_lottery = function(payload) table.insert(sent.lottery, payload) end,
         send_blindbox = function(payload) table.insert(sent.blindbox, payload) end,
         send_platform = function(payload) table.insert(sent.platform, payload) end,
       },
       hud = { BlindboxView.entry_spec(), PlatformShopView.entry_spec() },
       modals = {
+        menu = UnifiedMenuView.modal_spec(),
         lottery = LotteryView.modal_spec(),
         blindbox = BlindboxView.modal_spec(),
         platform = PlatformShopView.modal_spec(),
@@ -68,7 +72,7 @@ describe("客户端抽奖机、盲盒与地图商店模态弹窗（#312）", fun
 
     writer:open_modal("blindbox")
     assert.is_true(lottery.Destroyed)
-    local blindbox = child(root, "ScreenBlindbox")
+    local blindbox = child(root, "PanelUnifiedMenu")
     assert.is_not_nil(blindbox)
     Eui.click(child(root, "BtnBlindboxSingle"))
     assert.same({ action = "Draw", count = 1, seq = 1 }, sent.blindbox[1])
@@ -76,7 +80,6 @@ describe("客户端抽奖机、盲盒与地图商店模态弹窗（#312）", fun
     assert.matches("item7", child(root, "LabelBlindboxResult").Text)
 
     writer:open_modal("platform")
-    assert.is_true(blindbox.Destroyed)
     writer:ingest_event("PlatformResult", {
       ok = true,
       action = "CoinShop",
@@ -89,8 +92,8 @@ describe("客户端抽奖机、盲盒与地图商店模态弹窗（#312）", fun
       tostring(offerButton.Destroyed), tostring(offerButton.Visible), tostring(offerButton.TouchEnabled)))
     assert.same({ action = "BuyCoin", goods = "coinPouch", seq = 1 }, sent.platform[1])
 
-    local platformPanel = child(root, "ScreenPlatform")
-    Eui.click(child(root, "BtnPlatformClose"))
+    local platformPanel = child(root, "PanelUnifiedMenu")
+    Eui.click(child(root, "BtnUnifiedMenuClose"))
     assert.is_nil(store.active_modal:now())
     assert.is_true(platformPanel.Destroyed)
   end)
@@ -98,13 +101,14 @@ describe("客户端抽奖机、盲盒与地图商店模态弹窗（#312）", fun
   it("常驻入口打开对应弹窗，根 UI 销毁后节点与监听零残留", function()
     local blindboxEntry = child(root, "BtnBlindboxEntry")
     Eui.click(blindboxEntry)
-    assert.equals("blindbox", store.active_modal:now())
+    assert.equals("menu", store.active_modal:now())
+    assert.equals("mall", store.menu_tab:now())
     writer:open_modal("platform")
     local platformEntry = child(root, "BtnMapShopEntry")
     Eui.click(platformEntry)
     assert.same({ action = "OpenCoinShop" }, sent.platform[1])
-    local panel = child(root, "ScreenPlatform")
-    local close = child(root, "BtnPlatformClose")
+    local panel = child(root, "PanelUnifiedMenu")
+    local close = child(root, "BtnUnifiedMenuClose")
     root:Destroy()
     assert.is_true(panel.Destroyed)
     assert.is_true(blindboxEntry.Destroyed)

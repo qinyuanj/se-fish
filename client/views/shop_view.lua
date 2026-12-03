@@ -9,6 +9,7 @@ local Modal = require("client.views.economy_modal")
 local ShopPanelNodes = require("client.views.shop_panel_nodes")
 local ViewUtil = require("client.views.view_util")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
+local DialogueBoxView = require("client.views.dialogue_box_view")
 
 local State = Spoke.State
 local ShopView = {}
@@ -44,6 +45,7 @@ function ShopView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   return {
     items = function(es, store)
+      InteractPromptArbiter.watch(es)
       local position, character = es:d(store.position), es:d(store.local_character)
       local radius = BodyScale.interaction_radius(character, GameCfg.Shop.Radius)
       local radius_sq = radius * radius
@@ -66,7 +68,7 @@ function ShopView.bubble_spec(options)
         "SceneNodeShop_" .. anchor_name)
       Controls.button(scope, ctx, {
         name = "BtnShopEnter_" .. anchor_name, parent = node, rect = Layout.rect(84, 28, 168, 52),
-        text = GameCfg.Shop.HintText, variant = "hud_gold", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
+        text = InteractPromptArbiter.facility_prompt("shop"), variant = "hud_gold", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
         on_click = function() Modal.open_modal(ctx, "shop", { stand = entry.stand, bubbleKey = key }) end,
       })
       scope:on_cleanup(function()
@@ -126,18 +128,44 @@ local function build_rows(ctx, page, level)
   return rows
 end
 
-local function detail_of(ctx, row)
+local MAX_STEPPER_QTY = 99
+
+local function max_qty_for_row(ctx, row)
+  if not row or not row.purchasable then return 1 end
+  local goods = row.goods
+  if goods.Upgrade ~= nil then return 1 end
+  local limit = goods.PurchaseLimit or 0
+  if limit > 0 then
+    local shop = shop_state(ctx) or {}
+    local bought = (shop.purchases and shop.purchases[row.number]) or 0
+    return math.max(1, limit - bought)
+  end
+  return MAX_STEPPER_QTY
+end
+
+local function detail_of(ctx, row, qty)
   if not row then
     return {
       name = "", desc = "", priceText = "", limitText = "", upgradeText = "",
-      buyText = ShopView.shop_text.Buy, buyEnabled = false,
+      buyText = ShopView.shop_text.Buy, buyEnabled = false, shortfall = 0, qty = 1, max_qty = 1,
     }
   end
   local goods = row.goods
   local shop = shop_state(ctx) or {}
+  local max_qty = max_qty_for_row(ctx, row)
+  local clamped_qty = math.max(1, math.min(max_qty, math.floor(tonumber(qty) or 1)))
+  local total_price = (goods.Price or 0) * clamped_qty
+  local coin = ctx.store.coin:now()
+  ---@type number
+  local shortfall = 0
   local action = nil
   if row.purchasable then
-    action = ctx.store.coin:now() < (goods.Price or 0) and "coin" or "buy"
+    if coin < total_price then
+      action = "coin"
+      shortfall = total_price - coin
+    else
+      action = "buy"
+    end
   end
   local limit = goods.PurchaseLimit or 0
   local bought = (shop.purchases and shop.purchases[row.number]) or 0
@@ -148,13 +176,19 @@ local function detail_of(ctx, row)
       and string.format(ShopView.shop_text.upgrade_owned, cur)
       or string.format(ShopView.shop_text.upgrade_target, cur, goods.Upgrade.level)
   end
+  local buy_text = action == "buy" and ShopView.shop_text.Buy
+    or (action == "coin" and ShopView.shop_text.Buy or row.stateText)
   return {
     number = row.number, name = row.name, desc = goods.Desc or "", icon = row.icon,
-    priceText = row.priceText,
+    priceText = tostring(total_price),
     limitText = limit <= 0 and ShopView.shop_text.no_limit or string.format(ShopView.shop_text.limit_text, bought, limit),
     upgradeText = upgrade_text,
-    buyText = action == "coin" and ShopView.shop_text.go_platform_shop or (action == nil and row.stateText or ShopView.shop_text.Buy),
-    buyAction = action, buyEnabled = action ~= nil,
+    buyText = buy_text,
+    buyAction = action,
+    buyEnabled = action == "buy",
+    shortfall = shortfall,
+    qty = clamped_qty,
+    max_qty = max_qty,
   }
 end
 
@@ -172,12 +206,37 @@ end
 ---@param self ShopPanelHandle
 ---@param name string
 function ShopBehavior.select_page(self, name)
-  local page, selected, hint = self.page, self.selected, self.hint
+  local page, selected, hint, quantity = self.page, self.selected, self.hint, self.quantity
   SpokeRuntime.batch(function()
     page:set(name)
     selected:set(nil)
+    quantity:set(1)
     if name == self.coin_page then hint:set(ShopView.shop_text.coin_page_hint) end
   end)
+end
+
+---@param self ShopPanelHandle
+---@param index number
+function ShopBehavior.select_row(self, index)
+  SpokeRuntime.batch(function()
+    self.selected:set(index)
+    self.quantity:set(1)
+  end)
+end
+
+---@param self ShopPanelHandle
+---@param value number
+function ShopBehavior.set_quantity(self, value)
+  local row = self:current_rows()[self.selected:now() or 0]
+  local max_qty = max_qty_for_row(self.ctx, row)
+  local next_qty = math.max(1, math.min(max_qty, math.floor(tonumber(value) or 1)))
+  self.quantity:set(next_qty)
+end
+
+---@param self ShopPanelHandle
+---@param delta number
+function ShopBehavior.step_quantity(self, delta)
+  self:set_quantity((self.quantity:now() or 1) + delta)
 end
 
 ---@param self ShopPanelHandle
@@ -185,14 +244,28 @@ function ShopBehavior.create_nodes(self)
   ShopPanelNodes.create_nodes(self, ShopView.shop_text)
 end
 
-local BUY_VARIANTS = { buy = "gold", coin = "blue" }
+--- 切页时构建本页商品行节点（只依赖 self.page，同页选中/余额变化不重建行）。
+---@param self ShopPanelHandle
+---@param es table EffectScope
+function ShopBehavior.on_page_rows(self, es)
+  local current_page = es:d(self.page)
+  self.row_handles = {}
+  es:on_cleanup(function() self.row_handles = {} end)
+  if current_page == self.coin_page then return end
+  local rows = build_rows(self.ctx, current_page, self.level)
+  local sel = self.selected:now()
+  for index, row in ipairs(rows) do
+    self.row_handles[index] = ShopPanelNodes.create_row_handle(self, es, row, index, index == sel)
+  end
+end
 
---- 商品行与详情投影：切页可见性、页签高亮、行重建与详情文案。
+--- 商品行与详情投影：原地刷新既有行状态、页签高亮、步进器与详情文案，严禁重建行节点。
 ---@param es table EffectScope
 function ShopBehavior.on_rows_and_detail(self, es)
   local ctx = self.ctx
   local current_page = es:d(self.page)
   local current_selected = es:d(self.selected)
+  local current_qty = es:d(self.quantity)
   local coin = es:d(ctx.store.coin)
   es:d(ctx.store.item_bar)
   if ctx.store.shop then es:d(ctx.store.shop) end
@@ -212,38 +285,74 @@ function ShopBehavior.on_rows_and_detail(self, es)
 
   local rows = self:current_rows()
   for index, row in ipairs(rows) do
-    ShopPanelNodes.create_row(self, es, row, index, index == current_selected)
+    local handle = self.row_handles[index]
+    if handle ~= nil then
+      ShopPanelNodes.update_row(handle, row, index == current_selected)
+    end
   end
 
   local row = rows[current_selected or 0]
-  local model = detail_of(ctx, row)
+  local model = detail_of(ctx, row, current_qty)
   local detail = self.detail
   detail.LabelShopDetailName.Text = model.name
   detail.LabelShopDetailDesc.Text = model.desc
   detail.LabelShopDetailPrice.Text = model.priceText
   detail.LabelShopDetailLimit.Text = model.limitText
   detail.LabelShopDetailUpgrade.Text = model.upgradeText
+
+  local can_step = row ~= nil and row.purchasable == true
+  self.qty_label.Text = tostring(model.qty)
+  Controls.set_button_enabled(self.qty_reset_btn, can_step and model.qty > 1, "surface")
+  Controls.set_button_enabled(self.qty_minus_btn, can_step and model.qty > 1, "surface")
+  Controls.set_button_enabled(self.qty_plus_btn, can_step and model.qty < model.max_qty, "surface")
+
   self.buy_label.Text = model.buyText
-  Controls.set_button_style(self.buy, BUY_VARIANTS[model.buyAction] or "disabled")
-  -- #235：Disabled=true 会关闭 TouchEnabled；锁定行需要保留点击以弹出原因提示，故先写 Disabled 再写 TouchEnabled。
+  Controls.set_button_style(self.buy, model.buyAction == "buy" and "gold" or "disabled")
+  -- #235：Disabled=true 会关闭 TouchEnabled；锁定行保留点击以弹出原因提示，金币不足时保持禁用不自动跳页。
   self.buy.Disabled = not model.buyEnabled
-  self.buy.TouchEnabled = row ~= nil
+  self.buy.TouchEnabled = row ~= nil and (model.buyEnabled or not row.purchasable)
+
+  local show_shortfall = model.shortfall > 0
+  self.shortfall_btn.Visible = show_shortfall
+  self.shortfall_btn.TouchEnabled = show_shortfall
+  if self.shortfall_label ~= nil then
+    self.shortfall_label.Visible = show_shortfall
+    self.shortfall_label.Text = show_shortfall and string.format("还差 %d 金币 · 去充值", model.shortfall) or ""
+  end
+
   local icon = model.icon ~= nil and model.icon ~= ""
   self.detail_icon.Visible = row ~= nil and icon
   if icon then self.detail_icon.Image = model.icon end
   self.detail_coin.Visible = row ~= nil
 end
 
---- 详情购买按钮：不可买提示原因，金币不足切金币页，否则发 Buy。
+--- 详情购买按钮：不可买提示原因，金币不足不自动跳页，余额足够按步进数量发 Buy。
 function ShopBehavior.on_buy_clicked(self)
   local ctx = self.ctx
   local row = self:current_rows()[self.selected:now() or 0]
   if not row then return end
   if not row.purchasable then ViewUtil.notify(ctx, ShopView.fail_text[row.reason]) return end
-  if ctx.store.coin:now() < (row.goods.Price or 0) then self.page:set(self.coin_page); return end
+  local max_qty = max_qty_for_row(ctx, row)
+  local qty = math.max(1, math.min(max_qty, math.floor(tonumber(self.quantity:now()) or 1)))
+  local total_price = (row.goods.Price or 0) * qty
+  if ctx.store.coin:now() < total_price then return end
   local services = ctx.services or {}
-  local seq = type(services.next_seq) == "function" and services.next_seq() or 1
-  if type(services.send_shop) == "function" then services.send_shop({ action = "Buy", number = row.number, seq = seq }) end
+  if type(services.send_shop) ~= "function" then return end
+  for _ = 1, qty do
+    local seq = type(services.next_seq) == "function" and services.next_seq() or 1
+    services.send_shop({ action = "Buy", number = row.number, seq = seq })
+  end
+end
+
+--- 金币不足小字点击：跳转商城充值（优先调用 open_platform_shop，否则切金币页）。
+---@param self ShopPanelHandle
+function ShopBehavior.on_shortfall_clicked(self)
+  local open = self.ctx.services and self.ctx.services.open_platform_shop
+  if type(open) == "function" then
+    self:on_platform_clicked()
+  else
+    self:select_page(self.coin_page)
+  end
 end
 
 --- 打开地图商店：按 pcall 结果写提示，失败时打日志。
@@ -271,11 +380,13 @@ local function mount(scope, ctx)
     pages = pages, coin_page = coin_page,
     page = State.new("ShopView.page", pages[1]),
     selected = State.new("ShopView.selected", nil),
+    quantity = State.new("ShopView.quantity", 1),
     hint = State.new("ShopView.hint", ShopView.shop_text.coin_page_hint),
-    tab_buttons = {}, tab_indicators = {}, detail = {},
+    tab_buttons = {}, tab_indicators = {}, detail = {}, row_handles = {},
   }, ShopBehavior)
   self:create_nodes()
 
+  scope:effect("ShopPageRows", function(es) self:on_page_rows(es) end)
   scope:effect("ShopRowsAndDetail", function(es) self:on_rows_and_detail(es) end)
   ctx.connect(scope, self.buy.OnClicked, function() self:on_buy_clicked() end)
   ctx.connect(scope, self.platform.OnClicked, function() self:on_platform_clicked() end)
@@ -283,6 +394,42 @@ end
 
 function ShopView.modal_spec()
   return mount
+end
+
+--- 店主类 NPC 底部对话框（提供「看看商品」选项进入商店）。
+function ShopView.keeper_dialogue_spec()
+  return function(scope, ctx)
+    local payload = ctx.store.modal_payload:now() or {}
+    local speaker = tostring(payload.speaker or "钓场老板")
+    local lines = payload.lines or { "欢迎光临！鱼竿、武器、饵料和背包扩容这里都有，要看看商品吗？" }
+    DialogueBoxView.mount(scope, ctx, {
+      name = "PanelShopKeeper",
+      title_name = "LabelShopKeeperTitle",
+      body_name = "LabelShopKeeperBody",
+      speaker = speaker,
+      portrait_text = "店",
+      portrait_color = Tokens.COLOR.GOLD,
+      lines = lines,
+      backdrop_dismiss = true,
+      on_close = function() Modal.close_modal(ctx, "shop_keeper") end,
+      choices = {
+        {
+          name = "BtnShopKeeperBrowse",
+          text = "看看商品",
+          variant = "gold",
+          on_click = function()
+            Modal.open_modal(ctx, "shop", { stand = payload.stand, bubbleKey = payload.bubbleKey })
+          end,
+        },
+        {
+          name = "BtnShopKeeperLeave",
+          text = "离开",
+          variant = "surface",
+          on_click = function() Modal.close_modal(ctx, "shop_keeper") end,
+        },
+      },
+    })
+  end
 end
 
 local function shop_result_text(result)

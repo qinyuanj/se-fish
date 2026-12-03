@@ -8,12 +8,15 @@ local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
+local ReelOverlayView = require("client.views.reel_overlay_view")
 
 local State = Spoke.State
 local GrillView = {}
 
 local PANEL_W, PANEL_H, PANEL_BOTTOM, PAD_X = 720, 100, 176, 20
 local TAKEOUT_W, CLOSE_W, BTN_H, BTN_GAP = 132, 96, 56, 12
+local CONFIRM_BTN_W = 96
+local TOKEN_CONFIRM_TEXT = "这是信物，确定要烤吗？"
 
 local function item_name(item_id)
   local definition = item_id and GameCfg.Items.Definitions[item_id]
@@ -27,8 +30,8 @@ end
 local function ensure_shared(shared)
   shared = type(shared) == "table" and shared or {}
   if shared.seq == nil then shared.seq = 0 end
-  if shared.armed_until == nil then shared.armed_until = 0 end
   if shared.panel_hidden == nil then shared.panel_hidden = State.new("GrillView.panel_hidden", false) end
+  if shared.token_confirm == nil then shared.token_confirm = State.new("GrillView.token_confirm", false) end
   return shared
 end
 
@@ -49,6 +52,20 @@ local function send_grill(ctx, shared, action, confirm)
   local payload = { action = action, seq = seq }
   if confirm then payload.confirm = true end
   services.send_grill(payload)
+end
+
+local function sweet_spot_rect(bar_w, bar_h)
+  local g = GameCfg.Grill or {}
+  local burn_sec = (type(g.BurnSec) == "number" and g.BurnSec > 0) and g.BurnSec or 4.5
+  local rise_sec = type(g.RiseSec) == "number" and g.RiseSec or 2.0
+  local hold_sec = type(g.HoldSec) == "number" and g.HoldSec or 0.5
+  local fill_w, fill_h = math.max(4, bar_w - 8), math.max(4, bar_h - 8)
+  local start_ratio = math.max(0, math.min(1, rise_sec / burn_sec))
+  local width_ratio = math.max(0, math.min(1 - start_ratio, hold_sec / burn_sec))
+  local spot_w = Layout.snap4(fill_w * width_ratio, 12)
+  local spot_left = 4 + fill_w * start_ratio
+  local spot_cx = math.min(4 + fill_w - spot_w / 2, spot_left + spot_w / 2)
+  return Layout.rect(spot_cx, bar_h / 2, spot_w, fill_h)
 end
 
 ---@class GrillHandle: table<string, any>
@@ -83,7 +100,28 @@ function GrillBehavior.notice_burnt(self)
   ViewUtil.notify(self.ctx, GameCfg.Grill.BurntText)
 end
 
---- 建烤架深海蓝半透明胶囊面板、进度条与取出/关闭操作按钮。
+--- 切换面板内「正常烤制」与「信物内联确认」两组控件可见性。
+---@param self GrillHandle
+---@param confirm_mode boolean
+function GrillBehavior.apply_mode(self, confirm_mode)
+  local cook_vis = not confirm_mode
+  self.title.Visible = cook_vis
+  self.time_label.Visible = cook_vis
+  self.rate_label.Visible = cook_vis
+  self.progress.bg.Visible = cook_vis
+  self.takeout_btn.Visible = cook_vis
+  self.close_btn.Visible = cook_vis
+  Controls.set_button_enabled(self.takeout_btn, cook_vis, "gold")
+  Controls.set_button_enabled(self.close_btn, cook_vis, "blue")
+
+  self.confirm_text.Visible = confirm_mode
+  self.confirm_yes.Visible = confirm_mode
+  self.confirm_no.Visible = confirm_mode
+  Controls.set_button_enabled(self.confirm_yes, confirm_mode, "gold")
+  Controls.set_button_enabled(self.confirm_no, confirm_mode, "blue")
+end
+
+--- 建烤架深海蓝半透明胶囊面板、进度条（含金色最佳区间高亮）、信物内联确认条与操作按钮。
 ---@param self GrillHandle
 ---@param ps table phase scope
 function GrillBehavior.mount_panel(self, ps)
@@ -120,32 +158,69 @@ function GrillBehavior.mount_panel(self, ps)
     name = "GrillProgress", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD_X, 52, left_w, 36),
     fill_color = Tokens.COLOR.HUNGER, percent = 0, text = "", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 1,
   })
+  Primitives.image(ps, ctx, {
+    name = "GrillSweetSpot", parent = progress.bg,
+    rect = sweet_spot_rect(left_w, 36),
+    image = Tokens.ASSET.BLOCK, color = Tokens.COLOR.GOLD,
+    opacity = 0.52, z_order = 2, touch = false, swallow = false,
+  })
+  if progress.label ~= nil then progress.label.LocalZOrder = 3 end
 
-  Controls.button(ps, ctx, {
+  local takeout_btn = Controls.button(ps, ctx, {
     name = "GrillTakeout", parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X + CLOSE_W + BTN_GAP, 22, TAKEOUT_W, BTN_H),
+    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X + CLOSE_W + BTN_GAP, 20, TAKEOUT_W, BTN_H),
     text = GameCfg.Grill.TakeoutText, variant = "gold", font_size = Tokens.FONT_SIZE.BODY, z_order = 2,
     on_click = function() send_grill(ctx, shared, "Takeout") end,
   })
-  Controls.button(ps, ctx, {
+  local close_btn = Controls.button(ps, ctx, {
     name = "GrillClose", parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 22, CLOSE_W, BTN_H),
+    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 20, CLOSE_W, BTN_H),
     text = "关闭", variant = "blue", font_size = Tokens.FONT_SIZE.BODY, z_order = 2,
     on_click = function() shared.panel_hidden:set(true) end,
   })
 
+  local confirm_text_w = panel_w - PAD_X * 2 - CONFIRM_BTN_W * 2 - BTN_GAP - 16
+  local confirm_text = Primitives.label(ps, ctx, {
+    name = "GrillTokenConfirmText", parent = panel,
+    rect = Layout.from_top_left(PANEL_H, PAD_X, 24, confirm_text_w, 52),
+    text = TOKEN_CONFIRM_TEXT, font_size = Tokens.FONT_SIZE.BODY, bold = true,
+    color = Tokens.COLOR.TEXT_GOLD, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK,
+    align_x = 0, align_y = 1, z_order = 2, visible = false,
+  })
+  local confirm_yes = Controls.button(ps, ctx, {
+    name = "GrillTokenConfirmYes", parent = panel,
+    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X + CONFIRM_BTN_W + BTN_GAP, 20, CONFIRM_BTN_W, BTN_H),
+    text = "烤", variant = "gold", font_size = Tokens.FONT_SIZE.BODY, z_order = 3, visible = false, touch = false,
+    on_click = function()
+      shared.token_confirm:set(false)
+      send_grill(ctx, shared, "Start", true)
+    end,
+  })
+  local confirm_no = Controls.button(ps, ctx, {
+    name = "GrillTokenConfirmNo", parent = panel,
+    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 20, CONFIRM_BTN_W, BTN_H),
+    text = "算了", variant = "blue", font_size = Tokens.FONT_SIZE.BODY, z_order = 3, visible = false, touch = false,
+    on_click = function() shared.token_confirm:set(false) end,
+  })
+
   self.panel, self.title, self.time_label, self.rate_label = panel, title, time_label, rate_label
-  self.progress, self.last_time_text, self.last_rate_text = progress, nil, nil
+  self.progress, self.takeout_btn, self.close_btn = progress, takeout_btn, close_btn
+  self.confirm_text, self.confirm_yes, self.confirm_no = confirm_text, confirm_yes, confirm_no
+  self.last_time_text, self.last_rate_text = nil, nil
 
   ps:effect("GrillLabels", function(es)
     local snapshot = es:d(ctx.store.grill) or {}
-    title.Text = item_name(snapshot.itemId)
+    local confirm_mode = es:d(shared.token_confirm) == true and not active_grill(snapshot)
     panel.Visible = true
-    self:render_progress(snapshot)
+    self:apply_mode(confirm_mode)
+    if not confirm_mode then
+      title.Text = item_name(snapshot.itemId)
+      self:render_progress(snapshot)
+    end
   end)
   ps:subscribe(ctx.clock.on_frame, function()
     local snapshot = ctx.store.grill:now()
-    if type(snapshot) == "table" and snapshot.rate == nil then self:render_progress(snapshot) end
+    if active_grill(snapshot) and snapshot.rate == nil then self:render_progress(snapshot) end
   end)
 end
 
@@ -167,8 +242,8 @@ end
 
 local FAIL_HANDLERS = {
   ["token-warn"] = function(self)
-    ViewUtil.notify(self.ctx, GameCfg.Grill.TokenWarnText)
-    self.shared.armed_until = self.ctx.clock.now() + 5
+    self.shared.panel_hidden:set(false)
+    self.shared.token_confirm:set(true)
   end,
   ["no-fish"] = function(self) ViewUtil.notify(self.ctx, GameCfg.Grill.NoFishText) end,
   full = function(self) ViewUtil.notify(self.ctx, GameCfg.Grill.FullText) end,
@@ -189,6 +264,7 @@ function GrillBehavior.on_server_event(self, event)
   if result.ok then
     if result.action == "Start" then
       self.burnt_noticed = false
+      self.shared.token_confirm:set(false)
       self.shared.panel_hidden:set(false)
     elseif result.action == "Takeout" then
       ViewUtil.notify(self.ctx, GameCfg.Grill.CookedPrefix .. item_name(result.itemId)
@@ -213,7 +289,10 @@ function GrillView.mount(scope, ctx, options)
   }, GrillBehavior)
 
   local active = scope:memo("GrillVisible", function(ms)
-    return active_grill(ms:d(ctx.store.grill)) and not ms:d(shared.panel_hidden)
+    if ReelOverlayView.is_reeling(ms, ctx.store) then return false end
+    local cooking = active_grill(ms:d(ctx.store.grill))
+    local confirming = ms:d(shared.token_confirm) == true
+    return (cooking or confirming) and not ms:d(shared.panel_hidden)
   end)
   scope:phase("GrillPanelPhase", active, function(ps) self:mount_panel(ps) end)
   scope:effect("GrillNotices", function(es) self:on_notices(es) end)
@@ -228,6 +307,7 @@ function GrillView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   return {
     items = function(es, store)
+      InteractPromptArbiter.watch(es)
       local position, character = es:d(store.position), es:d(store.local_character)
       local list = {}
       if position == nil then return list end
@@ -253,19 +333,18 @@ function GrillView.bubble_spec(options)
       local node = ViewUtil.create_anchor_scene_node(
         scope, ctx, entry, GameCfg.Grill.BubbleHeight, "grill", "SceneNodeGrill_" .. suffix
       )
-      local bw = Layout.snap4(GameCfg.InteractionBubble.Width, 160)
+      local bw = Layout.snap4(GameCfg.InteractionBubble.Width, 184)
       local bh = Layout.snap4(GameCfg.InteractionBubble.Height, 64)
       Controls.button(scope, ctx, {
         name = "BtnGrill" .. suffix, parent = node, rect = Layout.rect(bw / 2, bh / 2, bw, bh),
-        text = GameCfg.Grill.BubbleText, variant = "gold", font_size = Tokens.FONT_SIZE.BUTTON, z_order = 1,
+        text = InteractPromptArbiter.facility_prompt("grill"), variant = "gold",
+        font_size = Tokens.FONT_SIZE.BUTTON, z_order = 1,
         on_click = function()
           if active_grill(ctx.store.grill:now()) then
             shared.panel_hidden:set(false)
             send_grill(ctx, shared, "Query")
           else
-            local confirm = ctx.clock.now() <= (shared.armed_until or 0)
-            shared.armed_until = 0
-            send_grill(ctx, shared, "Start", confirm)
+            send_grill(ctx, shared, "Start", false)
           end
         end,
       })

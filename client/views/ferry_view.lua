@@ -120,7 +120,7 @@ function FerryView.mount(scope, ctx)
     local resolution = ViewUtil.get_resolution(ctx)
     if resolution == nil then return end
     local layout = MainHudLayout.compute({ width = resolution.x, height = resolution.y })
-    local pill_rect = layout.rects.hint_primary or Layout.top_center(resolution.x, resolution.y, 20, 520, 56)
+    local pill_rect = layout.rects.hint_secondary or Layout.top_center(resolution.x, resolution.y, 84, 520, 48)
     local bg = Primitives.capsule(ps, ctx, { name = "FerryCountdownBg", rect = pill_rect, z_order = Tokens.Z.HUD_ACCENT })
     local label = Primitives.label(ps, ctx, {
       name = "FerryCountdown", parent = bg,

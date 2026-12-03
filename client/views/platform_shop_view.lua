@@ -14,18 +14,24 @@ local PANEL_W, PANEL_H, PAD = 928, 640, Tokens.SPACE.PANEL_PAD
 ---@type PlatformShopPanelHandle
 local PlatformShopBehavior = {}
 
---- 建面板节点：浅奶白底板 + 顶部提示卡片 + 2 列商品卡片网格。
+--- 建内容区节点：顶部提示卡片 + 2 列商品卡片网格。
 ---@param self PlatformShopPanelHandle
 function PlatformShopBehavior.create_nodes(self)
   local scope, ctx = self.scope, self.ctx
-  local panel = Modal.panel(scope, ctx, "ScreenPlatform", "地图商店", {
-    width = PANEL_W, height = PANEL_H, close_name = "BtnPlatformClose", modal_id = "platform",
-  })
-  self.panel = panel
+  local parent = self.parent
+  local area_w, area_h = self.area_w or PANEL_W, self.area_h or PANEL_H
+  local pad = self.pad ~= nil and self.pad or PAD
+  local top_y = self.top_offset ~= nil and self.top_offset or 84
+  if parent == nil then
+    parent = Modal.panel(scope, ctx, "ScreenPlatform", "地图商店", {
+      width = PANEL_W, height = PANEL_H, close_name = "BtnPlatformClose", modal_id = "platform",
+    })
+    self.panel = parent
+  end
 
-  local content_w = PANEL_W - PAD * 2
-  local result_card = Modal.surface(scope, ctx, panel, "PlatformResultCard",
-    Layout.from_top_left(PANEL_H, PAD, 84, content_w, 72), { z_order = 1 })
+  local content_w = area_w - pad * 2
+  local result_card = Modal.surface(scope, ctx, parent, "PlatformResultCard",
+    Layout.from_top_left(area_h, pad, top_y, content_w, 72), { z_order = 1 })
   self.result_label = Primitives.label(scope, ctx, {
     name = "LabelPlatformResult", parent = result_card, rect = Layout.from_top_left(72, 20, 12, content_w - 40, 48),
     text = "请选择商品", font_size = Tokens.FONT_SIZE.BODY, bold = true,
@@ -40,10 +46,12 @@ function PlatformShopBehavior.create_nodes(self)
     definitions[#definitions + 1] = { key = key, name = row.name, beans = row.beans }
   end
 
+  local col_gap = 24
+  local cell_w = Layout.snap4(math.floor((content_w - col_gap) / 2), 240)
   for index, offer in ipairs(definitions) do
     self.buttons[offer.key] = Controls.button(scope, ctx, {
-      name = "BtnPlatformOffer_" .. offer.key, parent = panel,
-      rect = Layout.grid_cell(PANEL_H, PAD, 176, 2, index, 420, 72, 24, 20),
+      name = "BtnPlatformOffer_" .. offer.key, parent = parent,
+      rect = Layout.grid_cell(area_h, pad, top_y + 92, 2, index, cell_w, 72, col_gap, 20),
       text = offer.name or offer.key, variant = "gold", font_size = Tokens.FONT_SIZE.BODY, z_order = 2,
       on_click = function() self:send_action(offer.key) end,
     })
@@ -124,6 +132,25 @@ function PlatformShopBehavior.on_result_projection(self, es)
     self:notify(self.result_label.Text)
   end
   self:refresh_buttons()
+end
+
+--- 挂载地图商店内容区（供统一菜单商城页与独立弹窗复用）。
+---@param scope table
+---@param ctx table
+---@param parent any
+---@param opts table|nil { width?, height?, pad?, top_offset? }
+---@return PlatformShopPanelHandle
+function PlatformShopView.mount_content(scope, ctx, parent, opts)
+  opts = opts or {}
+  ---@type PlatformShopPanelHandle
+  return ViewUtil.mount_panel(scope, ctx, PlatformShopBehavior, {
+    parent = parent,
+    area_w = opts.width or PANEL_W,
+    area_h = opts.height or PANEL_H,
+    pad = opts.pad ~= nil and opts.pad or PAD,
+    top_offset = opts.top_offset ~= nil and opts.top_offset or 8,
+    seq = 0, awaiting = false, buttons = {}, actions = {},
+  }, { name = "PlatformResultProjection", method = "on_result_projection" })
 end
 
 local function mount(scope, ctx)

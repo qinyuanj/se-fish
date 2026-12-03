@@ -1,5 +1,5 @@
 -- Spoke 主 HUD 右侧动作键视图（ADR-0032 / #297-B3b1，归属 L2 client.views）：
--- 负责动作键装配（ItemDiscard / ItemAction2）、呼吸与上钩高亮、backpack_open 展开遮挡隐藏。
+-- 负责右侧主动作键 ItemAction2 装配、呼吸与上钩高亮、backpack_open 展开遮挡隐藏（ItemDiscard 已下线）。
 
 local Spoke = require("common.packages.spoke.api")
 local GameCfg = require("common.game_cfg")
@@ -168,7 +168,8 @@ local function new_view(s, ctx, options, resolution)
       return type(cast) == "table" and cast.phase == "hooked" and cast.reelSession ~= nil
     end,
     on_reel_click = options.on_reel_click or function() end,
-    btn_discard = nil, label_discard = nil, btn_action = nil, label_action = nil,
+    btn_action = nil, label_action = nil,
+    custom_send_operate = options.send_operate ~= nil,
     breath_until = nil, breath_active = State.new("MainHudActionButtonsView.breath_active", false),
     alerted_session = nil, hook_alert_until = nil,
     hook_alert_active = State.new("MainHudActionButtonsView.hook_alert_active", false),
@@ -177,6 +178,14 @@ local function new_view(s, ctx, options, resolution)
   ViewUtil.merge_methods(view, ActionBehavior)
   ViewUtil.merge_methods(view, MainHudActionButtonsProjection.Behavior)
   view.send_operate = options.send_operate or function(payload) view:emit_operate(payload) end
+  view.send_eat_slot = options.send_eat_slot or function(slot)
+    local services = type(ctx) == "table" and ctx.services or nil
+    if type(services) == "table" and type(services.send_item_bar) == "function" then
+      services.send_item_bar({ action = "EatSlot", value = slot })
+      return true
+    end
+    return false
+  end
   view.send_cast = options.send_cast or function(action, extra)
     local services = type(ctx) == "table" and ctx.services or nil
     if type(services) ~= "table" or type(services.send_cast) ~= "function" then return end

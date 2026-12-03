@@ -29,6 +29,8 @@ local AttackView = require("client.views.attack_view")
 local GuideView = require("client.views.guide_view")
 local MessageView = require("client.views.message_view")
 local HudMenuView = require("client.views.hud_menu_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
+local LootFeedView = require("client.views.loot_feed_view")
 local SquadView = require("client.views.squad_view")
 local GroundLootView = require("client.views.ground_loot_view")
 local GrillView = require("client.views.grill_view")
@@ -201,6 +203,8 @@ local function make_env(width, height)
   local services = {
     open_modal = function(id, payload) writer:open_modal(id, payload) end,
     close_modal = function(id) writer:close_modal(id) end,
+    set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
+    clear_red_dot = function(key) writer:clear_red_dot(key) end,
     set_overlay = function(id, active) writer:set_overlay(id, active) end,
     request_compendium = function() end,
     request_records = function() end,
@@ -257,16 +261,19 @@ local function make_env(width, height)
       MainHudBackpackView.spec({ backpack_open = backpack_open, open_popup = open_popup }),
       AttackView.spec(),
       GuideView.spec(),
+      LootFeedView.spec(),
       MessageView.spec(),
-      HudMenuView.spec({ debug_enabled = true }),
+      HudMenuView.spec(),
       GMView.hud_spec({ debug_enabled = true }),
       SquadView.hud_spec(),
       GroundLootView.aim_toggle_spec(),
       GrillView.spec(),
     },
     modals = {
+      menu = UnifiedMenuView.modal_spec({ debug_enabled = true }),
       compendium = CompendiumView.modal_spec(),
       shop = ShopView.modal_spec(),
+      shop_keeper = ShopView.keeper_dialogue_spec(),
       blindbox = BlindboxView.modal_spec(),
       platform = PlatformShopView.modal_spec(),
       lottery = LotteryView.modal_spec(),
@@ -537,15 +544,18 @@ describe("UI 契约与全态几何守卫", function()
       assert.is_not_nil(gm_collapse)
       Eui.click(gm_collapse)
 
-      -- 展开菜单
+      -- 打开统一菜单并巡检 5 个页签
       local menu_btn = env.root:FindFirstChild("BtnMenuEntry", true)
       assert.is_not_nil(menu_btn)
       Eui.click(menu_btn)
-      audit_state(env, tag .. ":MenuOpen")
-      local menu_dismiss = env.root:FindFirstChild("HudMenuDismiss", true)
-      assert.is_not_nil(menu_dismiss)
-      assert.equals("EUILayout", menu_dismiss.Kind)
-      Eui.click(menu_dismiss)
+      assert.is_not_nil(env.root:FindFirstChild("PanelUnifiedMenu", true))
+      for _, tab_id in ipairs({ "backpack", "compendium", "mall", "squad", "settings" }) do
+        local tab_btn = env.root:FindFirstChild("BtnMenuTab_" .. tab_id, true)
+        assert.is_not_nil(tab_btn, "缺少统一菜单页签 " .. tab_id)
+        Eui.click(tab_btn)
+        audit_state(env, tag .. ":UnifiedMenu:" .. tab_id)
+      end
+      w:close_modal("menu")
 
       -- 展开武器浮层（核心黑屏回归）
       env.open_popup:set("weapon")

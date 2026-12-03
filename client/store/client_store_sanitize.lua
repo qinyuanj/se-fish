@@ -14,6 +14,22 @@ ClientStoreSanitize.VALID_SURVIVAL_PHASES = {
   dead = true,
 }
 
+ClientStoreSanitize.VALID_MENU_TABS = {
+  backpack = true,
+  compendium = true,
+  mall = true,
+  squad = true,
+  settings = true,
+}
+
+---@return table
+function ClientStoreSanitize.default_red_dots()
+  return ClientStoreSanitize.freeze_snapshot({
+    backpack = false,
+    compendium = false,
+  }, 0, "ClientStore.red_dots")
+end
+
 local ZONE_BOUND_KEYS = { "MinX", "MaxX", "MinZ", "MaxZ" }
 
 ---@param value any

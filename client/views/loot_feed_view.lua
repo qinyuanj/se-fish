@@ -1,0 +1,359 @@
+-- Spoke 主 HUD 左下获得提示流与丢弃撤销行视图（归属 L2 client.views）：
+-- 位于左下 loot_feed 矩形区（摇杆 ENGINE_RESERVED 上方），避开中央主视野；
+-- 纯数据与事件归并逻辑见 client/views/loot_feed_model.lua，本文件只负责 EUI 节点复用、淡入淡出与 Spoke 绑定。
+
+local MainHudLayout = require("client.main_hud_layout")
+local Tokens = require("client.ui.tokens")
+local Layout = require("client.ui.layout")
+local Primitives = require("client.ui.primitives")
+local Controls = require("client.ui.controls")
+local ViewUtil = require("client.views.view_util")
+local Model = require("client.views.loot_feed_model")
+
+local LootFeedView = {}
+
+local ROW_H = 48
+local ROW_GAP = 8
+local ICON_SIZE = 24
+local UNDO_BTN_W = 104
+local UNDO_BTN_H = 44
+
+-- 透出纯模型常量与函数，供单测与 Wave 2 直接调用。
+LootFeedView.MAX_VISIBLE = Model.MAX_VISIBLE
+LootFeedView.MERGE_WINDOW_SEC = Model.MERGE_WINDOW_SEC
+LootFeedView.GAIN_DURATION_SEC = Model.GAIN_DURATION_SEC
+LootFeedView.DISCARD_DURATION_SEC = Model.DISCARD_DURATION_SEC
+LootFeedView.FADE_OUT_SEC = Model.FADE_OUT_SEC
+LootFeedView.resolve_item_name = Model.resolve_item_name
+LootFeedView.resolve_icon = Model.resolve_icon
+LootFeedView.new_state = Model.new_state
+LootFeedView.prune = Model.prune
+LootFeedView.push_gain = Model.push_gain
+LootFeedView.push_discard = Model.push_discard
+LootFeedView.mark_picked_up = Model.mark_picked_up
+LootFeedView.mark_undone = Model.mark_undone
+LootFeedView.diff_inventory = Model.diff_inventory
+
+local function resolve_clock(ctx)
+  if type(ctx) ~= "table" then return nil end
+  if type(ctx.store) == "table" and type(ctx.store.clock) == "table" then
+    return ctx.store.clock
+  end
+  return ctx.clock
+end
+
+local function compute_opacity(remaining)
+  if remaining <= 0 then return 0 end
+  if remaining < Model.FADE_OUT_SEC then
+    return Tokens.OPACITY.HUD_STRIP * math.max(0, remaining / Model.FADE_OUT_SEC)
+  end
+  return Tokens.OPACITY.HUD_STRIP
+end
+
+local function format_row_text(row, now)
+  if row.kind == "discard" then
+    local rem = math.max(1, math.ceil(row.expires_at - now))
+    local suffix = row.count > 1 and (" ×" .. tostring(row.count)) or ""
+    return string.format("已丢弃 %s%s (%ds)", row.name, suffix, rem)
+  end
+  return string.format("%s ×%d", row.name, row.count)
+end
+
+---@param scope table
+---@param ctx table
+---@param options table|nil { max_visible?, merge_window?, gain_duration?, discard_duration?, diff_item_bar?, on_undo_discard?, get_resolution? }
+---@return table controller
+function LootFeedView.mount(scope, ctx, options)
+  options = options or {}
+  local resolution = ViewUtil.get_resolution(ctx, options)
+    or Primitives.resolution(ctx, options)
+    or { x = 1920, y = 1080 }
+  local layout = MainHudLayout.compute({
+    width = resolution.x,
+    height = resolution.y,
+    itemBarSlots = 0,
+    reeling = false,
+  })
+  local feed_rect = layout.rects.loot_feed or Layout.from_bottom_left(20, 388, 360, 168)
+  local row_w = Layout.snap4(feed_rect.w, 240)
+  local max_fit = math.max(1, math.floor((feed_rect.h + ROW_GAP) / (ROW_H + ROW_GAP)))
+  local state = Model.new_state(options)
+  local slot_count = math.min(state.max_visible, max_fit)
+
+  local container = Primitives.container(scope, ctx, {
+    name = "LootFeedContainer",
+    parent = ctx.root_node,
+    rect = feed_rect,
+    z_order = Tokens.Z.HUD_CONTENT,
+    visible = true,
+    touch = false,
+    swallow = false,
+  })
+
+  local clock = resolve_clock(ctx)
+  local function read_now()
+    if type(clock) == "table" and type(clock.now) == "function" then
+      local val = clock.now()
+      if type(val) == "number" then return val end
+    end
+    return 0
+  end
+
+  local label_left = 12 + ICON_SIZE + 8
+  local gain_label_w = Layout.snap4(row_w - label_left - 12, 80)
+  local discard_label_w = Layout.snap4(row_w - label_left - UNDO_BTN_W - 12, 80)
+  local slots = {} ---@type { bg: any, icon: any, label: any, undo_btn: any, bound_entry: table|nil, last_id: string|nil }[]
+  ---@type fun()
+  local render
+
+  local function handle_undo(slot_index)
+    local slot = slots[slot_index]
+    ---@type table|nil
+    local entry = slot and slot.bound_entry or nil
+    if entry == nil or entry.kind ~= "discard" or entry.picked_up or entry.undone or entry.undo_pending then return end
+    local cb = options.on_undo_discard or (ctx.services and ctx.services.undo_discard)
+    local ok_undo = true
+    if type(cb) == "function" then
+      if cb(entry) == false then ok_undo = false end
+    end
+    if ok_undo then
+      if type(ctx.store) == "table" and ctx.store.on_server_event ~= nil then
+        entry.undo_pending = true
+      else
+        Model.mark_undone(state, entry.id)
+      end
+      render()
+    end
+  end
+
+  for i = 1, slot_count do
+    local row_y = ROW_H / 2 + (i - 1) * (ROW_H + ROW_GAP)
+    local bg = Primitives.strip(scope, ctx, {
+      name = "LootFeedRow_" .. tostring(i),
+      parent = container,
+      rect = Layout.rect(row_w / 2, row_y, row_w, ROW_H),
+      color = Tokens.COLOR.HUD_STRIP,
+      opacity = Tokens.OPACITY.HUD_STRIP,
+      z_order = 1,
+      visible = false,
+    })
+    local icon = Primitives.image(scope, ctx, {
+      name = "LootFeedIcon_" .. tostring(i),
+      parent = bg,
+      rect = Layout.rect(12 + ICON_SIZE / 2, ROW_H / 2, ICON_SIZE, ICON_SIZE),
+      image = Tokens.ASSET.CIRCLE,
+      color = Tokens.COLOR.TEXT_GOLD,
+      z_order = 1,
+      touch = false,
+      swallow = false,
+    })
+    local label = Primitives.label(scope, ctx, {
+      name = "LootFeedLabel_" .. tostring(i),
+      parent = bg,
+      rect = Layout.rect(label_left + gain_label_w / 2, ROW_H / 2, gain_label_w, 36),
+      text = "",
+      font_size = Tokens.FONT_SIZE.CAPTION,
+      bold = true,
+      color = Tokens.COLOR.WHITE,
+      outline = true,
+      outline_color = Tokens.COLOR.OUTLINE_DARK,
+      align_x = 0,
+      align_y = 1,
+      z_order = 2,
+    })
+    local undo_btn = Controls.button(scope, ctx, {
+      name = "BtnLootFeedUndo_" .. tostring(i),
+      parent = bg,
+      rect = Layout.rect(row_w - 4 - UNDO_BTN_W / 2, ROW_H / 2, UNDO_BTN_W, UNDO_BTN_H),
+      text = "撤销",
+      variant = "hud_gold",
+      font_size = Tokens.FONT_SIZE.CAPTION,
+      z_order = 3,
+      visible = false,
+      on_click = function() handle_undo(i) end,
+    })
+    slots[i] = { bg = bg, icon = icon, label = label, undo_btn = undo_btn, bound_entry = nil, last_id = nil }
+  end
+
+  render = function()
+    local now = read_now()
+    Model.prune(state, now)
+    local start_idx = math.max(1, #state.entries - slot_count + 1)
+    for i = 1, slot_count do
+      local slot = slots[i]
+      if slot ~= nil then
+        local entry = state.entries[start_idx + i - 1]
+        slot.bound_entry = entry
+        if entry == nil then
+          slot.bg.Visible = false
+          slot.undo_btn.Visible = false
+          slot.label.Text = ""
+          slot.last_id = nil
+        else
+          local is_new = slot.last_id ~= entry.id
+          slot.last_id = entry.id
+          slot.bg.Visible = true
+          slot.icon.Image = entry.icon
+          slot.icon.Color = Tokens.color(entry.icon_color)
+          slot.label.Text = format_row_text(entry, now)
+          local is_discard = entry.kind == "discard"
+          local lw = is_discard and discard_label_w or gain_label_w
+          Layout.apply(slot.label, Layout.rect(label_left + lw / 2, ROW_H / 2, lw, 36))
+          slot.undo_btn.Visible = is_discard
+          if is_discard then
+            if entry.picked_up then
+              Controls.set_button_enabled(slot.undo_btn, false)
+              Controls.set_button_text(slot.undo_btn, "已被拾取")
+            elseif entry.undo_pending then
+              Controls.set_button_enabled(slot.undo_btn, false)
+              Controls.set_button_text(slot.undo_btn, "撤销中")
+            else
+              Controls.set_button_enabled(slot.undo_btn, true, "hud_gold")
+              Controls.set_button_text(slot.undo_btn, "撤销")
+            end
+          end
+          if is_new then
+            Primitives.tween_fade_in(slot.bg, Tokens.OPACITY.HUD_STRIP, Tokens.ANIM.FAST)
+          else
+            slot.bg.Opacity = compute_opacity(entry.expires_at - now)
+          end
+        end
+      end
+    end
+  end
+
+  ---@type table<string, { count: number, at: number }>
+  local recent_event_gains = {}
+  local function apply_action(action, from_server_event)
+    if type(action) ~= "table" then return end
+    local now = read_now()
+    if action.kind == "discard" then
+      Model.push_discard(state, action, now)
+      render()
+    elseif action.kind == "picked_up" then
+      if Model.mark_picked_up(state, action.loot_id or action.id) then render() end
+    elseif action.kind == "undone" then
+      if Model.mark_undone(state, action.loot_id or action.id) then render() end
+    else
+      local row = Model.push_gain(state, action, now)
+      if row ~= nil and from_server_event and type(row.item_id) == "string" and row.item_id ~= "" then
+        recent_event_gains[row.item_id] = { count = math.max(1, math.floor(tonumber(action.count) or 1)), at = now }
+      end
+      render()
+    end
+  end
+
+  if type(ctx.store) == "table" and ctx.store.on_server_event ~= nil then
+    scope:subscribe(ctx.store.on_server_event, function(event)
+      local actions = Model.extract_server_event(event)
+      if actions ~= nil then
+        for _, act in ipairs(actions) do apply_action(act, true) end
+      end
+    end)
+  end
+
+  if type(ctx.store) == "table" and ctx.store.loot_feed ~= nil then
+    local last_feed = nil
+    scope:effect("LootFeedStoreProjection", function(es)
+      local feed = es:d(ctx.store.loot_feed)
+      if feed == nil or feed == last_feed then return end
+      last_feed = feed
+      if type(feed) == "table" then
+        if feed[1] ~= nil then
+          for _, item in ipairs(feed) do apply_action(item, true) end
+        else
+          apply_action(feed, true)
+        end
+      end
+    end)
+  end
+
+  if options.diff_item_bar ~= false and type(ctx.store) == "table" and ctx.store.item_bar ~= nil then
+    ---@type table|nil
+    local prev_item_bar = nil
+    scope:effect("LootFeedItemBarDiff", function(es)
+      local cur = es:d(ctx.store.item_bar)
+      if type(cur) ~= "table" then prev_item_bar = nil; return end
+      if prev_item_bar == nil then prev_item_bar = cur; return end
+      local now = read_now()
+      local deltas = Model.diff_inventory(prev_item_bar, cur)
+      prev_item_bar = cur
+      local any = false
+      for _, d in ipairs(deltas) do
+        local recent = recent_event_gains[d.item_id]
+        if recent ~= nil and (now - recent.at) <= 0.25 and recent.count >= d.count then
+          recent_event_gains[d.item_id] = nil
+        else
+          Model.push_gain(state, { item_id = d.item_id, count = d.count }, now)
+          any = true
+        end
+      end
+      if any then render() end
+    end)
+  end
+
+  if type(ctx.store) == "table" and ctx.store.loot ~= nil then
+    scope:effect("LootFeedGroundWatch", function(es)
+      local ground = es:d(ctx.store.loot)
+      if type(ground) ~= "table" then return end
+      local present = {}
+      for key, item in pairs(ground) do
+        if type(item) == "table" then present[item.id or item.lootId or key] = true end
+      end
+      local changed = false
+      for _, row in ipairs(state.entries) do
+        if row.kind == "discard" and row.loot_id ~= nil and not row.undone and not row.picked_up then
+          if present[row.loot_id] then
+            row.seen_on_ground = true
+          elseif row.seen_on_ground then
+            row.picked_up = true
+            changed = true
+          end
+        end
+      end
+      if changed then render() end
+    end)
+  end
+
+  if type(clock) == "table" then
+    local function on_tick()
+      if #state.entries > 0 then render() end
+    end
+    if clock.on_frame ~= nil then scope:subscribe(clock.on_frame, on_tick) end
+    if clock.on_second ~= nil then scope:subscribe(clock.on_second, on_tick) end
+  end
+
+  local controller = {
+    state = state,
+    push_gain = function(_, entry) apply_action(entry, false) end,
+    push_discard = function(_, entry)
+      local payload = {}
+      for k, v in pairs(entry or {}) do payload[k] = v end
+      payload.kind = "discard"
+      apply_action(payload, false)
+    end,
+    mark_picked_up = function(_, target_id)
+      if Model.mark_picked_up(state, target_id) then render() end
+    end,
+    clear = function(_) state.entries = {}; render() end,
+  }
+
+  if type(ctx.services) == "table" then ctx.services.loot_feed = controller end
+  scope:on_cleanup(function()
+    state.entries = {}
+    recent_event_gains = {}
+    if type(ctx.services) == "table" and ctx.services.loot_feed == controller then
+      ctx.services.loot_feed = nil
+    end
+  end)
+
+  return controller
+end
+
+---@param options table|nil
+---@return table spec
+function LootFeedView.spec(options)
+  return ViewUtil.hud_spec("LootFeed", LootFeedView.mount, options)
+end
+
+return LootFeedView

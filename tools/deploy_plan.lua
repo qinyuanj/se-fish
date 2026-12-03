@@ -47,6 +47,7 @@ M.MANIFEST = {
     { name = "gm_framework.lua", dir = false },
     { name = "grill_curve.lua", dir = false },
     { name = "host_signal.lua", dir = false },
+    { name = "inventory_stack.lua", dir = false },
     { name = "lottery_draw.lua", dir = false },
     { name = "lottery_eligibility.lua", dir = false },
     { name = "math_water_judge.lua", dir = false },

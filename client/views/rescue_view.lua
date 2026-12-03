@@ -5,6 +5,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 
 local State = Spoke.State
 local RescueView = {}
@@ -96,6 +97,8 @@ end
 
 function RescueView.driver_spec(shared, config)
   local mode, driver_name = config.mode, config.name
+  local source_key = "rescue:" .. tostring(mode)
+  local arbiter_kind = mode == "squad" and "squad_rescue" or "rescue"
   return {
     name = driver_name,
     mount = function(scope, ctx)
@@ -109,6 +112,16 @@ function RescueView.driver_spec(shared, config)
           list, has_downed = collect_world_targets(shared, position)
         end
         shared.rows:set(list)
+        local candidates = {}
+        for _, row in ipairs(list or {}) do
+          candidates[#candidates + 1] = {
+            id = tostring(row.userId),
+            position = row.position,
+            radius = GameCfg.Rescue.Range,
+            kind = arbiter_kind,
+          }
+        end
+        InteractPromptArbiter.set_source(source_key, candidates)
         if watch_active:now() ~= has_downed then watch_active:set(has_downed) end
       end
 
@@ -120,6 +133,9 @@ function RescueView.driver_spec(shared, config)
       scope:phase(driver_name .. "WatchPhase", watch_active, function(ps)
         ps:subscribe(ctx.clock.on_frame, refresh)
       end)
+      scope:on_cleanup(function()
+        InteractPromptArbiter.clear_source(source_key)
+      end)
     end,
   }
 end
@@ -127,8 +143,21 @@ end
 function RescueView.bubble_spec(shared, config)
   local key_prefix = config.key_prefix or ""
   local fail_label = config.fail_label or "抢救按钮创建失败"
+  local source_key = config.arbiter_source or "rescue:world"
   return {
-    items = function(es) return es:d(shared.rows) end,
+    items = function(es, store)
+      InteractPromptArbiter.watch(es)
+      local rows = es:d(shared.rows)
+      local position, character = es:d(store.position), es:d(store.local_character)
+      if position == nil or type(rows) ~= "table" or #rows == 0 then return {} end
+      local winners = {}
+      for _, row in ipairs(rows) do
+        if InteractPromptArbiter.is_winner(source_key, tostring(row.userId), position, character) then
+          winners[#winners + 1] = row
+        end
+      end
+      return winners
+    end,
     key_of = function(row) return key_prefix .. tostring(row.userId) end,
     mount = function(scope, ctx, item_signal)
       local row = item_signal:now()
@@ -167,6 +196,7 @@ local PRESETS = {
     bubble = {
       key_prefix = "rescue:", scene_kind = "rescue", scene_prefix = "SceneNodeRescue_",
       button_prefix = "BtnRescue", log_tag = "[FishermanView]", fail_label = "抢救按钮创建失败",
+      arbiter_source = "rescue:world",
     },
   },
   squad = {
@@ -175,6 +205,7 @@ local PRESETS = {
     bubble = {
       key_prefix = "", scene_kind = "squad_rescue", scene_prefix = "SceneNodeSquadRescue_",
       button_prefix = "BtnSquadRescue", log_tag = "[SquadView]", fail_label = "队友抢救按钮创建失败",
+      arbiter_source = "rescue:squad",
     },
   },
 }

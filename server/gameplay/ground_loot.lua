@@ -265,10 +265,22 @@ function GroundLootHost.ground_snapshot(self)
 end
 
 function GroundLootHost.handle_item_bar_action(self, player, payload, skip_cd)
-  if type(payload) ~= "table" or (payload.action ~= "Pickup" and payload.action ~= "Drop") then return false end
+  if type(payload) ~= "table" then return false end
+  local action = payload.action
+  if action ~= "Pickup" and action ~= "Drop" and action ~= "UndoDiscard" then return false end
   if not allow_remote(self.ground_loot_env, player, "ItemBarAction", skip_cd) then return false end
-  if payload.action == "Pickup" then return self:try_pickup(player, payload.value) end
-  return self:try_drop(player, payload.container, payload.index)
+  if action == "Pickup" then return self:try_pickup(player, payload.value) end
+  if action == "UndoDiscard" then return self:try_undo_discard(player, payload.drop_id) end
+  local index = payload.index ~= nil and payload.index or payload.slot
+  return self:try_drop(player, payload.container, index, nil, { count = payload.count, all = payload.all })
+end
+
+function GroundLootHost.clear_player_undo(self, user_id)
+  local env = self.ground_loot_env
+  if not env or not env.undo_records or user_id == nil then return end
+  for drop_id, rec in pairs(env.undo_records) do
+    if rec.user_id == user_id then env.undo_records[drop_id] = nil end
+  end
 end
 
 function GroundLootHost.handle_loot_request(self, player, skip_cd)
@@ -329,6 +341,7 @@ function GroundLoot.mount(world, opts)
     respawn_sec = spots_cfg.RespawnSec or GameCfg.BaitSpots.RespawnSec,
     records = {}, order = {}, spot_state = {}, next_id = 0, broadcasting = false,
     deliveries = {}, remote_active = false,
+    undo_records = {}, undo_sec = Number.is_finite_number(opts.undo_sec) and opts.undo_sec or 5,
   }
   world.ground_loot_env = env
   for name, method in pairs(GroundLootHost) do world[name] = method end
@@ -356,6 +369,10 @@ function GroundLoot.mount(world, opts)
       end
       for _, state in pairs(env.spot_state) do
         if state.loot_id == nil and state.respawn_at ~= nil and sec >= state.respawn_at then spawn_spot(env, state.cfg) end
+      end
+      local now = env.clock.now()
+      for drop_id, rec in pairs(env.undo_records) do
+        if now > rec.expires_at then env.undo_records[drop_id] = nil end
       end
       if #expired > 0 then publish(env) end
     end)
