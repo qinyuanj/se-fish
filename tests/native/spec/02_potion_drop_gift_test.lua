@@ -194,7 +194,7 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
         local loots = self:last_loot_list()
         local id = loots[#loots].id
         self:fire_item_bar(player, { action = "Pickup", value = id })
-        assert.same({ ok = true, action = "Pickup", id = tostring(id) }, self:last_loot_result(player))
+        assert.same({ ok = true, action = "Pickup", id = tostring(id), itemId = item_id, count = 1 }, self:last_loot_result(player))
       end
     end)
 
@@ -312,7 +312,7 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       env:spawn_and_pickup(receiver, FISH_FOOD)
 
       env:fire_item_bar(receiver, { action = "Pickup", value = big_loot_id })
-      assert.same({ ok = true, action = "Pickup", id = tostring(big_loot_id) }, env:last_loot_result(receiver))
+      assert.same({ ok = true, action = "Pickup", id = tostring(big_loot_id), itemId = POTION_BIG, count = 1 }, env:last_loot_result(receiver))
       assert.equals(0, #env:last_loot_list())
 
       local loot_result_count = #env.bus.get_event("LootResult").clients
@@ -444,7 +444,7 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
 
       -- 写档空闲后再次拾取地面加速药水成功入栏，立即断连重连仍保有加速药水且变大药水留在地面
       env:fire_item_bar(p1, { action = "Pickup", value = speed_loot_id })
-      assert.same({ ok = true, action = "Pickup", id = tostring(speed_loot_id) }, env:last_loot_result(p1))
+      assert.same({ ok = true, action = "Pickup", id = tostring(speed_loot_id), itemId = POTION_SPEED, count = 1 }, env:last_loot_result(p1))
       assert.equals(1, #env:last_loot_list())
       assert.equals(POTION_BIG, env:last_loot_list()[1].itemId)
 

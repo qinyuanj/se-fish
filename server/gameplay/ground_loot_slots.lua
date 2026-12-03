@@ -73,15 +73,22 @@ local function bumped(src, item_id, count)
   return out
 end
 
+local function resolve_cooked(spec)
+  if type(spec) ~= "table" then return nil end
+  if spec.cooked ~= nil then return spec.cooked end
+  return type(spec.saved) == "table" and spec.saved.k or nil
+end
+
 local function try_place_preferred(items, capacity, container_id, slot, spec, stackable, max_stack)
   if type(slot) ~= "number" or slot < 1 or slot > capacity then return nil, 0 end
   local count = spec.count or 1
+  local cooked = resolve_cooked(spec)
   local existing = items[slot]
   if type(existing) ~= "table" or (existing.count or 0) <= 0 then
     local chunk = stackable and math.min(max_stack, count) or 1
     items[slot] = {
       itemId = spec.itemId, count = chunk, containerId = container_id,
-      mult = spec.mult, cooked = spec.cooked, saved = spec.cooked ~= nil and { k = spec.cooked } or nil,
+      mult = spec.mult, cooked = cooked, saved = cooked ~= nil and { k = cooked } or nil,
     }
     return slot, chunk
   end
@@ -98,6 +105,7 @@ end
 
 local function merge_and_fill(items, capacity, container_id, spec, remaining, stackable, max_stack)
   local first_slot = nil
+  local cooked = resolve_cooked(spec)
   if stackable then
     for index = 1, capacity do
       if remaining <= 0 then break end
@@ -121,7 +129,7 @@ local function merge_and_fill(items, capacity, container_id, spec, remaining, st
       local chunk = stackable and math.min(max_stack, remaining) or 1
       items[index] = {
         itemId = spec.itemId, count = chunk, containerId = container_id,
-        mult = spec.mult, cooked = spec.cooked, saved = spec.cooked ~= nil and { k = spec.cooked } or nil,
+        mult = spec.mult, cooked = cooked, saved = cooked ~= nil and { k = cooked } or nil,
       }
       remaining = remaining - chunk
       if first_slot == nil then first_slot = index end
@@ -222,7 +230,15 @@ function GroundLootSlots.take_slot(items_cfg, tree, container, index, amount)
       if type(held) == "table" and held.kind == "slot" and held.slot == index then tree:set_held(nil) end
     end
   end
-  return { itemId = entry.itemId, count = take, mult = entry.mult, cooked = entry.cooked, kind = "item" }
+  local cooked = resolve_cooked(entry)
+  return {
+    itemId = entry.itemId,
+    count = take,
+    mult = entry.mult,
+    cooked = cooked,
+    saved = cooked ~= nil and { k = cooked } or nil,
+    kind = "item",
+  }
 end
 
 return GroundLootSlots
