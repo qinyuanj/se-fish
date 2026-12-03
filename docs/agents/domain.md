@@ -8,6 +8,8 @@
 - **`docs/adr/`**：先查 [ADR 索引](../adr/README.md)，按需读与你要动的区域相关的 ADR。
 - **架构分层**：新增模块或调整依赖前读 [架构分层与依赖门禁](../architecture.md)。
 - **工程约定**：修改代码、运行测试或操作编辑器前读 [开发工作流](workflow.md)；出货集边界与开发区读点导航见 [开发区索引与读点账本](dev-zone.md)；质量工具（dsh-uml-viewer 插件的 `uml_crap`、`uml_mutate`、`uml_dry`，范围在 `uml-quality.json` 的 `standardTools`）见开发工作流的「架构图与质量工具」。
+- **Spoke 调研**：改 Spoke 运行时、评估上游做法或写架构方案前，读 `docs/research/SPOKE_ARCHITECTURE_REPORT.md`（本仓现状快照）与 `docs/research/SPOKE_BASE_DEFENCE_RESEARCH.md`（上游 05_BaseDefence 固定提交调研）。
+- **美术资产**：美术创作工作流已从主线移除，完整保留在 git tag `art-workflow-archive-v1`（`git show art-workflow-archive-v1:docs/agents/art-pipeline.md`）；现存资产盘点见 `docs/art-model-inventory.md`，尺寸口径见 `docs/adr/0004-fish-asset-scale.md`。
 
 不存在的文件**静默跳过**。`/domain-modeling` 在术语或决策真正定下来时按需创建。
 

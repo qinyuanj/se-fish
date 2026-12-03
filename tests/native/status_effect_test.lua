@@ -365,3 +365,50 @@ describe('TestStatusEffect', function()
         assert.same(0, ctx.mgr.Modifier:get_remaining(ctx.player, 'poison'))
     end)
 end)
+
+describe('EntityEffects boundary contracts', function()
+    local EntityEffects = require('server.gameplay.entity_effects')
+
+    it('apply accepts weak kind and reduces move multiplier', function()
+        local clock = 10
+        local store = EntityEffects.create({
+            now = function() return clock end,
+            push_modifier = function() return { id = 'm1' }, nil end,
+            remove_modifier = function() end,
+        })
+        local target = { Id = 'fish_weak_1' }
+        local ok, err = store:apply('src_1', target, 'weak', 5)
+        assert.is_true(ok)
+        assert.is_nil(err)
+        assert.is_near(GameCfg.Survival.WeakSpeedScale, store:get_move_multiplier(target), 1e-6)
+    end)
+
+    it('get_remaining returns exact expires_at minus now when clock is nonzero', function()
+        local clock = 100
+        local store = EntityEffects.create({
+            now = function() return clock end,
+            push_modifier = function() return { id = 'm2' }, nil end,
+            remove_modifier = function() end,
+        })
+        local target = { Id = 'fish_rem_1' }
+        assert.is_true(store:apply('src_1', target, 'poison', 10))
+        clock = 103.5
+        assert.is_near(6.5, store:get_remaining(target, 'poison'), 1e-6)
+    end)
+
+    it('clear removes effect even after carrier is marked dead', function()
+        local clock = 50
+        local removed = 0
+        local store = EntityEffects.create({
+            now = function() return clock end,
+            push_modifier = function() return { id = 'm3' }, nil end,
+            remove_modifier = function() removed = removed + 1 end,
+        })
+        local carrier = { dead = false, receiver = { Id = 'recv_dead_1' } }
+        local target = { carrier = carrier }
+        assert.is_true(store:apply('src_1', target, 'burn', 8))
+        carrier.dead = true
+        assert.is_true(store:clear(target, 'burn'))
+        assert.are.equal(1, removed)
+    end)
+end)

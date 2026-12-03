@@ -2,8 +2,6 @@
 
 蛋仔派对世界版（状态同步，SE）地图的 Lua 源码。
 
-**语言**：思考、进度说明与最终回复一律用中文；产出物见文末「团队协作约定」。
-
 ## 按任务读取
 
 - **探索代码**：先读 `docs/agents/domain.md`，按其中指引读取领域资料；ADR 索引在 `docs/adr/README.md`。
@@ -11,15 +9,13 @@
 - **技术方案**：涉及平台能力、工具链或生命周期前，先查 `docs/adr/README.md` 读相关条目；长期边界与引擎探针实测读值见 [ADR-0045](docs/adr/0045-engine-undocumented-limits-and-self-managed-guards.md) 与[生产开关台账](docs/acceptance/production-switches.md)。
 - **编码与审查**：编写或审查 SE 业务 Lua 前，读 `CODING_STANDARDS.md`。
 - **命名与改名**：批量改名（codemod）与旧名字符串键检查走 `lua tools/cli.lua naming [--recon|--apply|--check]`（#337），改名前先跑 `--recon` 看清单。
-- **开发工作流**：修改代码、运行测试、同步宿主或操作编辑器前，以及整理过程产物时，读 `docs/agents/workflow.md`；选测试先看[「按改动选测试」](docs/agents/workflow.md#按改动选测试)。
+- **开发工作流**：修改代码、运行测试、质量/变异测试（`dsh-uml-viewer`）、同步宿主或操作编辑器前，以及整理过程产物时，读 `docs/agents/workflow.md`；选测试先看[「按改动选测试」](docs/agents/workflow.md#按改动选测试)。
 - **截图**：取证统一走 `lua tools/cli.lua screenshot`，细节见 `docs/agents/editor-cli.md`「截图」条。
 - **出货集与开发区**：仓库采用同仓三区划分，出货集真源在 `tools/deploy_plan.lua`（`M.REALMS` 与 `M.MANIFEST`，三端 64 个一级条目，由 `ship_manifest_guard_test` 锁定）；共享开发区与本地保留开发期区的读点账本、三级体积预算与导航见 `docs/agents/dev-zone.md`。
 - **架构分层**：新增模块、调整模块职责或依赖方向前，读 `docs/architecture.md`；分层与依赖门禁唯一真源在三端源码与 `tools/arch_policy.lua`（`docs/uml/` 仅本地生成，不入门禁）。
 - **spoke 运行时**：写或评审调用 `common.packages.spoke.*` 或 `common.packages.spoke_eggy.*` 的代码前，读 `.dsh/skills/spoke/`（库与技能都是上游 spoke 仓库的整包拷贝，两边都不就地修改）；宿主包独立成包、依赖单向，见 [ADR-0022](docs/adr/0022-introduce-spoke-runtime.md)。技能 `references/eggy-integration.md` 允许消费方自选 submodule 或纯拷贝：本仓取纯拷贝，SHA 记账在 [packages 参考](docs/packages-reference.md)。
-- **Spoke 调研**：改 Spoke 运行时、评估上游做法或写架构方案前，读 `docs/research/SPOKE_ARCHITECTURE_REPORT.md`（本仓现状快照）与 `docs/research/SPOKE_BASE_DEFENCE_RESEARCH.md`（上游 05_BaseDefence 固定提交调研）。
 - **场景几何与动态单位**：改动场景预摆单位、静态优化或区域几何前，读 [ADR-0013](docs/adr/0013-scene-markers-as-zone-geometry-source.md)；运行期只读几何表在 `common/cfg/scene_geometry.lua`、`common/cfg/scene_water_geometry.lua`，改完跑 `lua tools/export_scene_geometry.lua --check`，静态化与锚点基线由 `tests/native/guards/scene_static_baseline_test.lua` 锁定。
 - **界面设计**：设计、实现或评审客户端 EUI 界面前，读 `DESIGN.md`（本仓增补）与 `.dsh/skills/eggy-se-ui-dev/SKILL.md`（通用 EUI 与默认金蓝规范，运行时规范见其 `references/game/`）。
-- **美术资产**：美术创作工作流（Blender 无头链路、Meshy、动画碰撞探针、美术资产概要）已从主线移除，完整保留在 git tag `art-workflow-archive-v1`（`git show art-workflow-archive-v1:docs/agents/art-pipeline.md`）；现存资产盘点见 `docs/art-model-inventory.md`，尺寸口径见 `docs/adr/0004-fish-asset-scale.md`。
 - **验收与条款**：判断某项做完没有、新增待办或收口工单前，先读 `docs/acceptance/README.md`（条款入口）；两列格式、等级后缀与新增条款的受控入口见 `docs/acceptance/TEMPLATE.md`，已关闭旧单的未完成项去向见 `docs/acceptance/legacy-ledger.md`。
 - **Issue**：读写前看 `docs/agents/issue-tracker.md`；打 triage 标签前看 `docs/agents/triage-labels.md`。单据在 GitHub `qinyuanj/se-fish`，用 `gh` 操作。
 

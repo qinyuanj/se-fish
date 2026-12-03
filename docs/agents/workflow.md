@@ -46,6 +46,7 @@
 | `full` | `lua tools/cli.lua test full` | `fast` 加 `tests/native/slow/`、`tests/native/spec/` | 收尾全量校验 |
 | `guards` | `lua tools/cli.lua test guards` | `tests/native/guards/` | 仓库不变量门禁 |
 | `spec` | `lua tools/cli.lua test spec` | `tests/native/spec/` | 验收条款黑盒断言 |
+| `mutate` | `lua tools/cli.lua test mutate` | `tests/native/`、`tests/native/spec/` | 变异测试专用车道（不含 `guards` 与 `slow`） |
 
 共享夹具放在 `tests/support/`，手工探针放在 `tests/probes/`（不入任何车道）。
 
@@ -132,7 +133,7 @@ lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test <framewor
 架构图与质量工具共用 DSH 的 `dsh-uml-viewer` 插件面板。两者产物均属可重算的派生缓存，不作为仓库权威真源。
 
 - **架构图。** 分层与依赖的权威真源在 `tools/arch_policy.lua` 与三端源码本身；根目录 `policy.edn` 与生成图 `docs/uml/se-fish.edn`（由插件 `uml_ir` 生成，不手编）仅作可视化投影，受三级体积预算的非知识类趋零基线约束。七层职责与依赖门禁见 [架构分层与依赖门禁](../architecture.md)。
-- **质量工具与发起方式。** `uml_crap`、`uml_mutate`、`uml_dry` 只出报告、不设 CI 门槛，业务范围真源在 `uml-quality.json` 与 `policy.edn`（定义见 `GLOSSARY.md`「Business scope」）。`uml_crap` 与 `uml_dry` 复核函数复杂度与重复度，agent 按需直接调用；`uml_mutate` 一轮变异测试最耗时并写入 `.metrics/mutate/` 缓存，调用前取得用户确认，未确认时在交付说明列为待人工发起项。
+- **质量工具与发起方式。** `uml_crap`、`uml_mutate`、`uml_dry` 只出报告、不设 CI 门槛，业务范围真源在 `uml-quality.json` 与 `policy.edn`（定义见 `GLOSSARY.md`「Business scope」）。`uml_crap` 与 `uml_dry` 复核函数复杂度与重复度，agent 按需直接调用；`uml_mutate` 一轮变异测试最耗时并写入 `.metrics/mutate/` 缓存，调用前取得用户确认，未确认时在交付说明列为待人工发起项。`dsh-uml-viewer 2.0.0` 已默认采用 `target/mutation-workers` 隔离拷贝（不修改工作树），标准命令为 `uml-viewer.exe mutate --busted-task mutate --select-specs --max-workers 6 <file>`；日常复验优先附加 `--lines`、`--changed`、`--since-last-run` 或 `--reuse-coverage` 做增量验证，避免无脑对高点位模块跑全量。
 - **产物目录。** `.metrics/` 仅为按需生成的非权威质量快照缓存（受 `tools/repo_budget_baseline.txt` 趋零棘轮约束，不得扩增），`target/` 放覆盖率与 mutation worker 临时文件并已忽略。无函数定义的配置或转发模块不生成 mutation 快照。
 
 质量工具复核以当次实时运行输出及测试结果为准，不把 `.metrics/` 历史快照当作权威依据。
@@ -161,7 +162,7 @@ lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test <framewor
 | **Host directory / 宿主目录** | 编辑器 `code init` 绑定的本地 Lua 工程目录，根有 `eggy.json` | 部署端、本机、deploy target |
 | **部署树** | 镜像进宿主目录的仓库根 `client/`、`common/`、`server/` | 源码树（指仓库全部时） |
 | **Seam / 接缝** | 不改调用处源码即可切换行为的位置，声明时须配对启用点（`Enabling Point`）且至少有两个适配器；本仓工具链唯一实例为 `tools/seam.lua`（[ADR-0017](../adr/0017-windows-native-only.md)） | 勿把无外部依赖的被测入口、`ACL`、`Fake`、`Spy`、`Fixture`、`Harness`、`Probe` 统称为接缝 |
-| **Test lane / 测试车道** | `.busted` 定义的四条离线测试任务（`fast` / `full` / `guards` / `spec`） | 验收车道、代码收尾门、lane（单独用）、test suite、test group |
+| **Test lane / 测试车道** | `.busted` 定义的五条离线测试任务（`fast` / `full` / `guards` / `spec` / `mutate`） | 验收车道、代码收尾门、lane（单独用）、test suite、test group |
 | **Studio runtime test / Studio 运行时测试** | 物理位于三端 `client/test/`、`common/test/`、`server/test/`、在 SE 编辑器试玩 VM 内执行的 `INTEGRATION` 与跨端 `E2E` 测试（[ADR-0047](../adr/0047-adopt-studio-runtime-test-framework.md)），由 `playtest_ctl.lua studio-test` 调度 | 勿与离线 `busted` 测试车道混称，亦不替代真实视觉截图取证 |
 | **Ratchet / 棘轮** | 单向只收紧或只抬升的门禁基线（如验收已取证数、EmmyLua 诊断、文件 token 预算） | 阈值、配额、budget、上限 |
 | **Production save / 正式存档** | 线上玩家存档，QA 试玩不得写入 | 主存档、线上档、main save |
