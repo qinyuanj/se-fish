@@ -74,6 +74,13 @@ local function reply(env, player, payload)
   if event and type(event.FireClient) == "function" then event:FireClient(player, payload) end
 end
 
+local function reply_item_bar(env, player, payload)
+  local remote = remote_of(env)
+  if remote == nil then return end
+  local event = remote:get_re("ItemBarResult")
+  if event and type(event.FireClient) == "function" then event:FireClient(player, payload) end
+end
+
 local function build_loot_list(env, full)
   local list = {}
   for _, id in ipairs(env.order) do
@@ -214,20 +221,22 @@ end
 
 local function allow_remote(env, player, channel, skip_cd)
   local tree = lookup_tree(env, player)
-  if not env.remote_active or env.world:is_disposed() or not tree or tree:is_disposed() then return false end
+  if not env.remote_active or env.world:is_disposed() or not tree or tree:is_disposed() then
+    return false, "unavailable"
+  end
   local remote = env.opts.remote
   if not skip_cd and type(remote) == "table" and type(remote.check_recd) == "function"
       and remote:check_recd(player, channel, GameCfg.Items.ActionCooldownSec) then
-    return false
+    return false, "cooldown"
   end
-  return true
+  return true, nil
 end
 
 local GroundLootHost = {}
 
 GroundLootInventory.install(GroundLootHost, {
   read_pos = read_pos, zone_of = zone_of, lookup_tree = lookup_tree,
-  reply = reply, publish = publish, place_row = place_row, game_cfg = GameCfg,
+  reply = reply, reply_item_bar = reply_item_bar, publish = publish, place_row = place_row, game_cfg = GameCfg,
 })
 
 function GroundLootHost.place_ground_item(self, zone_id, spec)
@@ -267,9 +276,26 @@ end
 function GroundLootHost.handle_item_bar_action(self, player, payload, skip_cd)
   if type(payload) ~= "table" then return false end
   local action = payload.action
-  if action ~= "Pickup" and action ~= "Drop" and action ~= "UndoDiscard" then return false end
-  if not allow_remote(self.ground_loot_env, player, "ItemBarAction", skip_cd) then return false end
+  if action ~= "Pickup" and action ~= "PickupAll" and action ~= "Drop" and action ~= "UndoDiscard" then return false end
+  local allowed, reason = allow_remote(self.ground_loot_env, player, "ItemBarAction", skip_cd)
+  if not allowed then
+    if action == "UndoDiscard" then
+      local fail = {
+        ok = false, action = "UndoDiscard", drop_id = payload.drop_id,
+        reason = reason or "unavailable",
+        message = reason == "cooldown" and "操作过快，请稍后再试" or "当前无法撤销丢弃",
+      }
+      reply(self.ground_loot_env, player, fail)
+      reply_item_bar(self.ground_loot_env, player, fail)
+    elseif action == "PickupAll" then
+      reply(self.ground_loot_env, player, {
+        ok = false, action = "PickupAll", reason = reason or "unavailable", pickedCount = 0, items = {},
+      })
+    end
+    return false
+  end
   if action == "Pickup" then return self:try_pickup(player, payload.value) end
+  if action == "PickupAll" then return self:try_pickup_all(player, payload.ids) end
   if action == "UndoDiscard" then return self:try_undo_discard(player, payload.drop_id) end
   local index = payload.index ~= nil and payload.index or payload.slot
   return self:try_drop(player, payload.container, index, nil, { count = payload.count, all = payload.all })

@@ -20,7 +20,7 @@ local StoryView = require("client.views.story_view")
 local SquadView = require("client.views.squad_view")
 local MainHudVitalsView = require("client.views.main_hud_vitals_view")
 local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
-local MainHudBackpackView = require("client.views.main_hud_backpack_view")
+local UnifiedMenuView = require("client.views.unified_menu_view")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
 local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
 local EntityEffects = require("server.gameplay.entity_effects")
@@ -272,11 +272,10 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
         SquadView.hud_spec(),
         MainHudVitalsView.spec(),
         MainHudActionButtonsView.spec(),
-        MainHudBackpackView.spec(),
         MainHudEquipPopups.spec(),
         MainHudItemBarView.spec(),
       },
-      modals = { story = StoryView.modal_spec() },
+      modals = { story = StoryView.modal_spec(), menu = UnifiedMenuView.modal_spec() },
       overlays = {
         survival = SurvivalOverlayView.spec(),
         reel = ReelOverlayView.spec(),
@@ -291,6 +290,8 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     writer:ingest_event("FerryState", { route_id = "fishPond_beachIsland", phase = "countdown", seconds = 5, operation = 1 })
     writer:ingest_event("ItemBarState", { weapons = { item137 = 1 }, held = { kind = "weapon", id = "item137" }, slots = {} })
     writer:open_modal("story", { title = "测试", lines = { "第一段" } })
+    assert.is_nil(view.root.fault, tostring(view.root.fault))
+    writer:open_modal("menu", { tab = "backpack" })
     assert.is_nil(view.root.fault, tostring(view.root.fault))
     assert.is_nil(root:FindFirstChild("ReelMask", true))
     assert.is_nil(root:FindFirstChild("SurvivalBanner", true))

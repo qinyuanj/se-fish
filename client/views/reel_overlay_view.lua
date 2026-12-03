@@ -15,6 +15,22 @@ local active_mounts = 0
 local active_state = State.new("ReelOverlayView.active", false)
 local last_closed_session = State.new("ReelOverlayView.last_closed", nil)
 
+--- 清理卷线覆盖层模块级状态（重连重建或会话复位时调用）。
+function ReelOverlayView.reset_state()
+  active_mounts = 0
+  active_state:set(false)
+  last_closed_session:set(nil)
+end
+
+local function reset_view_state(view)
+  ReelOverlayView.reset_state()
+  if view ~= nil then
+    view.closed:set(nil)
+    view.last_payload = nil
+    view.current_progress = GameCfg.ReelIn.Initial
+  end
+end
+
 -- 中下方安全带（y ∈ [176, 272]）：稳避 EquipBottom (<=168) 与两档分辨率下的 CenterClear (>=283.5)。
 local PANEL_MAX_W = 720
 local PANEL_H = 96
@@ -340,6 +356,9 @@ end
 ---@param ctx table
 function ReelBehavior.mount_view(self, scope, ctx)
   self.scope, self.ctx = scope, ctx
+  if not self.root_bound and type(ctx.store) == "table" and ctx.store.on_reconnect ~= nil then
+    scope:subscribe(ctx.store.on_reconnect, function() reset_view_state(self) end)
+  end
   self.mount_counted = true
   active_mounts = active_mounts + 1
   active_state:set(true)
@@ -374,8 +393,19 @@ function ReelOverlayView.spec(options)
     closed = State.new("ReelOverlay.closedSession", nil),
     current_progress = GameCfg.ReelIn.Initial,
   }, ReelBehavior)
+  local function reset_view() reset_view_state(view) end
   return {
     name = "ReelOverlay",
+    bind_root = function(bs, ctx)
+      view.root_bound = true
+      if type(ctx.store) == "table" and ctx.store.on_reconnect ~= nil then
+        bs:subscribe(ctx.store.on_reconnect, reset_view)
+      end
+      bs:on_cleanup(function()
+        view.root_bound = false
+        reset_view()
+      end)
+    end,
     when = function(ms, store) return view:visible(ms, store) end,
     mount = function(scope, ctx) view:mount_view(scope, ctx) end,
   }

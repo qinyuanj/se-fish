@@ -88,8 +88,8 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
   it('test_each_leg_sends_its_own_route_id', function()
     local seq = 0
     for _, route in ipairs(env.routes) do
-      for _, leg in ipairs({ { point = route.Outbound, action = 'Board', text = '乘船' },
-          { point = route.Return, action = 'Return', text = '返程' } }) do
+      for _, leg in ipairs({ { point = route.Outbound, action = 'Board', text = '渡船 · 乘船' },
+          { point = route.Return, action = 'Return', text = '渡船 · 返程' } }) do
         stand(leg.point)
         local button = child('BtnFerry' .. leg.point.AnchorName)
         assert.is_not_nil(button)
@@ -189,6 +189,24 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     env.writer:advance_clock(5)
     assert.is_true(label.Destroyed)
     assert.is_nil(child('FerryCountdown'))
+  end)
+
+  it('test_leg_bubble_yields_and_recovers_while_player_stands_still', function()
+    local InteractPromptArbiter = require('client.views.interact_prompt_arbiter')
+    local point = env.route.Outbound
+    local pos = env.anchor_positions[point.AnchorName]
+    stand(point)
+    assert.is_not_nil(child('BtnFerry' .. point.AnchorName))
+
+    -- 玩家静止时更高优先级动态交互出现，渡船气泡立即让位隐藏
+    InteractPromptArbiter.set_source('rescue', {
+      { id = 'downed-1', kind = 'rescue', position = pos, radius = 3 },
+    })
+    assert.is_nil(child('BtnFerry' .. point.AnchorName))
+
+    -- 动态交互结束后渡船气泡自动恢复
+    InteractPromptArbiter.clear_source('rescue')
+    assert.is_not_nil(child('BtnFerry' .. point.AnchorName))
   end)
 
   it('test_root_destroy_reclaims_legs_countdown_and_event_listeners', function()

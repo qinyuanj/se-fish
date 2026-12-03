@@ -1,6 +1,6 @@
 local PlayerData = require('server.data.player_data')
+local PlayerDataActions = require('server.host.player_data_actions')
 local GameCfg = require('common.game_cfg')
-local InventoryStack = require('common.inventory_stack')
 local Number = require('common.number')
 ---@class PlayerDataHost
 ---@field SpokeHost boolean
@@ -130,9 +130,19 @@ local function prepare_operation(ctx)
 end
 
 local function precheck(ctx)
-    if ctx.op == 'attack' then return true end
+    if ctx.op == 'attack' then
+        if ctx.host.Vitals and type(ctx.host.Vitals.can_act) == 'function'
+            and not ctx.host.Vitals:can_act(ctx.player) then
+            deny(ctx, 'cannot-act'); return false
+        end
+        return true
+    end
     local entry = ctx.entry
     if not entry or entry.count <= 0 then deny(ctx, 'empty'); return false end
+    if ctx.op == 'discard' and ctx.host.Vitals and type(ctx.host.Vitals.can_act) == 'function'
+        and not ctx.host.Vitals:can_act(ctx.player) then
+        deny(ctx, 'cannot-act'); return false
+    end
     if ctx.op == 'eat' and ctx.host.Vitals then
         local ok_eat = (GameCfg.Items.is_potion(entry.itemId) and type(ctx.host.Vitals.can_act) == 'function')
             and ctx.host.Vitals:can_act(ctx.player)
@@ -167,7 +177,11 @@ local function transform(ctx, target)
         local drop_count = ctx.payload and ctx.payload.all == true and (entry.count or 1)
             or (ctx.payload and ctx.payload.count ~= nil and ctx.payload.count or 1)
         if not isPositiveInt(drop_count) or drop_count > (entry.count or 1) then return nil, 'bad-count' end
-        local taken = { itemId = entry.itemId, count = drop_count, mult = entry.mult, cooked = entry.cooked, kind = 'item' }
+        local cooked = entry.cooked ~= nil and entry.cooked or (type(entry.saved) == 'table' and entry.saved.k or nil)
+        local taken = {
+            itemId = entry.itemId, count = drop_count, mult = entry.mult,
+            cooked = cooked, saved = cooked ~= nil and { k = cooked } or nil, kind = 'item',
+        }
         if not target:discard_slot(slot, drop_count) then return nil, 'empty' end
         ctx.dropped_entry = taken
         return { ok = true, op = 'discard', held = false, itemId = taken.itemId, count = drop_count }
@@ -285,163 +299,33 @@ local ITEM_BAR_ACTIONS = {
     MoveToItemBar = 'move_to_item_bar',
 }
 
-local function item_bar_recd_ok(player)
-    return not _G.REUtil:check_recd(player, 'ItemBarAction', GameCfg.Items.ActionCooldownSec)
-end
-
-local function save_paused(host, player)
-    local save = host.Save
-    return save ~= nil and type(save.is_paused) == 'function' and save:is_paused(player.UserId) == true
-end
-
-local function persist_player_data(host, player, data, reason)
-    local save = host.Save
-    if save ~= nil and type(save.save) == 'function' and data and data.inited then
-        save:save(player.UserId, data:serialize(), reason)
-    end
-end
-
+local item_bar_recd_ok = PlayerDataActions.item_bar_recd_ok
+local save_paused = PlayerDataActions.save_paused
+local persist_player_data = PlayerDataActions.persist_player_data
 local ITEM_BAR_SETTERS = { eat_bait = eatBait, eat_slot = eatSlot }
-local WORLD_ITEM_ACTIONS = { Pickup = true, Drop = true, UndoDiscard = true }
-local WORLD_ITEM_FALLBACKS = {
-    Pickup = { method = 'try_pickup', run = function(world, player, payload) return world:try_pickup(player, payload.value) end },
-    Drop = { method = 'try_drop', run = function(world, player, payload)
-        return world:try_drop(player, payload.container, payload.index ~= nil and payload.index or payload.slot, nil, { count = payload.count, all = payload.all })
-    end },
-    UndoDiscard = { method = 'try_undo_discard', run = function(world, player, payload) return world:try_undo_discard(player, payload.drop_id) end },
-}
-
-local function handle_world_item_action(host, player, action, payload)
-    local raw = player and DataMap[player.UserId]
-    if not raw or raw.Player ~= player or raw.load_state ~= 'ready' then return end
-    if not item_bar_recd_ok(player) then return end
-    local world = world_of(host)
-    if not world then return end
-    local env = world.ground_loot_env
-    local world_save = env and env.opts and env.opts.save
-    if world_save ~= host.Save and (not raw.inited or save_paused(host, player)) then return end
-    local ok
-    if type(world.handle_item_bar_action) == 'function' then
-        ok = world:handle_item_bar_action(player, payload, true) == true
-    else
-        local fb = WORLD_ITEM_FALLBACKS[action]
-        ok = fb ~= nil and type(world[fb.method]) == 'function' and fb.run(world, player, payload) == true
-    end
-    if ok and world_save ~= host.Save then
-        persist_player_data(host, player, raw, 'item_bar:' .. action)
-    end
-end
-
-local function reply_item_bar(player, payload)
-    _G.REUtil:get_re('ItemBarResult'):FireClient(player, payload)
-end
-
-local function handle_extended_item_bar_action(host, player, data, action, payload)
-    if action == 'MoveToItemBar' then
-        if save_paused(host, player) then return true end
-        local index = payload.value ~= nil and payload.value or payload.slot
-        local target_slot = payload.target_slot
-        if not isPositiveInt(index) or index > data:backpack_capacity() then return true end
-        if target_slot ~= nil and (not isPositiveInt(target_slot) or target_slot > data:item_bar_capacity()) then return true end
-        if not item_bar_recd_ok(player) then return true end
-        local ok, info = data:move_to_item_bar(index, target_slot, payload.swap_if_full ~= false)
-        if ok then
-            host:send_item_bar(player)
-            host:sync_player_tree(player)
-            persist_player_data(host, player, data, 'item_bar:MoveToItemBar')
-            reply_item_bar(player, {
-                ok = true, action = 'MoveToItemBar', from_slot = index,
-                to_slot = info and info.slot or nil, swapped = info and info.swapped == true or false,
-            })
-        else
-            reply_item_bar(player, { ok = false, action = 'MoveToItemBar', reason = 'full' })
-        end
-        return true
-    end
-    if action == 'UnequipWeapon' or action == 'EquipWeapon' then
-        if save_paused(host, player) or not item_bar_recd_ok(player) then return true end
-        local weapon = action == 'UnequipWeapon' and nil or payload.weapon
-        if weapon ~= nil and type(weapon) ~= 'string' then
-            reply_item_bar(player, { ok = false, action = action, reason = 'bad-weapon' })
-            return true
-        end
-        local ok = action == 'UnequipWeapon' and data:unequip_weapon() or data:equip_weapon(weapon)
-        if ok then
-            host:send_item_bar(player)
-            host:sync_player_tree(player)
-            persist_player_data(host, player, data, 'item_bar:' .. action)
-            reply_item_bar(player, { ok = true, action = action, weapon = data.data.selected_weapon })
-        else
-            reply_item_bar(player, { ok = false, action = action, reason = 'bad-weapon' })
-        end
-        return true
-    end
-    if action == 'SortBackpack' then
-        if save_paused(host, player) or not item_bar_recd_ok(player) then return true end
-        local ok, count_or_err = data:sort_backpack()
-        if ok then
-            host:send_item_bar(player)
-            host:sync_player_tree(player)
-            persist_player_data(host, player, data, 'item_bar:SortBackpack')
-            reply_item_bar(player, { ok = true, action = 'SortBackpack', count = count_or_err })
-        else
-            reply_item_bar(player, { ok = false, action = 'SortBackpack', reason = tostring(count_or_err) })
-        end
-        return true
-    end
-    if action == 'SplitStack' then
-        if save_paused(host, player) or not item_bar_recd_ok(player) then return true end
-        local slot = payload.slot ~= nil and payload.slot or payload.index
-        if not isPositiveInt(slot) or not isPositiveInt(payload.count) then
-            reply_item_bar(player, { ok = false, action = 'SplitStack', reason = 'bad' })
-            return true
-        end
-        if payload.target_slot ~= nil and not isPositiveInt(payload.target_slot) then
-            reply_item_bar(player, { ok = false, action = 'SplitStack', reason = 'bad-target' })
-            return true
-        end
-        local ok, info = data:split_stack(payload.container, slot, payload.count, payload.target_container, payload.target_slot)
-        if ok then
-            host:send_item_bar(player)
-            host:sync_player_tree(player)
-            persist_player_data(host, player, data, 'item_bar:SplitStack')
-            reply_item_bar(player, {
-                ok = true, action = 'SplitStack',
-                from_container = info.from_container, from_source = InventoryStack.source_label(info.from_container),
-                from_slot = info.from_slot, to_container = info.to_container,
-                to_source = InventoryStack.source_label(info.to_container), to_slot = info.to_slot,
-                item_id = info.item_id, count = info.count, remaining = info.remaining,
-            })
-        else
-            reply_item_bar(player, { ok = false, action = 'SplitStack', reason = tostring(info) })
-        end
-        return true
-    end
-    return false
-end
 
 local function handle_item_bar_payload(host, player, payload)
     if type(payload) ~= 'table' then return end
     local action = payload.action
-    if WORLD_ITEM_ACTIONS[action] then return handle_world_item_action(host, player, action, payload) end
+    if PlayerDataActions.WORLD_ITEM_ACTIONS[action] then
+        PlayerDataActions.handle_world_item_action(host, player, player and DataMap[player.UserId], action, payload)
+        return
+    end
     local data = host:get_data_inst(player)
-    if not data then return end
-    if handle_extended_item_bar_action(host, player, data, action, payload) then return end
-    if action == 'MoveSlot' then
-        if save_paused(host, player) then return end
-        local from = InventoryStack.normalize_container_id(payload.from)
-        local target = InventoryStack.normalize_container_id(payload.target)
-        local index, slot = payload.index, payload.slot
-        if not from or not target or not isPositiveInt(index) or not isPositiveInt(slot) or not item_bar_recd_ok(player) then
-            return
-        end
-        if data:move_slot(from, index, target, slot) then
-            host:send_item_bar(player)
-            host:sync_player_tree(player)
-            persist_player_data(host, player, data, 'item_bar:MoveSlot')
+    if not data then
+        local raw = player and DataMap[player.UserId]
+        local reason = (raw and raw.load_state == 'ready') and 'save-busy' or 'not-ready'
+        local event = _G.REUtil and _G.REUtil:get_re('ItemBarResult')
+        if event and type(event.FireClient) == 'function' then
+            if PlayerDataActions.EXTENDED_ACTIONS[action] then
+                event:FireClient(player, { ok = false, action = action, reason = reason })
+            elseif action == 'Operate' then
+                event:FireClient(player, { ok = false, action = 'Operate', op = payload.op, reason = reason })
+            end
         end
         return
     end
+    if PlayerDataActions.handle_extended_action(host, player, data, action, payload) then return end
     if action == 'Operate' then
         if item_bar_recd_ok(player) then host:operate(player, data, payload) end
         return

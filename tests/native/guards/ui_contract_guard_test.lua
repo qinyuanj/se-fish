@@ -24,7 +24,6 @@ local MainHudVitalsView = require("client.views.main_hud_vitals_view")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
 local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
 local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
-local MainHudBackpackView = require("client.views.main_hud_backpack_view")
 local AttackView = require("client.views.attack_view")
 local GuideView = require("client.views.guide_view")
 local MessageView = require("client.views.message_view")
@@ -200,7 +199,15 @@ local function make_env(width, height)
 
   local backpack_open = Spoke.State.new("Guard.backpack_open", false)
   local open_popup = Spoke.State.new("Guard.open_popup", nil)
+  local drop_resolvers = {}
+  local hud_bridge = {
+    backpack_open = backpack_open,
+    open_popup = open_popup,
+    drop_resolvers = drop_resolvers,
+    menu_panel_bounds = nil,
+  }
   local services = {
+    hud_bridge = hud_bridge,
     open_modal = function(id, payload) writer:open_modal(id, payload) end,
     close_modal = function(id) writer:close_modal(id) end,
     set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
@@ -255,11 +262,14 @@ local function make_env(width, height)
     services = services,
     hud = {
       MainHudVitalsView.spec(),
-      MainHudEquipPopups.spec({ open_popup = open_popup, backpack_open = backpack_open, send_operate = function() end }),
-      MainHudItemBarView.spec({ backpack_open = backpack_open }),
-      MainHudActionButtonsView.spec({ backpack_open = backpack_open, send_operate = function() end }),
-      MainHudBackpackView.spec({ backpack_open = backpack_open, open_popup = open_popup }),
-      AttackView.spec(),
+      MainHudEquipPopups.spec({ open_popup = open_popup, backpack_open = backpack_open }),
+      MainHudItemBarView.spec({
+        backpack_open = backpack_open,
+        resolve_drop_target = function(pos) return drop_resolvers.backpack and drop_resolvers.backpack(pos) or nil end,
+        on_drop_resolver = function(fn) drop_resolvers.item_bar = fn end,
+      }),
+      MainHudActionButtonsView.spec({ backpack_open = backpack_open }),
+      AttackView.spec({ backpack_open = backpack_open }),
       GuideView.spec(),
       LootFeedView.spec(),
       MessageView.spec(),
@@ -513,20 +523,34 @@ describe("UI 契约与全态几何守卫", function()
       local env = make_env(res[1], res[2])
       local w = env.writer
 
-      -- 准备真实业务数据
+      -- 准备真实业务数据（必须使用真实 itemId 与配置内物品 ID，使格位文案与堆叠角标真实渲染并接受零重叠守卫巡检）
       w:update_vitals({ health = 80, maxHealth = 100, hunger = 65, maxHunger = 100 })
       w:set_coin(1280)
       w:ingest_event("QuestState", { title = "初次下竿", desc = "去浅水区钓一条小鱼", progress = "0/1" })
       w:ingest_event("ItemBarState", {
         slotCount = 4,
-        slots = { { id = "rod_wood", count = 1 }, { id = "fish_crucian", count = 2 } },
-        weapons = { rod_wood = 1, spear_iron = 1 },
-        selectedWeapon = "rod_wood",
-        baits = { earthworm = 5 },
-        held = { kind = "weapon", id = "rod_wood" },
-        backpack = { { id = "fish_crucian", count = 3 } },
+        selectedSlot = 1,
+        slots = {
+          [1] = { itemId = "starterRod", count = 1 },
+          [2] = { itemId = "item167", count = 3 },
+          [3] = { itemId = "item144", count = 2 },
+        },
+        weapons = { item135 = 1, item137 = 1 },
+        selectedWeapon = "item135",
+        bait = { worm = 5 },
+        selectedBait = "worm",
+        held = { kind = "weapon", id = "item135" },
+        backpackCount = 8,
+        backpack = {
+          [1] = { itemId = "item167", count = 4 },
+          [2] = { itemId = "tilapia", count = 1 },
+        },
       })
       w:show_notice("欢迎来到危险垂钓岛")
+      w:ingest_event("LootResult", { ok = true, action = "Pickup", id = "g1", itemId = "bass", count = 2 })
+      w:ingest_event("LootResult", {
+        ok = true, action = "Drop", drop_id = "d1", item_id = "tilapia", count = 1, undo_sec = 5,
+      })
 
       audit_state(env, tag .. ":MainHUD")
 
@@ -544,11 +568,14 @@ describe("UI 契约与全态几何守卫", function()
       assert.is_not_nil(gm_collapse)
       Eui.click(gm_collapse)
 
-      -- 打开统一菜单并巡检 5 个页签
+      -- 打开统一菜单并巡检 5 个页签（背包页选中堆叠物以巡检角标与右栏全套按钮）
       local menu_btn = env.root:FindFirstChild("BtnMenuEntry", true)
       assert.is_not_nil(menu_btn)
       Eui.click(menu_btn)
       assert.is_not_nil(env.root:FindFirstChild("PanelUnifiedMenu", true))
+      local bag_slot1 = env.root:FindFirstChild("BackpackSlot1", true)
+      assert.is_not_nil(bag_slot1)
+      Eui.click(bag_slot1)
       for _, tab_id in ipairs({ "backpack", "compendium", "mall", "squad", "settings" }) do
         local tab_btn = env.root:FindFirstChild("BtnMenuTab_" .. tab_id, true)
         assert.is_not_nil(tab_btn, "缺少统一菜单页签 " .. tab_id)
@@ -558,7 +585,7 @@ describe("UI 契约与全态几何守卫", function()
       w:close_modal("menu")
 
       -- 展开武器浮层（核心黑屏回归）
-      env.open_popup:set("weapon")
+      env.open_popup:set("Weapon")
       w:step_clock(0.05)
       local popup_dismiss = env.root:FindFirstChild("PopupDismiss", true)
       assert.is_not_nil(popup_dismiss)
@@ -566,11 +593,6 @@ describe("UI 契约与全态几何守卫", function()
       audit_state(env, tag .. ":WeaponPopup")
       Eui.click(popup_dismiss)
       assert.is_nil(env.open_popup:now())
-
-      -- 展开背包
-      env.backpack_open:set(true)
-      audit_state(env, tag .. ":Backpack")
-      env.backpack_open:set(false)
 
       -- 逐一打开全部互斥弹窗并验证零残留切换
       local modal_cases = {

@@ -19,6 +19,13 @@ local function story_lines(payload)
   return { payload.text or payload.fallbackText or "" }
 end
 
+local function story_speaker(payload)
+  if type(payload) ~= "table" then return "" end
+  if type(payload.title) == "string" and payload.title ~= "" then return payload.title end
+  if type(payload.speaker) == "string" and payload.speaker ~= "" then return payload.speaker end
+  return ""
+end
+
 local function send_read(ctx, payload)
   local services = type(ctx) == "table" and ctx.services or nil
   if type(services) == "table" and type(services.send_story) == "function" then
@@ -40,7 +47,7 @@ function StoryView.modal_spec(options)
       name = "ScreenStory",
       title_name = "DialogueTitle",
       body_name = "DialogueBody",
-      speaker = tostring(state.payload.title or "钓鱼佬"),
+      speaker = story_speaker(state.payload),
       portrait_text = "剧",
       portrait_color = Tokens.COLOR.GOLD,
       lines = story_lines(state.payload),
@@ -69,7 +76,7 @@ function StoryView.modal_spec(options)
       local value = es:d(ctx.store.story)
       if type(value) == "table" and value ~= state.payload then
         state.payload = value
-        box.set_dialogue(tostring(value.title or "钓鱼佬"), story_lines(value), false)
+        box.set_dialogue(story_speaker(value), story_lines(value), false)
       end
     end)
   end

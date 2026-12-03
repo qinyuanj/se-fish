@@ -8,10 +8,30 @@ local PlayerBehaviorKit = require("server.gameplay.player_behavior_kit")
 local PlayerShop = {}
 local ShopBehavior = {}
 
-local function item_count(data, item_id) return data.data.Bait[item_id] or data:item_count(item_id) end
-local function purchase_limited(data, goods)
+local MAX_BUY_COUNT = 99
+
+local function item_count(data, item_id)
+  if data.data.Bait[item_id] ~= nil then return data.data.Bait[item_id] end
+  if type(data.weapon_count) == "function" then
+    local w = data:weapon_count(item_id)
+    if w > 0 then return w end
+  end
+  return data:item_count(item_id)
+end
+
+---@return integer?
+local function resolve_buy_count(raw)
+  if raw == nil then return 1 end
+  if not Number.is_finite_number(raw) or raw ~= math.floor(raw) or raw < 1 or raw > MAX_BUY_COUNT then
+    return nil
+  end
+  return math.floor(raw)
+end
+
+local function purchase_limited(data, goods, count)
   local limit = goods.PurchaseLimit or 0
-  return limit > 0 and data:purchase_count(goods.Number) >= limit
+  local amount = count == nil and 1 or count
+  return limit > 0 and (data:purchase_count(goods.Number) + amount) > limit
 end
 
 local function stand_for(player)
@@ -41,8 +61,10 @@ local function backpack_row(data, stand_level)
   return row
 end
 
-local function settle_purchase(draft, goods)
-  if purchase_limited(draft, goods) then return nil, "limit" end
+local function settle_purchase(draft, goods, count)
+  local amount = count == nil and 1 or count
+  if goods.Upgrade and amount ~= 1 then return nil, "count" end
+  if purchase_limited(draft, goods, amount) then return nil, "limit" end
   if goods.Upgrade then
     local allowed, failure = draft:can_shop_upgrade(goods.Upgrade)
     if not allowed then return nil, failure end
@@ -50,22 +72,24 @@ local function settle_purchase(draft, goods)
     if not draft:spend_coin(goods.Price, function() draft:apply_shop_upgrade(goods.Upgrade) end, "shop:" .. goods.Number) then
       return nil, "coin"
     end
-    draft:note_purchase(goods.Number)
+    draft:note_purchase(goods.Number, 1)
     return {
-      ok = true, action = "Upgrade", number = goods.Number, name = goods.Name, price = goods.Price,
+      ok = true, action = "Upgrade", number = goods.Number, name = goods.Name, price = goods.Price, count = 1,
       kind = goods.Upgrade.kind, level = goods.Upgrade.level, coinBefore = before_coin, coinAfter = draft.data.FishCoin,
     }
   end
   local item_id = goods.ItemId
-  local allowed, failure = draft:can_grant(item_id, 1)
+  local allowed, failure = draft:can_grant(item_id, amount)
   if not allowed then return nil, failure == "full" and "full" or "item" end
+  local total_price = goods.Price * amount
   local before_coin, before_item = draft.data.FishCoin, item_count(draft, item_id)
-  if not draft:spend_coin(goods.Price, function() draft:grant_item(item_id, 1) end, "shop:" .. item_id) then
+  if not draft:spend_coin(total_price, function() draft:grant_item(item_id, amount) end, "shop:" .. item_id) then
     return nil, "coin"
   end
-  draft:note_purchase(goods.Number)
+  draft:note_purchase(goods.Number, amount)
   return {
-    ok = true, itemId = item_id, number = goods.Number, name = goods.Name, price = goods.Price,
+    ok = true, itemId = item_id, number = goods.Number, name = goods.Name,
+    price = total_price, unitPrice = goods.Price, count = amount,
     coinBefore = before_coin, coinAfter = draft.data.FishCoin,
     itemBefore = before_item, itemAfter = item_count(draft, item_id),
   }
@@ -123,12 +147,16 @@ function ShopBehavior.handle(self, actor, payload)
   if payload.action ~= "Buy" and payload.action ~= "UpgradeStorage" then return false end
   local seq = payload.seq
   if payload.operation == nil and not valid_int_seq(seq) then return false end
+  local buy_count = 1
   if payload.action == "Buy" and payload.operation == nil then
     if payload.number == nil then
       if type(payload.itemId) ~= "string" then return false end
     elseif not valid_int_seq(payload.number) then
       return false
     end
+    local resolved_count = resolve_buy_count(payload.count)
+    if resolved_count == nil then return false end
+    buy_count = resolved_count
   end
 
   local operation, replayed = self:resolve(payload)
@@ -154,14 +182,15 @@ function ShopBehavior.handle(self, actor, payload)
     end
   end
   if not goods then return self:fail(payload.itemId, "item", payload.number) end
-  if purchase_limited(env.data, goods) then return self:fail(payload.itemId, "limit", payload.number) end
+  if goods.Upgrade and buy_count ~= 1 then return self:fail(payload.itemId, "count", payload.number) end
+  if purchase_limited(env.data, goods, buy_count) then return self:fail(payload.itemId, "limit", payload.number) end
 
   local opts, player, data, result_value = env.opts, env.player, env.data, nil
   local accepted = env.save:execute(player, data, operation, function(draft)
-    local result, failure = settle_purchase(draft, goods)
+    local result, failure = settle_purchase(draft, goods, buy_count)
     if not result then return nil, failure end
     if opts.quest and opts.quest.record_fact then
-      opts.quest:record_fact(draft, "Buy", { itemId = result.itemId, eventId = operation.id })
+      opts.quest:record_fact(draft, "Buy", { itemId = result.itemId, count = result.count, eventId = operation.id })
     end
     return result
   end, function(written, result)
@@ -174,7 +203,7 @@ function ShopBehavior.handle(self, actor, payload)
     if opts.quest and opts.quest.record_fact then
       if opts.quest.refresh_committed then opts.quest:refresh_committed(player, data) end
     elseif opts.quest and opts.quest.notify then
-      opts.quest:notify("Buy", player, { itemId = result.itemId, number = result.number, eventId = operation.id })
+      opts.quest:notify("Buy", player, { itemId = result.itemId, number = result.number, count = result.count, eventId = operation.id })
     end
   end)
   if accepted ~= true then return false end

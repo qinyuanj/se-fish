@@ -102,16 +102,20 @@ function MainHudLayout.compute(input)
     hints.hint_secondary = rect(W / 2, bottom(hints.hint_primary) - 8 - 24, 520, 48)
     hints.hint_transient = rect(W / 2, bottom(hints.hint_secondary) - 8 - 28, 720, 56)
 
-    local questTop = floor4(barCenterY - BAR_H / 2 - GAP - 4)
+    local lootBottom = ceil4(top(stickZone) + GAP)
     local questLeft = SAFE + 4
+    local compact_left = (floor4(barCenterY - BAR_H / 2 - GAP - 4) - QUEST_TOGGLE_H - 8 - QUEST_PANEL_H - GAP - lootBottom) < 116
+    local questTop = floor4(barCenterY - BAR_H / 2 - (compact_left and 8 or (GAP + 4)))
+    local questToggleH = compact_left and 40 or QUEST_TOGGLE_H
+    local questPanelH = compact_left and 76 or QUEST_PANEL_H
+    local questPanelGap = compact_left and 4 or 8
     local quest = {
-        quest_toggle = rect(questLeft + QUEST_W / 2, questTop - QUEST_TOGGLE_H / 2, QUEST_W, QUEST_TOGGLE_H),
+        quest_toggle = rect(questLeft + QUEST_W / 2, questTop - questToggleH / 2, QUEST_W, questToggleH),
     }
-    quest.quest_panel = rect(questLeft + QUEST_W / 2, bottom(quest.quest_toggle) - 8 - QUEST_PANEL_H / 2, QUEST_W, QUEST_PANEL_H)
+    quest.quest_panel = rect(questLeft + QUEST_W / 2, bottom(quest.quest_toggle) - questPanelGap - questPanelH / 2, QUEST_W, questPanelH)
     local questBounds = bounds(quest, 4)
 
-    local lootBottom = ceil4(top(stickZone) + GAP)
-    local lootMaxTop = floor4(bottom(quest.quest_panel) - GAP)
+    local lootMaxTop = floor4(bottom(quest.quest_panel) - (compact_left and 8 or GAP))
     local lootH = math.max(LOOT_FEED_MIN_H, math.min(LOOT_FEED_MAX_H, floor4(lootMaxTop - lootBottom)))
     local lootFeed = {
         loot_feed = rect(questLeft + LOOT_FEED_W / 2, lootBottom + lootH / 2, LOOT_FEED_W, lootH),

@@ -1,5 +1,6 @@
 local GameCfg = require("common.game_cfg")
 local BodyScale = require("common.body_scale")
+local ZoneMarkers = require("common.zone_markers")
 local Spoke = require("common.packages.spoke.api")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 local Tokens = require("client.ui.tokens")
@@ -9,7 +10,6 @@ local Modal = require("client.views.economy_modal")
 local ShopPanelNodes = require("client.views.shop_panel_nodes")
 local ViewUtil = require("client.views.view_util")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
-local DialogueBoxView = require("client.views.dialogue_box_view")
 
 local State = Spoke.State
 local ShopView = {}
@@ -41,6 +41,35 @@ local function shop_key(entry)
   return "shop:" .. tostring(shop_anchor_name(entry))
 end
 
+local function in_shop_range(position, character, anchor_pos)
+  if position == nil or anchor_pos == nil then return true end
+  local radius = BodyScale.interaction_radius(character, GameCfg.Shop.Radius)
+  local dist_sq = ViewUtil.distance_sq_xz(position, anchor_pos)
+  return dist_sq ~= nil and dist_sq <= radius * radius
+end
+
+local function resolve_shop_position(payload)
+  if type(payload) ~= "table" then return nil end
+  if payload.position ~= nil then return payload.position end
+  local anchor_name = payload.stand and payload.stand.AnchorName or nil
+  if anchor_name ~= nil and ZoneMarkers.ready and type(ZoneMarkers.anchor_positions) == "table" then
+    return ZoneMarkers.anchor_positions[anchor_name]
+  end
+  return nil
+end
+
+local function watch_shop_range(scope, ctx, modal_id, payload)
+  local anchor_pos = resolve_shop_position(payload)
+  if anchor_pos == nil then return end
+  scope:effect("ShopRangeGuard:" .. modal_id, function(es)
+    local position = es:d(ctx.store.position)
+    local character = es:d(ctx.store.local_character)
+    if position ~= nil and not in_shop_range(position, character, anchor_pos) then
+      Modal.close_modal(ctx, modal_id)
+    end
+  end)
+end
+
 function ShopView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   return {
@@ -69,13 +98,19 @@ function ShopView.bubble_spec(options)
       Controls.button(scope, ctx, {
         name = "BtnShopEnter_" .. anchor_name, parent = node, rect = Layout.rect(84, 28, 168, 52),
         text = InteractPromptArbiter.facility_prompt("shop"), variant = "hud_gold", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-        on_click = function() Modal.open_modal(ctx, "shop", { stand = entry.stand, bubbleKey = key }) end,
+        on_click = function()
+          Modal.open_modal(ctx, "shop_keeper", { stand = entry.stand, bubbleKey = key, position = entry.position })
+        end,
       })
       scope:on_cleanup(function()
+        local active = ctx.store.active_modal:now()
+        if active ~= "shop" and active ~= "shop_keeper" then return end
         local payload = ctx.store.modal_payload:now()
-        if ctx.store.active_modal:now() == "shop" and type(payload) == "table" and payload.bubbleKey == key then
-          Modal.close_modal(ctx, "shop")
-        end
+        if type(payload) ~= "table" or payload.bubbleKey ~= key then return end
+        local position = ctx.store.position:now()
+        local character = ctx.store.local_character:now()
+        if position ~= nil and in_shop_range(position, character, entry.position) then return end
+        Modal.close_modal(ctx, active)
       end)
     end,
   }
@@ -253,9 +288,10 @@ function ShopBehavior.on_page_rows(self, es)
   es:on_cleanup(function() self.row_handles = {} end)
   if current_page == self.coin_page then return end
   local rows = build_rows(self.ctx, current_page, self.level)
+  local content_h = ShopPanelNodes.sync_list_height(self, #rows)
   local sel = self.selected:now()
   for index, row in ipairs(rows) do
-    self.row_handles[index] = ShopPanelNodes.create_row_handle(self, es, row, index, index == sel)
+    self.row_handles[index] = ShopPanelNodes.create_row_handle(self, es, row, index, index == sel, content_h)
   end
 end
 
@@ -292,38 +328,7 @@ function ShopBehavior.on_rows_and_detail(self, es)
   end
 
   local row = rows[current_selected or 0]
-  local model = detail_of(ctx, row, current_qty)
-  local detail = self.detail
-  detail.LabelShopDetailName.Text = model.name
-  detail.LabelShopDetailDesc.Text = model.desc
-  detail.LabelShopDetailPrice.Text = model.priceText
-  detail.LabelShopDetailLimit.Text = model.limitText
-  detail.LabelShopDetailUpgrade.Text = model.upgradeText
-
-  local can_step = row ~= nil and row.purchasable == true
-  self.qty_label.Text = tostring(model.qty)
-  Controls.set_button_enabled(self.qty_reset_btn, can_step and model.qty > 1, "surface")
-  Controls.set_button_enabled(self.qty_minus_btn, can_step and model.qty > 1, "surface")
-  Controls.set_button_enabled(self.qty_plus_btn, can_step and model.qty < model.max_qty, "surface")
-
-  self.buy_label.Text = model.buyText
-  Controls.set_button_style(self.buy, model.buyAction == "buy" and "gold" or "disabled")
-  -- #235：Disabled=true 会关闭 TouchEnabled；锁定行保留点击以弹出原因提示，金币不足时保持禁用不自动跳页。
-  self.buy.Disabled = not model.buyEnabled
-  self.buy.TouchEnabled = row ~= nil and (model.buyEnabled or not row.purchasable)
-
-  local show_shortfall = model.shortfall > 0
-  self.shortfall_btn.Visible = show_shortfall
-  self.shortfall_btn.TouchEnabled = show_shortfall
-  if self.shortfall_label ~= nil then
-    self.shortfall_label.Visible = show_shortfall
-    self.shortfall_label.Text = show_shortfall and string.format("还差 %d 金币 · 去充值", model.shortfall) or ""
-  end
-
-  local icon = model.icon ~= nil and model.icon ~= ""
-  self.detail_icon.Visible = row ~= nil and icon
-  if icon then self.detail_icon.Image = model.icon end
-  self.detail_coin.Visible = row ~= nil
+  ShopPanelNodes.update_detail(self, row, detail_of(ctx, row, current_qty))
 end
 
 --- 详情购买按钮：不可买提示原因，金币不足不自动跳页，余额足够按步进数量发 Buy。
@@ -338,10 +343,10 @@ function ShopBehavior.on_buy_clicked(self)
   if ctx.store.coin:now() < total_price then return end
   local services = ctx.services or {}
   if type(services.send_shop) ~= "function" then return end
-  for _ = 1, qty do
-    local seq = type(services.next_seq) == "function" and services.next_seq() or 1
-    services.send_shop({ action = "Buy", number = row.number, seq = seq })
-  end
+  local seq = type(services.next_seq) == "function" and services.next_seq() or 1
+  local payload = { action = "Buy", number = row.number, seq = seq }
+  if qty > 1 then payload.count = qty end
+  services.send_shop(payload)
 end
 
 --- 金币不足小字点击：跳转商城充值（优先调用 open_platform_shop，否则切金币页）。
@@ -388,6 +393,7 @@ local function mount(scope, ctx)
 
   scope:effect("ShopPageRows", function(es) self:on_page_rows(es) end)
   scope:effect("ShopRowsAndDetail", function(es) self:on_rows_and_detail(es) end)
+  watch_shop_range(scope, ctx, "shop", payload)
   ctx.connect(scope, self.buy.OnClicked, function() self:on_buy_clicked() end)
   ctx.connect(scope, self.platform.OnClicked, function() self:on_platform_clicked() end)
 end
@@ -400,35 +406,14 @@ end
 function ShopView.keeper_dialogue_spec()
   return function(scope, ctx)
     local payload = ctx.store.modal_payload:now() or {}
-    local speaker = tostring(payload.speaker or "钓场老板")
-    local lines = payload.lines or { "欢迎光临！鱼竿、武器、饵料和背包扩容这里都有，要看看商品吗？" }
-    DialogueBoxView.mount(scope, ctx, {
-      name = "PanelShopKeeper",
-      title_name = "LabelShopKeeperTitle",
-      body_name = "LabelShopKeeperBody",
-      speaker = speaker,
-      portrait_text = "店",
-      portrait_color = Tokens.COLOR.GOLD,
-      lines = lines,
-      backdrop_dismiss = true,
-      on_close = function() Modal.close_modal(ctx, "shop_keeper") end,
-      choices = {
-        {
-          name = "BtnShopKeeperBrowse",
-          text = "看看商品",
-          variant = "gold",
-          on_click = function()
-            Modal.open_modal(ctx, "shop", { stand = payload.stand, bubbleKey = payload.bubbleKey })
-          end,
-        },
-        {
-          name = "BtnShopKeeperLeave",
-          text = "离开",
-          variant = "surface",
-          on_click = function() Modal.close_modal(ctx, "shop_keeper") end,
-        },
-      },
-    })
+    ShopPanelNodes.mount_keeper_dialogue(scope, ctx, payload, function()
+      Modal.open_modal(ctx, "shop", {
+        stand = payload.stand, bubbleKey = payload.bubbleKey, position = payload.position,
+      })
+    end, function()
+      Modal.close_modal(ctx, "shop_keeper")
+    end)
+    watch_shop_range(scope, ctx, "shop_keeper", payload)
   end
 end
 
@@ -441,7 +426,9 @@ local function shop_result_text(result)
     return "扩容成功：道具栏 " .. tostring(GameCfg.Items.InitialItemBarSlots + lvl) .. " 格，背包 " .. tostring(bp) .. " 格"
   end
   local def = result.itemId and GameCfg.Items.Definitions[result.itemId] or nil
-  return "购买成功：" .. tostring(result.name or def and def.Name or result.itemId) .. "，花费 " .. tostring(result.price) .. " 金币"
+  local count = type(result.count) == "number" and result.count > 1 and math.floor(result.count) or nil
+  local suffix = count ~= nil and (" ×" .. tostring(count)) or ""
+  return "购买成功：" .. tostring(result.name or def and def.Name or result.itemId) .. suffix .. "，花费 " .. tostring(result.price) .. " 金币"
 end
 
 function ShopView.presentation_spec()

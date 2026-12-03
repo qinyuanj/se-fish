@@ -137,20 +137,26 @@ describe("P3 统一菜单、红点、底部对话框、钓鱼佬一键卖鱼与�
     local backdrop = child(root, "ScreenStory_backdrop")
     local body = child(root, "DialogueBody")
     assert.is_not_nil(panel)
-    -- 点背景不关闭剧情
-    assert.equals(0, backdrop.OnClicked:Count())
     -- 初始仅显示首个字
     assert.equals("第", body.Text)
     -- clock 驱动逐字推进
     writer:step_clock(0.1)
     assert.is_true(#body.Text > #"第")
-    -- 点击对话框先补全当前句
-    assert.is_true(Eui.click(panel))
+    -- 点击框外任意位置先补全当前句，且不关闭剧情
+    assert.is_true(Eui.click(backdrop))
     assert.equals("第一句很长的话", body.Text)
+    assert.equals("story", store.active_modal:now())
     assert.equals(0, #read_sent)
-    -- 再点进入下一句
-    assert.is_true(Eui.click(panel))
+    -- 再点框外进入下一句，仍不关闭剧情
+    assert.is_true(Eui.click(backdrop))
     assert.equals("第", body.Text)
+    assert.equals("story", store.active_modal:now())
+    -- 补全最后一句后再次点背景：backdrop_dismiss=false 不误关剧情、不误发已读
+    assert.is_true(Eui.click(panel))
+    assert.equals("第二句结束语", body.Text)
+    assert.is_true(Eui.click(backdrop))
+    assert.equals("story", store.active_modal:now())
+    assert.equals(0, #read_sent)
     -- 点击跳过直接结束并发已读
     assert.is_true(Eui.click(child(root, "BtnDialogueSkip")))
     assert.same({ action = "read", read_key = "opening" }, read_sent[1])
@@ -258,7 +264,7 @@ describe("P3 统一菜单、红点、底部对话框、钓鱼佬一键卖鱼与�
     assert.equals(row1, child(root, "ShopRow1"))
     assert.equals(row2, child(root, "ShopRow2"))
 
-    -- 步进器 +1 / +1 / -1 / 1 与批量购买
+    -- 步进器 +1 / +1 / -1 / 1 与单条批量购买（带 count）
     assert.equals("1", child(root, "LabelShopQtyValue").Text)
     assert.is_true(Eui.click(child(root, "BtnShopQtyPlus")))
     assert.is_true(Eui.click(child(root, "BtnShopQtyPlus")))
@@ -266,10 +272,10 @@ describe("P3 统一菜单、红点、底部对话框、钓鱼佬一键卖鱼与�
     assert.is_true(Eui.click(child(root, "BtnShopQtyMinus")))
     assert.equals("2", child(root, "LabelShopQtyValue").Text)
     assert.is_true(Eui.click(child(root, "BtnShopBuyDetail")))
-    assert.equals(2, #sent)
-    assert.equals(sent[1].number, sent[2].number)
+    assert.equals(1, #sent)
+    assert.equals("Buy", sent[1].action)
+    assert.equals(2, sent[1].count)
     assert.equals(1, sent[1].seq)
-    assert.equals(2, sent[2].seq)
 
     assert.is_true(Eui.click(child(root, "BtnShopQtyReset")))
     assert.equals("1", child(root, "LabelShopQtyValue").Text)

@@ -1,6 +1,7 @@
 local BodyScale = require("common.body_scale")
 local GameCfg = require("common.game_cfg")
 local GrillCurve = require("common.grill_curve")
+local ZoneMarkers = require("common.zone_markers")
 local Spoke = require("common.packages.spoke.api")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
@@ -17,6 +18,46 @@ local PANEL_W, PANEL_H, PANEL_BOTTOM, PAD_X = 720, 100, 176, 20
 local TAKEOUT_W, CLOSE_W, BTN_H, BTN_GAP = 132, 96, 56, 12
 local CONFIRM_BTN_W = 96
 local TOKEN_CONFIRM_TEXT = "这是信物，确定要烤吗？"
+local OUT_OF_RANGE_TEXT = "离烧烤架太远了"
+
+local function held_signature(item_bar)
+  if type(item_bar) ~= "table" then return "" end
+  local slot = item_bar.selectedSlot
+  local slots = type(item_bar.slots) == "table" and item_bar.slots or nil
+  local entry = slot ~= nil and slots ~= nil and slots[slot] or nil
+  if type(entry) ~= "table" then return tostring(slot or "") .. ":" end
+  return tostring(slot or "") .. ":" .. tostring(entry.itemId or "")
+end
+
+local function in_grill_range(position, character, anchor_pos)
+  if position == nil or anchor_pos == nil then return true end
+  local radius = BodyScale.interaction_radius(character, GameCfg.Grill.Radius)
+  local dist_sq = ViewUtil.distance_sq_xz(position, anchor_pos)
+  return dist_sq ~= nil and dist_sq <= radius * radius
+end
+
+local function in_any_grill_range(position, character, anchors)
+  if position == nil then return true end
+  local checked = false
+  if type(anchors) == "table" then
+    for _, entry in ipairs(anchors) do
+      if type(entry) == "table" and entry.position ~= nil then
+        checked = true
+        if in_grill_range(position, character, entry.position) then return true end
+      end
+    end
+  end
+  if ZoneMarkers.ready and type(ZoneMarkers.anchor_positions) == "table" then
+    for _, point in ipairs((GameCfg.Grill and GameCfg.Grill.Points) or {}) do
+      local pos = ZoneMarkers.anchor_positions[point.AnchorName]
+      if pos ~= nil then
+        checked = true
+        if in_grill_range(position, character, pos) then return true end
+      end
+    end
+  end
+  return not checked
+end
 
 local function item_name(item_id)
   local definition = item_id and GameCfg.Items.Definitions[item_id]
@@ -242,10 +283,15 @@ end
 
 local FAIL_HANDLERS = {
   ["token-warn"] = function(self)
+    self.confirm_held_sig = held_signature(self.ctx.store.item_bar and self.ctx.store.item_bar:now() or nil)
     self.shared.panel_hidden:set(false)
     self.shared.token_confirm:set(true)
   end,
   ["no-fish"] = function(self) ViewUtil.notify(self.ctx, GameCfg.Grill.NoFishText) end,
+  ["out-of-range"] = function(self)
+    self.shared.token_confirm:set(false)
+    ViewUtil.notify(self.ctx, GameCfg.Grill.OutOfRangeText or OUT_OF_RANGE_TEXT)
+  end,
   full = function(self) ViewUtil.notify(self.ctx, GameCfg.Grill.FullText) end,
   burnt = function(self) self:notice_burnt() end,
   busy = function(self)
@@ -296,6 +342,26 @@ function GrillView.mount(scope, ctx, options)
   end)
   scope:phase("GrillPanelPhase", active, function(ps) self:mount_panel(ps) end)
   scope:effect("GrillNotices", function(es) self:on_notices(es) end)
+  scope:effect("GrillTokenConfirmGuard", function(es)
+    local confirming = es:d(shared.token_confirm) == true
+    local item_bar = ctx.store.item_bar ~= nil and es:d(ctx.store.item_bar) or nil
+    local position = ctx.store.position ~= nil and es:d(ctx.store.position) or nil
+    local character = ctx.store.local_character ~= nil and es:d(ctx.store.local_character) or nil
+    if not confirming then
+      self.confirm_held_sig = nil
+      return
+    end
+    local current_sig = held_signature(item_bar)
+    if self.confirm_held_sig ~= nil and current_sig ~= self.confirm_held_sig then
+      self.confirm_held_sig = nil
+      shared.token_confirm:set(false)
+      return
+    end
+    if position ~= nil and not in_any_grill_range(position, character, options.anchors) then
+      self.confirm_held_sig = nil
+      shared.token_confirm:set(false)
+    end
+  end)
   scope:subscribe(ctx.store.on_server_event, function(event) self:on_server_event(event) end)
 end
 
@@ -348,6 +414,13 @@ function GrillView.bubble_spec(options)
           end
         end,
       })
+      scope:on_cleanup(function()
+        if shared.token_confirm:now() ~= true then return end
+        local position = ctx.store.position:now()
+        local character = ctx.store.local_character:now()
+        if position ~= nil and in_grill_range(position, character, entry.position) then return end
+        shared.token_confirm:set(false)
+      end)
     end,
   }
 end

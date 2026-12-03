@@ -2,6 +2,7 @@ local GameCfg = require("common.game_cfg")
 local BodyScale = require("common.body_scale")
 local Dialogue = require("common.npc_dialogue")
 local InventoryStack = require("common.inventory_stack")
+local ZoneMarkers = require("common.zone_markers")
 local Spoke = require("common.packages.spoke.api")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
@@ -50,6 +51,97 @@ local function bubble_key(entry)
   return "fisherman:" .. tostring(entry.index) .. ":" .. tostring(entry.name)
 end
 
+local function item_display_name(item_id)
+  local defs = GameCfg.Items and GameCfg.Items.Definitions
+  local def = type(defs) == "table" and item_id ~= nil and defs[item_id] or nil
+  if type(def) == "table" and type(def.Name) == "string" and def.Name ~= "" then return def.Name end
+  return tostring(item_id)
+end
+
+local function in_fisherman_range(position, character, anchor_pos)
+  if position == nil or anchor_pos == nil then return true end
+  local radius = BodyScale.interaction_radius(character, GameCfg.Interact.Fisherman.Radius)
+  local dist_sq = ViewUtil.distance_sq_xz(position, anchor_pos)
+  return dist_sq ~= nil and dist_sq <= radius * radius
+end
+
+local function resolve_fisherman_position(payload)
+  if type(payload) ~= "table" then return nil end
+  if payload.position ~= nil then return payload.position end
+  if type(payload.bubbleKey) == "string" then
+    local anchor_name = payload.bubbleKey:match("^fisherman:%d+:(.+)$")
+    if anchor_name ~= nil and ZoneMarkers.ready and type(ZoneMarkers.anchor_positions) == "table" then
+      return ZoneMarkers.anchor_positions[anchor_name]
+    end
+  end
+  return nil
+end
+
+local function watch_fisherman_range(scope, ctx, modal_id, payload)
+  local anchor_pos = resolve_fisherman_position(payload)
+  if anchor_pos == nil then return end
+  scope:effect("FishermanRangeGuard:" .. modal_id, function(es)
+    local position = es:d(ctx.store.position)
+    local character = es:d(ctx.store.local_character)
+    if position ~= nil and not in_fisherman_range(position, character, anchor_pos) then
+      Modal.close_modal(ctx, modal_id)
+    end
+  end)
+end
+
+--- 解析当前手持的可出售消耗品/鱼饵（口径对齐服务端 player_fisherman.saleable）。
+---@param item_bar table|nil
+---@return { itemId: string, name: string, count: integer, unit_price: number, total_price: number, source: string }|nil
+function FishermanView.selected_consumable(item_bar)
+  if type(item_bar) ~= "table" then return nil end
+  local slot = item_bar.selectedSlot
+  local slots = type(item_bar.slots) == "table" and item_bar.slots or nil
+  local entry = slot ~= nil and slots ~= nil and slots[slot] or nil
+  if type(entry) == "table" and type(entry.itemId) == "string" then
+    local count = InventoryStack.normalize_count(entry.count)
+    if count ~= nil and count > 0
+      and not InventoryStack.is_fish_item(entry.itemId)
+      and not InventoryStack.is_token(entry.itemId) then
+      local rate = GameCfg.Items.cook_rate(entry)
+      local price = GameCfg.Items.sale_price(entry.itemId, entry.mult, rate)
+      if type(price) == "number" and price > 0 then
+        return {
+          itemId = entry.itemId,
+          name = item_display_name(entry.itemId),
+          count = count,
+          unit_price = price,
+          total_price = price * count,
+          source = "slot",
+        }
+      end
+    end
+    return nil
+  end
+  local bait_id = item_bar.selectedBait
+  local bait_prices = GameCfg.Interact and GameCfg.Interact.Fisherman and GameCfg.Interact.Fisherman.BaitPrice
+  local price = type(bait_prices) == "table" and bait_id ~= nil and bait_prices[bait_id] or nil
+  local bait_map = type(item_bar.bait) == "table" and item_bar.bait or nil
+  local count = type(bait_map) == "table" and bait_id ~= nil and bait_map[bait_id] or nil
+  if type(price) == "number" and price > 0 and type(count) == "number" and count >= 1 then
+    local qty = math.floor(count)
+    return {
+      itemId = bait_id,
+      name = item_display_name(bait_id),
+      count = qty,
+      unit_price = price,
+      total_price = price * qty,
+      source = "bait",
+    }
+  end
+  return nil
+end
+
+local function format_consumable_detail(info)
+  if type(info) ~= "table" then return "当前未选中可出售消耗品" end
+  return string.format("手持：%s ×%d ｜ 单价 %d 金币 ｜ 全部 %d 金币",
+    info.name, info.count, info.unit_price, info.total_price)
+end
+
 function FishermanView.bubble_spec(options)
   options = type(options) == "table" and options or {}
   return {
@@ -79,7 +171,11 @@ function FishermanView.bubble_spec(options)
       Controls.button(scope, ctx, {
         name = "BtnFishermanTalk" .. suffix, parent = node, rect = Layout.rect(84, 24, 168, 48),
         text = InteractPromptArbiter.facility_prompt("fisherman"), variant = "hud", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-        on_click = function() Modal.open_modal(ctx, "fisherman", { zoneId = entry.npc.ZoneId, bubbleKey = key }) end,
+        on_click = function()
+          Modal.open_modal(ctx, "fisherman", {
+            zoneId = entry.npc.ZoneId, bubbleKey = key, position = entry.position,
+          })
+        end,
       })
       Controls.button(scope, ctx, {
         name = "BtnFishermanFeed" .. suffix, parent = node, rect = Layout.rect(236, 24, 112, 48),
@@ -93,77 +189,94 @@ function FishermanView.bubble_spec(options)
         end,
       })
       scope:on_cleanup(function()
+        local active = ctx.store.active_modal:now()
+        if active ~= "fisherman" and active ~= "confirm" then return end
         local payload = ctx.store.modal_payload:now()
-        if ctx.store.active_modal:now() == "fisherman" and type(payload) == "table" and payload.bubbleKey == key then
-          Modal.close_modal(ctx, "fisherman")
-        end
+        if type(payload) ~= "table" or payload.bubbleKey ~= key then return end
+        local position = ctx.store.position:now()
+        local character = ctx.store.local_character:now()
+        if position ~= nil and in_fisherman_range(position, character, entry.position) then return end
+        Modal.close_modal(ctx, active)
       end)
     end,
   }
 end
 
-local function send_fisherman_action(ctx, action)
+local function send_fisherman_action(ctx, action, extra)
   local services = ctx.services or {}
   if type(services.send_interact) ~= "function" then return end
   local seq = type(services.next_seq) == "function" and services.next_seq() or 1
-  services.send_interact({ target = "fisherman", action = action, seq = seq })
+  local payload = { target = "fisherman", action = action, seq = seq }
+  if type(extra) == "table" then
+    for k, v in pairs(extra) do payload[k] = v end
+  end
+  services.send_interact(payload)
+end
+
+local function build_sell_all_choice(ctx, payload, variant)
+  return {
+    name = "BtnFishermanSellAll",
+    text = "出售全部鱼",
+    variant = variant or "gold",
+    on_click = function()
+      local preview = FishermanView.preview_sell_all(ctx.store.item_bar:now())
+      if preview.sold_count <= 0 then
+        local tip = preview.kept_count > 0
+          and string.format("没有可出售的普通鱼（已保留 %d 件稀有鱼/信物）", preview.kept_count)
+          or "没有可出售的普通鱼"
+        ViewUtil.notify(ctx, tip)
+        return
+      end
+      local msg = string.format(
+        "将出售 %d 条普通鱼，预计获得 %d 金币。\n已保留 %d 件（稀有鱼/信物）。",
+        preview.sold_count, preview.coins, preview.kept_count
+      )
+      Modal.open_modal(ctx, "confirm", {
+        title = "确认出售全部鱼",
+        msg = msg,
+        yes_text = "确认出售",
+        no_text = "取消",
+        backdrop_dismiss = false,
+        bubbleKey = payload.bubbleKey,
+        position = payload.position,
+        call_back = function(yes)
+          if yes == true then send_fisherman_action(ctx, "SellAllFish") end
+        end,
+      })
+    end,
+  }
 end
 
 function FishermanView.modal_spec()
   return function(scope, ctx)
     local payload = ctx.store.modal_payload:now() or {}
     local lines = Dialogue.lines(payload.zoneId) or { GameCfg.Interact.Fisherman.DialogText }
+    local consumable = FishermanView.selected_consumable(ctx.store.item_bar:now())
     ---@type any
     local box
-    box = DialogueBoxView.mount(scope, ctx, {
-      name = "PanelFisherman",
-      title_name = "LabelFishermanTitle",
-      body_name = "LabelFishermanBody",
-      speaker = "钓鱼佬",
-      portrait_text = "渔",
-      portrait_color = Tokens.COLOR.BLUE,
-      lines = lines,
-      backdrop_dismiss = true,
-      on_close = function() Modal.close_modal(ctx, "fisherman") end,
+    local choices
+    if consumable ~= nil then
       choices = {
         {
-          name = "BtnFishermanSellHeld",
-          text = "出售手里的鱼",
+          name = "BtnFishermanSellOne",
+          text = "出售 1 件",
           variant = "gold",
           on_click = function()
-            send_fisherman_action(ctx, "Feed")
+            local cur = FishermanView.selected_consumable(ctx.store.item_bar:now())
+            send_fisherman_action(ctx, "Feed", { count = 1 })
+            if cur == nil or cur.count <= 1 then Modal.close_modal(ctx, "fisherman") end
+          end,
+        },
+        {
+          name = "BtnFishermanSellStackAll",
+          text = "出售全部",
+          variant = "gold",
+          on_click = function()
+            send_fisherman_action(ctx, "Feed", { all = true })
             Modal.close_modal(ctx, "fisherman")
           end,
         },
-        {
-          name = "BtnFishermanSellAll",
-          text = "出售全部鱼",
-          variant = "gold",
-          on_click = function()
-            local preview = FishermanView.preview_sell_all(ctx.store.item_bar:now())
-            if preview.sold_count <= 0 then
-              local tip = preview.kept_count > 0
-                and string.format("没有可出售的普通鱼（已保留 %d 件稀有鱼/信物）", preview.kept_count)
-                or "没有可出售的普通鱼"
-              ViewUtil.notify(ctx, tip)
-              return
-            end
-            local msg = string.format(
-              "将出售 %d 条普通鱼，预计获得 %d 金币。\n已保留 %d 件（稀有鱼/信物）。",
-              preview.sold_count, preview.coins, preview.kept_count
-            )
-            Modal.open_modal(ctx, "confirm", {
-              title = "确认出售全部鱼",
-              msg = msg,
-              yes_text = "确认出售",
-              no_text = "取消",
-              backdrop_dismiss = false,
-              call_back = function(yes)
-                if yes == true then send_fisherman_action(ctx, "SellAllFish") end
-              end,
-            })
-          end,
-        },
+        build_sell_all_choice(ctx, payload, "blue"),
         {
           name = "BtnFishermanChat",
           text = "聊聊",
@@ -178,8 +291,59 @@ function FishermanView.modal_spec()
           variant = "surface",
           on_click = function() Modal.close_modal(ctx, "fisherman") end,
         },
-      },
+      }
+    else
+      choices = {
+        {
+          name = "BtnFishermanSellHeld",
+          text = "出售手里的鱼",
+          variant = "gold",
+          on_click = function()
+            send_fisherman_action(ctx, "Feed")
+            Modal.close_modal(ctx, "fisherman")
+          end,
+        },
+        build_sell_all_choice(ctx, payload, "gold"),
+        {
+          name = "BtnFishermanChat",
+          text = "聊聊",
+          variant = "blue",
+          on_click = function()
+            if box ~= nil then box.set_dialogue("钓鱼佬", lines, false) end
+          end,
+        },
+        {
+          name = "BtnFishermanLeave",
+          text = "离开",
+          variant = "surface",
+          on_click = function() Modal.close_modal(ctx, "fisherman") end,
+        },
+      }
+    end
+    box = DialogueBoxView.mount(scope, ctx, {
+      name = "PanelFisherman",
+      title_name = "LabelFishermanTitle",
+      body_name = "LabelFishermanBody",
+      detail_name = consumable ~= nil and "LabelFishermanHeldDetail" or nil,
+      detail_text = consumable ~= nil and format_consumable_detail(consumable) or nil,
+      speaker = "钓鱼佬",
+      portrait_text = "渔",
+      portrait_color = Tokens.COLOR.BLUE,
+      lines = lines,
+      backdrop_dismiss = true,
+      on_close = function() Modal.close_modal(ctx, "fisherman") end,
+      choices = choices,
     })
+    if consumable ~= nil then
+      scope:effect("FishermanConsumableDetail", function(es)
+        local latest = FishermanView.selected_consumable(es:d(ctx.store.item_bar))
+        box.set_detail(format_consumable_detail(latest))
+        local available = latest ~= nil and latest.count > 0
+        box.set_choice_enabled(1, available, "gold")
+        box.set_choice_enabled(2, available, "gold")
+      end)
+    end
+    watch_fisherman_range(scope, ctx, "fisherman", payload)
   end
 end
 
@@ -212,14 +376,8 @@ function FishermanView.confirm_modal_spec()
       name = "BtnYes", parent = shell.panel, rect = btn_rects[2], text = tostring(payload.yes_text or "是"),
       variant = "gold", font_size = Tokens.FONT_SIZE.BUTTON, z_order = 2, on_click = function() finish(true) end,
     })
+    watch_fisherman_range(scope, ctx, "confirm", payload)
   end
-end
-
-local function item_display_name(item_id)
-  local defs = GameCfg.Items and GameCfg.Items.Definitions
-  local def = type(defs) == "table" and item_id ~= nil and defs[item_id] or nil
-  if type(def) == "table" and type(def.Name) == "string" and def.Name ~= "" then return def.Name end
-  return tostring(item_id)
 end
 
 local function notify_feeding_result(ctx, result)
@@ -239,7 +397,15 @@ local function notify_feeding_result(ctx, result)
     if result.achievement then text = "交付完成：解锁新成果"
     elseif result.exchange then
       text = "交付完成：" .. item_display_name(result.exchange.from) .. " → " .. item_display_name(result.exchange.to)
-    elseif result.coins and result.coins > 0 then text = "喂食成功，获得 " .. tostring(result.coins) .. " 金币" end
+    elseif result.coins and result.coins > 0 then
+      local count = tonumber(result.count)
+      if result.category == "item" or result.category == "bait" or (count ~= nil and count > 1) then
+        local qty = (count ~= nil and count >= 1) and math.floor(count) or 1
+        text = string.format("出售成功（×%d），获得 %d 金币", qty, result.coins)
+      else
+        text = "喂食成功，获得 " .. tostring(result.coins) .. " 金币"
+      end
+    end
   elseif result.reason == "nothing" then text = "未选中可喂食物品"
   elseif result.reason == "full" then text = "交付失败：产物需要背包空位" end
   if text then ViewUtil.notify(ctx, text) end
