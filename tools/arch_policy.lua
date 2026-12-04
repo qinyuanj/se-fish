@@ -257,6 +257,28 @@ end
 function M.check(policy, graph)
   local known = {}
   for _, id in ipairs(graph.modules) do known[id] = true end
+  -- Skynet 门面自动发现：同时存在 foo 与 foo.* 模块时，foo 为公共门面（排除整包目录 packages）。
+  local facade_set, facades = {}, {}
+  if policy.enforce_facade_boundary ~= false then
+    for _, id in ipairs(graph.modules) do
+      local prefix
+      for part in id:gmatch('[^.]+') do
+        prefix = prefix and prefix .. '.' .. part or part
+        if prefix ~= id and known[prefix]
+          and not prefix:match('%.packages%.')
+          and not prefix:match('^[^.]+%.packages$') then
+          if not facade_set[prefix] then
+            facade_set[prefix] = true
+            facades[#facades + 1] = prefix
+          end
+        end
+      end
+    end
+    table.sort(facades, function(a, b)
+      if #a ~= #b then return #a < #b end
+      return a < b
+    end)
+  end
   local violations = {}
   local function add(item) violations[#violations + 1] = item end
   for _, id in ipairs(graph.modules) do
@@ -277,6 +299,21 @@ function M.check(policy, graph)
       end
       if not excluded and matches(edge.from, rule.from) and matches(edge.to, rule.to) then
         add({ kind = 'forbidden_dependency', rule = rule.name, from = edge.from, to = edge.to })
+      end
+    end
+    for _, facade in ipairs(facades) do
+      local prefix = facade .. '.'
+      if edge.to:sub(1, #prefix) == prefix then
+        if edge.from ~= facade and edge.from:sub(1, #prefix) ~= prefix then
+          add({
+            kind = 'forbidden_dependency',
+            rule = 'facade_private_boundary',
+            from = edge.from,
+            to = edge.to,
+            facade = facade,
+          })
+          break
+        end
       end
     end
     if known[edge.from] and known[edge.to] then

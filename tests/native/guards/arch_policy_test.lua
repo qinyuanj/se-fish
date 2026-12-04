@@ -460,3 +460,163 @@ describe('架构分层门禁', function()
     assert.equals(':levels [[:client.packages :server.packages :common.packages]', expected:sub(1, 61))
   end)
 end)
+
+describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
+  local function by_rule(result)
+    local out = {}
+    for _, item in ipairs(result.violations) do
+      if item.kind == 'forbidden_dependency' then
+        out[item.from .. ' -> ' .. item.to] = item
+      end
+    end
+    return out
+  end
+
+  it('正向放行：外部调门面、门面调内部、同包内部互调均允许', function()
+    local result = Arch.check(Arch.policy, {
+      modules = {
+        'server.gameplay.player_tree.fishing_phase',
+        'server.gameplay.player_tree.inventory',
+        'server.gameplay.player_tree.inventory.actions',
+        'server.gameplay.player_tree.inventory.ops',
+      },
+      edges = {
+        { from = 'server.gameplay.player_tree.fishing_phase', to = 'server.gameplay.player_tree.inventory' },
+        { from = 'server.gameplay.player_tree.inventory', to = 'server.gameplay.player_tree.inventory.actions' },
+        { from = 'server.gameplay.player_tree.inventory.actions', to = 'server.gameplay.player_tree.inventory.ops' },
+      },
+    })
+    assert.is_true(result.ok, result.message)
+  end)
+
+  it('负向拦截：同目录旁路、跨目录跨层旁路、tools 旁路与深层子路径旁路均报红', function()
+    local result = Arch.check(Arch.policy, {
+      modules = {
+        'client.main',
+        'client.store.client_store',
+        'client.store.client_store.inbound',
+        'server.runtime.host_wiring',
+        'server.gameplay.player_tree.fishing_phase',
+        'server.gameplay.player_tree.inventory',
+        'server.gameplay.player_tree.inventory.actions',
+        'server.gameplay.player_tree.inventory.ops',
+        'server.gameplay.player_tree.inventory.sub.helper',
+      },
+      edges = {
+        { from = 'server.gameplay.player_tree.fishing_phase', to = 'server.gameplay.player_tree.inventory.actions' },
+        { from = 'server.runtime.host_wiring', to = 'server.gameplay.player_tree.inventory.ops' },
+        { from = 'client.main', to = 'client.store.client_store.inbound' },
+        { from = 'tools.cli', to = 'server.gameplay.player_tree.inventory.ops' },
+        { from = 'server.gameplay.player_tree.fishing_phase', to = 'server.gameplay.player_tree.inventory.sub.helper' },
+      },
+    })
+    assert.is_false(result.ok)
+    local hits = by_rule(result)
+    local expected = {
+      ['server.gameplay.player_tree.fishing_phase -> server.gameplay.player_tree.inventory.actions'] = 'server.gameplay.player_tree.inventory',
+      ['server.runtime.host_wiring -> server.gameplay.player_tree.inventory.ops'] = 'server.gameplay.player_tree.inventory',
+      ['client.main -> client.store.client_store.inbound'] = 'client.store.client_store',
+      ['tools.cli -> server.gameplay.player_tree.inventory.ops'] = 'server.gameplay.player_tree.inventory',
+      ['server.gameplay.player_tree.fishing_phase -> server.gameplay.player_tree.inventory.sub.helper'] = 'server.gameplay.player_tree.inventory',
+    }
+    for edge_key, facade in pairs(expected) do
+      local item = hits[edge_key]
+      assert.is_not_nil(item, '缺少违规记录: ' .. edge_key)
+      assert.equals('forbidden_dependency', item.kind)
+      assert.equals('facade_private_boundary', item.rule)
+      assert.equals(facade, item.facade)
+    end
+  end)
+
+  it('无门面目录与同名单词前缀不误伤（fish/ 回归保护）', function()
+    local result = Arch.check(Arch.policy, {
+      modules = {
+        'server.runtime.host_wiring',
+        'server.gameplay.fish.fish_tree',
+        'server.gameplay.fish.phases.combat',
+        'server.gameplay.fish.behaviors.gar',
+        'common.cfg.fish',
+        'common.cfg.fish_custom_assets',
+      },
+      edges = {
+        { from = 'server.runtime.host_wiring', to = 'server.gameplay.fish.fish_tree' },
+        { from = 'server.gameplay.fish.fish_tree', to = 'server.gameplay.fish.phases.combat' },
+        { from = 'server.gameplay.fish.phases.combat', to = 'server.gameplay.fish.behaviors.gar' },
+        { from = 'common.cfg.fish_custom_assets', to = 'common.cfg.fish' },
+        { from = 'server.gameplay.fish.fish_tree', to = 'common.cfg.fish' },
+        { from = 'server.gameplay.fish.fish_tree', to = 'common.cfg.fish_custom_assets' },
+      },
+    })
+    assert.is_true(result.ok, result.message)
+  end)
+
+  it('嵌套门面边界：外层门面调内层私有子模块被内层拦截，外层外部只报最外层一次', function()
+    local allowed = Arch.check(Arch.policy, {
+      modules = {
+        'server.gameplay.player_tree.foo',
+        'server.gameplay.player_tree.foo.sub',
+        'server.gameplay.player_tree.foo.sub.leaf',
+      },
+      edges = {
+        { from = 'server.gameplay.player_tree.foo', to = 'server.gameplay.player_tree.foo.sub' },
+        { from = 'server.gameplay.player_tree.foo.sub', to = 'server.gameplay.player_tree.foo.sub.leaf' },
+      },
+    })
+    assert.is_true(allowed.ok, allowed.message)
+
+    local rejected = Arch.check(Arch.policy, {
+      modules = {
+        'server.runtime.host_wiring',
+        'server.gameplay.player_tree.foo',
+        'server.gameplay.player_tree.foo.other',
+        'server.gameplay.player_tree.foo.sub',
+        'server.gameplay.player_tree.foo.sub.leaf',
+      },
+      edges = {
+        { from = 'server.gameplay.player_tree.foo', to = 'server.gameplay.player_tree.foo.sub.leaf' },
+        { from = 'server.gameplay.player_tree.foo.other', to = 'server.gameplay.player_tree.foo.sub.leaf' },
+        { from = 'server.runtime.host_wiring', to = 'server.gameplay.player_tree.foo.sub.leaf' },
+      },
+    })
+    assert.is_false(rejected.ok)
+    assert.equals(3, #rejected.violations)
+    local hits = by_rule(rejected)
+    assert.equals('server.gameplay.player_tree.foo.sub',
+      hits['server.gameplay.player_tree.foo -> server.gameplay.player_tree.foo.sub.leaf'].facade)
+    assert.equals('server.gameplay.player_tree.foo.sub',
+      hits['server.gameplay.player_tree.foo.other -> server.gameplay.player_tree.foo.sub.leaf'].facade)
+    assert.equals('server.gameplay.player_tree.foo',
+      hits['server.runtime.host_wiring -> server.gameplay.player_tree.foo.sub.leaf'].facade)
+  end)
+
+  describe('真实磁盘扫描验证', function()
+    local dir
+    after_each(function()
+      if dir then
+        fs.rmrf(dir)
+        dir = nil
+      end
+    end)
+
+    it('真实临时目录写入门面与越界 require 时 Arch.scan + Arch.check 报红', function()
+      dir = fs.temp_dir()
+      fs.mkdirp(dir .. '/client')
+      fs.mkdirp(dir .. '/common')
+      fs.mkdirp(dir .. '/tools')
+      fs.write_file(dir .. '/server/gameplay/demo.lua',
+        "local Impl = require('server.gameplay.demo.impl')\nreturn Impl\n")
+      fs.write_file(dir .. '/server/gameplay/demo/impl.lua', 'return {}\n')
+      fs.write_file(dir .. '/server/gameplay/caller.lua',
+        "local Impl = require('server.gameplay.demo.impl')\nreturn Impl\n")
+
+      local result = Arch.check(Arch.policy, assert(Arch.scan(dir, Arch.policy)))
+      assert.is_false(result.ok)
+      assert.equals(1, #result.violations)
+      assert.equals('forbidden_dependency', result.violations[1].kind)
+      assert.equals('facade_private_boundary', result.violations[1].rule)
+      assert.equals('server.gameplay.demo', result.violations[1].facade)
+      assert.equals('server.gameplay.caller', result.violations[1].from)
+      assert.equals('server.gameplay.demo.impl', result.violations[1].to)
+    end)
+  end)
+end)

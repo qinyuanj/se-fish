@@ -311,6 +311,68 @@ local function health_multi_assign_lines(code, raw_src)
   return lines
 end
 
+-- 禁止业务目录使用 init.lua 入口（ADR-0045：SE 按字面键缓存 require，混用会双实例化）。
+local function init_lua_violations(files)
+  local bad = {}
+  for _, path in ipairs(files) do
+    if path:match("/init%.lua$") then
+      bad[#bad + 1] = path .. " 禁止使用 init.lua 目录入口（ADR-0045）"
+    end
+  end
+  return bad
+end
+
+-- 扫描静态 require 字面量是否含 '/'（Arch.requires 只收点分路径，这里兜底防斜杠 require 双实例化）。
+local function slash_require_lines(code, raw_src)
+  local src = (type(raw_src) == "string" and #raw_src == #code) and raw_src or code
+  local hits, from = {}, 1
+  while true do
+    local first, last = code:find("require", from, true)
+    if not first then break end
+    from = last + 1
+    local before = first > 1 and code:sub(first - 1, first - 1) or ""
+    local previous_token = code:sub(1, first - 1):match("([%.:]+)%s*$")
+    local after = code:sub(last + 1, last + 1)
+    if previous_token ~= "." and previous_token ~= ":"
+        and not before:match("[%w_]") and not after:match("[%w_]") then
+      local cursor = last + 1
+      while code:sub(cursor, cursor):match("%s") do cursor = cursor + 1 end
+      if code:sub(1, first - 1):match("%f[%w_]pcall%s*%(%s*$") and code:sub(cursor, cursor) == "," then
+        cursor = cursor + 1
+        while code:sub(cursor, cursor):match("%s") do cursor = cursor + 1 end
+      end
+      if code:sub(cursor, cursor) == "(" then
+        cursor = cursor + 1
+        while code:sub(cursor, cursor):match("%s") do cursor = cursor + 1 end
+      end
+      local quote = src:sub(cursor, cursor)
+      local value
+      if quote == '"' or quote == "'" then
+        local stop = cursor + 1
+        while stop <= #src do
+          local ch = src:sub(stop, stop)
+          if ch == "\\" then stop = stop + 2
+          elseif ch == quote then break
+          else stop = stop + 1 end
+        end
+        local decode = load("return " .. src:sub(cursor, stop), "斜杠 require 字面量", "t", {})
+        if decode then value = decode() end
+      else
+        local eqs = src:match("^%[(=*)%[", cursor)
+        if eqs then
+          local start = cursor + 2 + #eqs
+          local stop = src:find("]" .. eqs .. "]", start, true)
+          if stop then value = src:sub(start, stop - 1):gsub("^\r?\n", "") end
+        end
+      end
+      if type(value) == "string" and value:find("/", 1, true) then
+        hits[#hits + 1] = line_of(code, first) .. ":" .. value
+      end
+    end
+  end
+  return hits
+end
+
 -- 每条断言都是同一形状：逐文件收问题，排序后要求为空。collect 返回 nil 或问题列表，
 -- 这样一条违规不会掩盖同一文件里的下一条，失败消息也自带文件路径。
 local function scan(files, collect)
@@ -675,6 +737,54 @@ describe("三端源码守卫", function()
       if not sub or sub:match("^test/") or sub:match("^_trigger/") or sub:match("^rules/player_data") then return nil end
       local hits = raw_writes(code_only_of(path))
       return #hits, hits, sub
+    end)
+  end)
+
+  it("test_business_code_forbids_init_lua", function()
+    assert.same({
+      "server/gameplay/inventory/init.lua 禁止使用 init.lua 目录入口（ADR-0045）",
+      "client/views/shop/init.lua 禁止使用 init.lua 目录入口（ADR-0045）",
+    }, init_lua_violations({
+      "server/gameplay/inventory.lua",
+      "server/gameplay/inventory/init.lua",
+      "server/gameplay/inventory/unit_init.lua",
+      "client/views/shop/init.lua",
+    }))
+    assert.same({}, init_lua_violations(business_files()))
+  end)
+
+  it("test_business_code_forbids_slash_require", function()
+    local bad_samples = {
+      'local A = require("server/gameplay/inventory")',
+      "local B = require 'client/views/shop'",
+      "local C = require [[common/rules/number]]",
+      'local ok, D = pcall(require, "server/gameplay/actions")',
+      'local E = require("common\\x2frules\\x2fnumber")',
+    }
+    for _, sample in ipairs(bad_samples) do
+      local hits = slash_require_lines(Arch.code_only(sample), sample)
+      assert.is_true(#hits > 0, "应当拦截斜杠 require：" .. sample)
+    end
+
+    local ok_samples = {
+      'local A = require("server.gameplay.inventory")',
+      "local B = require 'client.views.shop'",
+      '-- require("server/gameplay/inventory")',
+      'local text = "require(\'server/gameplay/inventory\')"',
+      'obj.require("server/gameplay/inventory")',
+      'obj:require("server/gameplay/inventory")',
+    }
+    for _, sample in ipairs(ok_samples) do
+      local hits = slash_require_lines(Arch.code_only(sample), sample)
+      assert.same({}, hits, "不应误报合法写法：" .. sample)
+    end
+
+    scan(business_files(), function(path, src)
+      local out = {}
+      for _, hit in ipairs(slash_require_lines(code_only_of(path), src)) do
+        out[#out + 1] = path .. ":" .. hit .. " 禁止使用含斜杠的 require 路径（ADR-0045）"
+      end
+      return out
     end)
   end)
 end)
