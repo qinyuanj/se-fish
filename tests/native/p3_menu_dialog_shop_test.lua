@@ -1,9 +1,9 @@
 -- P3 统一菜单、红点、底部对话框、钓鱼佬一键卖鱼与商店原地刷新/步进器契约测试。
 
-local GameCfg = require("common.game_cfg")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local ClientStore = require("client.store.client_store")
-local ClientHostAdapter = require("client.host_adapter")
+local ClientHostAdapter = require("client.host.host_adapter")
 local RootView = require("client.views.root_view")
 local HudMenuView = require("client.views.hud_menu_view")
 local UnifiedMenuView = require("client.views.unified_menu_view")

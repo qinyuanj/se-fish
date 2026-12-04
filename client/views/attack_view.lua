@@ -1,10 +1,10 @@
 -- 攻击键、远程弹量 HUD 与伤害飘字视图（L2 client.views）。
 
-local GameCfg = require("common.game_cfg")
-local Protocol = require("common.protocol")
-local PressGesture = require("client.press_gesture")
+local GameCfg = require("common.rules.game_cfg")
+local Protocol = require("common.rules.protocol")
+local PressGesture = require("client.rules.press_gesture")
 local Spoke = require("common.packages.spoke.api")
-local MainHudLayout = require("client.main_hud_layout")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

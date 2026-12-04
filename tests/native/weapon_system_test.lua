@@ -11,9 +11,9 @@
 --
 -- 每例只替换包内 CastAbility，并在 after_each 还原 preload 与模块缓存。
 local Weapon = require('tests.support.weapon_world')
-local GameCfg = require('common.game_cfg')
-local PlayerData = require('server.data.player_data')
-local SwingRegistry = require('server.swing_registry')
+local GameCfg = require('common.rules.game_cfg')
+local PlayerData = require('server.rules.player_data')
+local SwingRegistry = require('server.rules.swing_registry')
 local VENDOR = 'server.packages.ability_system.api'
 
 local function fail(fmt, ...)
@@ -26,7 +26,7 @@ describe('TestAbilitySwingRegistry', function()
     local saved
     before_each(function()
         saved = { game = rawget(_G, 'game'), preload = package.preload[VENDOR],
-            vendor = package.loaded[VENDOR], api = package.loaded['server.ability_api'] }
+            vendor = package.loaded[VENDOR], api = package.loaded['server.host.ability_api'] }
         package.preload[VENDOR] = function() return { CastAbility = function() return true end } end
         package.loaded[VENDOR] = nil
         ctx = { now = 1000 }
@@ -34,13 +34,13 @@ describe('TestAbilitySwingRegistry', function()
             if name == 'World' then return { GetServerTime = function() return ctx.now end } end
             return nil
         end }
-        ctx.api = assert(loadfile('server/ability_api.lua'))()
+        ctx.api = assert(loadfile('server/host/ability_api.lua'))()
     end)
     after_each(function()
         _G.game = saved.game
         package.preload[VENDOR] = saved.preload
         package.loaded[VENDOR] = saved.vendor
-        package.loaded['server.ability_api'] = saved.api
+        package.loaded['server.host.ability_api'] = saved.api
     end)
 
     it('test_set_cast_guard_chains_guard_list', function()
@@ -58,7 +58,7 @@ describe('TestAbilitySwingRegistry', function()
     end)
 
     it('test_expired_or_future_swing_rejected', function()
-        ctx.swing = assert(loadfile('server/swing_registry.lua'))()
+        ctx.swing = assert(loadfile('server/rules/swing_registry.lua'))()
         ctx.swing.set_clock(function() return ctx.now end)
         ctx.swing.stage_swing(7, { damage = 5, range = 2 })  -- at=1000
         ctx.now = 1000 + 1.6                              -- TTL 1.5 秒
@@ -71,7 +71,7 @@ describe('TestAbilitySwingRegistry', function()
     end)
 
     it('test_stage_take_once_and_overwrite', function()
-        ctx.swing = assert(loadfile('server/swing_registry.lua'))()
+        ctx.swing = assert(loadfile('server/rules/swing_registry.lua'))()
         ctx.swing.set_clock(function() return ctx.now end)
         assert.is_true(ctx.swing.stage_swing(7, { damage = 5, range = 2 }))
         assert.same(5, ctx.swing.peek_swing(7).damage)
@@ -84,7 +84,7 @@ describe('TestAbilitySwingRegistry', function()
     end)
 
     it('时钟异常时拒绝登记和消费，恢复后不复活旧登记', function()
-        local swing = assert(loadfile('server/swing_registry.lua'))()
+        local swing = assert(loadfile('server/rules/swing_registry.lua'))()
         assert.is_false(swing.stage_swing(1, { damage = 5 }))
         swing.set_clock(function() return ctx.now end)
         assert.is_true(swing.stage_swing(7, { damage = 5 }))
@@ -102,7 +102,7 @@ describe('TestAbilitySwingRegistry', function()
     end)
 
     it('过期登记读取后清除，不随时钟回拨复活', function()
-        local swing = assert(loadfile('server/swing_registry.lua'))()
+        local swing = assert(loadfile('server/rules/swing_registry.lua'))()
         swing.set_clock(function() return ctx.now end)
         swing.stage_swing(7, { damage = 5 })
         ctx.now = 1002
@@ -163,7 +163,7 @@ describe('TestMgrFishUnitBlastFish', function()
             return nil
         end }
         local Spoke = require('common.packages.spoke.api')
-        ctx.mgr = assert(loadfile('server/gameplay/fish_tree.lua'))()
+        ctx.mgr = assert(loadfile('server/gameplay/fish/fish_tree.lua'))()
         ctx.mgr.clock = {
             now = function() return ctx.now end,
             on_frame = Spoke.Trigger.new('TestWeaponFishFrame'),
@@ -254,7 +254,7 @@ describe('TestMgrWeapon', function()
                 return { Direction = { x = 0, y = 0.6, z = 0.8 } }
             end } end
         end }
-        local ok, payload = pcall(function() return require('client.weapon_aim'):attack_payload() end)
+        local ok, payload = pcall(function() return require('client.host.weapon_aim'):attack_payload() end)
         _G.game = prior
         assert.is_true(ok, tostring(payload))
         assert.same({ action = 'attack', aim = { x = 0, y = 0.6, z = 0.8 } }, payload)
@@ -263,7 +263,7 @@ describe('TestMgrWeapon', function()
     it('test_camera_aim_payload_prefers_live_camera_forward_and_supports_uppercase_and_wsp_fallback', function()
         local prior = _G.game
         local ok, err = pcall(function()
-            local Aim = require('client.weapon_aim')
+            local Aim = require('client.host.weapon_aim')
             -- 1. LiveCamera 优先于 ViewportPointToRay，支持大写 X/Y/Z
             local vp_called = false
             _G.game = { GetService = function(_, name)
@@ -970,7 +970,7 @@ end)
 -- ===== 客户端手势状态机 =====
 describe('TestPressGesture', function()
     it('test_tap_and_long_press_and_move_cancel', function()
-        local Gesture = require('client.press_gesture')
+        local Gesture = require('client.rules.press_gesture')
         local g = Gesture.new({ long_press_sec = 0.35 })
         g:begin(10, { x = 100, y = 100 })
         assert.same('tap', g:finish(10.1, { x = 103, y = 101 }))

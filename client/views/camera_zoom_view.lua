@@ -1,10 +1,10 @@
 -- Spoke 相机距离投影视图（ADR-0032 / #297-B，归属 L2 client.views，取代旧 client/LocalAttr.lua）。
 
 local Spoke = require("common.packages.spoke.api")
-local BodyScale = require("common.body_scale")
-local ClientHostAdapter = require("client.host_adapter")
-local GameCfg = require("common.game_cfg")
-local Number = require("common.number")
+local BodyScale = require("common.rules.body_scale")
+local ClientHostAdapter = require("client.host.host_adapter")
+local GameCfg = require("common.rules.game_cfg")
+local Number = require("common.rules.number")
 local ViewUtil = require("client.views.view_util")
 
 local State = Spoke.State

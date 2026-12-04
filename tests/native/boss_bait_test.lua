@@ -1,4 +1,4 @@
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local Host = require("tests.support.fishing_host")
 
 describe("首领饵必出首领（ServerRuntime × PlayerData）", function()

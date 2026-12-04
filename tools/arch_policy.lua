@@ -8,46 +8,22 @@ M.policy = {
   roots = { 'client', 'common', 'server' },
   -- 只扫描 require 边、不进分层名单的源码根：forbidden 规则对它们同样生效。
   guarded_roots = { 'tools' },
-  -- 内层优先（rank 0 -> rank 7，对应 L7 -> L0）：
-  -- L7 包、L6 配置内容、L5 纯领域规则与状态模型、L4 宿主适配层、L3 响应式状态与物种行为、L2 Spoke 树与视图层、L1 组合根与运行时编排、L0 Studio 运行时测试层。
+  -- 内层优先（rank 0 -> rank 6，对应 L6 -> L0）：
+  -- L6 三端整包库、L5 配置内容、L4 纯领域规则与模型、L3 宿主适配与 UI 底座、L2 状态/视图/玩法、L1 组合根与运行时编排、L0 Studio 运行时测试层。
   levels = {
-    -- Rank 0（L7 包）
+    -- Rank 0（L6 三端整包库）
     { ids = { 'client.packages', 'server.packages', 'common.packages' } },
-    -- Rank 1（L6 配置内容）
+    -- Rank 1（L5 配置内容）
     { ids = { 'common.cfg' } },
-    -- Rank 2（L5 纯领域规则与状态模型，零引擎 I/O）
-    {
-      modules = {
-        'server.data.player_data', 'server.data.player_data_growth',
-        'server.data.player_data_inventory', 'server.data.player_data_migration',
-        'server.swing_registry',
-        'client.press_gesture', 'client.main_hud_layout',
-        'common.ai_target_policy', 'common.attr_model', 'common.blindbox_draw', 'common.body_scale',
-        'common.boss_phase', 'common.carry_mount', 'common.content_validation', 'common.damage_notice', 'common.deep_copy', 'common.fish_catch',
-        'common.flight_path', 'common.game_cfg', 'common.gar_bite_notice', 'common.gm_framework', 'common.grill_curve', 'common.inventory_stack', 'common.lottery_draw',
-        'common.lottery_eligibility', 'common.math_water_judge', 'common.npc_dialogue', 'common.number',
-        'common.protocol', 'common.quest_steps', 'common.rate_limit', 'common.records',
-        'common.reel_display', 'common.reel_progress', 'common.special_item', 'common.spoke_clock',
-        'common.vitals', 'common.zone_markers',
-      },
-    },
-    -- Rank 3（L4 宿主适配层 Host Adapters & Leaf Sinks）
-    {
-      ids = { 'server.host', 'server.ability_behaviors', 'client.ui' },
-      modules = {
-        'server.ability_api', 'server.fish_ability', 'server.data.records_adapter',
-        'client.game_ui', 'client.host_adapter', 'client.weapon_aim',
-        'common.engine_read_core', 'common.engine_read', 'common.re_util',
-        'common.host_signal', 'common.store_handle',
-      },
-    },
-    -- Rank 4（L3 响应式状态与物种行为）
-    { ids = { 'client.store', 'server.fish_behaviors' } },
-    -- Rank 5（L2 Spoke 树与视图层）
-    { ids = { 'client.views', 'server.gameplay' } },
-    -- Rank 6（L1 组合根与运行时编排）
-    { ids = { 'server.runtime' }, modules = { 'client.main', 'server.main', 'server.server_runtime' } },
-    -- Rank 7（L0 Studio 运行时测试层，物理同树、单向依赖正式层，ADR-0047）
+    -- Rank 2（L4 纯规则与模型，零引擎 I/O）
+    { ids = { 'client.rules', 'common.rules', 'server.rules' } },
+    -- Rank 3（L3 宿主适配与 UI 底座）
+    { ids = { 'client.host', 'client.ui', 'common.host', 'server.host' } },
+    -- Rank 4（L2 状态 / 视图 / 玩法）
+    { ids = { 'client.store', 'client.views', 'server.gameplay' } },
+    -- Rank 5（L1 组合根与运行时编排）
+    { ids = { 'server.runtime' }, modules = { 'client.main', 'server.main' } },
+    -- Rank 6（L0 Studio 运行时测试层，物理同树、单向依赖正式层，ADR-0047）
     { ids = { 'client.test', 'common.test', 'server.test' } },
   },
   cycle_exempt = { '^client%.packages%.', '^server%.packages%.', '^common%.packages%.' },
@@ -78,25 +54,21 @@ M.policy = {
       name = 'spoke_no_legacy_reverse_dep',
       from = {
         '^server%.gameplay$', '^server%.gameplay%.',
-        '^server%.server_runtime$', '^server%.runtime$', '^server%.runtime%.',
+        '^server%.runtime$', '^server%.runtime%.',
       },
       to = {
-        '^server%.ability_api$', '^server%.ability_behaviors$', '^server%.ability_behaviors%.',
+        '^server%.host%.ability_api$', '^server%.host%.ability_behaviors$', '^server%.host%.ability_behaviors%.',
       },
     },
-    -- 客户端视图层禁止直连 common.re_util，所有出站发包统一经 ctx.services（ClientHostAdapter）。
-    { name = 'views_no_direct_re_util', from = { '^client%.views$', '^client%.views%.' }, to = { '^common%.re_util$' } },
+    -- 客户端视图层禁止直连 common.host.re_util，所有出站发包统一经 ctx.services（ClientHostAdapter）。
+    { name = 'views_no_direct_re_util', from = { '^client%.views$', '^client%.views%.' }, to = { '^common%.host%.re_util$' } },
     -- 官方包单向依赖边界：非 *.packages.* 的业务模块只能 require 四个官方包的公开 api 入口，
-    -- 严禁直接依赖内部实现模块。仅对 server.ability_api -> server.packages.ability_system.anchor_logic
-    -- 保留精确边豁免（待编辑器预设直挂自研锚点后移除）。
+    -- 严禁直接依赖内部实现模块（零豁免）。
     {
       name = 'no_official_package_internals',
       from = { '^client%.', '^common%.', '^server%.', '^tools%.' },
       exclude_from = {
         '^client%.packages%.', '^common%.packages%.', '^server%.packages%.',
-      },
-      exclude_edges = {
-        { from = '^server%.ability_api$', to = '^server%.packages%.ability_system%.anchor_logic$' },
       },
       to = {
         '^client%.packages%.official_ai_feature%.', '^common%.packages%.official_ai_feature%.',
@@ -147,6 +119,34 @@ M.policy = {
         '^common%.packages%.spoke%.api$',
         '^common%.packages%.spoke_eggy%.api$',
       },
+    },
+    -- L2 同秩隔离：client.store 与 client.views 互不直接依赖（经 client.main 组合根装配与注入）。
+    { name = 'store_no_views', from = { '^client%.store$', '^client%.store%.' }, to = { '^client%.views$', '^client%.views%.' } },
+    { name = 'views_no_direct_store', from = { '^client%.views$', '^client%.views%.' }, to = { '^client%.store$', '^client%.store%.' } },
+    -- L2 活鱼物种行为叶子不得反向依赖其他 gameplay 模块，仅允许同子树内部引用（如 kit）。
+    {
+      name = 'fish_behaviors_no_other_gameplay',
+      from = { '^server%.gameplay%.fish%.behaviors$', '^server%.gameplay%.fish%.behaviors%.' },
+      to = { '^server%.gameplay%.' },
+      exclude_to = { '^server%.gameplay%.fish%.behaviors$', '^server%.gameplay%.fish%.behaviors%.' },
+    },
+    -- L2 server.gameplay 三子树隔离（fish / shared / player_tree）：
+    -- 1. fish 与 shared 禁止反向依赖 player_tree；
+    -- 2. fish 与 shared 互不直接依赖（跨实体协作经由 shared.life_facade 注入或上层编排）。
+    {
+      name = 'gameplay_subtrees_no_reverse_dep',
+      from = { '^server%.gameplay%.fish%.', '^server%.gameplay%.shared%.' },
+      to = { '^server%.gameplay%.player_tree%.' },
+    },
+    {
+      name = 'gameplay_fish_no_shared',
+      from = { '^server%.gameplay%.fish%.' },
+      to = { '^server%.gameplay%.shared%.' },
+    },
+    {
+      name = 'gameplay_shared_no_fish',
+      from = { '^server%.gameplay%.shared%.' },
+      to = { '^server%.gameplay%.fish%.' },
     },
   },
 }

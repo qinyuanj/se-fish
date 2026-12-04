@@ -3,8 +3,8 @@
 -- 视图层与旧界面仅持有只读 store，只能通过 s:d / s:subscribe 订阅，无法反向修改仓库内部写入入口。
 
 local Spoke = require("common.packages.spoke.api")
-local SpokeClock = require("common.spoke_clock")
-local Number = require("common.number")
+local SpokeClock = require("common.rules.spoke_clock")
+local Number = require("common.rules.number")
 local ClientStoreSanitize = require("client.store.client_store_sanitize")
 local ClientStoreInbound = require("client.store.client_store_inbound")
 local ClientStoreBinding = require("client.store.client_store_binding")

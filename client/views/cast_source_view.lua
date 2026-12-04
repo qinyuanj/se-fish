@@ -1,5 +1,5 @@
-local EngineRead = require("common.engine_read")
-local GameCfg = require("common.game_cfg")
+local EngineRead = require("common.host.engine_read")
+local GameCfg = require("common.rules.game_cfg")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local ViewUtil = require("client.views.view_util")
 

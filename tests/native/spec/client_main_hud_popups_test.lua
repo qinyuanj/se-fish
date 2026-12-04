@@ -6,8 +6,8 @@
 --   4. 重连重置或根 UI 销毁后遗留浮层/栏位节点，或按钮 OnClicked 信号连接未归零。
 
 local Eui = require("tests.support.eui_double")
-local GameCfg = require("common.game_cfg")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
@@ -199,7 +199,7 @@ describe("Spoke 主 HUD 武器栏/鱼饵栏与展开浮层视图（#297-B3a）",
   end)
 
   it("点击浮层候选格经默认 ItemBarAction 上行 RE 发送正确协议并自动收起，禁用项不触发", function()
-    local ClientHostAdapter = require("client.host_adapter")
+    local ClientHostAdapter = require("client.host.host_adapter")
     local sent = {}
     local services = ClientHostAdapter.new({
       remote = {

@@ -85,7 +85,7 @@ lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test <framewor
 | 1 | 仅改 `docs/**/*.md` 或根 `README.md` / `AGENTS.md` / `GLOSSARY.md` / `CODING_STANDARDS.md` | `test guards` | `fast`、`slow`、`spec` | 零代码行为验证，仅校验文档与矩阵不变量 | PR 作者贴 `guards` 结果并确认无代码 diff，CI 走同一快速路径 |
 | 2 | 仅改 `tests/` | 改动文件所属车道（`slow` 用 `busted tests/native/slow`）；改 `tests/support/` 时加跑全部消费车道 | 其余车道 | 遗漏夹具消费方时失败延后至 CI | 作者列出消费方与所跑车道，CI `full` 兜底 |
 | 3 | 仅改三端单侧文件，均在 `fast` 覆盖集内，且不命中第 4 条（限本地迭代） | `test fast` | `spec`、`slow` | 不验跨端契约与工具链 transport，#395 对拍漏 42.9% 受影响用例 | 本地由作者记录；开 PR 前补 `full` 或由 reviewer 书面接受风险 |
-| 4 | 触及 `common/` 共享件、`server/gameplay/`、`server/host/`、`server/server_runtime.lua`、`tools/`、`policy.edn`、`.busted`、`tests/support/`，或同时改两端以上 | `test full` | 无 | 无 | CI `full` |
+| 4 | 触及 `common/` 共享件、`server/gameplay/`、`server/host/`、`server/rules/`、`server/runtime/`、`tools/`、`policy.edn`、`.busted`、`tests/support/`，或同时改两端以上 | `test full` | 无 | 无 | CI `full` |
 | 5 | 结论冲突、选择集为空、选集耗时接近 `full` 或新目录未登记 | `test full` | 无 | 无 | CI `full` |
 
 **不按模块维护自动选测表的原因。** #395 实测 192 个测试文件、1653 个用例（8 路并行下 `full` 13.56 s、`fast` 6.38 s、`guards` 3.50 s）。基于依赖闭包的选测原型对拍召回 85.2%，但选出用例耗时 13.57 s，与 `full` 持平。省时间只在纯文档（3.5 s）与本地迭代（6.4 s）成立。
@@ -132,7 +132,7 @@ lua .agents/skills/verify-se-fish/scripts/playtest_ctl.lua studio-test <framewor
 
 架构图与质量工具共用 DSH 的 `dsh-uml-viewer` 插件面板。两者产物均属可重算的派生缓存，不作为仓库权威真源。
 
-- **架构图。** 分层与依赖的权威真源在 `tools/arch_policy.lua` 与三端源码本身；根目录 `policy.edn` 与生成图 `docs/uml/se-fish.edn`（由插件 `uml_ir` 生成，不手编）仅作可视化投影，受三级体积预算的非知识类趋零基线约束。七层职责与依赖门禁见 [架构分层与依赖门禁](../architecture.md)。
+- **架构图。** 分层与依赖的权威真源在 `tools/arch_policy.lua` 与三端源码本身；根目录 `policy.edn` 与生成图 `docs/uml/se-fish.edn`（由插件 `uml_ir` 生成，不手编）仅作可视化投影，受三级体积预算的非知识类趋零基线约束。六层正式业务架构（含 L0 共七秩）与依赖门禁见 [架构分层与依赖门禁](../architecture.md)。
 - **质量工具与发起方式。** `uml_crap`、`uml_mutate`、`uml_dry` 只出报告、不设 CI 门槛，业务范围真源在 `uml-quality.json` 与 `policy.edn`（定义见 `GLOSSARY.md`「Business scope」）。`uml_crap` 与 `uml_dry` 复核函数复杂度与重复度，agent 按需直接调用；`uml_mutate` 一轮变异测试最耗时并写入 `.metrics/mutate/` 缓存，调用前取得用户确认，未确认时在交付说明列为待人工发起项。`dsh-uml-viewer 2.0.0` 已默认采用 `target/mutation-workers` 隔离拷贝（不修改工作树），标准命令为 `uml-viewer.exe mutate --busted-task mutate --select-specs --max-workers 6 <file>`；日常复验优先附加 `--lines`、`--changed`、`--since-last-run` 或 `--reuse-coverage` 做增量验证，避免无脑对高点位模块跑全量。
 - **产物目录。** `.metrics/` 仅为按需生成的非权威质量快照缓存（受 `tools/repo_budget_baseline.txt` 趋零棘轮约束，不得扩增），`target/` 放覆盖率与 mutation worker 临时文件并已忽略。无函数定义的配置或转发模块不生成 mutation 快照。
 

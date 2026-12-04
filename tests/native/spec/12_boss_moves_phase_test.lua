@@ -15,7 +15,7 @@
 --   4. 叼人不选离岛中心最近的玩家，或把玩家带不进真正的水域；
 --   5. 阶段阈值被普通招式循环压住：同一帧该切阶段却先放了爪击。
 
-local Cfg = require('common.game_cfg')
+local Cfg = require('common.rules.game_cfg')
 local Islet = require('tests.support.isle_combat')
 local BossMoves = require('common.cfg.boss_moves')
 
@@ -34,9 +34,9 @@ describe('第 12 节 阶段与复合组（沧龙 / 哥斯拉）', function()
     local savedExtra
 
     before_each(function()
-        savedExtra = { ability = package.loaded['server.ability_api'] }
+        savedExtra = { ability = package.loaded['server.host.ability_api'] }
         env = Islet.new(7)
-        package.loaded['server.ability_api'] = nil
+        package.loaded['server.host.ability_api'] = nil
         local p = Islet.shore_dry_point(7)
         env.player.Character.Position = env.vec(p.x, p.y, p.z)
         env.player.Character.Controller.Health = 100000
@@ -44,7 +44,7 @@ describe('第 12 节 阶段与复合组（沧龙 / 哥斯拉）', function()
 
     after_each(function()
         env:tear_down()
-        package.loaded['server.ability_api'] = savedExtra.ability
+        package.loaded['server.host.ability_api'] = savedExtra.ability
     end)
 
     local function health()
@@ -108,7 +108,7 @@ describe('第 12 节 阶段与复合组（沧龙 / 哥斯拉）', function()
         assert.same(leap.Range, warning.range)
         assert.same(Cfg.Ability.Aquatic.LeapWindupSec + Cfg.Ability.Aquatic.LeapSec, warning.duration)
         assert.is_nil(warning.damage, '预警载荷带了伤害：客户端不得承担结算')
-        assert.is_true(require('common.gar_bite_notice').valid(warning))
+        assert.is_true(require('common.rules.gar_bite_notice').valid(warning))
         env:advance(17.6) -- 15.0 起手 + 1.0 预警 + 1.5 滞空
         assert.same(100000 - leap.Damage.Value - 300, health(), '砸击与咬中没有各结算一次')
         assert.same(100000 - leap.Damage.Value, peer.Character.Controller.Health)
@@ -147,7 +147,7 @@ describe('第 12 节 阶段与复合组（沧龙 / 哥斯拉）', function()
         assert.same(peer, fish.Carry.target_player, '叼走的不是离岛中心最近的玩家')
         assert.same(100000, health(), '没有目标资格的岸边玩家被错伤')
         assert.same(100000 - 35 - 300, peer.Character.Controller.Health)
-        local MathWater = require('common.math_water_judge')
+        local MathWater = require('common.rules.math_water_judge')
         env:advance(30)
         assert.is_not_nil(MathWater.hit_zone(env.zone_snapshot.Waters, peer.Character.Position),
             '被叼走的玩家没有进入水域')

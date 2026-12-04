@@ -2,9 +2,9 @@
 -- 负责右侧主动作键 ItemAction2 装配、呼吸与上钩高亮、backpack_open 展开遮挡隐藏（ItemDiscard 已下线）。
 
 local Spoke = require("common.packages.spoke.api")
-local GameCfg = require("common.game_cfg")
-local Number = require("common.number")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local Number = require("common.rules.number")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local ViewUtil = require("client.views.view_util")
 local MainHudActionButtonsProjection = require("client.views.main_hud_action_buttons_projection")
 

@@ -14,7 +14,7 @@
 
 local lfs = require("lfs")
 local fs = require("tests.support.fs_fixture")
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local PlaceholderAssets = require("common.cfg.placeholder_assets")
 local ViewUtil = require("client.views.view_util")
 
@@ -42,7 +42,7 @@ local VIEW_FILES = {
 
 -- 视图从共享配置取色的两个真源：GameCfg.Vitals（血量环/饥饿红边）与道具 IconColor。
 local COLOR_SOURCE_FILES = {
-  "common/game_cfg.lua",
+  "common/rules/game_cfg.lua",
   "common/cfg/placeholder_assets.lua",
 }
 

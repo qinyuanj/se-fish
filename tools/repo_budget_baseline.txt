@@ -8,7 +8,7 @@ zero-metrics:zero:0:0
 zero-uml:zero:0:0
 zero-editor-stub:zero:0:0
 zero-evidence:zero:0:0
-dev-tests:dev:3145728:*
+dev-tests:dev:3276800:*
 dev-tools:dev:614400:*
 dev-docs:dev:614400:*
 dev-skills:dev:262144:*

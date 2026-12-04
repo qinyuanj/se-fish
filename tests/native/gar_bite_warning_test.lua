@@ -5,9 +5,9 @@ local Eui = require('tests.support.eui_double')
 local ClientStore = require('client.store.client_store')
 local RootView = require('client.views.root_view')
 local FishCombatView = require('client.views.fish_combat_view')
-local SpokeClock = require('common.spoke_clock')
-local GarBiteNotice = require('common.gar_bite_notice')
-local GameCfg = require('common.game_cfg')
+local SpokeClock = require('common.rules.spoke_clock')
+local GarBiteNotice = require('common.rules.gar_bite_notice')
+local GameCfg = require('common.rules.game_cfg')
 
 describe('鳄雀鳝上钩预警表现（GarBiteWarning -> FishCombatView）', function()
   local env

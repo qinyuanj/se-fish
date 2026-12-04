@@ -15,7 +15,7 @@
 --   3. 吐息不再秒杀，或跺脚伤害 / 范围与表不符；
 --   4. 阶段阈值被普通招式循环压住（该入水时还在出爪击）。
 
-local Cfg = require('common.game_cfg')
+local Cfg = require('common.rules.game_cfg')
 local Islet = require('tests.support.isle_combat')
 local BossMoves = require('common.cfg.boss_moves')
 
@@ -29,16 +29,16 @@ describe('第 12 节 首领逐招表（哥斯拉）', function()
     local savedExtra
 
     before_each(function()
-        savedExtra = { ability = package.loaded['server.ability_api'] }
+        savedExtra = { ability = package.loaded['server.host.ability_api'] }
         env = Islet.new(7)
-        package.loaded['server.ability_api'] = nil
+        package.loaded['server.host.ability_api'] = nil
         local p = Islet.shore_dry_point(7)
         env.player.Character.Position = env.vec(p.x, p.y, p.z)
     end)
 
     after_each(function()
         env:tear_down()
-        package.loaded['server.ability_api'] = savedExtra.ability
+        package.loaded['server.host.ability_api'] = savedExtra.ability
     end)
 
     -- 把玩家摆到鱼的水平距离 distance 处（同高），返回该距离。
@@ -203,7 +203,7 @@ describe('第 12 节 首领逐招表（哥斯拉）', function()
         assert.same(2, warning.width)
         assert.same(1.5, warning.duration)
         -- 客户端的合法性门禁必须接受这份载荷（LocalGarBite 只画合法的预警）
-        assert.is_true(require('common.gar_bite_notice').valid(warning))
+        assert.is_true(require('common.rules.gar_bite_notice').valid(warning))
     end)
 
     it('条款 12-43：血量低于 60% 入水，切换沧龙式攻击，咬中 1000', function()
@@ -273,6 +273,6 @@ describe('第 12 节 首领逐招表（哥斯拉）', function()
         assert.same(row.Warning.Kind, warning.shape)
         assert.same(row.Warning.WindupSec, warning.duration)
         assert.same(row.Range, warning.range)
-        assert.is_true(require('common.gar_bite_notice').valid(warning))
+        assert.is_true(require('common.rules.gar_bite_notice').valid(warning))
     end)
 end)

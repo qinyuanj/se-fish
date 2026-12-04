@@ -1,11 +1,11 @@
 -- 主 HUD 右上角统一「背包」入口视图（归属 L2 client.views）：
 -- 合并原菜单抽屉入口与背包入口为单个带红点徽章的右上角按钮，点击直接打开统一菜单（默认停在背包页）。
 
-local GameCfg = require("common.game_cfg")
-local InventoryStack = require("common.inventory_stack")
-local Number = require("common.number")
-local Protocol = require("common.protocol")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local InventoryStack = require("common.rules.inventory_stack")
+local Number = require("common.rules.number")
+local Protocol = require("common.rules.protocol")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

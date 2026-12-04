@@ -6,7 +6,7 @@
 --   fact_units                       ← "apply 的 count 缺省或非法按 1 推进，小数向下取整"
 --   advance_step                     ← "apply 攒满所需次数后步进到下一步并清零"
 
-local QuestSteps = require("common.quest_steps")
+local QuestSteps = require("common.rules.quest_steps")
 
 local STEPS = {
     { Kind = "PickBait", Text = "拾取鱼饵", Need = 3 },

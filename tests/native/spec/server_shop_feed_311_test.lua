@@ -1,7 +1,7 @@
 
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local InteractionPoints = require("server.host.interaction_points")
-local ServerRuntime = require("server.server_runtime")
+local ServerRuntime = require("server.runtime.server_runtime")
 
 local function signal()
   local handlers = {}
@@ -134,7 +134,7 @@ describe("服务端商店与钓鱼佬原子事务（#311）", function()
         return ctx.events[name]
       end,
     }
-    ctx.player_data = assert(loadfile("server/data/player_data.lua"))()
+    ctx.player_data = assert(loadfile("server/rules/player_data.lua"))()
     ctx.save = assert(loadfile("server/host/save_host.lua"))()
     ctx.save.zone_snapshot = ctx.zone_snapshot
     ctx.runtime = ServerRuntime.new({

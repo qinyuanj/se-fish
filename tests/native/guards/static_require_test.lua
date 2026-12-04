@@ -12,7 +12,7 @@
 local fs = require("tests.support.fs_fixture")
 local Arch = require("tools.arch_policy")
 
-local LOCAL_BEHAVIOR_DIR = "server/ability_behaviors"
+local LOCAL_BEHAVIOR_DIR = "server/host/ability_behaviors"
 
 local function read_file(path)
   local file = assert(io.open(path, "rb"))
@@ -68,7 +68,7 @@ local function assert_no_dynamic_require(src, path)
 end
 
 local function configured_anchor_behaviors()
-  local GameCfg = require("common.game_cfg")
+  local GameCfg = require("common.rules.game_cfg")
   local names = {}
   for _, entry in ipairs(GameCfg.Ability.InitialAbilities or {}) do
     if entry.AnchorBehavior then names[entry.AnchorBehavior] = true end
@@ -81,19 +81,19 @@ end
 
 describe("按名字加载的模块登记", function()
   it("test_anchor_registry_covers_behavior_files_and_config", function()
-    local src = read_file("server/ability_api.lua")
+    local src = read_file("server/host/ability_api.lua")
     local registry = registry_of(src, "AnchorBehaviorLoaders")
     -- 仅登记本图自研锚点行为（不再静态登记未使用的官方包 anchors）
     local expected = {}
     for _, name in ipairs(lua_module_names(LOCAL_BEHAVIOR_DIR)) do
-      expected[name] = "server.ability_behaviors." .. name
+      expected[name] = "server.host.ability_behaviors." .. name
     end
     assert.same(expected, registry)
     for name in pairs(configured_anchor_behaviors()) do
       assert.is_truthy(registry[name], "GameCfg 配置的锚点行为未登记: " .. name)
     end
     assert_registry_resolves(registry)
-    assert_no_dynamic_require(src, "server/ability_api.lua")
+    assert_no_dynamic_require(src, "server/host/ability_api.lua")
   end)
 end)
 
@@ -120,46 +120,33 @@ describe("未登记名字的失败路径", function()
 
   it("test_unregistered_anchor_behavior_errors", function()
     local vendor = "server.packages.ability_system.api"
-    local anchorLogic = "server.packages.ability_system.anchor_logic"
-    save({ "game" }, { vendor, anchorLogic, "server.ability_api" })
+    local scheduler = "server.host.anchor_scheduler"
+    save({ "game" }, { vendor, scheduler, "server.host.ability_api" })
     _G.game = { GetService = function() return nil end }
     package.loaded[vendor] = nil
     package.preload[vendor] = function() return {} end
     local attached = {}
-    package.loaded[anchorLogic] = { Attach = function(script) attached[#attached + 1] = script end }
-    local api = assert(loadfile("server/ability_api.lua"))()
+    package.loaded[scheduler] = { attach = function(script) attached[#attached + 1] = script return true end }
+    local api = assert(loadfile("server/host/ability_api.lua"))()
     local anchor = {}
     assert.error_matches(function() api.attach_anchor(anchor, "no_such_behavior") end,
       "锚点行为模块不可用: no_such_behavior", nil, true)
     assert.same({ anchor }, attached)
   end)
 end)
-
-describe("字面量 require 的包内模块", function()
-  it("test_anchor_framework_module_exists", function()
-    local path = "server/packages/ability_system/anchor_logic.lua"
-    assert.is_true(file_exists(path), path .. " 不存在（AbilityAPI 按字面量 require 它）")
-  end)
-end)
 local function discover_server_hosts()
   local hosts = {}
-  for _, file in ipairs(fs.list_dir("server")) do
+  for _, file in ipairs(fs.list_dir("server/host")) do
     local name = file:match("^(.+_host)%.lua$")
     if not name and file == "fish_ability.lua" then
       name = "fish_ability"
     end
     if name then
-      hosts[#hosts + 1] = { path = "server/" .. name .. ".lua", mod = "server%." .. name, label = "server." .. name }
-    end
-  end
-  for _, file in ipairs(fs.list_dir("server/host")) do
-    local name = file:match("^(.+_host)%.lua$")
-    if name then
       hosts[#hosts + 1] = { path = "server/host/" .. name .. ".lua", mod = "server%.host%." .. name, label = "server.host." .. name }
     end
   end
   table.sort(hosts, function(a, b) return a.path < b.path end)
-  assert.is_true(#hosts >= 4, "server/ 与 server/host/ 下未扫描到完整的 Spoke 宿主模块")
+  assert.is_true(#hosts >= 4, "server/host/ 下未扫描到完整的 Spoke 宿主模块")
   return hosts
 end
 

@@ -1,8 +1,8 @@
-local GameCfg = require("common.game_cfg")
-local GmFramework = require("common.gm_framework")
+local GameCfg = require("common.rules.game_cfg")
+local GmFramework = require("common.rules.gm_framework")
 local EconomyWorld = require("tests.support.economy_world")
-local PlayerGM = require("server.gameplay.player_gm")
-local PlayerWeaponCombat = require("server.gameplay.player_weapon_combat")
+local PlayerGM = require("server.gameplay.player_tree.player_gm")
+local PlayerWeaponCombat = require("server.gameplay.player_tree.player_weapon_combat")
 
 local function make_signal()
   local handlers = {}

@@ -22,8 +22,8 @@ describe("crap2_09_flight_path", function()
   end
 
   before_each(function()
-    Cfg = require('common.game_cfg')
-    Fly = require('common.flight_path')
+    Cfg = require('common.rules.game_cfg')
+    Fly = require('common.rules.flight_path')
     FlightCfg = Cfg.Ability.Flight
   end)
 

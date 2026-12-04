@@ -88,8 +88,8 @@ local function create_harness(opts)
     }
     local saved_loaded = {}
     local stubbed_modules = {
-        "common.game_cfg", "common.zone_markers", "server.server_runtime",
-        "server.host.player_data_host", "server.host.save_host", "client.game_ui",
+        "common.rules.game_cfg", "common.rules.zone_markers", "server.runtime.server_runtime",
+        "server.host.player_data_host", "server.host.save_host", "client.host.game_ui",
         "client.store.client_store", "client.store.client_store_sanitize",
         "client.store.client_store_inbound", "client.store.client_store_binding",
     }
@@ -283,20 +283,20 @@ local function create_harness(opts)
     }
     _G.ClientSpoke = client_spoke
 
-    package.loaded["common.game_cfg"] = {
+    package.loaded["common.rules.game_cfg"] = {
         Save = { QaSlot = opts.cfg_qa_slot ~= nil and opts.cfg_qa_slot or "qa_test_slot" },
         Vitals = { MaxHealth = 100, MaxHunger = 100 },
         Ability = { BodyScale = { CameraDistance = 12 } },
         Zones = {},
         Shop = { Stands = { { AnchorName = "Z1_Shop", Level = 1 } } },
     }
-    package.loaded["common.zone_markers"] = {
+    package.loaded["common.rules.zone_markers"] = {
         anchor_position = function(name) return name == "Z1_Shop" and { x = 12, y = 2, z = -8 } or nil end,
     }
-    package.loaded["server.server_runtime"] = { current = function() return runtime end }
+    package.loaded["server.runtime.server_runtime"] = { current = function() return runtime end }
     package.loaded["server.host.player_data_host"] = data_host
     package.loaded["server.host.save_host"] = save_host
-    package.loaded["client.game_ui"] = { get_ui_root = function() return { Name = "ScreenRoot" } end }
+    package.loaded["client.host.game_ui"] = { get_ui_root = function() return { Name = "ScreenRoot" } end }
 
     local function teardown()
         for _, name in ipairs(TEST_MODULES) do

@@ -1,9 +1,9 @@
 -- 服务端下行 RemoteEvent 发送适配层（L4 server.host，从 common.engine_read / common.*_notice 拆出）：
 -- 统一封装 remote:send / remote:broadcast 安全发送、带日志下发、sender/reply 构造器与全服伤害/起咬通知广播。
 
-local EngineRead = require("common.engine_read")
-local Protocol = require("common.protocol")
-local REUtil = require("common.re_util")
+local EngineRead = require("common.host.engine_read")
+local Protocol = require("common.rules.protocol")
+local REUtil = require("common.host.re_util")
 
 local RemoteSend = {}
 

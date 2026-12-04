@@ -6,11 +6,11 @@ end
 
 local Framework = require("common.test.framework")
 local Fixtures = require("common.test.fixtures")
-local GameCfg = require("common.game_cfg")
-local SpokeClock = require("common.spoke_clock")
-local ZoneMarkers = require("common.zone_markers")
-local PlayerData = require("server.data.player_data")
-local PlayerTree = require("server.gameplay.player_tree")
+local GameCfg = require("common.rules.game_cfg")
+local SpokeClock = require("common.rules.spoke_clock")
+local ZoneMarkers = require("common.rules.zone_markers")
+local PlayerData = require("server.rules.player_data")
+local PlayerTree = require("server.gameplay.player_tree.player_tree")
 local InteractionPoints = require("server.host.interaction_points")
 local PortsFixture = require("server.test.utility.runtime_ports_fixture")
 

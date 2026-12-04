@@ -1,6 +1,6 @@
-local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.server_runtime")
-local SpokeClock = require("common.spoke_clock")
+local GameCfg = require("common.rules.game_cfg")
+local ServerRuntime = require("server.runtime.server_runtime")
+local SpokeClock = require("common.rules.spoke_clock")
 local InteractionPoints = require("server.host.interaction_points")
 
 local Host = {}
@@ -105,7 +105,7 @@ function Host.start(options)
     end,
   }
 
-  package.loaded["server.data.player_data"] = nil
+  package.loaded["server.rules.player_data"] = nil
   host.save = assert(loadfile("server/host/save_host.lua"))()
   host.player_data = assert(loadfile("server/host/player_data_host.lua"))()
   host.player_data.remote = host.remote

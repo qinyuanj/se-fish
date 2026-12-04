@@ -80,9 +80,9 @@ flowchart TD
 
 ## 与 se-fish 的边界差异
 
-- **状态写入边界不同**：范例 UI 直接读写 `GameState`，例如 [SideBar.cs:60](https://github.com/Adam4lexander/Spoke/blob/26b102256342cbe17f5d7f3cc7c80dabde7779e6/Examples/05_BaseDefence/Scripts/UI/SideBar.cs#L60) 直接设置 `Mode`。se-fish 的客户端上行权威操作经 [client/main.lua](../../client/main.lua) 的 `FireServer` 发送，服务端在 [server_runtime.lua](../../server/server_runtime.lua) 的 RemoteEvent 路由与 [player_tree.lua](../../server/gameplay/player_tree.lua) 的 `dispatch_action` 中处理；下行快照由 [client_store.lua](../../client/store/client_store.lua) 收敛。
+- **状态写入边界不同**：范例 UI 直接读写 `GameState`，例如 [SideBar.cs:60](https://github.com/Adam4lexander/Spoke/blob/26b102256342cbe17f5d7f3cc7c80dabde7779e6/Examples/05_BaseDefence/Scripts/UI/SideBar.cs#L60) 直接设置 `Mode`。se-fish 的客户端上行权威操作经 [client/main.lua](../../client/main.lua) 的 `FireServer` 发送，服务端在 [server_runtime.lua](../../server/runtime/server_runtime.lua) 的 RemoteEvent 路由与 [player_tree.lua](../../server/gameplay/player_tree/player_tree.lua) 的 `dispatch_action` 中处理；下行快照由 [client_store.lua](../../client/store/client_store.lua) 收敛。
 - **单位生命周期合同不同**：范例使用 `Pool.Spawn` / `Pool.Despawn`；se-fish 的 `spoke_eggy` 把树生命周期绑定到 `Unit.Destroying`，且 `is_alive` 不覆盖关局，见 [ADR-0022](../../docs/adr/0022-introduce-spoke-runtime.md)。
-- **事务与离场边界不同**：se-fish 使用 `SpokeRuntime.batch` 组织原子状态更新，并以 `session_alive=false`、树 dispose、宿主持久化排空构成离场三步协议，见 [ADR-0032](../../docs/adr/0032-spoke-native-lifecycle-architecture.md) 与 [server_runtime.lua](../../server/server_runtime.lua)。
+- **事务与离场边界不同**：se-fish 使用 `SpokeRuntime.batch` 组织原子状态更新，并以 `session_alive=false`、树 dispose、宿主持久化排空构成离场三步协议，见 [ADR-0032](../../docs/adr/0032-spoke-native-lifecycle-architecture.md) 与 [server_runtime.lua](../../server/runtime/server_runtime.lua)。
 
 ## 复核记录
 

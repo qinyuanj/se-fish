@@ -1,7 +1,7 @@
 
-local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.server_runtime")
-local LotteryEligibility = require("common.lottery_eligibility")
+local GameCfg = require("common.rules.game_cfg")
+local ServerRuntime = require("server.runtime.server_runtime")
+local LotteryEligibility = require("common.rules.lottery_eligibility")
 local ZoneFixtures = require("tests.support.zone_fixtures")
 
 local FISH = "carp"
@@ -155,7 +155,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
         return ctx.events[name]
       end,
     }
-    ctx.player_data = assert(loadfile("server/data/player_data.lua"))()
+    ctx.player_data = assert(loadfile("server/rules/player_data.lua"))()
     ctx.save = assert(loadfile("server/host/save_host.lua"))()
     ctx.runtime = ServerRuntime.new({
       initial_now = 1000,

@@ -7,10 +7,10 @@ if not RunService or type(RunService.IsStudio) ~= "function" or not RunService:I
 end
 
 local Players = game:GetService("Players") ---@type any
-local DeepCopy = require("common.deep_copy")
-local GameCfg = require("common.game_cfg")
-local ZoneMarkers = require("common.zone_markers")
-local ServerRuntime = require("server.server_runtime")
+local DeepCopy = require("common.rules.deep_copy")
+local GameCfg = require("common.rules.game_cfg")
+local ZoneMarkers = require("common.rules.zone_markers")
+local ServerRuntime = require("server.runtime.server_runtime")
 local PlayerDataHost = require("server.host.player_data_host")
 local SaveHost = require("server.host.save_host")
 

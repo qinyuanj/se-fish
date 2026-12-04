@@ -1,5 +1,5 @@
-local GameCfg = require("common.game_cfg")
-local GmFramework = require("common.gm_framework")
+local GameCfg = require("common.rules.game_cfg")
+local GmFramework = require("common.rules.gm_framework")
 
 describe("common.gm_framework L5 契约与注册表", function()
   it("属性锁归一化与单项/批量更新严格校验范围", function()

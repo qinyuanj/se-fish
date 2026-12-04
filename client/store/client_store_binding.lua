@@ -1,9 +1,9 @@
 -- ClientStore 宿主环境绑定与传感器生命周期（归属 L3 client.store，由 client_store 单向引用）。
 
 local Spoke = require("common.packages.spoke.api")
-local GameCfg = require("common.game_cfg")
-local Number = require("common.number")
-local Protocol = require("common.protocol")
+local GameCfg = require("common.rules.game_cfg")
+local Number = require("common.rules.number")
+local Protocol = require("common.rules.protocol")
 local ClientStoreSanitize = require("client.store.client_store_sanitize")
 
 local ClientStoreBinding = {}

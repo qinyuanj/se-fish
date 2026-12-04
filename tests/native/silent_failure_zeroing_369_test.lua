@@ -7,17 +7,17 @@
 --   5. PlayerWeapon / PlayerGrill / PlayerBlindbox / PlayerLottery / PlayerPlatformShop 失败静默；
 --   6. server/main.lua / client/main.lua 存在无日志裸 pcall(... SetCoreGuiEnabled ...)。
 
-local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.server_runtime")
+local GameCfg = require("common.rules.game_cfg")
+local ServerRuntime = require("server.runtime.server_runtime")
 local Spoke = require("common.packages.spoke.api")
-local SpokeClock = require("common.spoke_clock")
-local SharedWorldTree = require("server.gameplay.shared_world_tree")
-local FerryRoute = require("server.gameplay.ferry_route")
-local PlayerWeapon = require("server.gameplay.player_weapon")
-local PlayerGrill = require("server.gameplay.player_grill")
-local PlayerBlindbox = require("server.gameplay.player_blindbox")
-local PlayerLottery = require("server.gameplay.player_lottery")
-local PlayerPlatformShop = require("server.gameplay.player_platform_shop")
+local SpokeClock = require("common.rules.spoke_clock")
+local SharedWorldTree = require("server.gameplay.shared.shared_world_tree")
+local FerryRoute = require("server.gameplay.shared.ferry_route")
+local PlayerWeapon = require("server.gameplay.player_tree.player_weapon")
+local PlayerGrill = require("server.gameplay.player_tree.player_grill")
+local PlayerBlindbox = require("server.gameplay.player_tree.player_blindbox")
+local PlayerLottery = require("server.gameplay.player_tree.player_lottery")
+local PlayerPlatformShop = require("server.gameplay.player_tree.player_platform_shop")
 
 local function signal()
   local handlers = {}

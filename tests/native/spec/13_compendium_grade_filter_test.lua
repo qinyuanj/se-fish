@@ -1,6 +1,6 @@
 -- 条款 13-03（docs/acceptance/13-compendium-achievements.md）：
 -- 普通与极品分类展示，精英与首领另有明确的品级入口。
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local CompendiumView = require("client.views.compendium_view")

@@ -1,10 +1,10 @@
 -- #439：活体鱼载体分流（A/B 组 AnimatedUnit vs C 组/占位 WorldUnit）与骨骼语义动画行为测试。
 -- 使用假世界 + 假时钟（SpokeClock），不引入任何生产侧测试接口。
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
-local SpokeClock = require('common.spoke_clock')
+local SpokeClock = require('common.rules.spoke_clock')
 local MgrFishCarrier = require('server.host.fish_carrier')
 local FishAnimation = require('server.host.fish_animation')
-local FishTree = require('server.gameplay.fish_tree')
+local FishTree = require('server.gameplay.fish.fish_tree')
 
 local function new_signal()
     local slots = {}

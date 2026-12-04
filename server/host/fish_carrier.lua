@@ -1,9 +1,9 @@
 
-local EngineRead = require("common.engine_read")
-local GameCfg = require("common.game_cfg")
+local EngineRead = require("common.host.engine_read")
+local GameCfg = require("common.rules.game_cfg")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
-local Number = require("common.number")
-local CarryMount = require("common.carry_mount")
+local Number = require("common.rules.number")
+local CarryMount = require("common.rules.carry_mount")
 local FishAnimation = require("server.host.fish_animation")
 local Combat = require("server.host.fish_carrier_combat")
 

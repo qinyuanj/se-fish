@@ -1,8 +1,8 @@
 local BodyRead = require("server.host.body_read")
-local BodyScale = require("common.body_scale")
-local EngineRead = require("common.engine_read")
+local BodyScale = require("common.rules.body_scale")
+local EngineRead = require("common.host.engine_read")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 
 local HeldRodLeaf = {}
 

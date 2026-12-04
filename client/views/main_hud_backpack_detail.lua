@@ -1,10 +1,10 @@
 -- 背包两栏界面的右栏详情与上下文操作区（归属 L2 client.views）：
 -- 复用 ItemDetailPopover.build_info 展示物品信息，提供使用、放进快捷栏（满栏互换）、拆分与丢弃（含保护物二次确认）。
 
-local GameCfg = require("common.game_cfg")
-local InventoryStack = require("common.inventory_stack")
-local Number = require("common.number")
-local Protocol = require("common.protocol")
+local GameCfg = require("common.rules.game_cfg")
+local InventoryStack = require("common.rules.inventory_stack")
+local Number = require("common.rules.number")
+local Protocol = require("common.rules.protocol")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

@@ -2,9 +2,9 @@
 -- 由 FishAnimation 在 C 组路径直接调用，仅读写视觉 Rotation 偏转，
 -- 绝不修改 Position / LinearVelocity / AngularVelocity / BodyType 等物理或判定属性。
 
-local EngineRead = require('common.engine_read')
+local EngineRead = require('common.host.engine_read')
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
-local Number = require('common.number')
+local Number = require('common.rules.number')
 
 ---@class FishProceduralPoseState
 ---@field base_rot any
@@ -52,8 +52,7 @@ end
 ---@return boolean
 local function is_body_valid(body)
 	if body == nil then return false end
-	-- 兼容测试替身与引擎 userdata：读取 Destroyed 失败时按有效处理，真正写失败由 pcall 兜底
-	local ok, destroyed = pcall(function() return body.Destroyed end)
+	local ok, destroyed = pcall(function() return body.Destroyed end) -- 引擎 userdata 缺失 Destroyed 时按有效处理
 	if ok and destroyed == true then return false end
 	return true
 end
@@ -62,7 +61,7 @@ end
 ---@return any
 local function safe_read_rotation(body)
 	if not is_body_valid(body) then return nil end
-	local ok, rot = pcall(function() return body.Rotation end)
+	local ok, rot = pcall(function() return body.Rotation end) -- 引擎 userdata 无 Rotation 或已销毁时返回 nil
 	if not ok then return nil end
 	return rot
 end
@@ -72,8 +71,7 @@ end
 ---@return boolean
 local function safe_write_rotation(body, rot)
 	if rot == nil or not is_body_valid(body) then return false end
-	-- SE userdata 销毁后写入或测试只读替身抛错时静默降级，不中断主玩法
-	local ok = pcall(function() body.Rotation = rot end)
+	local ok = pcall(function() body.Rotation = rot end) -- 引擎 userdata 已销毁或只读替身时静默降级
 	return ok == true
 end
 
@@ -86,7 +84,7 @@ local function make_euler_quaternion(pitch, yaw, roll)
 	if not EngineRead.is_object(quat) or type(quat.FromEulerAngles) ~= 'function' then
 		return nil
 	end
-	local ok, q = pcall(quat.FromEulerAngles, pitch, yaw, roll)
+	local ok, q = pcall(quat.FromEulerAngles, pitch, yaw, roll) -- 离线或替身 Quaternion.FromEulerAngles 异常时返回 nil
 	if not ok then return nil end
 	return q
 end
@@ -95,7 +93,7 @@ end
 ---@return number?, number?, number?, number?
 local function extract_quat_xyzw(rot)
 	if rot == nil then return nil end
-	local ok, x, y, z, w = pcall(function()
+	local ok, x, y, z, w = pcall(function() -- 非四元数对象不可读 xyzw 时回退欧拉角
 		return rot.x, rot.y, rot.z, rot.w
 	end)
 	if not ok then return nil end
@@ -110,7 +108,7 @@ end
 ---@return number?, number?, number?
 local function extract_euler_radians(rot)
 	if rot == nil then return nil end
-	local ok, p, y, r = pcall(function()
+	local ok, p, y, r = pcall(function() -- 引擎旋转对象无 GetPitch/Yaw/Roll 时返回 nil
 		if type(rot.GetPitch) == 'function' and type(rot.GetYaw) == 'function' and type(rot.GetRoll) == 'function' then
 			return rot:GetPitch(), rot:GetYaw(), rot:GetRoll()
 		end
@@ -128,7 +126,7 @@ end
 ---@return boolean
 local function same_rotation(a, b)
 	if a == nil or b == nil then return a == b end
-	local ok_eq, eq = pcall(function() return a == b end)
+	local ok_eq, eq = pcall(function() return a == b end) -- 跨类型 userdata 比较抛错时回退数值容差比较
 	if ok_eq and eq == true then return true end
 	local ax, ay, az, aw = extract_quat_xyzw(a)
 	local bx, by, bz, bw = extract_quat_xyzw(b)
@@ -162,7 +160,7 @@ local function compose_rotation(base_rot, pitch, yaw, roll)
 	local delta = make_euler_quaternion(pitch, yaw, roll)
 	if delta == nil then return nil end
 	if base_rot == nil then return delta end
-	local ok_mul, product = pcall(function() return base_rot * delta end)
+	local ok_mul, product = pcall(function() return base_rot * delta end) -- 引擎四元数乘法不可用或跨类型时返回 nil
 	if ok_mul and product ~= nil then
 		return product
 	end

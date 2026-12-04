@@ -1,8 +1,8 @@
 -- 烧烤跨系统行为回归（曲线、会话生命周期与烤糊结算已由 spec/10_grill_curve_test 与 server_grill_310_test 接手）。
 -- 保留独有跨系统契约：倍率来源兼容、存档往返、吃通道与恢复量、回收售卖、抽奖资格。
-local GameCfg = require('common.game_cfg')
-local PlayerData = require('server.data.player_data')
-local LotteryEligibility = require('common.lottery_eligibility')
+local GameCfg = require('common.rules.game_cfg')
+local PlayerData = require('server.rules.player_data')
+local LotteryEligibility = require('common.rules.lottery_eligibility')
 local ShopFeedHost = require('tests.support.shop_feed_host')
 
 local function signal()
@@ -100,8 +100,8 @@ describe("吃通道传递烤制倍率", function()
             end }
         ctx.mgr:on_player_added(ctx.player)
         ctx.data = ctx.mgr:get_data_inst(ctx.player)
-        local SpokeClock = require('common.spoke_clock')
-        local PlayerTree = require('server.gameplay.player_tree')
+        local SpokeClock = require('common.rules.spoke_clock')
+        local PlayerTree = require('server.gameplay.player_tree.player_tree')
         ctx.tree = PlayerTree.spawn({ player = ctx.player, data = ctx.data, clock = SpokeClock.new(0),
             remote = ctx.remote, vitals = ctx.mgr.Vitals })
         ctx.events.ItemBarAction = ctx.remote:get_re('ItemBarAction')

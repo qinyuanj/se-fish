@@ -5,7 +5,7 @@
 -- 只观察 ctx.rays、ctx.applied、回复 payload 等外部结果。
 
 local Weapon = require('tests.support.weapon_world')
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 
 local atan2 = math.atan2 or math.atan
 

@@ -12,8 +12,8 @@
 --  10. 存档数组长度标记与实际条数不符时不告警，或按标记条数（而非实际条数）继续。
 -- 被测入口：PlayerData 公共接口；个体倍率没有公开入口，只能经 ApplyGMPatch 的格位倍率覆盖
 -- （hasIndividualMult 的唯一使用点是格位倍率校验）。
-local GameCfg = require('common.game_cfg')
-local PlayerData = require('server.data.player_data')
+local GameCfg = require('common.rules.game_cfg')
+local PlayerData = require('server.rules.player_data')
 
 local function new_data()
     return PlayerData.new({ UserId = 18, SetAttribute = function() end })

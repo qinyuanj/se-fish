@@ -1,12 +1,12 @@
 -- #442：C 组 16 种无动画自定义鱼与精英帝王蟹（fish23Elite）程序姿态行为测试。
 -- 仅测试 L4 宿主适配与玩法树集成行为，零引擎依赖、零生产测试接缝。
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
-local SpokeClock = require('common.spoke_clock')
+local SpokeClock = require('common.rules.spoke_clock')
 local MgrFishCarrier = require('server.host.fish_carrier')
 local FishAnimation = require('server.host.fish_animation')
 local FishProceduralPose = require('server.host.fish_procedural_pose')
-local FishTree = require('server.gameplay.fish_tree')
-local CrabBehaviors = require('server.fish_behaviors.crab')
+local FishTree = require('server.gameplay.fish.fish_tree')
+local CrabBehaviors = require('server.gameplay.fish.behaviors.crab')
 
 local function new_signal()
 	local slots = {}

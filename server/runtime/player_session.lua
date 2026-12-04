@@ -1,11 +1,11 @@
 -- 服务端玩家会话与离场三步协议编排：负责玩家入场登记、存档就绪建树、玩家态动作绑定与离场排空重进放行（L1 server.runtime.player_session）。
 
-local EngineRead = require("common.engine_read")
-local PlayerTree = require("server.gameplay.player_tree")
+local EngineRead = require("common.host.engine_read")
+local PlayerTree = require("server.gameplay.player_tree.player_tree")
 local BodyLeaf = require("server.host.body_leaf")
 local ModifierLeaf = require("server.host.modifier_leaf")
 local AbilityLeaf = require("server.host.ability_leaf")
-local SwingRegistry = require("server.swing_registry")
+local SwingRegistry = require("server.rules.swing_registry")
 local HostWiring = require("server.runtime.host_wiring")
 
 local PlayerSession = {}

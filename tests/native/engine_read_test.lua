@@ -7,19 +7,19 @@
 --   5. PlayerTree.refresh_character 读 Character 失败时清除旧引用；
 --   6. PlayerWeapon 在 Vector3 缺失时退回普通 Lua table 冒充引擎向量。
 
-local EngineRead = require("common.engine_read")
-local GameCfg = require("common.game_cfg")
+local EngineRead = require("common.host.engine_read")
+local GameCfg = require("common.rules.game_cfg")
 local Spoke = require("common.packages.spoke.api")
-local SpokeClock = require("common.spoke_clock")
+local SpokeClock = require("common.rules.spoke_clock")
 local EngineDouble = require("tests.support.engine_double")
 local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local CastSourceView = require("client.views.cast_source_view")
-local GroundLoot = require("server.gameplay.ground_loot")
-local PlayerTree = require("server.gameplay.player_tree")
-local ServerRuntime = require("server.server_runtime")
-local PlayerWeapon = require("server.gameplay.player_weapon")
+local GroundLoot = require("server.gameplay.shared.ground_loot")
+local PlayerTree = require("server.gameplay.player_tree.player_tree")
+local ServerRuntime = require("server.runtime.server_runtime")
+local PlayerWeapon = require("server.gameplay.player_tree.player_weapon")
 
 local function capture_prints(fn)
   local logs = {}
@@ -96,12 +96,12 @@ describe("common.engine_read 引擎对象读取适配器（#366）", function()
     -- 原语层已拆到 common.engine_read_core（#414）：注入的运行时 type 必须同时进入两层，
     -- 否则 #392 的沙盒覆盖会在拆分后静默失效。
     env.require = function(name)
-      if name == "common.engine_read_core" then
-        return assert(loadfile("common/engine_read_core.lua", "t", env))()
+      if name == "common.host.engine_read_core" then
+        return assert(loadfile("common/host/engine_read_core.lua", "t", env))()
       end
       return require(name)
     end
-    local runtime_read = assert(loadfile("common/engine_read.lua", "t", env))()
+    local runtime_read = assert(loadfile("common/host/engine_read.lua", "t", env))()
 
     assert.is_true(runtime_read.is_object(player))
     assert.is_true(runtime_read.is_object(players))

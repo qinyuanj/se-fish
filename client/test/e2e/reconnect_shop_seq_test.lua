@@ -6,7 +6,7 @@ if not RunService or type(RunService.IsStudio) ~= "function" or not RunService:I
 end
 
 local Framework = require("common.test.framework")
-local Protocol = require("common.protocol")
+local Protocol = require("common.rules.protocol")
 local ClientStore = require("client.store.client_store")
 local ClientAdapter = require("client.test.utility.client_adapter")
 

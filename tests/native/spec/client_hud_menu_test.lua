@@ -7,8 +7,8 @@
 --   5. GuideView 未默认折叠或 EUITextLabel 误写 .Color；MessageView 未置于 hint_transient 胶囊或零尺寸停在 (0,0)。
 
 local Eui = require("tests.support.eui_double")
-local GameCfg = require("common.game_cfg")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local ClientStore = require("client.store.client_store")

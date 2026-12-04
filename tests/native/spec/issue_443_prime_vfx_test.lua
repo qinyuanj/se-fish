@@ -1,8 +1,8 @@
 -- Issue #443：活体极品鱼与地面极品整鱼统一接入轻量化金色特效行为测试。
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
-local ServerRuntime = require('server.server_runtime')
-local SpokeClock = require('common.spoke_clock')
+local ServerRuntime = require('server.runtime.server_runtime')
+local SpokeClock = require('common.rules.spoke_clock')
 local Spoke = require('common.packages.spoke.api')
 local Eui = require('tests.support.eui_double')
 local ClientStore = require('client.store.client_store')
@@ -132,14 +132,14 @@ describe('Issue #443 活体极品自定义鱼金色特效生命周期', function
     _G.Quaternion = { FromEulerAngles = function() return { x = 0, y = 0, z = 0 } end }
     Carrier = assert(loadfile('server/host/fish_carrier.lua'))()
     package.loaded['server.host.fish_carrier'] = Carrier
-    FishTree = assert(loadfile('server/gameplay/fish_tree.lua'))()
+    FishTree = assert(loadfile('server/gameplay/fish/fish_tree.lua'))()
   end)
 
   after_each(function()
     _G.game, _G.Vector3 = saved.game, saved.Vector3
     _G.Color, _G.Quaternion = saved.Color, saved.Quaternion
     package.loaded['server.host.fish_carrier'] = nil
-    package.loaded['server.gameplay.fish_tree'] = nil
+    package.loaded['server.gameplay.fish.fish_tree'] = nil
     Carrier.carriers = {}
   end)
 
@@ -275,7 +275,7 @@ describe('Issue #443 地面极品整鱼特效与清理及边界隔离', function
       }
       return events[name]
     end
-    local PlayerData = require('server.data.player_data')
+    local PlayerData = require('server.rules.player_data')
     local runtime = ServerRuntime.new({
       clock = clock,
       initial_now = 1000,
@@ -399,7 +399,7 @@ describe('Issue #443 地面极品整鱼特效与清理及边界隔离', function
     view:dispose()
 
     -- 烧烤点烤鱼：使用 GrillRules.visual_props 校验极品鱼（item7）生成静态 WorldUnit 属性且不附带特效字段
-    local GrillRules = require('server.gameplay.grill_rules')
+    local GrillRules = require('server.gameplay.player_tree.grill_rules')
     local grill_props = GrillRules.visual_props(443, 'item7', 1.0, vec(0, 1, 0))
     assert.are.equal(FishCustomAssets.get_species_asset('item7').Mesh, grill_props.RenderMeshId)
     assert.is_nil(grill_props.ModelColor1)

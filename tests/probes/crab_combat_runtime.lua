@@ -1,8 +1,8 @@
 -- #136 独立战斗夹具：从真实spawn_landed/drop入口生成帝王蟹/蟹老板，用于招式表现取证。
 -- 明确不作为自然抽鱼/从零经济证明；不修改血量、时间、玩家库存或奖励裁决。
-local ServerRuntime = require('server.server_runtime')
+local ServerRuntime = require('server.runtime.server_runtime')
 local runtime = ServerRuntime.current()
-local units = (runtime and runtime.fish_host) or require('server.gameplay.fish_tree')
+local units = (runtime and runtime.fish_host) or require('server.gameplay.fish.fish_tree')
 local life = runtime and runtime.life
 local player = game:GetService('Players'):GetPlayers()[1]
 if not player or not player.Character then return end

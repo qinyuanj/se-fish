@@ -1,9 +1,9 @@
 -- 鱼体载体计算、血量/伤害结算与目标查找（L4 server.host.fish_carrier_combat）。
 
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
-local Number = require("common.number")
-local DamageNotice = require("common.damage_notice")
+local Number = require("common.rules.number")
+local DamageNotice = require("common.rules.damage_notice")
 local FishAnimation = require("server.host.fish_animation")
 local RemoteSend = require("server.host.remote_send")
 

@@ -3,7 +3,7 @@
 -- 沿用 tests/support/fish_escape 共享夹具；describe/it 名称保留旧类名与方法名，
 -- 并按方法名字典序注册以保持与旧套件一致的执行顺序。
 local FishEscape = require('tests.support.fish_escape')
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 
 local function vec(x, y, z)
     return { x = x, y = y, z = z }

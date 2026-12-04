@@ -9,11 +9,11 @@
 --   7. PlayerWeapon / PlayerWeaponThrow：投掷物视觉 TriggerUnit 按爆炸物 Visual.Scale 缩放，轨迹与爆炸判定不变；
 --   8. FishCarrier：活体极品鱼 PrimeVfx 缩放随载体实际 Scale（含 Calibration）联动。
 local BodyRead = require("server.host.body_read")
-local BodyScale = require("common.body_scale")
+local BodyScale = require("common.rules.body_scale")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local PlaceholderAssets = require("common.cfg.placeholder_assets")
-local ServerRuntime = require("server.server_runtime")
+local ServerRuntime = require("server.runtime.server_runtime")
 local Spoke = require("common.packages.spoke.api")
 local Weapon = require("tests.support.weapon_world")
 
@@ -302,14 +302,14 @@ describe("LiftedPhase：头顶举鱼挂点随 BodyScale 缩放且不改活鱼本
     _G.Quaternion = { FromEulerAngles = function() return { x = 0, y = 0, z = 0 } end }
     Carrier = assert(loadfile("server/host/fish_carrier.lua"))()
     package.loaded["server.host.fish_carrier"] = Carrier
-    FishTree = assert(loadfile("server/gameplay/fish_tree.lua"))()
+    FishTree = assert(loadfile("server/gameplay/fish/fish_tree.lua"))()
   end)
 
   after_each(function()
     _G.game, _G.Vector3 = saved.game, saved.Vector3
     _G.Color, _G.Quaternion = saved.Color, saved.Quaternion
     package.loaded["server.host.fish_carrier"] = nil
-    package.loaded["server.gameplay.fish_tree"] = nil
+    package.loaded["server.gameplay.fish.fish_tree"] = nil
     Carrier.carriers = {}
   end)
 
@@ -375,7 +375,7 @@ describe("melee_hit：武器挂点随 BodyScale 缩放且 MeleeHitBox 绝不改�
       game = rawget(_G, "game"),
       Vector3 = rawget(_G, "Vector3"),
       Quaternion = rawget(_G, "Quaternion"),
-      swing = package.loaded["server.swing_registry"],
+      swing = package.loaded["server.rules.swing_registry"],
     }
     _G.Vector3 = { New = vec }
     _G.Quaternion = { FromEulerAngles = function(rx, ry, rz) return { rx = rx, ry = ry, rz = rz } end }
@@ -385,7 +385,7 @@ describe("melee_hit：武器挂点随 BodyScale 缩放且 MeleeHitBox 绝不改�
     if behaviour then behaviour:dispose() end
     behaviour = nil
     _G.game, _G.Vector3, _G.Quaternion = saved.game, saved.Vector3, saved.Quaternion
-    package.loaded["server.swing_registry"] = saved.swing
+    package.loaded["server.rules.swing_registry"] = saved.swing
   end)
 
   it("owner 体型 3x 时缩放 ToolMount.SocketOffset 与 weapon_unit.Scale，MeleeHitBox 维持原尺寸", function()
@@ -399,7 +399,7 @@ describe("melee_hit：武器挂点随 BodyScale 缩放且 MeleeHitBox 绝不改�
     }
     local player = { UserId = 6001, Character = owner }
     local swing = { damage = 15, range = 3 }
-    package.loaded["server.swing_registry"] = {
+    package.loaded["server.rules.swing_registry"] = {
       take_swing = function()
         local s = swing
         swing = nil
@@ -448,7 +448,7 @@ describe("melee_hit：武器挂点随 BodyScale 缩放且 MeleeHitBox 绝不改�
       end,
     }
 
-    local melee = assert(loadfile("server/ability_behaviors/melee_hit.lua"))()
+    local melee = assert(loadfile("server/host/ability_behaviors/melee_hit.lua"))()
     behaviour = melee.Attach(anchor, {
       Vitals = { new_hit = function() return { id = 1 } end, apply_hit = function() return true end },
       FishCarrier = { carriers = {}, resolve_carrier = function() return nil end },

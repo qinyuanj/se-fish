@@ -4,7 +4,7 @@
 --   3. 严格区分「立体 CTA（gold/blue/hud/hud_gold）」、「极简页签（tab/tab_active）」与
 --      「扁平列表行（card/surface/selected/danger）」，根治圆角嵌套与文字挤压。
 
-local EngineRead = require("common.engine_read")
+local EngineRead = require("common.host.engine_read")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

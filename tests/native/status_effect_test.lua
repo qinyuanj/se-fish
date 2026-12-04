@@ -11,7 +11,7 @@
 --   Vitals/PlayerData/Survival 以假实现注入（与 main.lua 的接线同形状）。
 -- 旧 set_up/tear_down 逐例映射为 before_each/after_each：替换的全局（game / Vector3）、模块缓存
 -- before_each 幂等。describe/it 名沿用旧类名与方法名，案例顺序沿用旧 LuaUnit 的字典序执行序。
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 
 local function signal()
     local callbacks = {}
@@ -29,9 +29,9 @@ describe('TestStatusEffect', function()
         ctx = {
             now = 100,
             savedGame = rawget(_G, 'game'),
-            savedAPI = package.loaded['server.ability_api'],
+            savedAPI = package.loaded['server.host.ability_api'],
             savedPackageAPI = package.loaded['server.packages.ability_system.api'],
-            savedMgr = package.loaded['server.fish_ability'],
+            savedMgr = package.loaded['server.host.fish_ability'],
             bodyScales = {},
             hits = {},
             refreshedMaxHealth = {},
@@ -48,11 +48,11 @@ describe('TestStatusEffect', function()
             if name == 'Task' then return { Spawn = function() end, Wait = function() end } end
             return {}
         end }
-        package.loaded['server.ability_api'] = {
+        package.loaded['server.host.ability_api'] = {
             set_cast_guard = function() end,
         }
         package.loaded['server.packages.ability_system.api'] = {}
-        state.mgr = assert(loadfile('server/fish_ability.lua'))()
+        state.mgr = assert(loadfile('server/host/fish_ability.lua'))()
         -- 假 Vitals：记录 DOT 结算（统一入口证据）
         state.mgr.Vitals = {
             new_hit = function(_, source, category) return { source = source, category = category, targets = {} } end,
@@ -87,9 +87,9 @@ describe('TestStatusEffect', function()
     after_each(function()
         if not ctx then return end
         _G.game = ctx.savedGame
-        package.loaded['server.ability_api'] = ctx.savedAPI
+        package.loaded['server.host.ability_api'] = ctx.savedAPI
         package.loaded['server.packages.ability_system.api'] = ctx.savedPackageAPI
-        package.loaded['server.fish_ability'] = ctx.savedMgr
+        package.loaded['server.host.fish_ability'] = ctx.savedMgr
     end)
 
     local function advance(sec)
@@ -338,7 +338,7 @@ describe('TestStatusEffect', function()
     it('test_straight_escape_uses_real_status_expiration', function()
         local oldVector = _G.Vector3
         _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
-        local unit = assert(loadfile('server/gameplay/fish_tree.lua'))()
+        local unit = assert(loadfile('server/gameplay/fish/fish_tree.lua'))()
         unit.Modifier = ctx.mgr.Modifier
         local fish, carrier = installFish()
         fish.fish_id, fish.straight_escape, fish.heading = 'alligatorGar', true, { x = 1, z = 0 }
@@ -367,7 +367,7 @@ describe('TestStatusEffect', function()
 end)
 
 describe('EntityEffects boundary contracts', function()
-    local EntityEffects = require('server.gameplay.entity_effects')
+    local EntityEffects = require('server.gameplay.shared.entity_effects')
 
     it('apply accepts weak kind and reduces move multiplier', function()
         local clock = 10

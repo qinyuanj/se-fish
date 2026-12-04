@@ -1,10 +1,10 @@
 -- 服务端活鱼快照投影与战斗状态同步：负责活鱼列表排序、行投影、双签名节流下发与伤害/故障处理（L1 server.runtime.fish_snapshot）。
 
-local EngineRead = require("common.engine_read")
-local GameCfg = require("common.game_cfg")
-local Number = require("common.number")
-local Protocol = require("common.protocol")
-local FishTree = require("server.gameplay.fish_tree")
+local EngineRead = require("common.host.engine_read")
+local GameCfg = require("common.rules.game_cfg")
+local Number = require("common.rules.number")
+local Protocol = require("common.rules.protocol")
+local FishTree = require("server.gameplay.fish.fish_tree")
 local RemoteSend = require("server.host.remote_send")
 local HostWiring = require("server.runtime.host_wiring")
 

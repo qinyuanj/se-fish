@@ -1,9 +1,9 @@
 -- ClientStore 纯归一化与只读快照原语（归属 L3 client.store，由 client_store 单向引用）。
 
-local BodyScale = require("common.body_scale")
-local GameCfg = require("common.game_cfg")
-local Number = require("common.number")
-local EngineRead = require("common.engine_read")
+local BodyScale = require("common.rules.body_scale")
+local GameCfg = require("common.rules.game_cfg")
+local Number = require("common.rules.number")
+local EngineRead = require("common.host.engine_read")
 
 local ClientStoreSanitize = {}
 

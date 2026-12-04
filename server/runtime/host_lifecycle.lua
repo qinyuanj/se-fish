@@ -1,7 +1,7 @@
 -- 服务端宿主接线、生命周期启停、连接销毁与状态复位（L1 server.runtime.host_lifecycle）。
 
 local HostWiring = require("server.runtime.host_wiring")
-local SwingRegistry = require("server.swing_registry")
+local SwingRegistry = require("server.rules.swing_registry")
 
 local HostLifecycle = {}
 

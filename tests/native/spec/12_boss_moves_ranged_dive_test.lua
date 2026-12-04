@@ -12,10 +12,10 @@
 --   3. 预警未先于命中，或结算不落在预警锁定的落点；
 --   4. 风神翼龙投掷 100 / 俯冲 260 的映射被静默丢弃。
 
-local Cfg = require('common.game_cfg')
+local Cfg = require('common.rules.game_cfg')
 local Islet = require('tests.support.isle_combat')
 local BossMoves = require('common.cfg.boss_moves')
-local GarBiteNotice = require('common.gar_bite_notice')
+local GarBiteNotice = require('common.rules.gar_bite_notice')
 
 local function need(cond, ...)
     if not cond then error(string.format(...), 2) end
@@ -55,14 +55,14 @@ describe('第 12 节 远程与俯冲组逐招表', function()
 
     before_each(function()
         restore, hits = {}, {}
-        savedAbility = package.loaded['server.ability_api']
-        package.loaded['server.ability_api'] = nil
+        savedAbility = package.loaded['server.host.ability_api']
+        package.loaded['server.host.ability_api'] = nil
     end)
 
     after_each(function()
         for index = #restore, 1, -1 do restore[index]() end
         if env then env:tear_down() end
-        package.loaded['server.ability_api'] = savedAbility
+        package.loaded['server.host.ability_api'] = savedAbility
         env = nil
     end)
 

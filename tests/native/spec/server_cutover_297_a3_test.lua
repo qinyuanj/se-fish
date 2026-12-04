@@ -5,9 +5,9 @@
 --   3. 离场玩家对活鱼或其他玩家施加的 DoT 未在离场时清理，导致离线来源继续扣血；
 --   4. server/main.lua 未移除旧 MgrAttr / MgrModifier 或未将 MgrPlayerData 同步接线至 PlayerTree。
 
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local Spoke = require("common.packages.spoke.api")
-local ServerRuntime = require("server.server_runtime")
+local ServerRuntime = require("server.runtime.server_runtime")
 
 local function make_signal()
   local handlers = {}
@@ -282,7 +282,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
       saved = {
         game = rawget(_G, "game"),
         REUtil = rawget(_G, "REUtil"),
-        reutil = package.loaded["common.re_util"],
+        reutil = package.loaded["common.host.re_util"],
         MgrUtil = rawget(_G, "MgrUtil"),
         Vector3 = rawget(_G, "Vector3"),
         Color = rawget(_G, "Color"),
@@ -301,7 +301,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
       end
       _G.game = saved.game
       _G.REUtil = saved.REUtil
-      package.loaded["common.re_util"] = saved.reutil
+      package.loaded["common.host.re_util"] = saved.reutil
       _G.MgrUtil = saved.MgrUtil
       _G.Vector3 = saved.Vector3
       _G.Color = saved.Color
@@ -461,19 +461,19 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
           end
         end,
         require = function(path)
-          if path == "common.re_util" then return remote_util end
+          if path == "common.host.re_util" then return remote_util end
           if path == "server.MgrUtil" then return { Start = function() end } end
-          if path == "common.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
+          if path == "common.rules.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
           if path == "server.packages.attr_rule.api" then return attr_api_stub end
           if path == "server.packages.modifier_system.api" then return modifier_api_stub end
           if path == "server.packages.ability_system.api" then return ability_api_stub end
-          if path == "server.ability_api" then
+          if path == "server.host.ability_api" then
             if not mgrs._AbilityAPI then
-              mgrs._AbilityAPI = assert(loadfile("server/ability_api.lua", "t", sandbox))()
+              mgrs._AbilityAPI = assert(loadfile("server/host/ability_api.lua", "t", sandbox))()
             end
             return mgrs._AbilityAPI
           end
-          if path == "server.host.save_host" or path == "server.host.player_data_host" or path == "server.fish_ability" then
+          if path == "server.host.save_host" or path == "server.host.player_data_host" or path == "server.host.fish_ability" then
             local name = path:match("([%w_]+)$")
             if not mgrs[name] then mgrs[name] = assert(loadfile(path:gsub("%.", "/") .. ".lua", "t", sandbox))() end
             return mgrs[name]
@@ -485,7 +485,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
 
 
       _G.REUtil = remote_util
-      package.loaded["common.re_util"] = remote_util
+      package.loaded["common.host.re_util"] = remote_util
       runtime = assert(loadfile("server/main.lua", "t", sandbox))()
       assert.are.equal(runtime, ServerRuntime.current())
       assert.is_not_nil(runtime:get_entity_modifiers())

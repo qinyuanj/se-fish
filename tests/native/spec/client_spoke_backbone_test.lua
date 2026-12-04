@@ -578,9 +578,9 @@ describe("客户端 Spoke 主干契约（#296）", function()
 
     it("client/main.lua 在宿主测试双下真实装配只读 ClientSpoke、绑定事件传感并挂载 RootView", function()
       local stub_modules = {
-        "common.zone_markers",
-        "common.re_util",
-        "client.game_ui",
+        "common.rules.zone_markers",
+        "common.host.re_util",
+        "client.host.game_ui",
         "client.LocalMgrUtil",
         "client.LocalMotorUnitCtrl",
         "client.LocalLoot",
@@ -632,8 +632,8 @@ describe("客户端 Spoke 主干契约（#296）", function()
       local ok, err = pcall(function()
         _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
         _G.Color = { New = function(...) return { ... } end }
-        package.loaded["common.zone_markers"] = { resolve_baked = function() return { Zones = zones, AnchorPositions = {} } end, anchor_position_of = noop }
-        package.loaded["common.re_util"] = {
+        package.loaded["common.rules.zone_markers"] = { resolve_baked = function() return { Zones = zones, AnchorPositions = {} } end, anchor_position_of = noop }
+        package.loaded["common.host.re_util"] = {
           get_re = function(_, name)
             if not remote_events[name] then
               remote_events[name] = {
@@ -665,7 +665,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
             return Eui.node({ Name = "ShopBubblePreset", Position = offset })
           end,
         }
-        package.loaded["client.game_ui"] = game_ui_stub
+        package.loaded["client.host.game_ui"] = game_ui_stub
         _G.GameUI = game_ui_stub
         local ability_client_started = 0
         package.loaded["client.packages.ability_system.api"] = {

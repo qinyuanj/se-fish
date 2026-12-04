@@ -1,5 +1,5 @@
-local GameCfg = require("common.game_cfg")
-local Protocol = require("common.protocol")
+local GameCfg = require("common.rules.game_cfg")
+local Protocol = require("common.rules.protocol")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

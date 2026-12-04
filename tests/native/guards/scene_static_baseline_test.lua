@@ -7,8 +7,8 @@
 --   5. 7 个钓鱼佬外观与锚点混用（锚点已静态化，客户端脉冲反馈会失去宿主）。
 -- 口径：本守卫只读导出表做纯计算，不调用 ZoneMarkers.resolve_baked，避免污染其他用例的全局快照；
 -- 活体场景清点由 tools/export_scene_geometry.lua --check 另行守门。
-local ZoneMarkers = require('common.zone_markers')
-local GameCfg = require('common.game_cfg')
+local ZoneMarkers = require('common.rules.zone_markers')
+local GameCfg = require('common.rules.game_cfg')
 local SceneGeometry = require('common.cfg.scene_geometry')
 local SceneWaterGeometry = require('common.cfg.scene_water_geometry')
 local LuaSourceStrip = require('tests.support.lua_source_strip')
@@ -139,7 +139,7 @@ describe('scene_static_baseline (#411)', function()
     it('test_runtime_anchor_consumers_do_not_search_scene_units', function()
         for _, path in ipairs({
             'server/host/interaction_points.lua',
-            'server/gameplay/grill_rules.lua',
+            'server/gameplay/player_tree/grill_rules.lua',
         }) do
             local code = LuaSourceStrip.strip_comments_and_strings(read_source(path))
             assert.is_nil(code:match('FindFirstChild%s*%('),
@@ -197,7 +197,7 @@ describe('scene_static_baseline (#411)', function()
                         local prev = pos > 1 and src:sub(pos - 1, pos - 1) or ''
                         local after = src:sub(pos, math.min(#src, pos + 40))
                         -- 排除 Z2_FerryReturn..Z7_FerryReturn 及 zone_markers 契约角色声明 'FerryReturn', route.Return
-                        if prev ~= '_' and not (full == 'common/zone_markers.lua' and after:find("FerryReturn', route.Return", 1, true)) then
+                        if prev ~= '_' and not (full == 'common/rules/zone_markers.lua' and after:find("FerryReturn', route.Return", 1, true)) then
                             violations[#violations + 1] = full .. ' 包含独立旧锚点名 FerryReturn'
                             break
                         end

@@ -1,4 +1,4 @@
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local Host = require("tests.support.shop_feed_host")
 
 local ROW, ROW_ITEM = 14, "starterRod"

@@ -1,7 +1,7 @@
 -- 沙滩岛精英 / 首领战斗边界回归（常规招式与逃跑时限已由 spec/12_boss_moves_ranged_dive_test 与 server_fish_tree_309_test 接手）。
 -- 保留独有边界：位移失败取消与日志、前摇目标死亡取消、冲锋跨帧去重/离路径未命中/锁朝向。
 local FishCombat = require('tests.support.fish_combat')
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 
 local function vec(x, y, z) return { x = x, y = y, z = z } end
 

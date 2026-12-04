@@ -40,7 +40,7 @@ function M.assert_wiring()
     local handle = assert(io.open('server/main.lua', 'rb'), '读不到 server/main.lua')
     local source = handle:read('a')
     handle:close()
-    local runtime_handle = assert(io.open('server/server_runtime.lua', 'rb'), '读不到 server/server_runtime.lua')
+    local runtime_handle = assert(io.open('server/runtime/server_runtime.lua', 'rb'), '读不到 server/server_runtime.lua')
     source = source .. '\n' .. runtime_handle:read('a')
     runtime_handle:close()
     for _, line in ipairs(M.WIRING) do
@@ -83,7 +83,7 @@ end
 --- 调用方随后 link:start()（等价 GameStart），结束时必须 link:close()。
 function M.new(opts)
     opts = opts or {}
-    local GameCfg = require('common.game_cfg')
+    local GameCfg = require('common.rules.game_cfg')
     local ZoneFixtures = require('tests.support.zone_fixtures')
     local zone_snapshot = opts.zone_snapshot or ZoneFixtures.snapshot(GameCfg)
 
@@ -94,7 +94,7 @@ function M.new(opts)
         saved = {
             game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'), Vector2 = rawget(_G, 'Vector2'),
             Color = rawget(_G, 'Color'), task = rawget(_G, 'task'),
-            playerdata = package.loaded['server.data.player_data'],
+            playerdata = package.loaded['server.rules.player_data'],
             carrier = package.loaded['server.host.fish_carrier'],
         },
     }
@@ -172,8 +172,8 @@ function M.new(opts)
     local re = { get_re = function(_, name) return reStub(name) end, check_recd = function() return false end }
     env.remote = re
 
-    package.loaded['server.data.player_data'] = nil
-    env.PlayerData = require('server.data.player_data')
+    package.loaded['server.rules.player_data'] = nil
+    env.PlayerData = require('server.rules.player_data')
     env.managers = {
         Save = assert(loadfile('server/host/save_host.lua'))(),
         PlayerData = assert(loadfile('server/host/player_data_host.lua'))(),
@@ -184,7 +184,7 @@ function M.new(opts)
     env.managers.PlayerData.zone_snapshot = zone_snapshot
     local mgr = env.managers
     env.filter = function()
-        return require('server.gameplay.pk_damage_filter').make({
+        return require('server.gameplay.shared.pk_damage_filter').make({
             party = mgr.Party,
             zone_snapshot = zone_snapshot,
         })
@@ -454,7 +454,7 @@ function M:close()
     local saved = self.saved
     _G.game, _G.Vector3, _G.Vector2 = saved.game, saved.Vector3, saved.Vector2
     _G.Color, _G.task = saved.Color, saved.task
-    package.loaded['server.data.player_data'] = saved.playerdata
+    package.loaded['server.rules.player_data'] = saved.playerdata
     package.loaded['server.host.fish_carrier'] = saved.carrier
     self.saved, self.queue, self.re, self.sent = nil, {}, {}, {}
     return self

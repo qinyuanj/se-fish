@@ -2,8 +2,8 @@
 -- 产出候选数据（武器/鱼饵候选、物品名与库存）与选择回调 `choose`；
 -- 上行函数 send_operate / send_action 由视图注入、在视图内执行，节点与 Effect 也留在视图里。
 
-local GameCfg = require("common.game_cfg")
-local InventoryStack = require("common.inventory_stack")
+local GameCfg = require("common.rules.game_cfg")
+local InventoryStack = require("common.rules.inventory_stack")
 local ViewUtil = require("client.views.view_util")
 
 local MainHudEquipCandidates = {}

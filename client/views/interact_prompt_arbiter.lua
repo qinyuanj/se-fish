@@ -1,8 +1,8 @@
 -- 跨设施与世界交互气泡统一互斥仲裁（ADR-0013 / #410）：
 -- 在全图 5 类静态设施（商店/渔民/抽奖/烧烤/摆渡）与动态世界交互（抢救/地面掉落物/组队邀请）中
 -- 按「距离优先 + 平距按优先级决胜 + 标识字典序兜底」选出唯一激活气泡，防止叠字误触。
-local ClientHostAdapter = require("client.host_adapter")
-local GameCfg = require("common.game_cfg")
+local ClientHostAdapter = require("client.host.host_adapter")
+local GameCfg = require("common.rules.game_cfg")
 local Spoke = require("common.packages.spoke.api")
 local ViewUtil = require("client.views.view_util")
 

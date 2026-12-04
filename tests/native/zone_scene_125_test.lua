@@ -1,5 +1,5 @@
 -- #125 场景水区与诊断契约测试。
-local Judge = require('common.math_water_judge')
+local Judge = require('common.rules.math_water_judge')
 local Cfg, Snap = require('tests.support.zone_fixtures').load()
 
 describe("TestZoneScene125", function()

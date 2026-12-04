@@ -5,7 +5,7 @@
 -- it 按旧 LuaUnit 的方法名字典序注册，保持与旧套件一致的案例顺序。
 -- 引擎边界替身必须写真实全局（_G.game）：MgrSave 由 loadfile 得到独立 chunk，
 -- 其 _ENV 是真实 _G，Busted 的逐文件沙箱里裸赋值只改沙箱、模块读不到。
-local PlayerData = require('server.data.player_data')
+local PlayerData = require('server.rules.player_data')
 
 describe('TestSaveFoundation', function()
     local env, savedGame

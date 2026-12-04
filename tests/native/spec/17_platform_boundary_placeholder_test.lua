@@ -8,7 +8,7 @@
 --   1. 分享能力未开放时入口静默吞掉请求（点了没反应）；
 --   2. 回包不带可读文案，玩家不知道发生了什么；
 --   3. 占位路径顺手发放了真实权益（商品件数或金币变化）。
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 local EconomyWorld = require('tests.support.economy_world')
 
 local WIRING = {
@@ -61,7 +61,7 @@ describe('条款 17-18：分享任务的占位入口', function()
         env.re = channels()
         env.remote = { get_re = env.re.get_re, check_recd = function() return false end }
         env.player = { UserId = 26303, SetAttribute = function() end }
-        env.data = assert(loadfile('server/data/player_data.lua'))().new(env.player, function() end)
+        env.data = assert(loadfile('server/rules/player_data.lua'))().new(env.player, function() end)
         env.data:init()
         env.platform = assert(loadfile('server/host/platform_host.lua'))()
         env.platform.remote = env.remote

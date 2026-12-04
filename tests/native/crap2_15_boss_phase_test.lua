@@ -1,5 +1,5 @@
 -- 切片 15：boss_phase.update 拆分后新增分支（死亡/丢目标打断、跨档推进、前摇落伤）的行为锁。
-local BossPhase = require('common.boss_phase')
+local BossPhase = require('common.rules.boss_phase')
 
 local function boss_cfg()
   return {

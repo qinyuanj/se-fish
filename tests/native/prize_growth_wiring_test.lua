@@ -1,5 +1,5 @@
 -- #89/#139 药水成长、虚弱状态、鱼控与主入口接线回归测试。
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 local FishCombat = require('tests.support.fish_combat')
 local ClientStore = require('client.store.client_store')
 local RootView = require('client.views.root_view')
@@ -125,8 +125,8 @@ describe('TestPrizeGrowthPotion', function()
         }
         ctx.mgr:on_player_added(player)
         ctx.data = ctx.mgr:get_data_inst(player)
-        local SpokeClock = require('common.spoke_clock')
-        local PlayerTree = require('server.gameplay.player_tree')
+        local SpokeClock = require('common.rules.spoke_clock')
+        local PlayerTree = require('server.gameplay.player_tree.player_tree')
         ctx.tree = PlayerTree.spawn({
             player = player, data = ctx.data, clock = SpokeClock.new(0),
             remote = ctx.remote, vitals = ctx.mgr.Vitals,
@@ -179,7 +179,7 @@ describe('TestPrizeGrowthPotion', function()
         assert.is_true(ctx.data:grant_weapon('item165', 1)) -- 黄金AK47
         assert.is_true(ctx.data:grant_weapon('item152', 1)) -- 淬毒匕首
         local snapshot = ctx.data:serialize()
-        local PlayerData = require('server.data.player_data')
+        local PlayerData = require('server.rules.player_data')
         local again = PlayerData.new({ UserId = 13961, SetAttribute = function() end })
         again:init()
         assert.is_true(again:apply_save(snapshot))

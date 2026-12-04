@@ -6,8 +6,8 @@
 
 **项目规则**（`client/`、`server/`、`common/` 自写代码；分层口径与豁免见 [ADR-0034](docs/adr/0034-self-written-code-snake-case.md)）：
 
-- 文件、目录与 `require` 命名空间一律 snake_case：`common/fish_catch.lua` → `require("common.fish_catch")`。
-- 模块表与类型名用 PascalCase，取文件名的驼峰形：`local FishCatch = require("common.fish_catch")`、`local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")`。**类型与值不同形**，读代码一眼分得开；官方类型（`State`、`World`）同理，不再单列豁免。
+- 文件、目录与 `require` 命名空间一律 snake_case：`common/rules/fish_catch.lua` → `require("common.rules.fish_catch")`。
+- 模块表与类型名用 PascalCase，取文件名的驼峰形：`local FishCatch = require("common.rules.fish_catch")`、`local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")`。**类型与值不同形**，读代码一眼分得开；官方类型（`State`、`World`）同理，不再单列豁免。
 - 其余标识符一律 snake_case：局部变量、参数、函数与方法名、自研 table 字段、协议字段（`fish_count`、`get_reel_state`）；常量用 UPPER_SNAKE_CASE。
 - 官方与引擎的名字照原样（大写不管），五类：官方 API 成员与内置服务名（`OnServerEvent`、`World`、`*Service`）；EUI 节点与单位属性表键（`Name`、`Text`、`FontSize`、`Parent`、`Visible`）、Spoke 作用域名与运行期单位名字符串；`data/` 导出字段与 `EggyAPI.lua` 存根；对应策划表列的配置字段；**所有 `*/packages/` 整包**（`client/packages/`、`common/packages/`、`server/packages/`，含上游整包与本仓维护的自研包，如 `*_Script.lua` / `*_LocalScript.lua`）、`unit_scripts/`、编辑器生成物。
 - **实现官方或包内声明的接口时，方法名跟随接口**，不改成 snake（例：ability 锚点接口的 `M.Attach`，包内按名调用，改了断链）；同名的自研方法若语义不同（例：`CarryMount.attach`），照常按自研规则改 snake——两者同名不冲突。
@@ -51,8 +51,8 @@
 
 **项目规则**（依据 [S8]）：
 
-- 通过 [REUtil](common/re_util.lua) 获取已有事件（仅负责事件定位）；频道常量真源在 [Protocol](common/protocol.lua)，服务端入站冷却、防误连与出站路由统一走 [WorldSignalRouter](server/host/world_signal_router.lua)；改旧的多实参消息时同时迁移收发两端。
-- 服务端按五层校验：身份 → 类型 → 频率 → 业务条件 → 结果下发，全部通过后才改权威状态；[RateLimit](common/rate_limit.lua) 管滑动窗，`CheckRECD` 是每通道固定窗口的粗拦截，限频不替代其他校验。数值字段须经 [Number.IsFiniteNumber](common/number.lua) 排除 `NaN` 与 `±math.huge`，再判整数、范围。
+- 通过 [REUtil](common/host/re_util.lua) 获取已有事件（仅负责事件定位）；频道常量真源在 [Protocol](common/rules/protocol.lua)，服务端入站冷却、防误连与出站路由统一走 [WorldSignalRouter](server/host/world_signal_router.lua)；改旧的多实参消息时同时迁移收发两端。
+- 服务端按五层校验：身份 → 类型 → 频率 → 业务条件 → 结果下发，全部通过后才改权威状态；[RateLimit](common/rules/rate_limit.lua) 管滑动窗，`CheckRECD` 是每通道固定窗口的粗拦截，限频不替代其他校验。数值字段须经 [Number.IsFiniteNumber](common/rules/number.lua) 排除 `NaN` 与 `±math.huge`，再判整数、范围。
 - 客户端先监听响应再发请求，收到快照先校验结构再更新显示；要覆盖迟加入或重连时，提供只读、幂等的 ready / snapshot 握手。
 - 玩家离开时清理按玩家保存的限频表与临时请求状态。
 

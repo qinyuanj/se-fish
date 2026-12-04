@@ -1,4 +1,4 @@
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 
 local M = {}
 local World = {}
@@ -133,7 +133,7 @@ function M.new()
   }
 
   local InteractionPoints = require("server.host.interaction_points")
-  local snap = require("common.zone_markers").resolve_baked(GameCfg)
+  local snap = require("common.rules.zone_markers").resolve_baked(GameCfg)
   env.oldZoneSnapshot = InteractionPoints.zone_snapshot
   InteractionPoints.zone_snapshot = snap
   env.zone_snapshot = snap
@@ -146,8 +146,8 @@ function M.new()
   env.platform.Save, env.platform.player_data = env.save, env.players
   env.platform.now = function() return env.now end
 
-  local ServerRuntime = require("server.server_runtime")
-  local SpokeClock = require("common.spoke_clock")
+  local ServerRuntime = require("server.runtime.server_runtime")
+  local SpokeClock = require("common.rules.spoke_clock")
   env.ServerRuntime = ServerRuntime
   env.runtime = ServerRuntime.new({
     clock = SpokeClock.new(env.now),

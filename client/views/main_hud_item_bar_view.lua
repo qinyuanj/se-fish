@@ -4,13 +4,13 @@
 -- 爆炸物长按瞄准与「i」详情、拖拽跟手预览与拖出丢弃、以及消耗品堆叠角标。
 
 local Spoke = require("common.packages.spoke.api")
-local GameCfg = require("common.game_cfg")
-local InventoryStack = require("common.inventory_stack")
-local MainHudLayout = require("client.main_hud_layout")
-local ClientHostAdapter = require("client.host_adapter")
+local GameCfg = require("common.rules.game_cfg")
+local InventoryStack = require("common.rules.inventory_stack")
+local MainHudLayout = require("client.rules.main_hud_layout")
+local ClientHostAdapter = require("client.host.host_adapter")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
-local PressGesture = require("client.press_gesture")
+local PressGesture = require("client.rules.press_gesture")
 local ViewUtil = require("client.views.view_util")
 local ItemDetailPopover = require("client.views.item_detail_popover")
 local MainHudItemBarSlots = require("client.views.main_hud_item_bar_slots")

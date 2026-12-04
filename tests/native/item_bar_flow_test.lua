@@ -1,7 +1,7 @@
 -- #86 道具栏动作（ItemBarAction / RequestItemBar）服务端请求流。
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 local Mgr = require('server.host.player_data_host')
-local ServerRuntime = require('server.server_runtime')
+local ServerRuntime = require('server.runtime.server_runtime')
 
 local function signal()
     local callbacks = {}

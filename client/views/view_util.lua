@@ -1,6 +1,6 @@
-local EngineRead = require("common.engine_read")
-local GameCfg = require("common.game_cfg")
-local Number = require("common.number")
+local EngineRead = require("common.host.engine_read")
+local GameCfg = require("common.rules.game_cfg")
+local Number = require("common.rules.number")
 local Tokens = require("client.ui.tokens")
 
 local ViewUtil = {}

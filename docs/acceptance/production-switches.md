@@ -18,3 +18,4 @@
 | 11 | 正式美术资源交付 | 占位资源下玩法表现仍可观察 | 按清单交付后复验 | 占位通过不算资源结项 |
 | 12 | 盲盒是否平台功能（抽奖 / 随机能否走平台商品） | 自研随机 + 占位商品走通抽奖与结算，概率与货币取自 `common/game_cfg.lua` | 若平台开放盲盒 / 抽奖能力，改走平台接口并交由平台随机 | 自研随机不宣称与平台盲盒概率或合规口径一致 |
 | 13 | `RemoteEvent.New` 多人收发、迟加入/重连与 `PlayerRemoving` 清理实测 | `common/re_util.lua` 已迁至公开 `RemoteEvent.New` 并含 `PlayerRemoving` 清理，源码守卫、单测与单人试玩通过；多客户端基础收发、迟加入与关窗离场清理可在编辑器**本地多人测试**多窗口中先行实测（[ADR-0044](../adr/0044-editor-local-multiplayer-and-ai-playtest.md)） | 本地多窗口实测后记录结论；真实网络下的重连与跨设备行为在真实多人环境（第 10 项）补测 | 单人试玩与离线单测不替代多客户端联机结论；本地多窗口不替代真实网络重连与跨设备结论 |
+| 14 | 真机断网（`LoseClient`）与顶号（`OnRelay`）实机复核 | 编辑器 CLI 无法主动触发同局单客户端断网或顶号；离线集成测试 `client/test/integration/connection_sync_test.lua`、`server/test/integration/lose_client_sync_test.lua` 与 `tests/native/reconnect_shop_seq_test.lua` 锁守未就绪拦包、失联暂停自动存盘与顶号后全量权威快照恢复 | 已发布地图真机复核：确认断网期间自动存盘暂停、顶号后全量快照重建 UI、以及真机客户端重连时 VM 是否复用并据此补录观察结论 | 离线测试与单机编辑器试玩不宣称真机断网/顶号的客户端 VM 复用表现 |

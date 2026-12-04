@@ -7,13 +7,13 @@
 -- 只替换引擎对象、时间与 RemoteEvent，不替换业务管理器：真实 MgrFishCarrier / MgrFishUnit / MgrVitals
 -- 全部走 require，spawn_landed / drop / update 与对外预警都在真实实现上观察。
 -- 因此这不是编辑器 E2E 证据。
-local Cfg = require('common.game_cfg')
+local Cfg = require('common.rules.game_cfg')
 local ZoneFixtures = require('tests.support.zone_fixtures')
 
 local M = {}
 
-local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish_tree',
-    'server.host.remote_send', 'common.re_util', 'client.views.GarBiteWarning' }
+local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish.fish_tree',
+    'server.host.remote_send', 'common.host.re_util', 'client.views.GarBiteWarning' }
 local GLOBALS = { 'game', 'Vector3', 'Quaternion', 'Color', 'RemoteEvent' }
 
 local function signal()
@@ -94,7 +94,7 @@ function M.new(zoneIndex)
     env.remote = { get_re = function(_, name) return _G.RemoteEvent.New(name) end }
     local Spoke = require('common.packages.spoke.api')
     env.carrier = require('server.host.fish_carrier')
-    env.mgr = require('server.gameplay.fish_tree')
+    env.mgr = require('server.gameplay.fish.fish_tree')
     env.zone_snapshot = ZoneFixtures.snapshot(Cfg)
     env.mgr.zone_snapshot = env.zone_snapshot
     env.carrier.remote, env.mgr.remote = env.remote, env.remote

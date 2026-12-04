@@ -1,6 +1,6 @@
-local EngineRead = require("common.engine_read")
-local REUtil = require("common.re_util")
-local SpokeClock = require("common.spoke_clock")
+local EngineRead = require("common.host.engine_read")
+local REUtil = require("common.host.re_util")
+local SpokeClock = require("common.rules.spoke_clock")
 
 local WorldSignalRouter = {}
 

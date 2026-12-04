@@ -1,6 +1,6 @@
 local Fixtures = require('tests.support.zone_fixtures')
 local Engine = require('tests.support.engine_double')
-local ZoneMarkers = require('common.zone_markers')
+local ZoneMarkers = require('common.rules.zone_markers')
 local ZoneScanner = require('server.host.zone_scanner')
 
 local function findChild(parent, name)
@@ -119,8 +119,8 @@ describe('#164 场景标记读取合同', function()
   end)
 
   it('静态配置没有区域坐标，解析不改写 GameCfg 且飞行兜底边界取首区', function()
-    package.loaded['common.game_cfg'] = nil
-    local bare = require('common.game_cfg')
+    package.loaded['common.rules.game_cfg'] = nil
+    local bare = require('common.rules.game_cfg')
     assert.is_nil(bare.Zones[1].Scene)
     assert.are.equal(0, #bare.Water.Zones)
     assert.are.equal(0, #bare.BaitSpots.Spots)

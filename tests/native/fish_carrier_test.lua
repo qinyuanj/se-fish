@@ -4,7 +4,7 @@
 -- Busted 案例体在沙箱 _ENV 里，业务模块读的是真 _G，因此引擎全局必须 rawset 到 _G。
 -- describe/it 名称保留旧类名与方法名，按类名字典序 + 方法名字典序注册以保持旧套件执行顺序。
 local MgrFishCarrier = require('server.host.fish_carrier')
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 
 local CARRIER_PATH = 'server/host/fish_carrier.lua'
 local MAIN_PATH = 'server/main.lua'
@@ -641,9 +641,9 @@ describe('TestFishCarrierSeam', function()
 
   it('test_manager_is_registered_in_the_mgr_map', function()
     -- 不进 MgrMap 就没有 Start/update，受击体也不会跟着鱼走
-    local runtime = readSource('server/server_runtime.lua')
-    local host = readSource('server/gameplay/fish_tree.lua')
-    assert.is_true(contains(runtime, 'require("server.gameplay.fish_tree")'),
+    local runtime = readSource('server/runtime/server_runtime.lua')
+    local host = readSource('server/gameplay/fish/fish_tree.lua')
+    assert.is_true(contains(runtime, 'require("server.gameplay.fish.fish_tree")'),
       'ServerRuntime 必须持有 FishTree 公开宿主')
     assert.is_true(contains(host, "require('server.host.fish_carrier')"),
       'FishTree 必须挂接 FishCarrier 受击体')

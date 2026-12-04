@@ -1,7 +1,7 @@
 -- #48 服务端隔离探针；不挂入玩法入口，不修改 vendor 或全局配置。
-local AttrModel = require('common.attr_model')
-local BodyScale = require('common.body_scale')
-local GameCfg = require('common.game_cfg')
+local AttrModel = require('common.rules.attr_model')
+local BodyScale = require('common.rules.body_scale')
+local GameCfg = require('common.rules.game_cfg')
 local Probe = {}
 
 -- 可执行迁移映射：只生成计划，不写玩家、Controller 或存档。

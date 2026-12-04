@@ -2,11 +2,11 @@
 -- 试玩就绪后：editor-cli exec -p server --file <本文件绝对路径> --json。
 -- 持续输出每招、伤害前后血量和收招；需玩家正常钓出鱼并放到岸上，再站到目标鱼攻击距离内。
 -- 若已拥有信物，在本区钓鱼佬旁选中信物后重跑会执行Feed；摆渡使用正常board请求。
-local cfg = require('common.game_cfg')
+local cfg = require('common.rules.game_cfg')
 local pd = require('server.host.player_data_host')
-local ServerRuntime = require('server.server_runtime')
+local ServerRuntime = require('server.runtime.server_runtime')
 local runtime = ServerRuntime.current()
-local units = (runtime and runtime.fish_host) or require('server.gameplay.fish_tree')
+local units = (runtime and runtime.fish_host) or require('server.gameplay.fish.fish_tree')
 local life = runtime and runtime.life
 local ferry = runtime and runtime:get_world() and runtime:get_world().ferry
 local function equippedWeapon(d)

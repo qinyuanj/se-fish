@@ -1,5 +1,5 @@
-local GameCfg = require("common.game_cfg")
-local ClientHostAdapter = require("client.host_adapter")
+local GameCfg = require("common.rules.game_cfg")
+local ClientHostAdapter = require("client.host.host_adapter")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

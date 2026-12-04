@@ -28,7 +28,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
   before_each(function()
     restore = { Vector2 = rawget(_G, 'Vector2'), Vector3 = rawget(_G, 'Vector3'),
       Color = rawget(_G, 'Color'), modules = {} }
-    for _, name in ipairs({ 'common.game_cfg', 'client.store.client_store', 'client.views.ferry_view' }) do
+    for _, name in ipairs({ 'common.rules.game_cfg', 'client.store.client_store', 'client.views.ferry_view' }) do
       restore.modules[name] = package.loaded[name]
       package.loaded[name] = nil
     end
@@ -185,7 +185,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     assert.is_not_nil(bg)
     assert.is_not_nil(label)
     assert.is_true(label.Visible)
-    local MainHudLayout = require('client.main_hud_layout')
+    local MainHudLayout = require('client.rules.main_hud_layout')
     local layout = MainHudLayout.compute({ width = 1920, height = 1080 })
     assert.same(layout.rects.hint_secondary.y, bg.Position.y)
     assert.is_true(bg.Position.y < layout.rects.hint_primary.y)

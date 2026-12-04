@@ -2,9 +2,9 @@
 -- 参考 Dota 2 Demo Hero：无全屏阻塞黑幕、边试玩边操作，通过 Spoke Phase 控抽屉显隐、子 Dock 动态挂载当前 Tab。
 
 local Spoke = require("common.packages.spoke.api")
-local GameCfg = require("common.game_cfg")
-local GmFramework = require("common.gm_framework")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local GmFramework = require("common.rules.gm_framework")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

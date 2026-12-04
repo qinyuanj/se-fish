@@ -1,6 +1,6 @@
 -- 钓场商店面板节点构建、滚动列表与行节点原地复用（归属 L2 client.views）。
 
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

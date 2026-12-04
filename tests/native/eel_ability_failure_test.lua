@@ -17,7 +17,7 @@ local saved
 describe('TestEelAbilityFailure', function()
     local ctx
     before_each(function()
-        saved = { game = rawget(_G, 'game'), api = package.loaded['server.ability_api'], vendor = package.loaded['server.packages.ability_system.api'] }
+        saved = { game = rawget(_G, 'game'), api = package.loaded['server.host.ability_api'], vendor = package.loaded['server.packages.ability_system.api'] }
         ctx = { destroyed = 0 }
         ctx.manager = { Destroy = function()
             if ctx.failDestroy then error('destroy-failed') end
@@ -31,13 +31,13 @@ describe('TestEelAbilityFailure', function()
         ctx.api = {}
         ctx.vendor = { AddAbility = function() error('add-failed') end }
         package.loaded['server.packages.ability_system.api'] = ctx.vendor
-        package.loaded['server.ability_api'] = ctx.api
-        ctx.mgr = assert(loadfile('server/fish_ability.lua'))()
+        package.loaded['server.host.ability_api'] = ctx.api
+        ctx.mgr = assert(loadfile('server/host/fish_ability.lua'))()
         ctx.fish = { Id = 1, fish_id = 'eel', carrier = { receiver = {} } }
     end)
     after_each(function()
         _G.game = saved.game
-        package.loaded['server.ability_api'] = saved.api
+        package.loaded['server.host.ability_api'] = saved.api
         package.loaded['server.packages.ability_system.api'] = saved.vendor
     end)
 

@@ -4,8 +4,8 @@
 --   3. PartyHud 下方 BtnPartyLeave 离队按钮与多分辨率零重叠几何核验；
 --   4. fishPond 安全免伤区与 Z2~Z7 可PK区 ZonePvpBadge 展示与非初始跨界通知。
 
-local GameCfg = require("common.game_cfg")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Layout = require("client.ui.layout")
 local Controls = require("client.ui.controls")
 local ClientStore = require("client.store.client_store")

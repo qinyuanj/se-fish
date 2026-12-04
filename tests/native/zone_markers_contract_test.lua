@@ -2,8 +2,8 @@
 -- 解析期按同一批名字取位置，两边只靠它对齐，所以它必须跟着 GameCfg 的三张真源表走。
 -- 失败方式：区域增减后契约漏掉某区的渔夫或商店锚点、产出 nil 名字；同一区域两个角色共用名字，
 -- 场景寻址不确定；渡轮返程锚点挂错区号（返程锚点挂到出发岛）；契约不再读真源表而写死名字。
-local GameCfg = require("common.game_cfg")
-local ZoneMarkers = require("common.zone_markers")
+local GameCfg = require("common.rules.game_cfg")
+local ZoneMarkers = require("common.rules.zone_markers")
 
 local function index_by_zone(entries)
     local by_zone = {}

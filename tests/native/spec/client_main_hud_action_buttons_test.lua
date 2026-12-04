@@ -8,8 +8,8 @@
 
 local spoke = require("common.packages.spoke.api")
 local Eui = require("tests.support.eui_double")
-local GameCfg = require("common.game_cfg")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
@@ -280,7 +280,7 @@ describe("Spoke 主 HUD 右侧动作键视图（#297-B3b1）", function()
   end)
 
   it("点击 ItemDiscard / ItemAction2 经默认 RE 通道发送 Operate 丢弃/吃、CastAction 与 SpecialItemAction", function()
-    local ClientHostAdapter = require("client.host_adapter")
+    local ClientHostAdapter = require("client.host.host_adapter")
     local sent = {}
     local services = ClientHostAdapter.new({
       remote = {

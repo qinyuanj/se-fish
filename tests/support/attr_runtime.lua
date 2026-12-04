@@ -1,8 +1,8 @@
 -- 离线属性边界：驱动真实 BodyLeaf + AttrModel + BodyScale + 官方包 attr_rule.api（仅测试夹具），引擎单位与 World 为替身。
-local Model = require('common.attr_model')
-local BodyScale = require('common.body_scale')
-local GameCfg = require('common.game_cfg')
-local Number = require('common.number')
+local Model = require('common.rules.attr_model')
+local BodyScale = require('common.rules.body_scale')
+local GameCfg = require('common.rules.game_cfg')
+local Number = require('common.rules.number')
 
 local COMPONENT_NAMES = { 'Base', 'BaseExtra', 'Ratio', 'Bonus' }
 

@@ -15,7 +15,7 @@
 --   3. 两同金币按随机倍率后的价格算，而不是已确定的整数售价；
 --   4. 无两同也发奖，或金币不直接入账户而是生成世界物品；
 --   5. 武器大奖占道具格而不是进独立武器库存。
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 local EconomyWorld = require('tests.support.economy_world')
 
 local ITEM_BAR = GameCfg.Items.ContainerId.ItemBar

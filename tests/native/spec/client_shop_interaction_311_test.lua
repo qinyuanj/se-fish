@@ -1,4 +1,4 @@
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")

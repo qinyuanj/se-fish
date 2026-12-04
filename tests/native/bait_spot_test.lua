@@ -1,7 +1,7 @@
-local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.server_runtime")
-local SpokeClock = require("common.spoke_clock")
-local PlayerData = require("server.data.player_data")
+local GameCfg = require("common.rules.game_cfg")
+local ServerRuntime = require("server.runtime.server_runtime")
+local SpokeClock = require("common.rules.spoke_clock")
+local PlayerData = require("server.rules.player_data")
 
 local function signal()
   local handlers = {}

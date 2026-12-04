@@ -1,7 +1,7 @@
 -- 弹窗可见性与内部布局：
 -- #276/#378 守住面板落在界面中心、面板与按钮带不透明底色；
 -- #379 守住六个弹窗内部可见控件按 EUI 中心语义（原点左下、Y 向上）落点，除背景节点外，其余同级控件互不重叠且不越出父容器。
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local CompendiumView = require("client.views.compendium_view")

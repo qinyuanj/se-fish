@@ -2,8 +2,8 @@
 -- 供快捷栏长按/爆炸物「i」按钮、武器槽长按、鱼饵槽长按复用；
 -- 背包右栏详情复用 ItemDetailPopover.build_info，确保名称/倍率/售价/数量/描述与保护规则单一真源。
 
-local GameCfg = require("common.game_cfg")
-local InventoryStack = require("common.inventory_stack")
+local GameCfg = require("common.rules.game_cfg")
+local InventoryStack = require("common.rules.inventory_stack")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

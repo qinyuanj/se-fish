@@ -1,6 +1,6 @@
 -- 纯模块单测：水判定 common/math_water_judge.lua 与 FishCarrier 配置校验。
-local GameCfg = require("common.game_cfg")
-local MathWaterJudge = require("common.math_water_judge")
+local GameCfg = require("common.rules.game_cfg")
+local MathWaterJudge = require("common.rules.math_water_judge")
 local ZoneFixtures = require("tests.support.zone_fixtures")
 
 -- 本图 2026-09-24 水平扩建两倍后的编辑器回读值：

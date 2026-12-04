@@ -1,9 +1,9 @@
 -- 主 HUD 右侧动作键的投影与交互行为（#412 从 main_hud_action_buttons_view 拆出，归属 L2 client.views）：
 -- 版面投影、主动作键分支文案、点击 / 按住上行与服务端动作失败回执提示。
 
-local GameCfg = require("common.game_cfg")
-local Protocol = require("common.protocol")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local Protocol = require("common.rules.protocol")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local ViewUtil = require("client.views.view_util")

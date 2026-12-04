@@ -1,4 +1,4 @@
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local EconomyWorld = require("tests.support.economy_world")
 
 local ITEM_BAR = GameCfg.Items.ContainerId.ItemBar

@@ -14,7 +14,7 @@
 -- server.packages.ability_system.api。迁移只把这份真模块在 after_each 里放回快照（含 nil），
 -- 不给 vendor 打桩、不写 package.preload，因此不会把桩泄漏给同进程的其他 spec。
 -- 加载真包 api 需要全局 game 已就位（包内 sub_ability 在加载期读 game），故 before_each 先摆引擎替身再 require。
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 
 local function vec(x, y, z)
     return { x = x, y = y, z = z }
@@ -98,8 +98,8 @@ describe('TestFishAbilitySeams', function()
         saved = { Vector3 = rawget(_G, 'Vector3'), Quaternion = rawget(_G, 'Quaternion'),
             RaycastParams = rawget(_G, 'RaycastParams'), game = rawget(_G, 'game'),
             carrier = package.loaded['server.host.fish_carrier'],
-            boss = package.loaded['server.gameplay.fish_phases.boss'],
-            ability = package.loaded['server.gameplay.fish_tree'] }
+            boss = package.loaded['server.gameplay.fish.phases.boss'],
+            ability = package.loaded['server.gameplay.fish.fish_tree'] }
         ctx = { now = 100, players = {}, hits = {}, mounts = {}, detached = {} }
         _G.Vector3 = { New = vec }
         _G.Quaternion = { New = function() return {} end, FromEulerAngles = function() return {} end }
@@ -125,9 +125,9 @@ describe('TestFishAbilitySeams', function()
                 return true
             end,
         }
-        package.loaded['server.gameplay.fish_phases.boss'] = nil
-        package.loaded['server.gameplay.fish_tree'] = nil
-        ctx.mgr = assert(loadfile('server/gameplay/fish_tree.lua'))()
+        package.loaded['server.gameplay.fish.phases.boss'] = nil
+        package.loaded['server.gameplay.fish.fish_tree'] = nil
+        ctx.mgr = assert(loadfile('server/gameplay/fish/fish_tree.lua'))()
         ctx.zone_snapshot = require('tests.support.zone_fixtures').snapshot(GameCfg)
         ctx.mgr.zone_snapshot = ctx.zone_snapshot
         ctx.mgr.World = _G.game:GetService('World')
@@ -146,8 +146,8 @@ describe('TestFishAbilitySeams', function()
         _G.RaycastParams = saved.RaycastParams
         _G.game = saved.game
         package.loaded['server.host.fish_carrier'] = saved.carrier
-        package.loaded['server.gameplay.fish_phases.boss'] = saved.boss
-        package.loaded['server.gameplay.fish_tree'] = saved.ability
+        package.loaded['server.gameplay.fish.phases.boss'] = saved.boss
+        package.loaded['server.gameplay.fish.fish_tree'] = saved.ability
     end)
 
     -- 失败方式 4：空中受击改变索敌（威胁优先），攻击者死亡后仇恨失效回落最近
@@ -181,7 +181,7 @@ describe('TestFishAbilitySeams', function()
         ctx.players = { player }
         -- 50%：入水阶段（咬中 1000）
         fish.carrier.Health, fish.carrier.MaxHealth = 5000, 10000
-        fish.Phase = require('common.boss_phase').new(GameCfg.Ability.BossPhase, ctx.now, fish.carrier.body.Position)
+        fish.Phase = require('common.rules.boss_phase').new(GameCfg.Ability.BossPhase, ctx.now, fish.carrier.body.Position)
         fish.phase_at = ctx.now
         fish.Yaw = 0
         for _ = 1, 355 do -- #38 正文沧龙式：15秒跃起，1秒预警+1.5秒腾空后咬中
@@ -207,7 +207,7 @@ describe('TestFishAbilitySeams', function()
         ctx.mgr.Fish[fish.Id] = fish
         local player = new_player(9, { x = 1, y = 0, z = 0 })
         ctx.players = { player }
-        local CarryMount = require('common.carry_mount')
+        local CarryMount = require('common.rules.carry_mount')
         local cfg = GameCfg.Ability.Carry
         fish.Carry = CarryMount.new(cfg, { x = 0, y = 0, z = 0 }, 0, ctx.now)
         fish.Carry.ground_y = 2
@@ -326,7 +326,7 @@ describe('TestFishAbilitySeams', function()
         local fish = newFish(5, 'fish56Boss', { x = 0, y = 0, z = 0 })
         ctx.mgr.Fish[fish.Id] = fish
         local player = new_player(9, { x = 1, y = 0, z = 0 })
-        local CarryMount = require('common.carry_mount')
+        local CarryMount = require('common.rules.carry_mount')
         fish.Carry = CarryMount.new(GameCfg.Ability.Carry, { x = 0, y = 0, z = 0 }, 0, ctx.now)
         fish.Carry.ground_y = 2
         fish.Carry.target_player = player
@@ -350,7 +350,7 @@ end)
 -- 问题 #4 / #8：官方包 RE 直连施法守卫拦截 + 锚点白名单仅保留自研行为
 describe('TestAbilityApiGuardAndAnchors', function()
     local VENDOR = 'server.packages.ability_system.api'
-    local ANCHOR_LOGIC = 'server.packages.ability_system.anchor_logic'
+    local SCHEDULER = 'server.host.anchor_scheduler'
     local saved
     local vendor_stub
     local raw_cast_calls
@@ -359,8 +359,8 @@ describe('TestAbilityApiGuardAndAnchors', function()
     before_each(function()
         saved = {
             vendor = package.loaded[VENDOR],
-            anchor_logic = package.loaded[ANCHOR_LOGIC],
-            api = package.loaded['server.ability_api'],
+            scheduler = package.loaded[SCHEDULER],
+            api = package.loaded['server.host.ability_api'],
         }
         raw_cast_calls = {}
         vendor_stub = {
@@ -372,15 +372,15 @@ describe('TestAbilityApiGuardAndAnchors', function()
             end,
         }
         package.loaded[VENDOR] = vendor_stub
-        package.loaded[ANCHOR_LOGIC] = { Attach = function() end }
-        package.loaded['server.ability_api'] = nil
-        api = assert(loadfile('server/ability_api.lua'))()
+        package.loaded[SCHEDULER] = { attach = function() return true end }
+        package.loaded['server.host.ability_api'] = nil
+        api = assert(loadfile('server/host/ability_api.lua'))()
     end)
 
     after_each(function()
         package.loaded[VENDOR] = saved.vendor
-        package.loaded[ANCHOR_LOGIC] = saved.anchor_logic
-        package.loaded['server.ability_api'] = saved.api
+        package.loaded[SCHEDULER] = saved.scheduler
+        package.loaded['server.host.ability_api'] = saved.api
     end)
 
     it('test_from_client_package_cast_is_blocked_by_cast_guard_and_extra_guards', function()

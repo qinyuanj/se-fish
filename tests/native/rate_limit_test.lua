@@ -3,8 +3,8 @@
 -- 故同类内方法按字典序、同类的方法连续执行，跨类不交错）。
 -- 时间全部由调用方注入（试玩里是 World:GetServerTime() 的秒）：窗口/聚合器/接收器的时刻都是入参，
 -- 本文件不替换任何全局与模块缓存，没有需要逐案例恢复的时间替换；helper 的基线快照/恢复照常逐例生效。
-local GameCfg = require("common.game_cfg")
-local RateLimit = require("common.rate_limit")
+local GameCfg = require("common.rules.game_cfg")
+local RateLimit = require("common.rules.rate_limit")
 
 local function newWindow()
   return RateLimit.new_window(1.0, 10)
@@ -310,7 +310,7 @@ end)
 
 describe('共享有限数校验（common/number）', function()
   it('test_accepts_only_finite_numbers', function()
-    local Number = require('common.number')
+    local Number = require('common.rules.number')
     for _, value in ipairs({ 0, -1, 1.5, math.maxinteger, math.mininteger }) do
       assert.is_true(Number.is_finite_number(value), tostring(value))
     end
