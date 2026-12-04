@@ -3,8 +3,8 @@ local InventoryStack = require("common.rules.inventory_stack")
 local Number = require("common.rules.number")
 local BodyRead = require("server.host.body_read")
 local Spoke = require("common.packages.spoke.api")
-local GroundLootSlots = require("server.gameplay.shared.ground_loot_slots")
-local GroundLootUndo = require("server.gameplay.shared.ground_loot_undo")
+local GroundLootSlots = require("server.gameplay.shared.ground_loot.slots")
+local GroundLootUndo = require("server.gameplay.shared.ground_loot.undo")
 
 local GroundLootInventory = {}
 

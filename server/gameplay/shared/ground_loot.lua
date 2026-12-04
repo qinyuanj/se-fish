@@ -5,7 +5,8 @@ local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local Spoke = require("common.packages.spoke.api")
 local RemoteSend = require("server.host.remote_send")
-local GroundLootInventory = require("server.gameplay.shared.ground_loot_inventory")
+local GroundLootInventory = require("server.gameplay.shared.ground_loot.inventory")
+local GroundLootSlots = require("server.gameplay.shared.ground_loot.slots")
 
 local GroundLoot = {}
 
@@ -412,5 +413,8 @@ function GroundLoot.mount(world, opts)
   end)
   return world
 end
+
+GroundLoot.grant = GroundLootSlots.grant
+GroundLoot.take_slot = GroundLootSlots.take_slot
 
 return GroundLoot

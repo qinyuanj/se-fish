@@ -3,7 +3,7 @@
 -- 均同时向 LootResult 与 ItemBarResult 发回执，防止客户端撤销按钮卡在「撤销中」。
 local InventoryStack = require("common.rules.inventory_stack")
 local Spoke = require("common.packages.spoke.api")
-local GroundLootSlots = require("server.gameplay.shared.ground_loot_slots")
+local GroundLootSlots = require("server.gameplay.shared.ground_loot.slots")
 
 local GroundLootUndo = {}
 

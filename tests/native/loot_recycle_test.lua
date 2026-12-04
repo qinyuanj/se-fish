@@ -144,7 +144,7 @@ describe("TestLootRecycle", function()
 end)
 
 describe("GroundLootSlots capacity boundaries", function()
-  local GroundLootSlots = require("server.gameplay.shared.ground_loot_slots")
+  local GroundLootSlots = require("server.gameplay.shared.ground_loot.slots")
   local InventoryStack = require("common.rules.inventory_stack")
 
   local function make_state(initial)

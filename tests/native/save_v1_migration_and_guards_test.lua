@@ -1,7 +1,7 @@
 -- 存档 v1->v2 迁移、LegacyIdMap、#7/#8/#9 与 Pickup 冷却回归测试
 local DeepCopy = require("common.rules.deep_copy")
 local GameCfg = require("common.rules.game_cfg")
-local GroundLootSlots = require("server.gameplay.shared.ground_loot_slots")
+local GroundLoot = require("server.gameplay.shared.ground_loot")
 local EconomyWorld = require("tests.support.economy_world")
 local Eui = require("tests.support.eui_double")
 
@@ -213,7 +213,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   local cooked = { itemId = "bass", count = 1, mult = 1.2, containerId = ids.ItemBar, saved = { k = 1.5 } }
   local function assert_k(e) nn(e); eq("bass", e.itemId); eq(1.5, e.cooked); eq(1.5, e.saved.k) end
   bar()[2] = DeepCopy.copy(cooked); world.data:select_slot(2); tree:apply_save_snapshot(world.data, { force_push = true })
-  assert_k(GroundLootSlots.take_slot(GameCfg.Items, tree, ids.ItemBar, 2, 1))
+  assert_k(GroundLoot.take_slot(GameCfg.Items, tree, ids.ItemBar, 2, 1))
 
   bar()[2] = DeepCopy.copy(cooked); world.data:select_slot(2); tree:apply_save_snapshot(world.data, { force_push = true }); world:persist_ready()
   local draft = world.save.player_data_cls.new({ UserId = 9999, SetAttribute = function() end })

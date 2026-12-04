@@ -2,7 +2,7 @@
 -- 统一基于 PlayerTree 与 GroundLootSlots 驱动，有 SaveHost 时经 tree:execute_tx 走 CAS 事务提交。
 local GameCfg = require("common.rules.game_cfg")
 local InventoryStack = require("common.rules.inventory_stack")
-local GroundLootSlots = require("server.gameplay.shared.ground_loot_slots")
+local GroundLoot = require("server.gameplay.shared.ground_loot")
 local PlayerInventoryOps = require("server.gameplay.player_tree.inventory.ops")
 
 local PlayerInventoryWorld = {}
@@ -64,7 +64,7 @@ local function handle_undo_discard(ctx, player, raw, payload)
       if not ok_restore then return nil, dst_container or "full" end
       return { ok = true, container = dst_container, slot = dst_slot }
     end, function(tree)
-      local ok_restore, dst_c, dst_s = GroundLootSlots.grant(
+      local ok_restore, dst_c, dst_s = GroundLoot.grant(
         GameCfg.Items, tree, undo_ctx.spec, undo_ctx.rec.container, undo_ctx.rec.slot
       )
       if not ok_restore then return nil, "full" end
@@ -132,7 +132,7 @@ local function handle_drop(ctx, player, raw, payload)
       return { ok = true, taken = taken, container = cid_or_err, index = index }
     end, function(tree)
       local amount = payload.all == true and nil or (payload.count ~= nil and payload.count or 1)
-      local taken = GroundLootSlots.take_slot(GameCfg.Items, tree, container_id, index, amount)
+      local taken = GroundLoot.take_slot(GameCfg.Items, tree, container_id, index, amount)
       if not taken then return nil, "empty" end
       return { ok = true, taken = taken, container = container_id, index = index }
     end, function(written, res)
@@ -157,7 +157,7 @@ local function handle_drop(ctx, player, raw, payload)
         if not ok_back then return nil, dst_c or "rollback-failed" end
         return { ok = true, container = dst_c, slot = dst_s }
       end, function(tree)
-        local ok_back, dst_c, dst_s = GroundLootSlots.grant(GameCfg.Items, tree, res.taken, res.container, res.index)
+        local ok_back, dst_c, dst_s = GroundLoot.grant(GameCfg.Items, tree, res.taken, res.container, res.index)
         if not ok_back then return nil, "rollback-failed" end
         return { ok = true, container = dst_c, slot = dst_s }
       end, function(rb_written, rb_res)
