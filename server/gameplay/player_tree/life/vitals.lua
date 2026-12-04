@@ -4,7 +4,7 @@ local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local Spoke = require("common.packages.spoke.api")
-local PlayerLifeController = require("server.gameplay.player_tree.player_life_controller")
+local PlayerLifeController = require("server.gameplay.player_tree.life.controller")
 local RemoteSend = require("server.host.remote_send")
 
 local LifeVitals = {}

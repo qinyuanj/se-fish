@@ -5,8 +5,8 @@ local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local Vitals = require("common.rules.vitals")
 local RemoteSend = require("server.host.remote_send")
-local LifeVitals = require("server.gameplay.player_tree.player_life_vitals")
-local LifeCombat = require("server.gameplay.player_tree.player_life_combat")
+local LifeVitals = require("server.gameplay.player_tree.life.vitals")
+local LifeCombat = require("server.gameplay.player_tree.life.combat")
 
 local LifeActions = {}
 

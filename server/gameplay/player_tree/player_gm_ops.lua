@@ -4,7 +4,7 @@
 local GameCfg = require("common.rules.game_cfg")
 local GmFramework = require("common.rules.gm_framework")
 local Number = require("common.rules.number")
-local LifeVitals = require("server.gameplay.player_tree.player_life_vitals")
+local Life = require("server.gameplay.player_tree.life")
 
 local GmOps = {}
 
@@ -56,7 +56,7 @@ end
 
 local function read_max_health(mgr, tree, target)
   if type(tree) == "table" and tree.life_env then
-    local cap = LifeVitals.max_health(tree)
+    local cap = Life.max_health(tree)
     if type(cap) == "number" and is_finite(cap) and cap >= 1 then return math.floor(cap) end
   end
   if type(tree) == "table" and type(tree.memos) == "table" and tree.memos.max_health then
@@ -119,8 +119,8 @@ local function apply_health_value(mgr, tree, target, value)
     if mgr.Vitals:set_health(target, value) then return true end
   end
   if type(tree) == "table" and tree.life_env then
-    if LifeVitals.set_controller_health(tree, value) then
-      LifeVitals.write_vitals(tree)
+    if Life.set_controller_health(tree, value) then
+      Life.write_vitals(tree)
       return true
     end
   end
@@ -141,7 +141,7 @@ local function apply_hunger_value(mgr, tree, target, value)
     return false
   end
   if type(tree) == "table" and tree.life_env then
-    LifeVitals.write_vitals(tree)
+    Life.write_vitals(tree)
   end
   return true
 end
@@ -209,7 +209,7 @@ function GmOps.full_restore(mgr, active_trees, _data, _payload, target)
   if not tree or not tree.states then return false, "玩家状态树未就绪" end
   local phase = tree.states.life_phase and tree.states.life_phase:now() or "alive"
   if phase == "downed" or phase == "rescuing" or phase == "dead" then
-    if not tree.life_env or not LifeVitals.full_revive(tree) then
+    if not tree.life_env or not Life.full_revive(tree) then
       return false, "复活失败"
     end
   end
@@ -220,7 +220,7 @@ function GmOps.full_restore(mgr, active_trees, _data, _payload, target)
     tree:clear_all_modifiers(false)
   end
   if tree.life_env then
-    LifeVitals.publish(tree)
+    Life.publish(tree)
   end
   return true
 end
@@ -232,13 +232,13 @@ function GmOps.kill_self(mgr, active_trees, _data, payload, target)
   local locks = GmOps.read_locks(tree)
   if locks.god_mode == true then return false, "无敌模式已开启，无法自杀" end
   if payload.mode == "dead" then
-    LifeVitals.enter_dead(tree, false)
+    Life.enter_dead(tree, false)
     return true
   end
   local phase = tree.states.life_phase and tree.states.life_phase:now() or "alive"
   if phase == "dead" then return false, "当前已处于死亡状态" end
   if phase == "downed" or phase == "rescuing" then return true end
-  if not LifeVitals.enter_downed(tree) then return false, "无法进入倒地状态" end
+  if not Life.enter_downed(tree) then return false, "无法进入倒地状态" end
   return true
 end
 

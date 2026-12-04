@@ -2,9 +2,9 @@ local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local Spoke = require("common.packages.spoke.api")
-local LifeVitals = require("server.gameplay.player_tree.player_life_vitals")
-local LifeCombat = require("server.gameplay.player_tree.player_life_combat")
-local LifeActions = require("server.gameplay.player_tree.player_life_actions")
+local LifeVitals = require("server.gameplay.player_tree.life.vitals")
+local LifeCombat = require("server.gameplay.player_tree.life.combat")
+local LifeActions = require("server.gameplay.player_tree.life.actions")
 
 local State = Spoke.State
 
@@ -254,6 +254,14 @@ function LifeBehavior.wire_controller(s3, tree)
     LifeBehavior.reconcile_controller(tree)
   end, { env.states.character })
 end
+
+PlayerLife.max_health = LifeVitals.max_health
+PlayerLife.set_controller_health = LifeVitals.set_controller_health
+PlayerLife.write_vitals = LifeVitals.write_vitals
+PlayerLife.full_revive = LifeVitals.full_revive
+PlayerLife.publish = LifeVitals.publish
+PlayerLife.enter_dead = LifeVitals.enter_dead
+PlayerLife.enter_downed = LifeVitals.enter_downed
 
 function PlayerLife.mount(s3, player_tree, opts)
   local env = LifeBehavior.new_env(player_tree, opts)

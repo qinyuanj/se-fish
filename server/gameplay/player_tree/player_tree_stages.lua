@@ -3,7 +3,7 @@ local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
 local Spoke = require("common.packages.spoke.api")
 local PlayerEffects = require("server.gameplay.player_tree.player_effects")
-local PlayerLife = require("server.gameplay.player_tree.player_life")
+local Life = require("server.gameplay.player_tree.life")
 local PlayerProjection = require("server.gameplay.player_tree.player_projection")
 local SpecialItemPhase = require("server.gameplay.player_tree.special_item_phase")
 local FishingPhase = require("server.gameplay.player_tree.fishing_phase")
@@ -287,7 +287,7 @@ function TreeStages.stage3(env, s3)
   end)
 
   local net, storage, wq, combat = env.ports.net, env.ports.storage, env.ports.world_query, env.ports.combat
-  PlayerLife.mount(s3, handle, {
+  Life.mount(s3, handle, {
     remote = net.remote,
     save = storage.save,
     player_data = storage.player_data,
