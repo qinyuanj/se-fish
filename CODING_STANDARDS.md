@@ -4,14 +4,16 @@
 
 ## 命名
 
-**项目规则**（`client/`、`server/`、`common/` 自写代码；分层口径与豁免见 [ADR-0034](docs/adr/0034-self-written-code-snake-case.md)）：
+**项目规则**（`client/`、`server/`、`common/` 自写代码；分层口径、修订依据与豁免见 [ADR-0034](docs/adr/0034-self-written-code-snake-case.md)）：
 
-- 文件、目录与 `require` 命名空间一律 snake_case：`common/rules/fish_catch.lua` → `require("common.rules.fish_catch")`。
-- 模块表与类型名用 PascalCase，取文件名的驼峰形：`local FishCatch = require("common.rules.fish_catch")`、`local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")`。**类型与值不同形**，读代码一眼分得开；官方类型（`State`、`World`）同理，不再单列豁免。
-- 其余标识符一律 snake_case：局部变量、参数、函数与方法名、自研 table 字段、协议字段（`fish_count`、`get_reel_state`）；常量用 UPPER_SNAKE_CASE。
-- 官方与引擎的名字照原样（大写不管），五类：官方 API 成员与内置服务名（`OnServerEvent`、`World`、`*Service`）；EUI 节点与单位属性表键（`Name`、`Text`、`FontSize`、`Parent`、`Visible`）、Spoke 作用域名与运行期单位名字符串；`data/` 导出字段与 `EggyAPI.lua` 存根；对应策划表列的配置字段；**所有 `*/packages/` 整包**（`client/packages/`、`common/packages/`、`server/packages/`，含上游整包与本仓维护的自研包，如 `*_Script.lua` / `*_LocalScript.lua`）、`unit_scripts/`、编辑器生成物。
-- **实现官方或包内声明的接口时，方法名跟随接口**，不改成 snake（例：ability 锚点接口的 `M.Attach`，包内按名调用，改了断链）；同名的自研方法若语义不同（例：`CarryMount.attach`），照常按自研规则改 snake——两者同名不冲突。
-- 存量按 L1 文件与 `require` → L3 方法与自研字段两层迁移（L2 模块表名已随 ADR-0034 定为 Pascal，不再迁移）；未迁移的存量 PascalCase 名称不单独改名，随该层迁移一次到位。
+- **文件、目录与点分 `require`**：一律 `snake_case`，全仓 `require` 一律使用点分路径（`common/rules/fish_catch.lua` → `require("common.rules.fish_catch")`），**禁止混用斜杠写法**（SE 自定义 `require` 按字面键缓存，点号与斜杠混用会触发同文件双实例化，见 [ADR-0045](docs/adr/0045-engine-undocumented-limits-and-self-managed-guards.md)）。
+- **包限定命名与同目录唯一（U1）**：basename 只需在**同目录内唯一**，允许跨端/跨层对同一领域概念对称同名（如 `client/views/shop.lua`、`common/cfg/shop.lua`、`server/gameplay/player_tree/shop.lua`），不再要求全仓 basename 唯一。新文件 basename 只写直接父目录尚未表达的部分（不再在 `client/views/` 下追加 `_view` 或在 `player_tree/` 下追加 `player_`）；若去掉冗余词后仅剩通用角色词（如 `server_runtime.lua`、`host_adapter.lua`、`view_util.lua`）或涉及门禁识别后缀（`_host`、`_test`、`_spec`），保留原样。三端目录与文件名不得与 SE 内置服务名重名（[ADR-0033](docs/adr/0033-script-names-must-not-shadow-se-services.md)）。
+- **门面与私有子目录（Skynet 展开模式）**：单文件模块演进为多文件包时，采用同级同名 **`foo.lua`（公共门面）+ `foo/*.lua`（私有实现）** 展开，外部调用方只 `require("...foo")`，保证由单文件升格为包时外部路径零改动。**禁止**使用 `foo/init.lua` 作为业务包入口（SE 下 `require("...foo")` 与 `require("...foo.init")` 会双实例化，见 [ADR-0045](docs/adr/0045-engine-undocumented-limits-and-self-managed-guards.md)）。
+- **模块表与调用点别名（Import Aliasing）**：模块表、类型名与 `local <Name> = require(...)` 绑定一律 `PascalCase`，保持**类型与值不同形**（官方类型 `State`、`World` 同理，不再单列豁免）。默认取文件名驼峰形，但不强制逐字等于文件名——跨层对称同名或名字较长时，允许调用点自定语义/消歧 `PascalCase` 短别名（例：`local ShopView = require("client.views.shop")`、`local ShopCfg = require("common.cfg.shop")`、`local Shop = require("server.gameplay.player_tree.shop")`）。
+- **其余标识符**：局部变量、参数、函数与方法名、自研 table 字段、协议字段一律 `snake_case`（`fish_count`、`get_reel_state`）；常量用 `UPPER_SNAKE_CASE`。
+- **官方与整包契约原样（大写不管）**：五类——官方 API 成员与内置服务名（`OnServerEvent`、`World`、`*Service`）；EUI 节点与单位属性表键（`Name`、`Text`、`FontSize`、`Parent`、`Visible`）、Spoke 作用域名与运行期单位名字符串；`data/` 导出字段与 `EggyAPI.lua` 存根；对应策划表列的配置字段；**所有 `*/packages/` 整包**（`client/packages/`、`common/packages/`、`server/packages/`，含上游整包与本仓维护的自研包，如 `*_Script.lua` / `*_LocalScript.lua`）、`unit_scripts/`、编辑器生成物。
+- **接口跟随**：实现官方或包内声明的接口时，方法名跟随接口，不改成 snake（例：ability 锚点接口的 `M.Attach`，包内按名调用，改了断链）；同名的自研方法若语义不同（例：`CarryMount.attach`），照常按自研规则改 snake——两者同名不冲突。
+- **存量演进**：新增代码即时遵守上述规则；既有目录前缀/后缀冗余（如存量 `*_view.lua`、`player_*.lua`）不要求顺手混改，按独立改名 PR 分批拉平；存量 PascalCase 成员仅在对应层迁移时一次到位。
 
 ## API 与运行端
 

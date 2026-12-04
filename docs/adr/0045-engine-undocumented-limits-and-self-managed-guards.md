@@ -1,6 +1,6 @@
 # 0045 引擎未公开限额、隐式标签语义与不可用平台接口的自研防线
 
-**Status**: accepted（2026-11-29；沉淀 #323 长期工程防线，已完成编辑器试玩探针采样回填；2026-12-01 回填 PR #452 实机探针结论）
+**Status**: accepted（2026-11-29；沉淀 #323 长期工程防线，已完成编辑器试玩探针采样回填；2026-12-01 回填 PR #452 实机探针结论；2026-12-04 回填 SE `require` 缓存与脚本布局实机探针结论）
 
 SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和受限平台服务未提供公开数值或明确语义。常驻多人世界不能假设平台隐式限额足够宽裕，也不能在未发布阶段绑定仅线上可用的接口。本条 ADR 将引擎未公开数值、未公开语义与已查实不可用接口的长期工程约束统一沉淀；编辑器场景读写归 [ADR-0035](0035-editor-sdk-enumeration-broken-and-exec-bypass.md)，商城与广告超时幂等归 [ADR-0036](0036-platform-commerce-and-ads-not-verifiable-in-editor.md)，本地多窗口与 AI 试玩归 [ADR-0044](0044-editor-local-multiplayer-and-ai-playtest.md)，真实线上复核项归[生产开关台账](../acceptance/production-switches.md)。
 
@@ -47,6 +47,12 @@ SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和�
    - **自研防线**：
      - **服务端**：`server/main.lua` 在玩家入场时安全探测并绑定 `Player.LoseClient` / `Player.OnRelay`（离场与 `BindToClose` 对称断开）；`ServerRuntime` / `PlayerSession`（`server/server_runtime.lua`、`server/runtime/player_session.lua`）在 `on_player_lose_client` 标记失联态并暂停自动存盘窗口，在 `on_player_relay` 与 `RequestItemBar`（`server/runtime/host_wiring.lua`）清除失联标记、恢复自动存盘并强制下发带单调 `seq` 的全量 `ItemBarState` 权威快照。
      - **客户端**：`client/main.lua` 与 `ClientStoreBinding`（`client/store/client_store_binding.lua`、`client/store/client_store.lua`）监听 `LocalPlayer.OnRelay`，同时兼容真机「复用旧 VM」与「重建 VM」两条路径：触发 `writer:reset_session("relay")`（重置 `connected = false`、`snapshot_seq = 0`、清理过期模态并重绘同步提示）后主动发送 `RequestItemBar` 拉取权威快照；真实断网与顶号表现归 [生产开关台账](../acceptance/production-switches.md)真机复核（代码路径由 `lose_client_sync_test.lua`、`connection_sync_test.lua` 与 `reconnect_shop_seq_test.lua` 锁守）。
+6. **自定义 `require` 按字面键缓存与脚本布局边界（`foo.lua` + `foo/` 可用，`foo/init.lua` 与斜杠路径双实例化）**
+   - **实机探针读值**（2026-12-04，SDK `9.0.315`、`editor-cli 0.20.24`，地图 `6aab8e60ee615830184f4963`，试玩会话 `053414e`；探针脚本测完已从仓库、宿主与地图清理还原）：
+     - SE 试玩服务端沙盒不暴露 Lua 标准 `package` 表（`type(package) == "nil"`，`type(require) == "function"`），模块加载与缓存完全由引擎自定义 `require` 接管。
+     - **同级同名文件与目录并存（Skynet 门面模式）全链路可用**：同时部署 `server/test/probe_layout.lua` 与 `server/test/probe_layout/sub.lua` 时，`code validate --strict --json` 通过、`code push` 无告警无覆盖；服务端 `require("server.test.probe_layout")` 返回门面表、`require("server.test.probe_layout.sub")` 返回子模块表，二者严格独立（`distinct_tables = true`）且同键重复 `require` 命中同一实例（`same_key_cached = true`）。
+     - **`foo/init.lua` 目录入口与斜杠路径存在双实例化陷阱**：部署 `server/test/probe_init/init.lua` 后，引擎虽同时接受简写 `require("server.test.probe_init")`、显式 `require("server.test.probe_init.init")` 与斜杠写法 `require("server/test/probe_layout/sub")`，但**缓存按传入字符串字面量索引**——实测 `require("server.test.probe_init") == require("server.test.probe_init.init")` 返回 **`false`**，`require("server.test.probe_layout.sub") == require("server/test/probe_layout/sub")` 返回 **`false`**，会导致同一模块文件被重复执行、产生两份分裂的模块单例状态。
+   - **自研防线**：写入 [CODING_STANDARDS.md「命名」](../../CODING_STANDARDS.md#命名) 与 [ADR-0034](0034-self-written-code-snake-case.md)——模块由单文件演进为多文件包时统一采用 **`foo.lua`（公共门面）+ `foo/*.lua`（私有实现）**，外部只通过唯一键 `require("...foo")` 访问；**禁止**使用 `foo/init.lua` 作为业务包入口，全仓 `require` 一律使用点分路径（禁止混用斜杠）。
 
 ## 三、角色缩放与可动鱼载体的自研兜底与探针
 
