@@ -6,7 +6,7 @@
 --   4. 九宫格一律经 Primitives.safe_stretch 按实际宽高钳制（top+bottom < h）；
 --   5. HUD 文字条用羽化渐变 15009，浮层用深海玻璃平铺 11017。
 
-local EngineRead = require("common.engine_read")
+local EngineRead = require("common.host.engine_read")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 

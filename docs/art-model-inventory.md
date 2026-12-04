@@ -2,7 +2,7 @@
 
 > 盘点日期：2026-11-27  
 > 数据来源：编辑器自定义模型资产（`AssetService:ListCustomAssets('Mesh')` 与各资产包 `.animconfig`）  
-> 业务配置对照：[common/cfg/fish.lua](../common/cfg/fish.lua)（56 种活体 `SourceId = 1..56`）、[common/game_cfg.lua](../common/game_cfg.lua)（`GameCfg.Ferry.Routes`）  
+> 业务配置对照：[common/cfg/fish.lua](../common/cfg/fish.lua)（56 种活体 `SourceId = 1..56`）、[common/rules/game_cfg.lua](../common/rules/game_cfg.lua)（`GameCfg.Ferry.Routes`）  
 > 相关制作与验收约束已随美术创作工作流归档至 tag `art-workflow-archive-v1`（`git show art-workflow-archive-v1:docs/art-asset-overview.md`）。
 
 ## 概览

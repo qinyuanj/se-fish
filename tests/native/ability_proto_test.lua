@@ -17,8 +17,8 @@ describe("TestBodyScale", function()
   local Cfg, BodyScale
 
   before_each(function()
-    Cfg = require('common.game_cfg')
-    BodyScale = require('common.body_scale')
+    Cfg = require('common.rules.game_cfg')
+    BodyScale = require('common.rules.body_scale')
   end)
 
   it("test_config_matches_spec_linear_growth_and_caps", function()
@@ -125,8 +125,8 @@ describe("TestBossPhase", function()
   local Cfg, Boss, BossCfg, Target
 
   before_each(function()
-    Cfg = require('common.game_cfg')
-    Boss = require('common.boss_phase')
+    Cfg = require('common.rules.game_cfg')
+    Boss = require('common.rules.boss_phase')
     BossCfg = Cfg.Ability.BossPhase
     Target = { x = 1, y = 0, z = 0 }
   end)
@@ -317,7 +317,7 @@ end)
 --   4. 越界携带：超出抓取距离仍能叼走；无挂点/无目标也能叼；
 --   5. 释放不干净：超时或目标出 NaN 后仍处于携带态、能重复释放、落点算不出。
 local function newCarry(cfg, host)
-  local Carry = require('common.carry_mount')
+  local Carry = require('common.rules.carry_mount')
   return Carry, Carry.new(cfg, host or { x = 0, y = 0, z = 0 }, 0, 100)
 end
 
@@ -325,8 +325,8 @@ describe("TestCarryMount", function()
   local Cfg, Carry, CarryCfg
 
   before_each(function()
-    Cfg = require('common.game_cfg')
-    Carry = require('common.carry_mount')
+    Cfg = require('common.rules.game_cfg')
+    Carry = require('common.rules.carry_mount')
     CarryCfg = Cfg.Ability.Carry
   end)
 
@@ -440,7 +440,7 @@ describe("TestCarryMount", function()
     assert.near(7, turned.y, 1e-9)
     assert.near(-3, turned.z, 1e-9)
     -- 三倍体型：挂点位移随体型放大，挂件才不会陷进放大的身体
-    local BodyScale = require('common.body_scale')
+    local BodyScale = require('common.rules.body_scale')
     local base = { CapsuleHeight = Cfg.Ability.BodyScale.CapsuleHeight,
       SocketOffset = { x = 0, y = 2, z = 2 } }
     local one = BodyScale.derive(1, base)
@@ -474,7 +474,7 @@ local function flightBounds()
 end
 
 local function newFlight(cfg, profile, start)
-  local FlightPath = require('common.flight_path')
+  local FlightPath = require('common.rules.flight_path')
   local state = FlightPath.new(flightBounds(), cfg, profile or {}, start or { x = 0, y = 14, z = 0 }, 100)
   return FlightPath, state
 end
@@ -483,8 +483,8 @@ describe("TestFlightPath", function()
   local Cfg, Fly, FlightCfg
 
   before_each(function()
-    Cfg = require('common.game_cfg')
-    Fly = require('common.flight_path')
+    Cfg = require('common.rules.game_cfg')
+    Fly = require('common.rules.flight_path')
     FlightCfg = Cfg.Ability.Flight
   end)
 

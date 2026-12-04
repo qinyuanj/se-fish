@@ -11,7 +11,7 @@ describe("TestPrizeWeaponCfg", function()
   local cfg, Items, Lottery
 
   before_each(function()
-    cfg = assert(loadfile('common/game_cfg.lua'))()
+    cfg = assert(loadfile('common/rules/game_cfg.lua'))()
     Items = require('common.cfg.items')
     Lottery = require('common.cfg.lottery')
   end)

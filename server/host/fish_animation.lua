@@ -3,7 +3,7 @@
 -- 并统一处理建点后 0.5 秒同步就绪补偿、同态防抖、一次性攻击回落与安全降级。
 
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
-local Number = require('common.number')
+local Number = require('common.rules.number')
 local FishProceduralPose = require('server.host.fish_procedural_pose')
 
 ---@alias FishAnimState 'idle'|'lifted'|'move'|'attack'|'stun'
@@ -116,12 +116,11 @@ local function safe_play_animation(body, spec)
     if body == nil or type(spec.clip) ~= 'string' or spec.clip == '' then
         return false
     end
-    -- SE userdata 读取未知属性或缺少 PlayAnimation 时可能抛错，统一 pcall 保护并静默降级
-    local ok_fn, play_fn = pcall(function() return body.PlayAnimation end)
+    local ok_fn, play_fn = pcall(function() return body.PlayAnimation end) -- SE userdata 缺少 PlayAnimation 时静默降级
     if not ok_fn or type(play_fn) ~= 'function' then
         return false
     end
-    local ok = pcall(play_fn, body, spec.clip, {
+    local ok = pcall(play_fn, body, spec.clip, { -- 动画片段缺失或单位已销毁时返回 false
         looped = spec.looped,
         speed = spec.speed,
     })
@@ -251,9 +250,9 @@ end
 local function make_color(rgba)
     local color_cls = rawget(_G, 'Color')
     if color_cls == nil then return nil end
-    local ok_fn, new_fn = pcall(function() return color_cls.New end)
+    local ok_fn, new_fn = pcall(function() return color_cls.New end) -- 离线或测试替身无 Color.New 时跳过闪白
     if not ok_fn or type(new_fn) ~= 'function' then return nil end
-    local ok, c = pcall(new_fn, rgba[1], rgba[2], rgba[3], rgba[4])
+    local ok, c = pcall(new_fn, rgba[1], rgba[2], rgba[3], rgba[4]) -- Color.New 构造失败时跳过闪白
     return ok and c or nil
 end
 
@@ -261,8 +260,7 @@ end
 ---@param record FishAnimRecord
 local function cache_base_color(body, record)
     if body == nil or record.base_color_cached then return end
-    -- SE userdata 读取缺失或已销毁对象的属性可能抛错，静默忽略保护主玩法
-    local ok, current = pcall(function() return body.ModelColor1 end)
+    local ok, current = pcall(function() return body.ModelColor1 end) -- SE userdata 缺失或已销毁时跳过基准色缓存
     if ok then
         record.base_color = current ~= nil and current or NIL_COLOR_SENTINEL
         record.base_color_cached = true

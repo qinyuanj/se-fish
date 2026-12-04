@@ -27,7 +27,7 @@ local SEAM_LABEL_PATTERNS = {
   "describe%s*%(%s*[\"'][^\"']*宿主接缝",
 }
 local BANNED_GLOBALS = { "io", "os", "package", "debug" }
-local TARGET_GLOBAL_RANKS = { [1] = true, [2] = true, [4] = true, [5] = true }
+local TARGET_GLOBAL_RANKS = { [1] = true, [2] = true, [4] = true }
 local FORBIDDEN_GLOBAL_PATTERNS = {
   { id = "game:", pattern = "%f[%w_]game%s*:" },
   { id = "GetService", pattern = "%f[%w_]GetService%f[^%w_]" },
@@ -35,12 +35,12 @@ local FORBIDDEN_GLOBAL_PATTERNS = {
   { id = "RunService", pattern = "%f[%w_]RunService%f[^%w_]" },
   { id = "LocalPlayer", pattern = "%f[%w_]LocalPlayer%f[^%w_]" },
 }
--- L2/L3/L5/L6 引擎全局符号只减不增基线（已全量清零；新模块默认 0）
+-- L2/L4/L5 引擎全局符号只减不增基线（已全量清零；新模块默认 0）
 local ENGINE_GLOBAL_BASELINE = {}
 local RAW_WRITE_BASELINE = {
-  ["gameplay/grill_rules"] = 2, ["gameplay/player_achievements"] = 2, ["gameplay/player_fisherman"] = 3,
-  ["gameplay/player_inventory_operate"] = 5, ["gameplay/player_life"] = 1, ["gameplay/player_life_vitals"] = 1,
-  ["gameplay/player_tree_sync"] = 1, ["gameplay/special_item_phase"] = 3, ["gameplay/squad_dock"] = 3,
+  ["gameplay/player_tree/grill_rules"] = 2, ["gameplay/player_tree/player_achievements"] = 2, ["gameplay/player_tree/player_fisherman"] = 3,
+  ["gameplay/player_tree/player_inventory_operate"] = 5, ["gameplay/player_tree/player_life"] = 1, ["gameplay/player_tree/player_life_vitals"] = 1,
+  ["gameplay/player_tree/player_tree_sync"] = 1, ["gameplay/player_tree/special_item_phase"] = 3, ["gameplay/shared/squad_dock"] = 3,
   ["host/save_host"] = 2, ["host/save_store"] = 3,
 }
 local REENTRANT_ENTRIES = {
@@ -403,7 +403,7 @@ describe("三端源码守卫", function()
       local code = code_only_of(path)
       local bad = {}
       for _, name in ipairs(BANNED_GLOBALS) do
-        -- 同名 local 会遮蔽全局（如 server/data/player_data.lua 的 local debug = GameCfg.Debug），
+        -- 同名 local 会遮蔽全局（如 server/rules/player_data.lua 的 local debug = GameCfg.Debug），
         -- 这类文件整份放行：宁可漏报，不误伤。
         local position = not shadows_local(code, name) and code:find("%f[%w_]" .. name .. "%s*[%.:]")
         if position then
@@ -464,7 +464,7 @@ describe("三端源码守卫", function()
         bad[#bad + 1] = path .. ":" .. line_of(code, old) .. " 使用未公开 game:CreateRemoteEvent"
       end
       -- 官方零改动共享测试底座（common/test/framework.lua）负责创建 QATestCommand/QATestReport（ADR-0047）。
-      if path ~= "common/re_util.lua" and path ~= "common/test/framework.lua" then
+      if path ~= "common/host/re_util.lua" and path ~= "common/test/framework.lua" then
         local direct = code:find("RemoteEvent%s*%.%s*New%s*%(")
         if direct then
           bad[#bad + 1] = path .. ":" .. line_of(code, direct) .. " 绕过 REUtil 直接调用 RemoteEvent.New"
@@ -578,7 +578,7 @@ describe("三端源码守卫", function()
     end)
   end)
 
-  it("test_l2_l3_l5_l6_avoid_engine_globals_within_baseline", function()
+  it("test_l2_l4_l5_avoid_engine_globals_within_baseline", function()
     assert.are.equal(0, (count_forbidden_globals(Arch.code_only('-- game:GetService("World") _G.RunService LocalPlayer'))))
     assert.are.equal(0, (count_forbidden_globals(Arch.code_only('local msg = "_G.RunService game:GetService LocalPlayer"'))))
     assert.are.equal(5, (count_forbidden_globals(Arch.code_only('local _ = game:GetService("World"), _G, RunService, LocalPlayer'))))
@@ -611,7 +611,7 @@ describe("三端源码守卫", function()
   end)
 
   it("test_client_avoids_hardcoded_protocol_channel_literals", function()
-    local Protocol = require("common.protocol")
+    local Protocol = require("common.rules.protocol")
     local channel_set = {}
     for _, tbl in ipairs({ Protocol.C2S, Protocol.S2C }) do
       for _, name in pairs(tbl) do channel_set[name] = true end
@@ -672,7 +672,7 @@ describe("三端源码守卫", function()
     assert.same({}, raw_writes(Arch.code_only("draft.extra.coin = 1\nif a.data.x == 1 then end")))
     assert_ratchet(RAW_WRITE_BASELINE, 30, "非draft裸写", function(path)
       local sub = path:match("^server/(.+)%.lua$")
-      if not sub or sub:match("^test/") or sub:match("^_trigger/") or sub:match("^data/") then return nil end
+      if not sub or sub:match("^test/") or sub:match("^_trigger/") or sub:match("^rules/player_data") then return nil end
       local hits = raw_writes(code_only_of(path))
       return #hits, hits, sub
     end)

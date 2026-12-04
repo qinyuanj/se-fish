@@ -2,8 +2,8 @@
 -- 负责左上横向胶囊血量条（HealthBar）、饥饿条（HungerBar）、金币胶囊（CoinCapsule）与 4 条饥饿闪烁红边。
 
 local Spoke = require("common.packages.spoke.api")
-local GameCfg = require("common.game_cfg")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

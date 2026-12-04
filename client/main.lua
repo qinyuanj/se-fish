@@ -1,11 +1,11 @@
-local GameCfg = require("common.game_cfg")
-local ZoneMarkers = require("common.zone_markers")
+local GameCfg = require("common.rules.game_cfg")
+local ZoneMarkers = require("common.rules.zone_markers")
 local zone_snapshot = ZoneMarkers.resolve_baked(GameCfg)
 
-local EngineRead = require("common.engine_read")
-local Number = require("common.number")
-local REUtil = require("common.re_util")
-local SpokeClock = require("common.spoke_clock")
+local EngineRead = require("common.host.engine_read")
+local Number = require("common.rules.number")
+local REUtil = require("common.host.re_util")
+local SpokeClock = require("common.rules.spoke_clock")
 local Spoke = require("common.packages.spoke.api")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
@@ -23,7 +23,7 @@ local HudMenuView = require("client.views.hud_menu_view")
 local UnifiedMenuView = require("client.views.unified_menu_view")
 local LootFeedView = require("client.views.loot_feed_view")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
-local SquadView = require("client.views.squad_view"); local GameUI = require("client.game_ui"); local ClientHostAdapter = require("client.host_adapter")
+local SquadView = require("client.views.squad_view"); local GameUI = require("client.host.game_ui"); local ClientHostAdapter = require("client.host.host_adapter")
 local Task = game:GetService("Task") ---@cast Task Task
 local World = game:GetService("World") ---@cast World World
 local Players = game:GetService("Players") ---@cast Players Players

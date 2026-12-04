@@ -1,9 +1,9 @@
 -- #385：FishTree/FishPhase 不持有十键物种字面量，FishBehaviors 注册表与配置保持一致。
 local lfs = require('lfs')
-local GameCfg = require('common.game_cfg')
-local FishBehaviors = require('server.fish_behaviors')
+local GameCfg = require('common.rules.game_cfg')
+local FishBehaviors = require('server.gameplay.fish.behaviors.registry')
 
-local REGISTRY = 'server.fish_behaviors'
+local REGISTRY = 'server.gameplay.fish.behaviors.registry'
 local EXPECTED_KEYS = { 'shrimp', 'dragon', 'gar', 'kingCrab', 'crabBoss', 'swordfish', 'shark', 'walrus', 'orca', 'eel' }
 local KEY_SET = {}
 for _, key in ipairs(EXPECTED_KEYS) do KEY_SET[key] = true end
@@ -90,7 +90,7 @@ local function sorted_keys(map)
 end
 
 local function load_registry(overrides)
-    local names = { REGISTRY, 'common.game_cfg', 'server.fish_behaviors.gar' }
+    local names = { REGISTRY, 'common.rules.game_cfg', 'server.gameplay.fish.behaviors.gar' }
     local saved = {}
     for _, name in ipairs(names) do
         saved[name] = package.loaded[name]
@@ -104,10 +104,10 @@ end
 
 describe('FishBehaviorRegistryGuard', function()
     it('宿主生命周期与相位源码不含十键字面量（注释除外）', function()
-        local failures = combat_literals('server/gameplay/fish_tree.lua')
-        for name in lfs.dir('server/gameplay/fish_phases') do
+        local failures = combat_literals('server/gameplay/fish/fish_tree.lua')
+        for name in lfs.dir('server/gameplay/fish/phases') do
             if name:match('%.lua$') then
-                local found = combat_literals('server/gameplay/fish_phases/' .. name)
+                local found = combat_literals('server/gameplay/fish/phases/' .. name)
                 for _, failure in ipairs(found) do failures[#failures + 1] = failure end
             end
         end
@@ -126,14 +126,14 @@ describe('FishBehaviorRegistryGuard', function()
     it('已配置但未注册的键在加载注册表时立即失败', function()
         local combat = setmetatable({ configuredButMissing = {} }, { __index = GameCfg.FishCombat })
         local config = setmetatable({ FishCombat = combat }, { __index = GameCfg })
-        local ok, err = load_registry({ ['common.game_cfg'] = config })
+        local ok, err = load_registry({ ['common.rules.game_cfg'] = config })
         assert.is_false(ok)
         assert.matches('未注册战斗键: configuredButMissing', tostring(err), 1, true)
     end)
 
     it('注册表拒绝配置未知键', function()
         local ok, err = load_registry({
-            ['server.fish_behaviors.gar'] = { unknownCombat = { step = function() end } },
+            ['server.gameplay.fish.behaviors.gar'] = { unknownCombat = { step = function() end } },
         })
         assert.is_false(ok)
         assert.matches('配置未知键: unknownCombat', tostring(err), 1, true)
@@ -141,7 +141,7 @@ describe('FishBehaviorRegistryGuard', function()
 
     it('注册表拒绝重复键', function()
         local ok, err = load_registry({
-            ['server.fish_behaviors.gar'] = { shrimp = { step = function() end } },
+            ['server.gameplay.fish.behaviors.gar'] = { shrimp = { step = function() end } },
         })
         assert.is_false(ok)
         assert.matches('重复键: shrimp', tostring(err), 1, true)

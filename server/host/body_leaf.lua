@@ -3,8 +3,8 @@
 -- 单向投影角色 SetScale 与 CameraDistance / InteractRange / BodyScaleCapped，
 -- 不持有外部包对象，也不订阅 hunger 或 attr_plan。
 
-local EngineRead = require("common.engine_read")
-local BodyScale = require("common.body_scale")
+local EngineRead = require("common.host.engine_read")
+local BodyScale = require("common.rules.body_scale")
 local LeafReport = require("server.host.leaf_report")
 
 local BodyLeaf = {}

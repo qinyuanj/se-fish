@@ -11,9 +11,9 @@
 --   8. 不同字符串玩家的查询序号/存档串扰，客户端伪造身份或重量污染权威纪录。
 -- 迁移说明：三个旧类按 LuaUnit 实际执行序（类名字典序 Core → Integration → Service，
 --   类内方法字典序）注册为三个 describe / 逐个 it；lu.assertNotEquals 是深不等，映射为 assert.are_not.same。
-local GameCfg = require("common.game_cfg")
-local Records = require("common.records")
-local PlayerData = require("server.data.player_data")
+local GameCfg = require("common.rules.game_cfg")
+local Records = require("common.rules.records")
+local PlayerData = require("server.rules.player_data")
 local RandomGuard = require("tests.support.random_guard")
 
 local function readSource(path)

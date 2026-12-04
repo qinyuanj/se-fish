@@ -6,9 +6,9 @@ end
 
 local Framework = require("common.test.framework")
 local Fixtures = require("common.test.fixtures")
-local Protocol = require("common.protocol")
+local Protocol = require("common.rules.protocol")
 local ClientStore = require("client.store.client_store")
-local ClientHostAdapter = require("client.host_adapter")
+local ClientHostAdapter = require("client.host.host_adapter")
 local RootView = require("client.views.root_view")
 local MainHudVitalsView = require("client.views.main_hud_vitals_view")
 local ClientAdapter = require("client.test.utility.client_adapter")

@@ -1,6 +1,6 @@
-local EngineRead = require('common.engine_read')
-local GameCfg = require('common.game_cfg')
-local Protocol = require('common.protocol')
+local EngineRead = require('common.host.engine_read')
+local GameCfg = require('common.rules.game_cfg')
+local Protocol = require('common.rules.protocol')
 local RemoteSend = require('server.host.remote_send')
 local WorldSignalRouter = require('server.host.world_signal_router')
 

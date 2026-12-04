@@ -1,8 +1,8 @@
 -- #88 / #123 经济与持久化契约测试（18 例）。
-local GameCfg = require('common.game_cfg')
-local ServerRuntime = require('server.server_runtime')
-local SpokeClock = require('common.spoke_clock')
-local ZoneMarkers = require('common.zone_markers')
+local GameCfg = require('common.rules.game_cfg')
+local ServerRuntime = require('server.runtime.server_runtime')
+local SpokeClock = require('common.rules.spoke_clock')
+local ZoneMarkers = require('common.rules.zone_markers')
 local InteractionPoints = require('server.host.interaction_points')
 local ZoneFixtures = require('tests.support.zone_fixtures')
 

@@ -2,8 +2,8 @@
 -- 默认折叠为 1 行当前目标摘要胶囊按钮（QuestToggle），点击切换展开详情面板（QuestBackground + QuestLabel）；
 -- 所有文本严格走 Primitives.label（TextColor + 内置圆体，绝不写 Color），显隐对齐 store.hud_visible。
 
-local GameCfg = require("common.game_cfg")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

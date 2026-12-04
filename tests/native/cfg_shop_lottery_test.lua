@@ -4,7 +4,7 @@
 -- 迁移自 tests/gameplay/cfg_shop_lottery_test.lua（#83）；案例顺序沿用旧入口的方法名字典序。
 describe("TestContentCfg", function()
   it("test_blindbox_content_table_holds_no_runtime_keys_across_gamecfg_loads", function()
-    local cfgModule, contentModule = 'common.game_cfg', 'common.cfg.blindbox'
+    local cfgModule, contentModule = 'common.rules.game_cfg', 'common.cfg.blindbox'
     local savedCfg, savedContent = package.loaded[cfgModule], package.loaded[contentModule]
     -- 测试基线已预加载 GameCfg。单独加载这两个模块，断言失败时也恢复原缓存。
     package.loaded[cfgModule], package.loaded[contentModule] = nil, nil
@@ -27,7 +27,7 @@ describe("TestContentCfg", function()
       assert.is_false(cfg.Blindbox == content)
       assert.is_true(cfg.Blindbox.Entries == content.Entries)
       assert.is_true(cfg.Blindbox.Pity == content.Pity)
-      assert(loadfile('common/game_cfg.lua'))()
+      assert(loadfile('common/rules/game_cfg.lua'))()
       assert.same(before, contentKeys())
       -- 保底两件按大奖表顺序取前两名（迁移自 cfg_item_refs_test 的唯一增量）：抽奖机在 prizeItemKeys 中等概率
       -- 取一件，顺序一旦与 Entries 前两名脱钩，保底就抽到非大奖物品。
@@ -50,13 +50,13 @@ describe("TestContentCfg", function()
     for key, value in pairs(content) do
       assert.are_not.equal('function', type(value), '内容表不能承载运行期函数：' .. tostring(key))
     end
-    local anchors = require('common.game_cfg').Lottery.machine_anchors
-    assert(loadfile('common/game_cfg.lua'))()
+    local anchors = require('common.rules.game_cfg').Lottery.machine_anchors
+    assert(loadfile('common/rules/game_cfg.lua'))()
     local after = {}
     for key in pairs(content) do after[#after + 1] = key end
     table.sort(after)
     assert.same(before, after)
-    assert.is_true(anchors == require('common.game_cfg').Lottery.machine_anchors)
+    assert.is_true(anchors == require('common.rules.game_cfg').Lottery.machine_anchors)
     assert.same({ 'Z1_Lottery', 'Z2_Lottery', 'Z3_Lottery', 'Z4_Lottery', 'Z5_Lottery', 'Z6_Lottery', 'Z7_Lottery' },
       anchors(snap))
   end)

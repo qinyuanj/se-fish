@@ -4,7 +4,7 @@
 -- 专门验证关闭调试/切换槽的用例仍在自己的 set_up 或测试体里覆盖并恢复这些字段。
 local M = {}
 
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 
 function M.apply()
   GameCfg.Debug = { Enabled = true, InitialGrants = GameCfg.Debug.InitialGrants }

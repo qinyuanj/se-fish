@@ -1,5 +1,5 @@
-local GameCfg = require("common.game_cfg")
-local PlayerData = require("server.data.player_data")
+local GameCfg = require("common.rules.game_cfg")
+local PlayerData = require("server.rules.player_data")
 
 local function signal()
   local handlers = {}
@@ -30,15 +30,15 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
     rawset(_G, "Vector3", saved_vec3)
     rawset(_G, "Color", saved_color)
     for _, m in ipairs({
-      "common.re_util",
-      "common.zone_markers",
-      "server.ability_api",
+      "common.host.re_util",
+      "common.rules.zone_markers",
+      "server.host.ability_api",
       "server.host.player_data_host",
       "server.host.save_host",
       "server.host.platform_host",
       "server.host.world_signal_router",
       "server.host.remote_send",
-      "server.fish_ability",
+      "server.host.fish_ability",
       "server.host.fish_ai",
       "server.host.fish_carrier",
       "server.host.interaction_points",
@@ -97,14 +97,14 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
     rawset(_G, "game", { GetService = function(_, name) return services[name] end })
 
     require("tests.support.zone_fixtures")
-    for _, m in ipairs({ "common.re_util", "server.ability_api", "server.host.world_signal_router", "server.main" }) do
+    for _, m in ipairs({ "common.host.re_util", "server.host.ability_api", "server.host.world_signal_router", "server.main" }) do
       package.loaded[m] = nil
     end
-    package.loaded["common.zone_markers"] = {
+    package.loaded["common.rules.zone_markers"] = {
       resolve_baked = function() return require("tests.support.zone_fixtures").snapshot(GameCfg) end,
       anchor_position_of = function() end,
     }
-    package.loaded["server.ability_api"] = {
+    package.loaded["server.host.ability_api"] = {
       set_cast_guard = function() end,
       cast_ability = function() return true end,
       attach_anchor = function() return true end,

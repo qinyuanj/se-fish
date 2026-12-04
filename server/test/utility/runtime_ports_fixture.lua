@@ -5,7 +5,7 @@ if not RunService or type(RunService.IsStudio) ~= "function" or not RunService:I
     return Fixture
 end
 
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local PlatformHost = require("server.host.platform_host")
 local PlayerDataHost = require("server.host.player_data_host")
 local SaveHost = require("server.host.save_host")
@@ -143,13 +143,13 @@ end
 function Fixture.prepare_hosts(live_active, archive_store)
     local prev_damage_listener = FishCarrier.damage_listener
     local prev_carrier_remote = FishCarrier.remote
-    local ServerRuntime = require("server.server_runtime") ---@type any
+    local ServerRuntime = require("server.runtime.server_runtime") ---@type any
     local FishAi = require("server.host.fish_ai") ---@type any
-    local AbilityAPI = require("server.ability_api") ---@type any
-    local FishAbility = require("server.fish_ability") ---@type any
-    local PlayerData = require("server.data.player_data") ---@type any
-    local PlayerGM = require("server.gameplay.player_gm") ---@type any
-    local SwingRegistry = require("server.swing_registry") ---@type any
+    local AbilityAPI = require("server.host.ability_api") ---@type any
+    local FishAbility = require("server.host.fish_ability") ---@type any
+    local PlayerData = require("server.rules.player_data") ---@type any
+    local PlayerGM = require("server.gameplay.player_tree.player_gm") ---@type any
+    local SwingRegistry = require("server.rules.swing_registry") ---@type any
 
     local prev_current = ServerRuntime.current()
     local prev_fish_unit = FishAi.FishUnit

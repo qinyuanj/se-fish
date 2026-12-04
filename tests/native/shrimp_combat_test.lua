@@ -4,7 +4,7 @@
 -- 沿用 tests/support/fish_combat 共享夹具；describe/it 名称保留旧类名与方法名，
 -- 并按方法名字典序注册以保持旧套件执行顺序。
 local FishCombat = require('tests.support.fish_combat')
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 
 local function drop(env, id)
     env:prepare()

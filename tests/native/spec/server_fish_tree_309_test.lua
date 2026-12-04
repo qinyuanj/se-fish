@@ -1,6 +1,6 @@
 
-local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.server_runtime")
+local GameCfg = require("common.rules.game_cfg")
+local ServerRuntime = require("server.runtime.server_runtime")
 
 local function signal()
   local handlers = {}

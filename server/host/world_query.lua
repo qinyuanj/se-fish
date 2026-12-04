@@ -2,7 +2,7 @@
 -- 集中收口 L2 玩法层所需的引擎服务访问、单位创建、物理射线、碰撞组、刚体变换写+回读确认与动画播放，
 -- 所有端口统一返回 `(ok, value_or_reason)` 或 `(ok, reason)`，消除 gameplay/ 层的引擎全局查找与静默 pcall。
 
-local EngineRead = require("common.engine_read")
+local EngineRead = require("common.host.engine_read")
 
 local WorldQuery = {}
 

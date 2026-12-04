@@ -1,7 +1,2 @@
 -- 静默 pcall 基线（CODING_STANDARDS.md L31 / SPEC.md §4.5 D）：由 lua tools/pcall_audit.lua --update-baseline 写入。
 -- 逐行格式：相对路径:静默 pcall 计数；棘轮只许减少，超限由 lua tools/pcall_audit.lua --check 拦住。
-server/ability_behaviors/melee_hit.lua:8
-server/fish_behaviors/kit.lua:1
-server/fish_behaviors/walrus.lua:1
-server/host/fish_animation.lua:5
-server/host/fish_procedural_pose.lua:8

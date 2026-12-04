@@ -1,6 +1,6 @@
 local BodyRead = require("server.host.body_read")
-local Number = require("common.number")
-local ZoneMarkers = require("common.zone_markers")
+local Number = require("common.rules.number")
+local ZoneMarkers = require("common.rules.zone_markers")
 
 -- 交互半径判定：距离落在「角色交互半径 + 配置容差」以内才算够得着。
 local function within_interaction_reach(character, point, position, center)

@@ -2,9 +2,9 @@
 -- 覆盖安全门禁、折叠/展开、首次展开自动同步、4 个 Tab 全量交互、子 dock 卸载零泄漏、回显高亮、角标计数与销毁零残留。
 
 local Eui = require("tests.support.eui_double")
-local GameCfg = require("common.game_cfg")
-local GmFramework = require("common.gm_framework")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local GmFramework = require("common.rules.gm_framework")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Layout = require("client.ui.layout")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")

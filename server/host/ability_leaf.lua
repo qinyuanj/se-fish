@@ -6,8 +6,8 @@
 --   4. 若管理器脚本首帧尚未就绪，依托 SpokeClock.on_frame 托管重试（随 on_cleanup 自动退订，零协程泄漏）。
 -- 本模块归属 L4（server.host），零反向依赖存量旧债务模块，零新增 CreateUnit 建点。
 
-local EngineRead = require("common.engine_read")
-local GameCfg = require("common.game_cfg")
+local EngineRead = require("common.host.engine_read")
+local GameCfg = require("common.rules.game_cfg")
 local AbilityAssembler = require("server.host.ability_assembler")
 local LeafReport = require("server.host.leaf_report")
 

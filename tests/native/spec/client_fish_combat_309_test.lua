@@ -4,7 +4,7 @@ local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local FishCombatView = require("client.views.fish_combat_view")
 local FishSnapshot = require("server.runtime.fish_snapshot")
-local SpokeClock = require("common.spoke_clock")
+local SpokeClock = require("common.rules.spoke_clock")
 
 local function mount(initial_now)
   local clock = SpokeClock.new(initial_now or 10)

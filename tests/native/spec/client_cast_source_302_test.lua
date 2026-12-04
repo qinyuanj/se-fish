@@ -16,7 +16,7 @@ local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local CastSourceView = require("client.views.cast_source_view")
-local SpokeClock = require("common.spoke_clock")
+local SpokeClock = require("common.rules.spoke_clock")
 
 describe("礁石来源可视化宿主入口（#302）", function()
   local saved_v3, saved_color
@@ -234,7 +234,7 @@ describe("礁石来源可视化宿主入口（#302）", function()
   end)
 
   it("礁石企鹅上钩展示自定义网格且去染色无特效，未导入空中生物维持官方网格与染色（#440）", function()
-    local GameCfg = require("common.game_cfg")
+    local GameCfg = require("common.rules.game_cfg")
     local FishCustomAssets = require("common.cfg.fish_custom_assets")
     local created_props = {}
     local env = mount_cast({

@@ -2,7 +2,7 @@
 -- 位于左下 loot_feed 矩形区（摇杆 ENGINE_RESERVED 上方），避开中央主视野；
 -- 纯数据与事件归并逻辑见 client/views/loot_feed_model.lua，本文件只负责 EUI 节点复用、淡入淡出与 Spoke 绑定。
 
-local MainHudLayout = require("client.main_hud_layout")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

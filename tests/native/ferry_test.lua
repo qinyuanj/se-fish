@@ -45,8 +45,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       modules = {},
     }
     for name, value in pairs(package.loaded) do
-      if name == 'common.game_cfg' or name == 'common.re_util'
-          or name == 'server.data.player_data' or name == 'server.server_runtime'
+      if name == 'common.rules.game_cfg' or name == 'common.host.re_util'
+          or name == 'server.rules.player_data' or name == 'server.runtime.server_runtime'
           or name:match('^server%.gameplay%.') or name:match('^server%.host%.') then
         restore.modules[name] = value
         package.loaded[name] = nil
@@ -60,8 +60,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.route = env.routes[1]
     _G.Vector3 = { New = vec }
 
-    package.loaded['server.data.player_data'] = nil
-    env.PlayerDataClass = require('server.data.player_data')
+    package.loaded['server.rules.player_data'] = nil
+    env.PlayerDataClass = require('server.rules.player_data')
     env.anchors = {}
     for _, scene in pairs(env.snap.Zones) do
       for _, entity in ipairs(scene.Entities) do
@@ -101,7 +101,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       end,
       check_recd = function() return false end,
     }
-    package.loaded['common.re_util'] = reStub
+    package.loaded['common.host.re_util'] = reStub
     _G.REUtil = reStub
     package.loaded['server.host.player_data_host'] = {
       get_data_inst = function(_, player) return env.data[player.UserId] end,
@@ -150,7 +150,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.mgr.Save = env.save
     for _, player in ipairs(env.players) do env.save:load_into(player, env.data[player.UserId]) end
 
-    local ServerRuntime = require('server.server_runtime')
+    local ServerRuntime = require('server.runtime.server_runtime')
     env.runtime = ServerRuntime.new({
       initial_now = env.now,
       zones = env.cfg.Zones,
@@ -193,8 +193,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
   after_each(function()
     if env and env.runtime then env.runtime:shutdown() end
     for name in pairs(package.loaded) do
-      if name == 'common.game_cfg' or name == 'common.re_util'
-          or name == 'server.data.player_data' or name == 'server.server_runtime'
+      if name == 'common.rules.game_cfg' or name == 'common.host.re_util'
+          or name == 'server.rules.player_data' or name == 'server.runtime.server_runtime'
           or name:match('^server%.gameplay%.') or name:match('^server%.host%.') then
         package.loaded[name] = nil
       end
@@ -773,7 +773,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.message('返回服务端操作身份供跨会话补发').is_not_nil(operation)
     env.mgr:on_player_removing(player)
     player = new_player(1, 101, 6, 103)
-    data = assert(ModuleCache.loadfile('server/data/player_data.lua'))().new(player, nil, { zone_snapshot = env.snap })
+    data = assert(ModuleCache.loadfile('server/rules/player_data.lua'))().new(player, nil, { zone_snapshot = env.snap })
     env.players[1], env.data[1] = player, data
     env.save:load_into(player, data)
     assert.is_true(env.mgr:handle(player,

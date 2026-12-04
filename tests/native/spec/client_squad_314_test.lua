@@ -1,6 +1,6 @@
 
-local GameCfg = require("common.game_cfg")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local SquadView = require("client.views.squad_view")

@@ -6,8 +6,8 @@
 --   4. 重连重置或根 UI 销毁后遗留动态状态区节点，或非法分辨率导致视图崩溃。
 
 local Eui = require("tests.support.eui_double")
-local GameCfg = require("common.game_cfg")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")

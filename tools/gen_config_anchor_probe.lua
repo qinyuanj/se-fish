@@ -29,7 +29,7 @@ function M.collect(GameCfg)
             name = tostring(name), state = state or '-' }
     end
     -- 1. 区域标记命名合同（ADR-0013，common/zone_markers.contract；水域按 Z<i>_Water 前缀枚举，不在清单内）
-    for _, entry in ipairs(require('common.zone_markers').contract(GameCfg)) do
+    for _, entry in ipairs(require('common.rules.zone_markers').contract(GameCfg)) do
         add('Marker.' .. entry.role, labels[entry.zone_index], entry.Name, 'contract')
     end
     -- 2. 钓鱼佬锚点（MgrInteract.find_anchor 的名字来源）
@@ -97,7 +97,7 @@ end
 
 local function main(argv)
     local check = argv and argv[1] == '--check'
-    local GameCfg = require('common.game_cfg')
+    local GameCfg = require('common.rules.game_cfg')
     local entries, labels = M.collect(GameCfg)
     local want = M.render_block(entries, labels)
     local text = M.read_probe()

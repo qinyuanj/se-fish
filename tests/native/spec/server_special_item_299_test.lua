@@ -1,8 +1,8 @@
 
-local GameCfg = require("common.game_cfg")
-local GarBiteNotice = require("common.gar_bite_notice")
+local GameCfg = require("common.rules.game_cfg")
+local GarBiteNotice = require("common.rules.gar_bite_notice")
 local ClientStore = require("client.store.client_store")
-local ServerRuntime = require("server.server_runtime")
+local ServerRuntime = require("server.runtime.server_runtime")
 
 local function signal()
   local handlers = {}

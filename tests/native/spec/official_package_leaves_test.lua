@@ -7,12 +7,12 @@
 --   5. AbilityLeaf 在角色更换/树销毁时未停止技能并销毁管理器，或延迟就绪重试在角色销毁后仍泄漏执行；
 --   6. AbilityLeaf 未按 PlayerTree.memos.can_act 拦截施法，或无法兼容真机 userdata（newproxy）对象。
 
-local GameCfg = require("common.game_cfg")
-local BodyScale = require("common.body_scale")
-local SpokeClock = require("common.spoke_clock")
-local PlayerTree = require("server.gameplay.player_tree")
-local PlayerEffects = require("server.gameplay.player_effects")
-local EntityEffects = require("server.gameplay.entity_effects")
+local GameCfg = require("common.rules.game_cfg")
+local BodyScale = require("common.rules.body_scale")
+local SpokeClock = require("common.rules.spoke_clock")
+local PlayerTree = require("server.gameplay.player_tree.player_tree")
+local PlayerEffects = require("server.gameplay.player_tree.player_effects")
+local EntityEffects = require("server.gameplay.shared.entity_effects")
 local BodyLeaf = require("server.host.body_leaf")
 local ModifierLeaf = require("server.host.modifier_leaf")
 local AbilityLeaf = require("server.host.ability_leaf")

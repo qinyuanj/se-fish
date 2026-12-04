@@ -1,10 +1,10 @@
 -- #422 三端行为单测：覆盖 4-31、12-49、12-50、12-51、12-52、14-27
 -- 仅验证玩家与跨端协议可观察行为：逃跑条、世界空间招式/弱点边界、玩家哥斯拉吐息走廊。
 
-local GameCfg = require("common.game_cfg")
-local GarBiteNotice = require("common.gar_bite_notice")
-local SpokeClock = require("common.spoke_clock")
-local ServerRuntime = require("server.server_runtime")
+local GameCfg = require("common.rules.game_cfg")
+local GarBiteNotice = require("common.rules.gar_bite_notice")
+local SpokeClock = require("common.rules.spoke_clock")
+local ServerRuntime = require("server.runtime.server_runtime")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local FishCombatView = require("client.views.fish_combat_view")

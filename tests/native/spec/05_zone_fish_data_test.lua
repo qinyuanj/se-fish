@@ -13,14 +13,14 @@ describe('条款 5-01：七区鱼种数量', function()
 
   before_each(function()
     env = { saved = {} }
-    for _, name in ipairs({ 'common.re_util', 'client.game_ui' }) do
+    for _, name in ipairs({ 'common.host.re_util', 'client.host.game_ui' }) do
       env.saved[name] = package.loaded[name]
     end
     for _, name in ipairs({ 'game', 'Vector2', 'Color', 'MgrGameUI' }) do
       env.saved[name] = rawget(_G, name)
     end
-    package.loaded['common.re_util'] = { get_re = function() return { FireServer = function() end } end }
-    package.loaded['client.game_ui'] = {
+    package.loaded['common.host.re_util'] = { get_re = function() return { FireServer = function() end } end }
+    package.loaded['client.host.game_ui'] = {
       get_eui_manager = function() return { GetDeviceResolution = function() return { x = 1920, y = 1080 } end } end,
     }
     _G.game = { GetService = function() return {} end }

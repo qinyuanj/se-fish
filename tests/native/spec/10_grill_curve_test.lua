@@ -12,7 +12,7 @@
 --   2. 取出后倍率还在涨，或物品回不到格位、不保持选中；
 --   3. 4.5 秒不烤糊、烤糊后物品还在、3 米内的玩家没吃伤害、操作者收不到烤糊提示；
 --   4. 非鱼获或烤过的鱼获也能投入。
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 local ZoneFixtures = require('tests.support.zone_fixtures')
 
 local FISH = 'carp'      -- 普通鱼获：可烤
@@ -80,9 +80,9 @@ describe('条款 10：烧烤倍率与会话规则', function()
       return ctx.events[name]
     end }
     ctx.events.GrillAction = { OnServerEvent = signal(), FireClient = function() end }
-    ctx.player_data = assert(loadfile('server/data/player_data.lua'))()
+    ctx.player_data = assert(loadfile('server/rules/player_data.lua'))()
     ctx.save = assert(loadfile('server/host/save_host.lua'))()
-    ctx.ServerRuntime = assert(loadfile('server/server_runtime.lua'))()
+    ctx.ServerRuntime = assert(loadfile('server/runtime/server_runtime.lua'))()
     ctx.datas = {}
     ctx.runtime = ctx.ServerRuntime.new({
       initial_now = ctx.now,

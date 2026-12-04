@@ -1,8 +1,8 @@
 -- PlayerLife 行为钉（CRAP 收尾轮次）：钉住即将被结构拆分的公开行为，
 -- 重点补现有 spec 未触达的拒绝/失败分支。只走 PlayerTree 公开方法与引擎替身。
 local LifeHost = require("tests.support.life_host")
-local PlayerData = require("server.data.player_data")
-local GameCfg = require("common.game_cfg")
+local PlayerData = require("server.rules.player_data")
+local GameCfg = require("common.rules.game_cfg")
 
 local function boot(opts)
   opts = opts or {}

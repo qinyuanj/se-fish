@@ -6,8 +6,8 @@
 --   4. ViewUtil.get_resolution 不按 options → services（get_device_resolution / resolution）→ 宿主 EUI 的顺序回退，或把 0/负数分辨率当有效值返回。
 
 local Spoke = require("common.packages.spoke.api")
-local SpokeClock = require("common.spoke_clock")
-local GameCfg = require("common.game_cfg")
+local SpokeClock = require("common.rules.spoke_clock")
+local GameCfg = require("common.rules.game_cfg")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local ViewUtil = require("client.views.view_util")
@@ -23,9 +23,9 @@ local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_v
 local UnifiedMenuView = require("client.views.unified_menu_view")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
 local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
-local EntityEffects = require("server.gameplay.entity_effects")
-local FishTree = require("server.gameplay.fish_tree")
-local WorldRecords = require("server.gameplay.world_records")
+local EntityEffects = require("server.gameplay.shared.entity_effects")
+local FishTree = require("server.gameplay.fish.fish_tree")
+local WorldRecords = require("server.gameplay.shared.world_records")
 local Eui = require("tests.support.eui_double")
 
 local function capture_print()
@@ -355,11 +355,11 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
   it("server/main.lua 时钟异常时记录日志且不将入口时钟归零覆盖，client/main.lua 无 EUI 返回 nil", function()
     local saved_loaded = {}
     for _, name in ipairs({
-      "common.re_util", "server.MgrUtil", "common.zone_markers", "server.packages.attr_rule.api",
+      "common.host.re_util", "server.MgrUtil", "common.rules.zone_markers", "server.packages.attr_rule.api",
       "server.packages.modifier_system.api", "server.packages.ability_system.api",
       "server.host.save_host", "server.host.player_data_host", "server.host.platform_host",
-      "server.host.world_signal_router", "server.host.remote_send", "server.fish_ability",
-      "server.server_runtime",
+      "server.host.world_signal_router", "server.host.remote_send", "server.host.fish_ability",
+      "server.runtime.server_runtime",
     }) do
       saved_loaded[name] = package.loaded[name]
     end
@@ -410,15 +410,15 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
         server_logs[#server_logs + 1] = table.concat(parts, "\t")
       end,
       require = function(path)
-        if path == "common.re_util" then return re_util_stub end
-        if path == "common.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
+        if path == "common.host.re_util" then return re_util_stub end
+        if path == "common.rules.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
         if path == "server.packages.attr_rule.api" then return { Enums = { AttrComponentType = {} }, Funcs = {} } end
         if path == "server.packages.modifier_system.api" then return { Enums = { CreateResult = {} } } end
         if path == "server.packages.ability_system.api" then return {} end
         if path == "server.host.save_host" then return assert(loadfile("server/host/save_host.lua"))() end
         if path == "server.host.player_data_host" then return assert(loadfile("server/host/player_data_host.lua"))() end
         if path == "server.host.platform_host" then return {} end
-        if path == "server.fish_ability" then return { start = function() end, update = function() end } end
+        if path == "server.host.fish_ability" then return { start = function() end, update = function() end } end
         return require(path)
       end,
     }, { __index = _G })
@@ -444,7 +444,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
   it("client/main.lua 宿主 EUI 不可用时 get_device_resolution 与 hud_entry_rect 返回 nil 并记录日志", function()
     local saved_loaded = {}
     local to_restore = {
-      "common.zone_markers", "common.re_util", "client.game_ui", "client.packages.ability_system.api",
+      "common.rules.zone_markers", "common.host.re_util", "client.host.game_ui", "client.packages.ability_system.api",
       "client.store.client_store", "client.views.root_view",
       "client.LocalMgrUtil", "client.LocalMotorUnitCtrl", "client.LocalLoot", "client.views.GarBiteWarning",
       "client.views.grill_view",
@@ -473,12 +473,12 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
       end,
     }
     local re_stub = { get_re = function() return { OnClientEvent = Eui.Signal(), FireServer = noop } end }
-    package.loaded["common.zone_markers"] = { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = noop }
-    package.loaded["common.re_util"] = re_stub
+    package.loaded["common.rules.zone_markers"] = { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = noop }
+    package.loaded["common.host.re_util"] = re_stub
     for _, name in ipairs({ "client.LocalMgrUtil", "client.LocalMotorUnitCtrl", "client.LocalLoot", "client.views.GarBiteWarning" }) do
       package.loaded[name] = { Start = noop }
     end
-    package.loaded["client.game_ui"] = { get_ui_root = function() return ui_root end, get_eui_manager = function() return nil end }
+    package.loaded["client.host.game_ui"] = { get_ui_root = function() return ui_root end, get_eui_manager = function() return nil end }
     package.loaded["client.packages.ability_system.api"] = { StartClientLifecycle = noop }
     package.loaded["client.store.client_store"] = nil
     package.loaded["client.views.root_view"] = {

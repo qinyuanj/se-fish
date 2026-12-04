@@ -1,5 +1,5 @@
-local EngineRead = require("common.engine_read")
-local GameCfg = require("common.game_cfg")
+local EngineRead = require("common.host.engine_read")
+local GameCfg = require("common.rules.game_cfg")
 local Spoke = require("common.packages.spoke.api")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")

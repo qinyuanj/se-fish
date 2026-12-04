@@ -18,7 +18,7 @@
 --   5. 属性/效果投影与 AttrModel / GameCfg 公差不一致。
 
 local Islet = require('tests.support.isle_combat')
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 
 local function need(cond, ...)
     if not cond then error(string.format(...), 2) end
@@ -185,8 +185,8 @@ end)
 describe('接线验收：属性与效果投影一致', function()
     it('AttrModel 的分量与官方 attr_rule 投影值一致', function()
         local AttrRuntime = require('tests.support.attr_runtime')
-        local Model = require('common.attr_model')
-        local GameCfg = require('common.game_cfg')
+        local Model = require('common.rules.attr_model')
+        local GameCfg = require('common.rules.game_cfg')
         local data = { body = 2, speed = 3 }
         function data:potion_count(id)
             return id == GameCfg.Ability.SpeedPotion.Item and self.speed or self.body
@@ -308,7 +308,7 @@ describe('接线验收：霜之新星命中经武器入口挂霜冻（6-26）', 
     before_each(function()
         -- 起始时钟不为 0：枪械射速按「上次开火时刻」算，0 会被当成刚开过枪（冷却中）。
         ctx = { now = 100, sent = {}, saved = { game = rawget(_G, 'game'), vector = rawget(_G, 'Vector3'),
-            reutil = rawget(_G, 'REUtil'), re = package.loaded['common.re_util'] } }
+            reutil = rawget(_G, 'REUtil'), re = package.loaded['common.host.re_util'] } }
         local env = ctx
         _G.Vector3 = { New = function(x, y, z) return v3(x, y, z) end }
         _G.game = { GetService = function(_, name)
@@ -323,7 +323,7 @@ describe('接线验收：霜之新星命中经武器入口挂霜冻（6-26）', 
             end
             return {}
         end }
-        package.loaded['common.re_util'] = nil
+        package.loaded['common.host.re_util'] = nil
         _G.REUtil = { get_re = function(_, name)
             env.sent[name] = env.sent[name] or {}
             local record = env.sent[name]
@@ -350,9 +350,9 @@ describe('接线验收：霜之新星命中经武器入口挂霜冻（6-26）', 
         env.data = { get_item_bar_snapshot = function()
                 return { held = { kind = 'weapon', id = 'item163' }, weapons = { item163 = 1 } }
             end, magazine_size = function(_, base) return base end }
-        local SpokeClock = require('common.spoke_clock')
+        local SpokeClock = require('common.rules.spoke_clock')
         local spoke = require('common.packages.spoke.api')
-        local PlayerWeapon = require('server.gameplay.player_weapon')
+        local PlayerWeapon = require('server.gameplay.player_tree.player_weapon')
         env.clock = SpokeClock.new(env.now)
         local heldState = spoke.State.new('AiTarget626.held', { kind = 'weapon', id = 'item163' })
         local selectedState = spoke.State.new('AiTarget626.selected', nil)
@@ -396,7 +396,7 @@ describe('接线验收：霜之新星命中经武器入口挂霜冻（6-26）', 
         if not ctx then return end
         if ctx.spokeTree then ctx.spokeTree:dispose() end
         _G.game, _G.Vector3, _G.REUtil = ctx.saved.game, ctx.saved.vector, ctx.saved.reutil
-        package.loaded['common.re_util'] = ctx.saved.re
+        package.loaded['common.host.re_util'] = ctx.saved.re
         ctx = nil
     end)
 

@@ -1,9 +1,9 @@
 -- modifier_system 离线边界：驱动真实 SpokeClock + PlayerTree + PlayerEffects + ModifierLeaf
 -- （含活鱼 entity_store）与真实官方包 modifier_system.api；仅引擎单位、事件与 Timer 为替身。
-local GameCfg = require('common.game_cfg')
-local SpokeClock = require('common.spoke_clock')
-local PlayerTree = require('server.gameplay.player_tree')
-local EntityEffects = require('server.gameplay.entity_effects')
+local GameCfg = require('common.rules.game_cfg')
+local SpokeClock = require('common.rules.spoke_clock')
+local PlayerTree = require('server.gameplay.player_tree.player_tree')
+local EntityEffects = require('server.gameplay.shared.entity_effects')
 local ModifierLeaf = require('server.host.modifier_leaf')
 
 local Runtime = {}

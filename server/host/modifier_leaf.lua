@@ -7,9 +7,9 @@
 --      供 L2 PlayerEffects 与 EntityEffects 单向驱动官方包。
 -- 本模块归属 L4（server.host），零状态、零反向依赖上层业务模块。
 
-local EngineRead = require("common.engine_read")
-local GameCfg = require("common.game_cfg")
-local Number = require("common.number")
+local EngineRead = require("common.host.engine_read")
+local GameCfg = require("common.rules.game_cfg")
+local Number = require("common.rules.number")
 
 local ModifierLeaf = {}
 

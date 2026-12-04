@@ -1,4 +1,4 @@
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")

@@ -2,8 +2,8 @@
 -- 负责 2 秒内同种物品合并、最多显示 3 条裁剪、2.5 秒获得淡出与 5 秒丢弃撤销倒计时、
 -- 已被拾取/已撤销状态切换、ItemBarState 增量差量统计与服务端下行事件解析。
 
-local GameCfg = require("common.game_cfg")
-local Protocol = require("common.protocol")
+local GameCfg = require("common.rules.game_cfg")
+local Protocol = require("common.rules.protocol")
 local Tokens = require("client.ui.tokens")
 
 local LootFeedModel = {}

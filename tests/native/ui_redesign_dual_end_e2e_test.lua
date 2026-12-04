@@ -1,8 +1,8 @@
 -- 无头双端总线全链路 E2E 联调测试：连接真实服务端与客户端，覆盖 7 条交互链路及 Gate 2 回归。
-local DeepCopy, GameCfg = require("common.deep_copy"), require("common.game_cfg")
-local Spoke, SpokeClock, ZoneMarkers = require("common.packages.spoke.api"), require("common.spoke_clock"), require("common.zone_markers")
-local ServerRuntime, FishCarrier = require("server.server_runtime"), require("server.host.fish_carrier")
-local ClientStore, ClientHostAdapter = require("client.store.client_store"), require("client.host_adapter")
+local DeepCopy, GameCfg = require("common.rules.deep_copy"), require("common.rules.game_cfg")
+local Spoke, SpokeClock, ZoneMarkers = require("common.packages.spoke.api"), require("common.rules.spoke_clock"), require("common.rules.zone_markers")
+local ServerRuntime, FishCarrier = require("server.runtime.server_runtime"), require("server.host.fish_carrier")
+local ClientStore, ClientHostAdapter = require("client.store.client_store"), require("client.host.host_adapter")
 local RootView, Eui = require("client.views.root_view"), require("tests.support.eui_double")
 local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
 local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
@@ -78,7 +78,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
   opts = opts or {}
   local og, ore, ov2, ov3, ov4, ocol, oq = rawget(_G, "game"), rawget(_G, "REUtil"), rawget(_G, "Vector2"), rawget(_G, "Vector3"), rawget(_G, "Vector4"), rawget(_G, "Color"), rawget(_G, "Quaternion")
   local od, oqa, oph, oaph = GameCfg.Debug, GameCfg.Save.QaSlot, GameCfg.Platform.Placeholder.Enabled, GameCfg.Platform.Placeholder.AllowInPublish
-  local orm, opm = package.loaded["common.re_util"], package.loaded["server.data.player_data"]
+  local orm, opm = package.loaded["common.host.re_util"], package.loaded["server.rules.player_data"]
   local oc, os, ol = FishCarrier.carriers, FishCarrier.subscribers, FishCarrier.damage_listener
 
   local v3_mt
@@ -131,7 +131,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
     env.recd[uid][k] = env.now; return false
    end,
   }
-  package.loaded["common.re_util"], _G.REUtil = bus_re, bus_re
+  package.loaded["common.host.re_util"], _G.REUtil = bus_re, bus_re
   local world_svc = { GetServerTime = function() return env.now end, FindFirstChild = function(_, n) return env.anchors[n] end, CreateUnit = function(_, k, p) return make_unit(k, p, env.unit_seq) end }
   local players_svc = { LocalPlayer = player, GetPlayers = function() return env.players_list end, GetPlayerFromCharacter = function(_, ch) for _, p in ipairs(env.players_list) do if p.Character == ch then return p end end end }
   _G.game = {
@@ -145,7 +145,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
    BindToClose = function() end,
   }
   local snap = require("tests.support.zone_fixtures").snapshot(GameCfg)
-  package.loaded["server.data.player_data"] = nil
+  package.loaded["server.rules.player_data"] = nil
   env.save, env.player_data, env.platform = assert(loadfile("server/host/save_host.lua"))(), assert(loadfile("server/host/player_data_host.lua"))(), assert(loadfile("server/host/platform_host.lua"))()
   env.save.player_data, env.player_data.Save = env.player_data, env.save
   env.save.zone_snapshot, env.player_data.zone_snapshot = snap, snap
@@ -262,7 +262,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
    FishCarrier.carriers, FishCarrier.subscribers, FishCarrier.damage_listener = oc, os, ol
    _G.game, _G.REUtil, _G.Vector2, _G.Vector3, _G.Vector4, _G.Color, _G.Quaternion = og, ore, ov2, ov3, ov4, ocol, oq
    GameCfg.Debug, GameCfg.Save.QaSlot, GameCfg.Platform.Placeholder.Enabled, GameCfg.Platform.Placeholder.AllowInPublish = od, oqa, oph, oaph
-   package.loaded["common.re_util"], package.loaded["server.data.player_data"] = orm, opm
+   package.loaded["common.host.re_util"], package.loaded["server.rules.player_data"] = orm, opm
   end)
   return env
  end

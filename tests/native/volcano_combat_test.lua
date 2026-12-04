@@ -9,16 +9,16 @@
 -- Busted 下两个 spec 各自 require 同一份 tests/support/isle_combat.lua，逐案例 open/close；
 -- 本岛的差异只有：出生点换 7 号区岸边干地（Islet.shore_dry_point）、摘掉 server.ability_api 的模块缓存；
 -- RemoteEvent 与礁石共用完整替身，close 后再恢复 AbilityAPI。
-local Cfg = require('common.game_cfg')
+local Cfg = require('common.rules.game_cfg')
 local Islet = require('tests.support.isle_combat')
 
 describe('TestVolcanoCombat', function()
     local env
     local savedExtra
     before_each(function()
-        savedExtra = { ability = package.loaded['server.ability_api'] }
+        savedExtra = { ability = package.loaded['server.host.ability_api'] }
         env = Islet.new(7)
-        package.loaded['server.ability_api'] = nil
+        package.loaded['server.host.ability_api'] = nil
         -- #102 现场同步：出生点用「岸边干地」（水岸线向内 32 米），不跟随移到区内侧的合同安全点 ——
         -- 本文件的入水/携带用例时序是按这个距离调的（见 tests/support/isle_combat.lua 的 shore_dry_point）。
         local p = Islet.shore_dry_point(7)
@@ -26,7 +26,7 @@ describe('TestVolcanoCombat', function()
     end)
     after_each(function()
         env:tear_down()
-        package.loaded['server.ability_api'] = savedExtra.ability
+        package.loaded['server.host.ability_api'] = savedExtra.ability
     end)
 
     it('test_breath_has_reachable_range_and_player_can_dodge_sideways', function()
@@ -204,7 +204,7 @@ describe('TestVolcanoCombat', function()
         env:advance(18)
         assert.is_not_nil(fish.Carry)
         assert.is_true(env.player.Character.Controller.Health <= 665)
-        local MathWater = require('common.math_water_judge')
+        local MathWater = require('common.rules.math_water_judge')
         env:advance(25)
         assert.is_not_nil(MathWater.hit_zone(env.zone_snapshot.Waters, env.player.Character.Position))
     end)
@@ -238,7 +238,7 @@ describe('TestVolcanoCombat', function()
         fish.carrier.receiver.Controller:TakeDamage(11000)
         env.mgr:update()
         env:advance(5)
-        local MathWater = require('common.math_water_judge')
+        local MathWater = require('common.rules.math_water_judge')
         assert.is_not_nil(MathWater.hit_zone(env.zone_snapshot.Waters, fish.carrier.body.Position))
         env:advance(18)
         assert.is_not_nil(fish.Carry)

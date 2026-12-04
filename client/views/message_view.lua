@@ -2,7 +2,7 @@
 -- 位于顶部安全区（MainHudLayout hint_primary 矩形），居中半透明深海蓝胶囊（z = Tokens.Z.TOAST）；
 -- 支持消息队列连续播放、每条 3 秒自动消失（由 ctx.store.clock 驱动，无阻塞 sleep）、淡入过渡与触控穿透。
 
-local MainHudLayout = require("client.main_hud_layout")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

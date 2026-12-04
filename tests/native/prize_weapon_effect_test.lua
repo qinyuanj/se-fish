@@ -9,7 +9,7 @@
 --
 -- 技能包替身只提供本案例需要的施法接口，每例还原模块缓存。
 local Weapon = require('tests.support.weapon_world')
-local SwingRegistry = require('server.swing_registry')
+local SwingRegistry = require('server.rules.swing_registry')
 local VENDOR = 'server.packages.ability_system.api'
 
 -- 只替换包内 CastAbility，保持业务守卫的真实实现。
@@ -40,9 +40,9 @@ describe('TestMeleeHitEffect', function()
         saved = { game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'),
             Quaternion = rawget(_G, 'Quaternion'),
             carrier = package.loaded['server.host.fish_carrier'],
-            gm = package.loaded['server.gameplay.player_gm'],
-            ability = package.loaded['server.fish_ability'],
-            api = package.loaded['server.ability_api'], swing = package.loaded['server.swing_registry'] }
+            gm = package.loaded['server.gameplay.player_tree.player_gm'],
+            ability = package.loaded['server.host.fish_ability'],
+            api = package.loaded['server.host.ability_api'], swing = package.loaded['server.rules.swing_registry'] }
         ctx = { effects = {}, hitsApplied = {} }
         ctx.owner = { UnitId = 1, Position = vec(0, 0, 0) }
         ctx.player = { UserId = 13931, Character = ctx.owner }
@@ -60,22 +60,22 @@ describe('TestMeleeHitEffect', function()
             end,
         }
         package.loaded['server.host.fish_carrier'] = { resolve_carrier = function() return nil end }
-        package.loaded['server.gameplay.player_gm'] = { get_melee_damage = function(_, _, d) return d end }
-        package.loaded['server.fish_ability'] = { apply_weapon_effect = function()
+        package.loaded['server.gameplay.player_tree.player_gm'] = { get_melee_damage = function(_, _, d) return d end }
+        package.loaded['server.host.fish_ability'] = { apply_weapon_effect = function()
             error('近战特效不应再经 MgrAbility 转发')
         end }
         local modifierStub = { apply_weapon_effect = function(_, source, target, effect)
             ctx.effects[#ctx.effects + 1] = { source = source, target = target, effect = effect }
             return true
         end }
-        package.loaded['server.ability_api'] = {}
-        package.loaded['server.swing_registry'] = { take_swing = function()
+        package.loaded['server.host.ability_api'] = {}
+        package.loaded['server.rules.swing_registry'] = { take_swing = function()
             local s = ctx.swing; ctx.swing = nil; return s
         end }
         ctx.services = { Vitals = ctx.vitals,
-            FishCarrier = package.loaded['server.host.fish_carrier'], GM = package.loaded['server.gameplay.player_gm'],
+            FishCarrier = package.loaded['server.host.fish_carrier'], GM = package.loaded['server.gameplay.player_tree.player_gm'],
             Modifier = modifierStub }
-        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.player_gm' }) do
+        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.player_tree.player_gm' }) do
             package.loaded[name] = setmetatable({}, { __index = function()
                 error('近战行为不应再加载上层管理器: ' .. name) end })
         end
@@ -111,7 +111,7 @@ describe('TestMeleeHitEffect', function()
             if name == 'PhysicsService' then return { GetPartsInPart = function() return {} end } end
             return nil
         end }
-        ctx.behavior = assert(loadfile('server/ability_behaviors/melee_hit.lua'))()
+        ctx.behavior = assert(loadfile('server/host/ability_behaviors/melee_hit.lua'))()
         ctx.behaviour = ctx.behavior.Attach(anchor, ctx.services)
         assert.is_nil(ctx.behaviour.root.fault)
     end)
@@ -120,10 +120,10 @@ describe('TestMeleeHitEffect', function()
         _G.Vector3 = saved.Vector3
         _G.Quaternion = saved.Quaternion
         package.loaded['server.host.fish_carrier'] = saved.carrier
-        package.loaded['server.gameplay.player_gm'] = saved.gm
-        package.loaded['server.fish_ability'] = saved.ability
-        package.loaded['server.ability_api'] = saved.api
-        package.loaded['server.swing_registry'] = saved.swing
+        package.loaded['server.gameplay.player_tree.player_gm'] = saved.gm
+        package.loaded['server.host.fish_ability'] = saved.ability
+        package.loaded['server.host.ability_api'] = saved.api
+        package.loaded['server.rules.swing_registry'] = saved.swing
     end)
 
     -- 把 Players 服务换成能认出 victim 的版本（保留其余服务）
@@ -254,7 +254,7 @@ describe('TestSwingEffectPassthrough', function()
     local saved
     before_each(function()
         saved = { game = rawget(_G, 'game'), preload = package.preload[VENDOR],
-            vendor = package.loaded[VENDOR], api = package.loaded['server.ability_api'], swing = package.loaded['server.swing_registry'] }
+            vendor = package.loaded[VENDOR], api = package.loaded['server.host.ability_api'], swing = package.loaded['server.rules.swing_registry'] }
         package.preload[VENDOR] = function() return stubPackageApi() end
         package.loaded[VENDOR] = nil
         ctx = { now = 1000 }
@@ -262,15 +262,15 @@ describe('TestSwingEffectPassthrough', function()
             if name == 'World' then return { GetServerTime = function() return ctx.now end } end
             return nil
         end }
-        ctx.api = assert(loadfile('server/swing_registry.lua'))()
+        ctx.api = assert(loadfile('server/rules/swing_registry.lua'))()
         ctx.api.set_clock(function() return ctx.now end)
     end)
     after_each(function()
         _G.game = saved.game
         package.preload[VENDOR] = saved.preload
         package.loaded[VENDOR] = saved.vendor
-        package.loaded['server.ability_api'] = saved.api
-        package.loaded['server.swing_registry'] = saved.swing
+        package.loaded['server.host.ability_api'] = saved.api
+        package.loaded['server.rules.swing_registry'] = saved.swing
     end)
 
     it('test_swing_carries_effect_through_stage_and_take', function()

@@ -1,7 +1,7 @@
 -- 存档 v1->v2 迁移、LegacyIdMap、#7/#8/#9 与 Pickup 冷却回归测试
-local DeepCopy = require("common.deep_copy")
-local GameCfg = require("common.game_cfg")
-local GroundLootSlots = require("server.gameplay.ground_loot_slots")
+local DeepCopy = require("common.rules.deep_copy")
+local GameCfg = require("common.rules.game_cfg")
+local GroundLootSlots = require("server.gameplay.shared.ground_loot_slots")
 local EconomyWorld = require("tests.support.economy_world")
 local Eui = require("tests.support.eui_double")
 
@@ -32,10 +32,10 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
 
  local function new_save_harness()
   local og, ore, ov3, od, oqa = rawget(_G, "game"), rawget(_G, "REUtil"), rawget(_G, "Vector3"), GameCfg.Debug, GameCfg.Save.QaSlot
-  local orm, opm = package.loaded["common.re_util"], package.loaded["server.data.player_data"]
+  local orm, opm = package.loaded["common.host.re_util"], package.loaded["server.rules.player_data"]
   defer(function()
    _G.game, _G.REUtil, _G.Vector3, GameCfg.Debug, GameCfg.Save.QaSlot = og, ore, ov3, od, oqa
-   package.loaded["common.re_util"], package.loaded["server.data.player_data"] = orm, opm
+   package.loaded["common.host.re_util"], package.loaded["server.rules.player_data"] = orm, opm
   end)
   GameCfg.Debug, GameCfg.Save.QaSlot = { Enabled = false }, ""
   _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
@@ -68,8 +68,8 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
    end,
    BindToClose = function() end,
   }
-  package.loaded["server.data.player_data"] = nil
-  env.PlayerData = require("server.data.player_data")
+  package.loaded["server.rules.player_data"] = nil
+  env.PlayerData = require("server.rules.player_data")
   env.save, env.player_data = assert(loadfile("server/host/save_host.lua"))(), assert(loadfile("server/host/player_data_host.lua"))()
   env.player_data.remote = re
   env.save.player_data, env.player_data.Save = env.player_data, env.save
@@ -78,7 +78,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
  end
 
  it("v=1 -> v=2 迁移：legacy_item_id_map 合并旧饵、补 n、保留 k/m、补 extra/meta", function()
-  local M = require("server.data.player_data_migration")
+  local M = require("server.rules.player_data_migration")
   local old = DeepCopy.copy(M.legacy_item_id_map)
   defer(function() M.legacy_item_id_map = old end)
   for k, v in pairs({ legacyBass = "bass", legacyTilapia = "tilapia", legacyPotion = "item167", legacyWormA = "worm", legacyWormB = "worm" }) do
@@ -243,7 +243,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   world:request("ItemBarAction", { action = "Pickup", value = d2.drop_id })
   ok(world:last_result("LootResult").ok); assert_k(bar()[2])
 
-  local fp = assert(require("common.zone_markers").anchor_position_of(world.zone_snapshot, "Z1_Fisherman"))
+  local fp = assert(require("common.rules.zone_markers").anchor_position_of(world.zone_snapshot, "Z1_Fisherman"))
   world.player.Character.Position = { x = fp.x, y = fp.y, z = fp.z }
   ok(world.data:select_slot(2)); world:persist_ready()
   local cp = GameCfg.Items.sale_price("bass", 1.2, 1.5); ok(cp > GameCfg.Items.sale_price("bass", 1.2, nil))

@@ -3,11 +3,11 @@
 -- 全屏点击收起层严格使用 Primitives.dismiss_mask（纯 EUILayout）。
 
 local Spoke = require("common.packages.spoke.api")
-local MainHudLayout = require("client.main_hud_layout")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
-local PressGesture = require("client.press_gesture")
+local PressGesture = require("client.rules.press_gesture")
 local ViewUtil = require("client.views.view_util")
 local HudWidgets = require("client.views.hud_widgets")
 local ItemDetailPopover = require("client.views.item_detail_popover")

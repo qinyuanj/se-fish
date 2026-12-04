@@ -2,8 +2,8 @@
 -- 失败方式：满上限药水仍被消耗或未返回 potion-capped；多余药水绕开背包转入道具栏边界或丢弃未落共享地面；丢弃或拾取后立即断线重连出现丢件或复制件；接收者食用后血量上限、体型缩放或移速未同步变化；客户端收到 potion-capped 未弹出上限提示。
 
 local Spoke = require("common.packages.spoke.api")
-local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.server_runtime")
+local GameCfg = require("common.rules.game_cfg")
+local ServerRuntime = require("server.runtime.server_runtime")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
@@ -473,7 +473,7 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
     end)
 
     it("条款 2-10 与 2-11：背包面板支持转入道具栏与丢弃，主动作键直达使用并在药水达上限后提示可丢弃", function()
-      local ClientHostAdapter = require("client.host_adapter")
+      local ClientHostAdapter = require("client.host.host_adapter")
       local sent = {}
       local notices = {}
       local store, writer = ClientStore.new({ initial_now = 100 })

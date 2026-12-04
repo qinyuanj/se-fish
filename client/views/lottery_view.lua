@@ -1,5 +1,5 @@
-local GameCfg = require("common.game_cfg")
-local Eligibility = require("common.lottery_eligibility")
+local GameCfg = require("common.rules.game_cfg")
+local Eligibility = require("common.rules.lottery_eligibility")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

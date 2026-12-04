@@ -95,8 +95,8 @@ function M.validate_and_build(raw, cfg)
     if type(raw) ~= 'table' or type(raw.items) ~= 'table' then
         error('导出器输入无效: 缺少 items 列表', 0)
     end
-    cfg = cfg or require('common.game_cfg')
-    local ZoneMarkers = require('common.zone_markers')
+    cfg = cfg or require('common.rules.game_cfg')
+    local ZoneMarkers = require('common.rules.zone_markers')
     local contract = ZoneMarkers.contract(cfg)
 
     -- 1. 校验 7 个区域目录存在且唯一

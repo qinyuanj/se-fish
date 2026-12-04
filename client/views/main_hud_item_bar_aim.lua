@@ -1,10 +1,10 @@
 -- 主 HUD 道具栏的爆炸物瞄准与投掷行为（归属 L2 client.views）：
 -- 点按直投、长按实时在 3D 世界地面挂载落点指示器 ThrowLandingIndicator 与顶部提示胶囊。
 
-local EngineRead = require("common.engine_read")
-local GameCfg = require("common.game_cfg")
-local Number = require("common.number")
-local ClientHostAdapter = require("client.host_adapter")
+local EngineRead = require("common.host.engine_read")
+local GameCfg = require("common.rules.game_cfg")
+local Number = require("common.rules.number")
+local ClientHostAdapter = require("client.host.host_adapter")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

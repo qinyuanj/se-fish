@@ -1,10 +1,10 @@
 -- 存档幂等结算与 GM 显式操作（L4 宿主层）：负责请求身份签发/重放、有序状态变换提交，
 -- 以及 GM 临时补丁、显式读写与下一局切槽。本模块无状态，全部实例态归宿主持有。
 
-local DeepCopy = require('common.deep_copy')
-local EngineRead = require('common.engine_read')
-local GameCfg = require('common.game_cfg')
-local PlayerData = require('server.data.player_data')
+local DeepCopy = require('common.rules.deep_copy')
+local EngineRead = require('common.host.engine_read')
+local GameCfg = require('common.rules.game_cfg')
+local PlayerData = require('server.rules.player_data')
 local SaveStore = require('server.host.save_store')
 
 local SaveOps = {}

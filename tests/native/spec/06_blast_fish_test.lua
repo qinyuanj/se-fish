@@ -12,7 +12,7 @@
 --   6. 无合法候选鱼时抛错导致爆炸伤害未结算。
 
 local Weapon = require('tests.support.weapon_world')
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 
 local function fail(fmt, ...)
     assert.is_true(false, string.format(fmt, ...))

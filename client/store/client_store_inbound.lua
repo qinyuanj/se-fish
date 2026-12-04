@@ -1,8 +1,8 @@
 -- ClientStore 入站通道清单与快照/离散事件处理器（归属 L3 client.store，由 client_store 单向引用）。
 
-local GarBiteNotice = require("common.gar_bite_notice")
-local Number = require("common.number")
-local Protocol = require("common.protocol")
+local GarBiteNotice = require("common.rules.gar_bite_notice")
+local Number = require("common.rules.number")
+local Protocol = require("common.rules.protocol")
 local ClientStoreSanitize = require("client.store.client_store_sanitize")
 
 local ClientStoreInbound = {}

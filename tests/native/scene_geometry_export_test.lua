@@ -1,10 +1,10 @@
 -- #406 只读几何导出器契约与 ZoneMarkers.resolve_baked 单测
 local Exporter = require('tools.export_scene_geometry')
-local ZoneMarkers = require('common.zone_markers')
-local GameCfg = require('common.game_cfg')
+local ZoneMarkers = require('common.rules.zone_markers')
+local GameCfg = require('common.rules.game_cfg')
 local SceneGeometry = require('common.cfg.scene_geometry')
 local SceneWaterGeometry = require('common.cfg.scene_water_geometry')
-local MathWaterJudge = require('common.math_water_judge')
+local MathWaterJudge = require('common.rules.math_water_judge')
 
 local function clone_raw_from_baked()
     local raw = { zone_counts = {}, items = {} }

@@ -1,8 +1,8 @@
 -- 对话框、商店、渔夫消耗品出售、世界气泡、离开范围与红点、烧烤/卷线与 hint_secondary 行为回归测试。
 
-local GameCfg = require("common.game_cfg")
-local ZoneMarkers = require("common.zone_markers")
-local MainHudLayout = require("client.main_hud_layout")
+local GameCfg = require("common.rules.game_cfg")
+local ZoneMarkers = require("common.rules.zone_markers")
+local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local ClientStore = require("client.store.client_store")

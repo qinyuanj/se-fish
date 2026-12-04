@@ -1,8 +1,8 @@
 -- 攻击命中判定（AnimatedUnit + 前向扇区兜底 + 去重）、PlayerSession 武器鱼宿主接线与活体鱼受击/重绑反馈单测。
-local ServerRuntime = require("server.server_runtime")
+local ServerRuntime = require("server.runtime.server_runtime")
 local FishAnimation = require("server.host.fish_animation")
 local FishProceduralPose = require("server.host.fish_procedural_pose")
-local SwingRegistry = require("server.swing_registry")
+local SwingRegistry = require("server.rules.swing_registry")
 
 local function new_signal()
 	local handlers = {}
@@ -127,7 +127,7 @@ describe("melee_hit：AnimatedUnit 命中与前向扇区兜底扫描", function(
 			end,
 		}
 
-		package.loaded["server.swing_registry"] = {
+		package.loaded["server.rules.swing_registry"] = {
 			take_swing = function()
 				local s = c.swing
 				c.swing = nil
@@ -179,7 +179,7 @@ describe("melee_hit：AnimatedUnit 命中与前向扇区兜底扫描", function(
 				return nil
 			end,
 		}
-		c.behavior = assert(loadfile("server/ability_behaviors/melee_hit.lua"))()
+		c.behavior = assert(loadfile("server/host/ability_behaviors/melee_hit.lua"))()
 		c.behaviour = c.behavior.Attach(anchor, {
 			Vitals = vitals,
 			FishCarrier = fish_carrier,
@@ -195,7 +195,7 @@ describe("melee_hit：AnimatedUnit 命中与前向扇区兜底扫描", function(
 			game = rawget(_G, "game"),
 			Vector3 = rawget(_G, "Vector3"),
 			Quaternion = rawget(_G, "Quaternion"),
-			swing = package.loaded["server.swing_registry"],
+			swing = package.loaded["server.rules.swing_registry"],
 		}
 		_G.Vector3 = { New = vec }
 		_G.Quaternion = { FromEulerAngles = quat_from_euler_zxy }
@@ -207,7 +207,7 @@ describe("melee_hit：AnimatedUnit 命中与前向扇区兜底扫描", function(
 		_G.game = saved.game
 		_G.Vector3 = saved.Vector3
 		_G.Quaternion = saved.Quaternion
-		package.loaded["server.swing_registry"] = saved.swing
+		package.loaded["server.rules.swing_registry"] = saved.swing
 	end)
 
 	it("可命中 AnimatedUnit 骨骼鱼体且触发 OnTriggerEnter 仅结算一次", function()
@@ -287,7 +287,7 @@ describe("PlayerSession：weapon_fish_unit 默认接入 env.fish_host", function
 	end)
 
 	it("未显式传 opts.fish_unit 时，投掷落水爆炸仍经 env.fish_host 结算保底鱼", function()
-		local GameCfg = require("common.game_cfg")
+		local GameCfg = require("common.rules.game_cfg")
 		local snap = require("tests.support.zone_fixtures").snapshot(GameCfg)
 		local water_zone = assert(snap.Waters[1], "缺少默认水区配置")
 		local player = {

@@ -1,10 +1,10 @@
 --
-local GameCfg = require('common.game_cfg')
-local SpokeClock = require('common.spoke_clock')
+local GameCfg = require('common.rules.game_cfg')
+local SpokeClock = require('common.rules.spoke_clock')
 local spoke = require('common.packages.spoke.api')
-local PlayerData = require('server.data.player_data')
-local SwingRegistry = require('server.swing_registry')
-local PlayerWeapon = require('server.gameplay.player_weapon')
+local PlayerData = require('server.rules.player_data')
+local SwingRegistry = require('server.rules.swing_registry')
+local PlayerWeapon = require('server.gameplay.player_tree.player_weapon')
 
 local M = {}
 M.__index = M

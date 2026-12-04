@@ -15,7 +15,7 @@
 --   4. 七区里某条鱼或某个首领缺图标 / 分类模型 / 品级色，或世界模型解析不出 official://mesh；
 --   5. 七区的鱼与首领打不动（统一伤害入口解析不到受击体，或血量不是鱼种血量）；
 --   6. 放下后状态没离开「举着」、本体没回世界，或挂点没销毁。
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 local PlaceholderAssets = require('common.cfg.placeholder_assets')
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
 
@@ -330,7 +330,7 @@ describe('条款 1-15 七区鱼与首领的代码路径（可见 / 可打 / 可�
     Carrier = assert(loadfile('server/host/fish_carrier.lua'))()
     package.loaded['server.host.fish_carrier'] = Carrier
     local Spoke = require('common.packages.spoke.api')
-    Unit = assert(loadfile('server/gameplay/fish_tree.lua'))()
+    Unit = assert(loadfile('server/gameplay/fish/fish_tree.lua'))()
     Unit.clock = {
       now = function() return env.world:GetServerTime() end,
       on_frame = Spoke.Trigger.new('TestPlaceholderFishFrame'),
@@ -345,7 +345,7 @@ describe('条款 1-15 七区鱼与首领的代码路径（可见 / 可打 / 可�
   after_each(function()
     restoreWorld(saved)
     package.loaded['server.host.fish_carrier'] = nil
-    package.loaded['server.gameplay.fish_tree'] = nil
+    package.loaded['server.gameplay.fish.fish_tree'] = nil
     Carrier.carriers = {}
   end)
 

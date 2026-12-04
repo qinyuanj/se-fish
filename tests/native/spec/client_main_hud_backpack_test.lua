@@ -9,7 +9,7 @@
 
 local spoke = require("common.packages.spoke.api")
 local Eui = require("tests.support.eui_double")
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local ClientStore = require("client.store.client_store")
@@ -258,7 +258,7 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
   end)
 
   it("BtnMoveToItemBar 上行 MoveToItemBar，BtnBackpackUse 接真实 MoveToItemBar -> SelectSlot -> Operate(eat) 使用链", function()
-    local ClientHostAdapter = require("client.host_adapter")
+    local ClientHostAdapter = require("client.host.host_adapter")
     local sent = {}
     local services = ClientHostAdapter.new({
       remote = {

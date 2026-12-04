@@ -1,7 +1,7 @@
 -- pcall 三分类统计与静默基线门禁（CODING_STANDARDS.md L31 / SPEC.md §4.5 D）。
 -- 扫描范围：
 --   1. server/（排除 server/packages/、server/_trigger/、server/test/）
---   2. client/ L4（client/host_adapter.lua、client/weapon_aim.lua、client/game_ui.lua、client/ui/）
+--   2. client/ L3（client/host/host_adapter.lua、client/host/weapon_aim.lua、client/host/game_ui.lua、client/ui/）
 -- 三分类口径（以 Arch.code_only 剥除注释与字符串字面量，保留原始行尾注释供识别）：
 --   - commented：pcall 调用起止行带有非空 `-- <理由>` 行尾注释；
 --   - logged：pcall 返回变量在后续合理窗口内有 print/log/logger/warn 输出或明确失败信号（return false, ... / ok == false / error(）；
@@ -44,9 +44,9 @@ M.BASELINE = "tools/pcall_baseline.txt"
 M.SERVER_ROOT = "server"
 M.SERVER_SKIP_DIRS = { packages = true, _trigger = true, test = true }
 M.CLIENT_L4_FILES = {
-  "client/host_adapter.lua",
-  "client/weapon_aim.lua",
-  "client/game_ui.lua",
+  "client/host/host_adapter.lua",
+  "client/host/weapon_aim.lua",
+  "client/host/game_ui.lua",
 }
 M.CLIENT_L4_DIRS = { "client/ui" }
 M.WINDOW_LINES = 10
@@ -517,8 +517,8 @@ function M.usage()
   return table.concat({
     "用法: lua tools/pcall_audit.lua [--check|--update-baseline|--help]",
     "",
-    "扫描 server/（排除 packages/_trigger/test）与 client/ L4（host_adapter/weapon_aim/game_ui/ui）中的 pcall：",
-    "  无参数              打印 server 与 client L4 三分类汇总及 silent 文件明细",
+    "扫描 server/（排除 packages/_trigger/test）与 client/ L3（host/host_adapter、host/weapon_aim、host/game_ui、ui）中的 pcall：",
+    "  无参数              打印 server 与 client L3 三分类汇总及 silent 文件明细",
     "  --check             逐文件比对 " .. M.BASELINE .. "，任一文件 silent > 基线返回退出码 1",
     "  --update-baseline   人工显式收窄基线（棘轮只许减少，有超限文件时拒绝更新并返回 2）",
   }, "\n") .. "\n"

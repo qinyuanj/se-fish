@@ -1,5 +1,5 @@
-local GameCfg = require("common.game_cfg")
-local ZoneMarkers = require("common.zone_markers")
+local GameCfg = require("common.rules.game_cfg")
+local ZoneMarkers = require("common.rules.zone_markers")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local ClientWorld = require("tests.support.economy_client")
 

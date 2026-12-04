@@ -78,7 +78,7 @@ local exit_code = require("tools.exit_code")
 
 local M = {}
 
-local GAMECFG = "common/game_cfg.lua"
+local GAMECFG = "common/rules/game_cfg.lua"
 local SHELL_DIR = "tools/ability_presets"
 
 -- --fix-names 用：建场景单位的位置（离地高、跑完就删）与两个 exec 脚本落点

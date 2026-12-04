@@ -8,7 +8,7 @@
 -- 假引擎世界搬到 tests/support/isle_combat.lua：旧套件里 volcano_combat 用
 -- `TestVolcanoCombat.set_up = TestReefCombat.set_up` 直接继承这份夹具（靠 LuaUnit 的全局类名互访），
 -- Busted 下两个 spec 各自 open/close 同一个 support 模块，逐案例新建世界，口径不变。
-local Cfg = require('common.game_cfg')
+local Cfg = require('common.rules.game_cfg')
 local Islet = require('tests.support.isle_combat')
 local Host = require('tests.support.fishing_host')
 
@@ -143,7 +143,7 @@ describe('TestReefCombat', function()
 
     -- 失败方式：空中鱼仍不可抽取（进不了普通抽取池）；抓取来源口径 air/water 被合并。
     it('test_reef_fish_enter_normal_draw_pool_and_distinguish_air_source', function()
-        local FishCatch = require('common.fish_catch')
+        local FishCatch = require('common.rules.fish_catch')
         local rows = Cfg.Casting.Zones['reefIsland.water']
         assert.same('item81', FishCatch.select(rows, 1, nil, function() return 0 end))
         assert.same('air', Cfg.Fish.item81.CatchSource)

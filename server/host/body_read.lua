@@ -1,9 +1,9 @@
 -- 服务端角色体型与三维向量 L4 读取适配器（归属 L4 server.host）：
 -- 封装引擎对象属性（InteractRange / Scale）与 Vector3 userdata 归一化，供 L2/L4 消费后转交 L5 BodyScale 纯计算。
 
-local BodyScale = require("common.body_scale")
-local EngineRead = require("common.engine_read")
-local Number = require("common.number")
+local BodyScale = require("common.rules.body_scale")
+local EngineRead = require("common.host.engine_read")
+local Number = require("common.rules.number")
 
 local BodyRead = {}
 

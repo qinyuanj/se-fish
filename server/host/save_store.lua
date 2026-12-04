@@ -1,10 +1,10 @@
 -- 存档底层存储适配（L4 宿主层）：负责 DataStore 读写重试、容量预算、台账落账、
 -- 进图认领与落点恢复，以及同玩家单队列串行排空写档。本模块无状态，全部实例态归宿主持有。
 
-local DeepCopy = require('common.deep_copy')
-local GameCfg = require('common.game_cfg')
-local StoreHandle = require('common.store_handle')
-local PlayerData = require('server.data.player_data')
+local DeepCopy = require('common.rules.deep_copy')
+local GameCfg = require('common.rules.game_cfg')
+local StoreHandle = require('server.host.store_handle')
+local PlayerData = require('server.rules.player_data')
 
 local SaveStore = {}
 

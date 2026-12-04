@@ -1,7 +1,7 @@
 -- #86 持有操作的服务端分发（L2 PlayerTree/PlayerInventoryActions）。
-local GameCfg = require('common.game_cfg')
-local SpokeClock = require('common.spoke_clock')
-local PlayerTree = require('server.gameplay.player_tree')
+local GameCfg = require('common.rules.game_cfg')
+local SpokeClock = require('common.rules.spoke_clock')
+local PlayerTree = require('server.gameplay.player_tree.player_tree')
 local Mgr = require('server.host.player_data_host')
 
 local function signal()

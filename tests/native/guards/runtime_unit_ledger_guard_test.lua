@@ -9,12 +9,13 @@ local LuaSourceStrip = require('tests.support.lua_source_strip')
 local LEDGER = {
     ['client/main.lua'] = { count = 1, reason = 'RootView 统一注入的客户端 EUI 节点工厂' },
     ['client/views/cast_source_view.lua'] = { count = 1, reason = '抛竿源点视图 EUI 节点回退建点' },
-    ['server/ability_behaviors/melee_hit.lua'] = { count = 2, reason = '近战挂点 SkeletalSocketMount 与命中检测 TriggerUnit' },
+    ['server/host/ability_behaviors/melee_hit.lua'] = { count = 2, reason = '近战挂点 SkeletalSocketMount 与命中检测 TriggerUnit' },
+    ['server/host/anchor_scheduler.lua'] = { count = 1, reason = '技能锚点级 BindableEvent 信号单位（替代官方包 anchor_logic 深 require）' },
     ['server/main.lua'] = { count = 1, reason = 'ServerRuntime 统一注入的服务端建点工厂（活鱼/鱼饵点/浮漂/武器）' },
     ['server/host/fish_carrier.lua'] = { count = 2, reason = '活鱼载体与受击体动态创建（共用回退默认工厂）及骨骼挂点 SkeletalSocketMount' },
     ['server/host/world_query.lua'] = { count = 1, reason = '活鱼行为树实体建点（下沉 L4 回退默认工厂）' },
-    ['server/gameplay/fishing_phase.lua'] = { count = 1, reason = '抛竿浮漂与钓线视觉建点（回退默认工厂）' },
-    ['server/gameplay/player_weapon.lua'] = { count = 1, reason = '武器投射物视觉触发载体' },
+    ['server/gameplay/player_tree/fishing_phase.lua'] = { count = 1, reason = '抛竿浮漂与钓线视觉建点（回退默认工厂）' },
+    ['server/gameplay/player_tree/player_weapon.lua'] = { count = 1, reason = '武器投射物视觉触发载体' },
 }
 
 local function read_source(path)

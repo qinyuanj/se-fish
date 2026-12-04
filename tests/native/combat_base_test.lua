@@ -39,12 +39,12 @@ describe('TestAbilityCastGuard', function()
     local VENDOR = 'server.packages.ability_system.api'
     before_each(function()
         saved = { preload = package.preload[VENDOR], vendor = package.loaded[VENDOR],
-            api = package.loaded['server.ability_api'] }
+            api = package.loaded['server.host.ability_api'] }
     end)
     after_each(function()
         package.preload[VENDOR] = saved.preload
         package.loaded[VENDOR] = saved.vendor
-        package.loaded['server.ability_api'] = saved.api
+        package.loaded['server.host.ability_api'] = saved.api
     end)
 
     -- 根 AbilityAPI 必须先跑服务端守卫，再进 vendor 的包内 CastAbility；守卫拒绝时包完全不被调用。
@@ -54,8 +54,8 @@ describe('TestAbilityCastGuard', function()
         impl.CastAbility = function(unit, index) calls[#calls + 1] = { unit, index } return true end
         package.preload[VENDOR] = function() return impl end
         package.loaded[VENDOR] = nil
-        package.loaded['server.ability_api'] = nil
-        local api = assert(loadfile('server/ability_api.lua'))()
+        package.loaded['server.host.ability_api'] = nil
+        local api = assert(loadfile('server/host/ability_api.lua'))()
         local allowed, unit = false, {}
         api.set_cast_guard(function(candidate, index)
             assert.same({ unit, 2 }, { candidate, index })
@@ -202,11 +202,11 @@ describe('TestMgrAbilityActionGuard', function()
     local saved
     before_each(function()
         saved = { game = rawget(_G, 'game'), vendorApi = package.loaded['server.packages.ability_system.api'],
-            api = package.loaded['server.ability_api'] }
+            api = package.loaded['server.host.ability_api'] }
     end)
     after_each(function()
         _G.game = saved.game
-        package.loaded['server.ability_api'] = saved.api
+        package.loaded['server.host.ability_api'] = saved.api
         package.loaded['server.packages.ability_system.api'] = saved.vendorApi
     end)
 

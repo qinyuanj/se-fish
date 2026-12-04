@@ -1,7 +1,7 @@
 -- client/host_adapter.lua 的 ClientHostAdapter.new 行为测试：
 -- 锁定对外 services 契约，以及 nil opts、依赖注入/缺省加载、序号、RE 失败路径、日志缺省等分支。
 
-local ClientHostAdapter = require("client.host_adapter")
+local ClientHostAdapter = require("client.host.host_adapter")
 
 local service_keys = {
   "open_modal", "close_modal", "set_overlay", "notify", "next_seq",
@@ -224,13 +224,13 @@ describe("ClientHostAdapter.new 行为契约", function()
 
   it("remote 与 game_ui 缺省时按需加载", function()
     local remote_loads, ui_loads = 0, 0
-    stub_module("common.re_util", {
+    stub_module("common.host.re_util", {
       get_re = function()
         remote_loads = remote_loads + 1
         return nil
       end,
     })
-    stub_module("client.game_ui", {
+    stub_module("client.host.game_ui", {
       get_eui_manager = function()
         ui_loads = ui_loads + 1
         return nil

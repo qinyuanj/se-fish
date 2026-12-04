@@ -1,7 +1,7 @@
 -- #86 迁移（原 tests/gameplay/item_bar_test.lua）：道具栏/背包/鱼饵栏的数据层规则。
 -- 被测入口：PlayerData 公共库存接口；启用点：构造注入的通知回调。
-local GameCfg = require('common.game_cfg')
-local PlayerData = require('server.data.player_data')
+local GameCfg = require('common.rules.game_cfg')
+local PlayerData = require('server.rules.player_data')
 
 local function player()
     local p = { UserId = 34, attributes = {} }

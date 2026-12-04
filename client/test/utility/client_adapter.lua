@@ -7,7 +7,7 @@ if not RunService or type(RunService.IsStudio) ~= "function" or not RunService:I
 end
 
 local Players = game:GetService("Players") ---@type any
-local GameUI = require("client.game_ui")
+local GameUI = require("client.host.game_ui")
 
 local function ensure_studio()
     if not RunService or type(RunService.IsStudio) ~= "function" or not RunService:IsStudio() then

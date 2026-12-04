@@ -6,8 +6,8 @@
 --   4. 降级容错：AnimatedUnit 建点失败降级静态 WorldUnit；无 PlayAnimation 或 PlayAnimation 抛错静默降级；
 --   5. 显式销毁顺序：切槽、取消选中、吐息打断、濒死/死亡、玩家离场均先销毁子体再销毁挂点，零残留零报错。
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
-local GameCfg = require("common.game_cfg")
-local ServerRuntime = require("server.server_runtime")
+local GameCfg = require("common.rules.game_cfg")
+local ServerRuntime = require("server.runtime.server_runtime")
 
 local function signal()
   local handlers = {}

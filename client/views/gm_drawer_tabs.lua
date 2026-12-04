@@ -2,8 +2,8 @@
 -- 每个渲染器挂载在 Spoke 子 dock 的独立作用域内，切换 Tab 自动卸载旧页面节点与事件连接，零隐藏重叠。
 
 local Spoke = require("common.packages.spoke.api")
-local GameCfg = require("common.game_cfg")
-local GmFramework = require("common.gm_framework")
+local GameCfg = require("common.rules.game_cfg")
+local GmFramework = require("common.rules.gm_framework")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")

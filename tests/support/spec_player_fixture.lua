@@ -2,7 +2,7 @@
 -- 供 tests/native/spec/ 组装 ServerRuntime 黑盒请求环境，暴露真实引擎公开对象接口
 -- （Player:GetAttribute/SetAttribute、EggyUnit:GetScale/SetScale、Controller.MaxHealth/WalkSpeed）。
 
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 
 local SpecPlayerFixture = {}
 

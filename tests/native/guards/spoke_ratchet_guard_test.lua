@@ -77,11 +77,11 @@ local function package_tree_fingerprint(relative_root)
 end
 
 local function is_managed_connect_file(path)
-  return path == "common/spoke_clock.lua"
-    or path == "server/server_runtime.lua"
+  return path == "common/rules/spoke_clock.lua"
+    or path == "server/runtime/server_runtime.lua"
     or path:match("^server/gameplay/") ~= nil
-    or path == "server/ability_api.lua"
-    or path:match("^server/ability_behaviors/") ~= nil
+    or path == "server/host/ability_api.lua"
+    or path:match("^server/host/ability_behaviors/") ~= nil
     or path:match("^client/store/") ~= nil
     or path:match("^client/views/") ~= nil
 end
@@ -106,39 +106,41 @@ describe("Spoke 架构边界与双包守卫", function()
     it("分层门禁拦截服务端玩法树与运行时对能力宿主的直接依赖", function()
       local valid = Arch.check(Arch.policy, {
         modules = {
-          "common.spoke_clock",
-          "common.game_cfg",
+          "common.rules.spoke_clock",
+          "common.rules.game_cfg",
           "common.packages.spoke.api",
-          "server.data.player_data",
-          "server.swing_registry",
-          "server.gameplay.player_tree",
-          "server.ability_behaviors.melee_hit",
-          "client.game_ui",
+          "server.rules.player_data",
+          "server.rules.swing_registry",
+          "server.gameplay.player_tree.player_tree",
+          "server.host.ability_behaviors.melee_hit",
+          "client.host.game_ui",
+          "client.main",
           "client.store.client_store",
           "client.views.root_view",
-          "server.ability_api",
+          "server.host.ability_api",
         },
         edges = {
-          { from = "common.spoke_clock", to = "common.packages.spoke.api" },
-          { from = "server.gameplay.player_tree", to = "common.spoke_clock" },
-          { from = "server.gameplay.player_tree", to = "server.data.player_data" },
-          { from = "server.ability_behaviors.melee_hit", to = "server.swing_registry" },
-          { from = "client.store.client_store", to = "common.spoke_clock" },
-          { from = "client.views.root_view", to = "client.store.client_store" },
-          { from = "client.views.root_view", to = "client.game_ui" },
-          { from = "server.ability_api", to = "common.game_cfg" },
+          { from = "common.rules.spoke_clock", to = "common.packages.spoke.api" },
+          { from = "server.gameplay.player_tree.player_tree", to = "common.rules.spoke_clock" },
+          { from = "server.gameplay.player_tree.player_tree", to = "server.rules.player_data" },
+          { from = "server.host.ability_behaviors.melee_hit", to = "server.rules.swing_registry" },
+          { from = "client.store.client_store", to = "common.rules.spoke_clock" },
+          { from = "client.main", to = "client.store.client_store" },
+          { from = "client.views.root_view", to = "client.host.game_ui" },
+          { from = "server.host.ability_api", to = "common.rules.game_cfg" },
         },
       })
       assert.is_true(valid.ok, valid.message)
 
       local invalid_edges = {
-        { from = "server.gameplay.player_tree", to = "server.ability_behaviors.melee_hit" },
-        { from = "server.gameplay.player_tree", to = "server.ability_api" },
-        { from = "server.server_runtime", to = "server.ability_behaviors.melee_hit" },
-        { from = "server.server_runtime", to = "server.ability_api" },
-        { from = "server.ability_behaviors.melee_hit", to = "server.gameplay.player_tree" },
-        { from = "server.ability_api", to = "server.gameplay.player_tree" },
+        { from = "server.gameplay.player_tree.player_tree", to = "server.host.ability_behaviors.melee_hit" },
+        { from = "server.gameplay.player_tree.player_tree", to = "server.host.ability_api" },
+        { from = "server.runtime.server_runtime", to = "server.host.ability_behaviors.melee_hit" },
+        { from = "server.runtime.server_runtime", to = "server.host.ability_api" },
+        { from = "server.host.ability_behaviors.melee_hit", to = "server.gameplay.player_tree.player_tree" },
+        { from = "server.host.ability_api", to = "server.gameplay.player_tree.player_tree" },
         { from = "client.store.client_store", to = "client.views.root_view" },
+        { from = "client.views.root_view", to = "client.store.client_store" },
       }
       for _, edge in ipairs(invalid_edges) do
         local result = Arch.check(Arch.policy, {

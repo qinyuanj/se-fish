@@ -1,7 +1,7 @@
 -- 离线测试用假场景：与生产 ZoneMarkers 同一解析路径，坐标只服务行为夹具，不是场景事实。
 -- 节点与坐标由严格引擎替身 engine_double 提供，越出真引擎能力的访问直接报错。
 local M = {}
-local ZoneMarkers = require('common.zone_markers')
+local ZoneMarkers = require('common.rules.zone_markers')
 local ZoneScanner = require('server.host.zone_scanner')
 local Engine = require('tests.support.engine_double')
 
@@ -100,7 +100,7 @@ end
 local apply_world
 function M.snapshot(cfg)
   apply_world = apply_world or M.World()
-  return ZoneMarkers.resolve_from_catalog(ZoneScanner.scan(apply_world), cfg or require('common.game_cfg'))
+  return ZoneMarkers.resolve_from_catalog(ZoneScanner.scan(apply_world), cfg or require('common.rules.game_cfg'))
 end
 
 function M.apply(cfg)
@@ -108,8 +108,8 @@ function M.apply(cfg)
 end
 
 function M.load()
-  package.loaded['common.game_cfg'] = nil
-  local cfg = require('common.game_cfg')
+  package.loaded['common.rules.game_cfg'] = nil
+  local cfg = require('common.rules.game_cfg')
   return cfg, M.snapshot(cfg)
 end
 

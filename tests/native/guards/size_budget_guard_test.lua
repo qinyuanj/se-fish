@@ -71,9 +71,9 @@ describe("token 预算门禁", function()
   it("test_scope_includes_server_data_and_excludes_packages_trigger_tests", function()
     assert.is_true(budget.in_scope("client/main.lua"))
     assert.is_true(budget.in_scope("common/cfg/fish.lua"))
-    assert.is_true(budget.in_scope("server/gameplay/player_life.lua"))
+    assert.is_true(budget.in_scope("server/gameplay/player_tree/player_life.lua"))
     assert.is_false(budget.in_scope("client/packages/modifier_system/modifier_system.lua"))
-    assert.is_true(budget.in_scope("server/data/player_data.lua"))
+    assert.is_true(budget.in_scope("server/rules/player_data.lua"))
     assert.is_false(budget.in_scope("common/_trigger/anchor.lua"))
     assert.is_false(budget.in_scope("client/tests/foo.lua"))
     assert.is_false(budget.in_scope("tools/size_budget.lua"))
@@ -121,7 +121,7 @@ describe("token 预算门禁", function()
       ["common/cfg/boss_moves.lua"] = true,
       ["common/cfg/fish.lua"] = true,
       ["common/cfg/items.lua"] = true,
-      ["common/game_cfg.lua"] = true,
+      ["common/rules/game_cfg.lua"] = true,
     }
     local rows = assert(budget.measure("."))
     local baseline, missing = budget.read_baseline(".")

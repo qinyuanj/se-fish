@@ -10,8 +10,8 @@
 --     server/ability_behaviors/melee_hit.lua 与 eel_discharge.lua 这两个公开行为入口上观察，不伸手进实现；
 --   * server/main.lua 的接线守卫读源码断言：assertStrContains 的 plain 子串语义用
 --     assert.matches(needle, haystack, nil, true) 保留（`.` 在 Lua pattern 里是任意字符，不能当 pattern 跑）。
-local GameCfg = require('common.game_cfg')
-local ServerRuntime = require('server.server_runtime')
+local GameCfg = require('common.rules.game_cfg')
+local ServerRuntime = require('server.runtime.server_runtime')
 
 local function signal()
     local s = { handlers = {} }
@@ -45,7 +45,7 @@ describe('TestEelDischargeEntry', function()
     before_each(function()
         saved = { game = rawget(_G, 'game'),
             carrier = package.loaded['server.host.fish_carrier'],
-            anchorLogic = package.loaded['server.packages.ability_system.anchor_logic'] }
+            scheduler = package.loaded['server.host.anchor_scheduler'] }
         ctx = { hits = {}, seenHits = {}, hitSerial = 0 }
         ctx.vitals = {
             new_hit = function(_, source, category)
@@ -76,19 +76,19 @@ describe('TestEelDischargeEntry', function()
             if name == 'Task' then return {} end
             if name == 'RunService' then return { IsServer = function() return false end } end
         end }
-        saved.abilityServices = require('server.ability_api').behavior_services
+        saved.abilityServices = require('server.host.ability_api').behavior_services
     end)
     after_each(function()
         _G.game = saved.game
         package.loaded['server.host.fish_carrier'] = saved.carrier
-        package.loaded['server.packages.ability_system.anchor_logic'] = saved.anchorLogic
-        local abilityApi = require('server.ability_api')
+        package.loaded['server.host.anchor_scheduler'] = saved.scheduler
+        local abilityApi = require('server.host.ability_api')
         abilityApi.behavior_services = saved.abilityServices
         abilityApi.set_cast_guard(nil)
     end)
 
     it('test_discharge_uses_fish_hit_and_replay_does_not_double_apply', function()
-        local behavior = assert(loadfile('server/ability_behaviors/eel_discharge.lua'))()
+        local behavior = assert(loadfile('server/host/ability_behaviors/eel_discharge.lua'))()
         behavior.services = ctx.services
         assert.same(1, behavior.discharge(ctx.owner, 5, 15))
         assert.same(1, #ctx.hits)
@@ -104,7 +104,7 @@ describe('TestEelDischargeEntry', function()
     -- #134 范围：按 GameCfg.Ability 的 5 米 / 10 伤害，边界上命中、超出与已死玩家不命中；电鳗已死锚点点火不放电。
     it('test_formal_radius_boundary_and_dead_targets', function()
         local eel = GameCfg.Ability.FishAbilities.eel
-        local behavior = assert(loadfile('server/ability_behaviors/eel_discharge.lua'))()
+        local behavior = assert(loadfile('server/host/ability_behaviors/eel_discharge.lua'))()
         behavior.services = ctx.services
         ctx.inside.Character.Position = vec(3, 0, 4)
         ctx.outside.Character.Position = vec(5.01, 0, 0)
@@ -131,15 +131,14 @@ describe('TestEelDischargeEntry', function()
     end)
 
     it('test_runtime_behavior_services_reach_discharge', function()
-        local FishAbility = require('server.fish_ability')
-        local AbilityAPI = require('server.ability_api')
+        local FishAbility = require('server.host.fish_ability')
+        local AbilityAPI = require('server.host.ability_api')
         local fish_ability = setmetatable({}, { __index = FishAbility })
         local carrier = ctx.services.FishCarrier
         local runtime = ServerRuntime.new({ fish_ability = fish_ability, fish_carrier = carrier })
         runtime.life.new_hit = ctx.vitals.new_hit
         runtime.life.apply_hit = ctx.vitals.apply_hit
         fish_ability:start()
-        package.loaded['server.packages.ability_system.anchor_logic'] = { Attach = function() end }
         local start = signal()
         ctx.owner.Controller = { Health = 300 }
         local anchor = {
@@ -158,14 +157,14 @@ end)
 describe('TestMainCombatWiring', function()
     -- #128：server/main.lua 必须完成战斗接线，否则运行时各管理器拿不到统一入口。
     it('test_combat_managers_are_wired_to_unified_entry', function()
-        local src = readSource('server/main.lua') .. '\n' .. readSource('server/server_runtime.lua')
+        local src = readSource('server/main.lua') .. '\n' .. readSource('server/runtime/server_runtime.lua')
         for _, needle in ipairs({
             'combat.ability_api.behavior_services = services',
             'runtime.life:can_cast(unit)',
             'function RuntimeBehavior.damage_fish',
             'Vitals = runtime.life',
             'env.fish_host.Vitals = runtime.life',
-            'local FishTree = require("server.gameplay.fish_tree")',
+            'local FishTree = require("server.gameplay.fish.fish_tree")',
             'Modifier = env.modifier_service',
             'GM = PlayerGM',
             'function RuntimeBehavior.receive_landed',
@@ -182,10 +181,10 @@ describe('TestMeleeHitEntry', function()
         saved = {
             game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'), Quaternion = rawget(_G, 'Quaternion'),
             carrier = package.loaded['server.host.fish_carrier'],
-            gm = package.loaded['server.gameplay.player_gm'],
+            gm = package.loaded['server.gameplay.player_tree.player_gm'],
             vendorApi = package.loaded['server.packages.ability_system.api'],
-            api = package.loaded['server.ability_api'],
-            swing = package.loaded['server.swing_registry'],
+            api = package.loaded['server.host.ability_api'],
+            swing = package.loaded['server.rules.swing_registry'],
         }
         package.loaded['server.packages.ability_system.api'] = {}
         ctx = { controllerCalls = 0, hits = {}, swingStaged = {}, created = {} }
@@ -199,8 +198,8 @@ describe('TestMeleeHitEntry', function()
         } }
         ctx.carrier = { receiver = ctx.target }
         -- #129：玩家挥砍只认 AbilityAPI 登记值；测试用假登记模块，不经真实包链
-        package.loaded['server.ability_api'] = {}
-        package.loaded['server.swing_registry'] = {
+        package.loaded['server.host.ability_api'] = {}
+        package.loaded['server.rules.swing_registry'] = {
             take_swing = function(userId)
                 local s = ctx.swingStaged[userId]
                 ctx.swingStaged[userId] = nil
@@ -221,11 +220,11 @@ describe('TestMeleeHitEntry', function()
         package.loaded['server.host.fish_carrier'] = {
             resolve_carrier = function(_, target) return target == ctx.target and ctx.carrier or nil end,
         }
-        package.loaded['server.gameplay.player_gm'] = { get_melee_damage = function(_, _, damage) return damage end }
+        package.loaded['server.gameplay.player_tree.player_gm'] = { get_melee_damage = function(_, _, damage) return damage end }
         ctx.services = { Vitals = ctx.vitals,
-            FishCarrier = package.loaded['server.host.fish_carrier'], GM = package.loaded['server.gameplay.player_gm'],
+            FishCarrier = package.loaded['server.host.fish_carrier'], GM = package.loaded['server.gameplay.player_tree.player_gm'],
             Modifier = {} }
-        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.player_gm' }) do
+        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.player_tree.player_gm' }) do
             package.loaded[name] = setmetatable({}, { __index = function()
                 error('近战行为不应再加载上层管理器: ' .. name) end })
         end
@@ -249,9 +248,9 @@ describe('TestMeleeHitEntry', function()
         _G.Vector3 = saved.Vector3
         _G.Quaternion = saved.Quaternion
         package.loaded['server.host.fish_carrier'] = saved.carrier
-        package.loaded['server.gameplay.player_gm'] = saved.gm
-        package.loaded['server.ability_api'] = saved.api
-        package.loaded['server.swing_registry'] = saved.swing
+        package.loaded['server.gameplay.player_tree.player_gm'] = saved.gm
+        package.loaded['server.host.ability_api'] = saved.api
+        package.loaded['server.rules.swing_registry'] = saved.swing
         package.loaded['server.packages.ability_system.api'] = saved.vendorApi
     end)
 
@@ -261,7 +260,7 @@ describe('TestMeleeHitEntry', function()
         local anchor = { Parent = ability, AnchorStart = signal(), Destroying = signal() }
         function anchor:FindFirstChild(name) return self[name] end
         function anchor:GetAttribute(name) return attrs[name] end
-        local behavior = assert(loadfile('server/ability_behaviors/melee_hit.lua'))()
+        local behavior = assert(loadfile('server/host/ability_behaviors/melee_hit.lua'))()
         anchor.behaviour = behavior.Attach(anchor, ctx.services)
         assert.is_nil(anchor.behaviour.root.fault)
         return anchor

@@ -6,10 +6,10 @@ end
 
 local Framework = require("common.test.framework")
 local Fixtures = require("common.test.fixtures")
-local GameCfg = require("common.game_cfg")
-local ZoneMarkers = require("common.zone_markers")
+local GameCfg = require("common.rules.game_cfg")
+local ZoneMarkers = require("common.rules.zone_markers")
 local WorldQuery = require("server.host.world_query")
-local SpokeClock = require("common.spoke_clock")
+local SpokeClock = require("common.rules.spoke_clock")
 local WorldSignalRouter = require("server.host.world_signal_router")
 local PortsFixture = require("server.test.utility.runtime_ports_fixture")
 
@@ -174,8 +174,8 @@ function RuntimePortsStopTest.RunForTest(ctx, _runtime_ctx)
 
     Framework.CaseForTest(ctx, SUITE_ID, "ports_and_player_tree_fail_fast", "ServerRuntime.new 与 PlayerTree.spawn 缺失窄端口构造期 Fail-Fast", function()
         local fx = Fixtures.NewForTest(ctx, { scope = "case" })
-        local ServerRuntime = require("server.server_runtime")
-        local PlayerTree = require("server.gameplay.player_tree")
+        local ServerRuntime = require("server.runtime.server_runtime")
+        local PlayerTree = require("server.gameplay.player_tree.player_tree")
         local base_ports = {
             net = { remote = PortsFixture.make_remote_stub() },
             storage = {},

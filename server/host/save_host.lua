@@ -1,6 +1,6 @@
-local EngineRead = require('common.engine_read')
-local GameCfg = require('common.game_cfg')
-local PlayerData = require('server.data.player_data')
+local EngineRead = require('common.host.engine_read')
+local GameCfg = require('common.rules.game_cfg')
+local PlayerData = require('server.rules.player_data')
 local SaveStore = require('server.host.save_store')
 local SaveOps = require('server.host.save_ops')
 

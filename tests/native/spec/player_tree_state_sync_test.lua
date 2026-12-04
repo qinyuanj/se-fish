@@ -6,11 +6,11 @@
 --   4. 持竿模型未随切槽/切换 held/角色重建/离场 dispose 自动逆序清理；
 --   5. 离线/离场 Step 1 终镜像未完整写回 weakRemaining（含角色空窗暂停态）及第一因果段最新库存状态。
 
-local GameCfg = require("common.game_cfg")
-local BodyScale = require("common.body_scale")
-local SpokeClock = require("common.spoke_clock")
+local GameCfg = require("common.rules.game_cfg")
+local BodyScale = require("common.rules.body_scale")
+local SpokeClock = require("common.rules.spoke_clock")
 local Spoke = require("common.packages.spoke.api")
-local PlayerTree = require("server.gameplay.player_tree")
+local PlayerTree = require("server.gameplay.player_tree.player_tree")
 
 local CONTAINER = GameCfg.Items.ContainerId
 
@@ -404,7 +404,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
   end)
 
   it("mark_started 补放 ready_queue 建树后主动推送 1 次初始 ItemBarState（无 player_data.send_item_bar 兜底直推）", function()
-    local ServerRuntime = require("server.server_runtime")
+    local ServerRuntime = require("server.runtime.server_runtime")
     local pushes = {}
     local rt = ServerRuntime.new({
       initial_now = 600,
@@ -438,7 +438,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
   end)
 
   it("mark_started 补放 ready_queue 时优先经 player_data:send_item_bar(player, true) 补推且仅推 1 次", function()
-    local ServerRuntime = require("server.server_runtime")
+    local ServerRuntime = require("server.runtime.server_runtime")
     local pushes = {}
     local send_calls = {}
     local rt

@@ -1,7 +1,7 @@
 -- #127 T06 七区兑换与回收契约测试。
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 local Host = require('tests.support.shop_feed_host')
-local PlayerData = require('server.data.player_data')
+local PlayerData = require('server.rules.player_data')
 local function vec(x, y, z) return { x = x, y = y, z = z } end
 
 describe("TestExchangeZones", function()

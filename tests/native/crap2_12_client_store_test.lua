@@ -13,7 +13,7 @@
 --      空频道名、非表载荷仍然落地 → 空快照把界面清空。
 
 local ClientStore = require("client.store.client_store")
-local GameCfg = require("common.game_cfg")
+local GameCfg = require("common.rules.game_cfg")
 local Eui = require("tests.support.eui_double")
 
 local function new_store(now)

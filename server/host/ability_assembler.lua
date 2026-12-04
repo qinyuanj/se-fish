@@ -4,7 +4,7 @@
 --   2. 锚点预设创建、属性覆盖（支持 {x, y, z} 表转 Vector3）与行为挂接（create_anchor）；
 --   3. 单条目 AddAbility + CdTime / CastTime 写入与失败回收（equip_entry）。
 
-local EngineRead = require("common.engine_read")
+local EngineRead = require("common.host.engine_read")
 
 local AbilityAssembler = {}
 

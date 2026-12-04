@@ -500,7 +500,7 @@ describe("UI 契约与全态几何守卫", function()
   it("静态源码红线：全仓 client 与 GameCfg 无黑屏/双字/非法属性/臆造与废弃资产 ID", function()
     local violations = scan_static_violations(
       { "client/ui", "client/views" },
-      { "client/host_adapter.lua", "common/game_cfg.lua" }
+      { "client/host/host_adapter.lua", "common/rules/game_cfg.lua" }
     )
     assert.same({}, violations)
   end)

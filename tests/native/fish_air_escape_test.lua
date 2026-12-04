@@ -2,12 +2,12 @@
 -- 被测入口：真实 FishCarrier / FishTree，启用点为引擎全局与时钟替身——空中鱼 1 秒内不销毁、
 -- 朝最近水区直线逃脱、3 秒重定向、重复放下幂等、入水回收本体与受击体且不产鱼获、1 秒后可击杀且只掉一份。
 -- describe/it 名称保留旧类名与方法名，并按方法名字典序注册以保持旧套件执行顺序。
-local Cfg = require('common.game_cfg')
-local WaterJudge = require('common.math_water_judge')
+local Cfg = require('common.rules.game_cfg')
+local WaterJudge = require('common.rules.math_water_judge')
 
 local AIR_IDS = { 'item81', 'item83', 'item84', 'item85', 'item86',
     'item87', 'item89', 'item90', 'item91', 'item92' }
-local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish_tree' }
+local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish.fish_tree' }
 
 local function signal()
     local slots = {}
@@ -93,15 +93,15 @@ function FishAirEscape:set_up()
     self.carrier = require('server.host.fish_carrier')
     self.carrier.damage_publisher = function() end
     local Spoke = require('common.packages.spoke.api')
-    self.mgr = require('server.gameplay.fish_tree')
+    self.mgr = require('server.gameplay.fish.fish_tree')
     self.mgr.zone_snapshot = self.zone_snapshot
     self.mgr.clock = {
         now = function() return env.now end,
         on_frame = Spoke.Trigger.new('TestFishAirEscapeFrame'),
     }
     self.mgr:start()
-    local ServerRuntime = require('server.server_runtime')
-    local SpokeClock = require('common.spoke_clock')
+    local ServerRuntime = require('server.runtime.server_runtime')
+    local SpokeClock = require('common.rules.spoke_clock')
     self.runtime = ServerRuntime.new({
         clock = SpokeClock.new(self.now), initial_now = self.now,
         zone_snapshot = self.zone_snapshot,
@@ -145,7 +145,7 @@ function FishAirEscape:tear_down()
     end
     if self.runtime then
         self.runtime:shutdown()
-        local runtimeApi = require('server.server_runtime')
+        local runtimeApi = require('server.runtime.server_runtime')
         if runtimeApi.current and runtimeApi.current() == self.runtime then runtimeApi.set_current(nil) end
     end
     for _, name in ipairs(MODULES) do package.loaded[name] = self.modules[name] end
