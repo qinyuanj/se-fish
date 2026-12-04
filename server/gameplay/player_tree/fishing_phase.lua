@@ -5,7 +5,7 @@ local RateLimit = require("common.rules.rate_limit")
 local ReelProgress = require("common.rules.reel_progress")
 local State = require("common.packages.spoke.api").State
 local FishingPhaseRead = require("server.gameplay.player_tree.fishing_phase_read")
-local PlayerInventoryActions = require("server.gameplay.player_tree.player_inventory_actions")
+local Inventory = require("server.gameplay.player_tree.inventory")
 local RemoteSend = require("server.host.remote_send")
 
 local FishingPhase = {}
@@ -130,7 +130,7 @@ function FishingBehavior.consume_bait(self)
   local env = self.fishing_env
   local tree = env.tree
   ---@type boolean, any, string?
-  local ok, res, bait_id = pcall(PlayerInventoryActions.consume_selected_bait, tree)
+  local ok, res, bait_id = pcall(Inventory.consume_selected_bait, tree)
   if not ok then
     print("[FishingPhase] 消耗鱼饵失败", env.player.UserId, tostring(res))
     return false, nil

@@ -1,7 +1,7 @@
 -- 服务端背包扩展操作分发（L2 server.gameplay，从 player_data_actions.lua 迁入）：
 -- 统一基于 PlayerTree 与 PlayerInventoryOps 驱动，有 SaveHost 时经 tree:execute_tx 走 CAS 事务提交。
 local InventoryStack = require("common.rules.inventory_stack")
-local PlayerInventoryOps = require("server.gameplay.player_tree.player_inventory_ops")
+local PlayerInventoryOps = require("server.gameplay.player_tree.inventory.ops")
 
 local PlayerInventoryExtended = {}
 

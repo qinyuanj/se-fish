@@ -17,7 +17,7 @@ local PlayerWeapon = require("server.gameplay.player_tree.player_weapon")
 local PlayerGrill = require("server.gameplay.player_tree.player_grill")
 local PlayerShop = require("server.gameplay.player_tree.player_shop")
 local PlayerFisherman = require("server.gameplay.player_tree.player_fisherman")
-local PlayerInventoryActions = require("server.gameplay.player_tree.player_inventory_actions")
+local Inventory = require("server.gameplay.player_tree.inventory")
 local PlayerLottery = require("server.gameplay.player_tree.player_lottery")
 local PlayerBlindbox = require("server.gameplay.player_tree.player_blindbox")
 local PlayerPlatformShop = require("server.gameplay.player_tree.player_platform_shop")
@@ -318,7 +318,7 @@ function TreeStages.stage4(env, s4)
     mounts.actions(s4, handle)
   end
   local net, storage, wq, combat = env.ports.net, env.ports.storage, env.ports.world_query, env.ports.combat
-  PlayerInventoryActions.mount(s4, handle, {
+  Inventory.mount(s4, handle, {
     remote = net.remote,
     save = storage.save,
     vitals = combat.vitals,

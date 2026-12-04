@@ -4,7 +4,7 @@ local DeepCopy = require("common.rules.deep_copy")
 local GameCfg = require("common.rules.game_cfg")
 local Spoke = require("common.packages.spoke.api")
 local PlayerGrowth = require("server.gameplay.player_tree.player_growth")
-local PlayerInventoryOps = require("server.gameplay.player_tree.player_inventory_ops")
+local PlayerInventoryOps = require("server.gameplay.player_tree.inventory.ops")
 
 local PlayerInventoryOperate = {}
 

@@ -3,7 +3,7 @@
 local GameCfg = require("common.rules.game_cfg")
 local InventoryStack = require("common.rules.inventory_stack")
 local GroundLootSlots = require("server.gameplay.shared.ground_loot_slots")
-local PlayerInventoryOps = require("server.gameplay.player_tree.player_inventory_ops")
+local PlayerInventoryOps = require("server.gameplay.player_tree.inventory.ops")
 
 local PlayerInventoryWorld = {}
 
