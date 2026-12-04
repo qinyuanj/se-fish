@@ -91,7 +91,7 @@ M.policy = {
         '^server%.packages%.ability_system%.api$',
       },
     },
-    -- L2 玩法状态与规则层不得跳过 L4 宿主适配层直接 require 四个官方包。
+    -- L2 玩法状态与规则层不得跳过 L3 宿主适配层直接 require 四个官方包。
     {
       name = 'no_gameplay_direct_official_packages',
       from = { '^server%.gameplay$', '^server%.gameplay%.' },

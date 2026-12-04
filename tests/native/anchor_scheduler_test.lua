@@ -188,4 +188,55 @@ describe("AnchorScheduler", function()
     cast_start:Fire()
     assert.same(1, fired)
   end)
+
+  it("挂载前校验失败不残留状态，补齐父技能后可再次 attach", function()
+    local ability = make_container("RetryAbility")
+    add_child(ability, "CastStart")
+    add_child(ability, "CastEnd")
+    add_child(ability, "CastBreak")
+
+    local anchor = make_container("OrphanAnchor", { StartTime = 0, Duration = 0, Phase = 2 })
+    assert.is_false(AnchorScheduler.attach(anchor))
+
+    anchor.Parent = ability
+    assert.is_true(AnchorScheduler.attach(anchor))
+    assert.is_false(AnchorScheduler.attach(anchor))
+  end)
+
+  it("连续触发 CastStart 取消前序定时器，过期或销毁后到达的延迟回调不误发事件", function()
+    local ability = make_container("ReplayAbility")
+    local cast_start = add_child(ability, "CastStart")
+    add_child(ability, "CastEnd")
+    add_child(ability, "CastBreak")
+
+    local anchor = make_container("ReplayAnchor", { StartTime = 0.2, Duration = 0.4, Phase = 2 })
+    anchor.Parent = ability
+    assert.is_true(AnchorScheduler.attach(anchor))
+
+    local events = {}
+    for _, ev in ipairs({ "AnchorStart", "AnchorEnd", "AnchorBreak", "AnchorStop" }) do
+      anchor:FindFirstChild(ev):Connect(function() events[#events + 1] = ev end)
+    end
+
+    cast_start:Fire()
+    assert.same(1, #pending_delays)
+    cast_start:Fire()
+    assert.same(2, #pending_delays)
+    assert.is_true(pending_delays[1].cancelled)
+
+    -- 即使旧代次回调仍被外部触发，也不应派发事件
+    pending_delays[1].fn()
+    assert.same({}, events)
+
+    -- 新代次生效
+    pending_delays[2].fn()
+    assert.same({ "AnchorStart" }, events)
+    assert.same(3, #pending_delays)
+
+    -- 销毁后再触发残留 end 回调不应补发 AnchorEnd
+    anchor.Destroying:Fire()
+    assert.same({ "AnchorStart", "AnchorBreak", "AnchorStop" }, events)
+    pending_delays[3].fn()
+    assert.same({ "AnchorStart", "AnchorBreak", "AnchorStop" }, events)
+  end)
 end)

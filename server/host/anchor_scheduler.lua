@@ -1,4 +1,4 @@
--- 服务端技能锚点时间轴调度器（L4 宿主层）：
+-- 服务端技能锚点时间轴调度器（L3 宿主层）：
 -- 替代业务侧对官方包内部模块 server.packages.ability_system.anchor_logic 的深 require。
 -- 契约与官方锚点一致：
 --   1. 在锚点脚本下创建/复用 AnchorStart / AnchorBreak / AnchorEnd / AnchorStop 四个 BindableEvent；
@@ -38,10 +38,12 @@ local function create_anchor_signals(anchor_script)
     if existing then
       signals[name] = existing
     elseif game then
-      local ok, unit = pcall(function() return game:CreateUnit("BindableEvent", { Name = name }) end) -- 离线或测试替身无 CreateUnit 时跳过建点
+      local ok, unit = pcall(function() return game:CreateUnit("BindableEvent", { Name = name }) end)
       if ok and unit then
         unit.Parent = anchor_script
         signals[name] = unit
+      else
+        print("[AnchorScheduler] CreateUnit BindableEvent failed: " .. tostring(name) .. " err=" .. tostring(unit))
       end
     end
   end
@@ -49,7 +51,7 @@ local function create_anchor_signals(anchor_script)
 end
 
 local function read_unit_id(anchor_script)
-  local ok, unit_id = pcall(function() return anchor_script.UnitId end) -- 离线或测试替身无 UnitId 时回退 tostring
+  local ok, unit_id = pcall(function() return anchor_script.UnitId end) -- 引擎脚本节点可能未暴露 UnitId 属性，回退为对象标识
   if ok and unit_id then return unit_id end
   return tostring(anchor_script)
 end
@@ -66,6 +68,8 @@ local function build_runner(anchor_script, ability_script, phase, anchor_signals
   local group_id = read_unit_id(anchor_script)
   local task_svc = game and game:GetService("Task") ---@cast task_svc any
   local is_running = false
+  local destroyed = false
+  local gen = 0
   local start_timer = nil
   local end_timer = nil
   local connections = {}
@@ -93,6 +97,7 @@ local function build_runner(anchor_script, ability_script, phase, anchor_signals
   end
 
   local function stop()
+    clear_timers()
     if not is_running then return end
     is_running = false
     fire_event("AnchorStop")
@@ -111,24 +116,35 @@ local function build_runner(anchor_script, ability_script, phase, anchor_signals
   end
 
   local function finish_cast(is_break)
+    gen = gen + 1
     clear_timers()
     if is_break then on_break() else finish() end
   end
 
-  local function start()
-    if is_running then return end
+  local function start(run_gen)
+    if destroyed or run_gen ~= gen or is_running then return end
     is_running = true
     fire_event("AnchorStart")
     if duration > 0 and task_svc and type(task_svc.Delay) == "function" then
-      end_timer = task_svc:Delay(duration, finish)
+      end_timer = task_svc:Delay(duration, function()
+        if destroyed or run_gen ~= gen then return end
+        finish()
+      end)
     end
   end
 
   local function begin_process()
+    if destroyed then return end
+    clear_timers()
+    gen = gen + 1
+    local run_gen = gen
     if start_time > 0 and task_svc and type(task_svc.Delay) == "function" then
-      start_timer = task_svc:Delay(start_time, start)
+      start_timer = task_svc:Delay(start_time, function()
+        if destroyed or run_gen ~= gen then return end
+        start(run_gen)
+      end)
     else
-      start()
+      start(run_gen)
     end
   end
 
@@ -152,8 +168,11 @@ local function build_runner(anchor_script, ability_script, phase, anchor_signals
 
   return {
     destroy = function()
+      if destroyed then return end
+      destroyed = true
+      gen = gen + 1
       clear_timers()
-      if is_running then finish_cast(true) end
+      if is_running then on_break() end
       for i = 1, #connections do
         local conn = connections[i]
         if conn and type(conn.Disconnect) == "function" then
@@ -176,7 +195,6 @@ function AnchorScheduler.attach(anchor_script)
   if not anchor_script or attached_anchors[anchor_script] then
     return false
   end
-  attached_anchors[anchor_script] = true
 
   local ability_script = anchor_script.Parent
   if not ability_script then
@@ -190,6 +208,8 @@ function AnchorScheduler.attach(anchor_script)
     print("[AnchorScheduler] unsupported phase anchor, skip: " .. tostring(anchor_script.Name) .. " phase=" .. tostring(phase))
     return false
   end
+
+  attached_anchors[anchor_script] = true
 
   local anchor_signals = create_anchor_signals(anchor_script)
   local runner = nil
