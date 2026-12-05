@@ -585,16 +585,16 @@ describe("客户端 Spoke 主干契约（#296）", function()
         "client.LocalMotorUnitCtrl",
         "client.LocalLoot",
         "client.views.lottery",
-        "client.views.blindbox_view",
-        "client.views.platform_shop_view",
+        "client.views.blindbox",
+        "client.views.platform_shop",
         "client.views.lottery.interaction",
-        "client.views.ferry_view",
+        "client.views.ferry",
         "client.views.GarBiteWarning",
         "client.packages.ability_system.api",
         "client.store.client_store",
         "client.views.root_view",
-        "client.views.camera_zoom_view",
-        "client.views.main_hud_vitals_view",
+        "client.views.camera_zoom",
+        "client.views.main_hud_vitals",
       }
       local saved_loaded = {}
       for _, name in ipairs(stub_modules) do
@@ -681,16 +681,16 @@ describe("客户端 Spoke 主干契约（#296）", function()
         local empty_spec = function() return { name = "EconomyEntry", mount = noop } end
         local empty_modal = function() return noop end
         package.loaded["client.views.lottery"] = { modal_spec = empty_modal, interaction_spec = empty_spec }
-        package.loaded["client.views.blindbox_view"] = { entry_spec = empty_spec, modal_spec = empty_modal }
-        package.loaded["client.views.platform_shop_view"] = { entry_spec = empty_spec, modal_spec = empty_modal }
+        package.loaded["client.views.blindbox"] = { entry_spec = empty_spec, modal_spec = empty_modal }
+        package.loaded["client.views.platform_shop"] = { entry_spec = empty_spec, modal_spec = empty_modal }
         package.loaded["client.views.lottery.interaction"] = { spec = empty_spec }
-        package.loaded["client.views.ferry_view"] = { spec = empty_spec, legs_spec = empty_spec }
+        package.loaded["client.views.ferry"] = { spec = empty_spec, legs_spec = empty_spec }
 
         -- 强制重新加载真实 ClientStore / Views 以绑定到 stub 后的 ZoneMarkers / REUtil
         package.loaded["client.store.client_store"] = nil
         package.loaded["client.views.root_view"] = nil
-        package.loaded["client.views.camera_zoom_view"] = nil
-        package.loaded["client.views.main_hud_vitals_view"] = nil
+        package.loaded["client.views.camera_zoom"] = nil
+        package.loaded["client.views.main_hud_vitals"] = nil
         local root_view_module = require("client.views.root_view")
         local real_mount = root_view_module.mount
         root_view_module.mount = function(rn, st, opts)
@@ -698,7 +698,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
           mounted_view = real_mount(rn, st, opts)
           return mounted_view
         end
-        package.loaded["client.views.grill_view"] = nil
+        package.loaded["client.views.grill"] = nil
 
         _G.MgrGameUI = {
           HideLiftButton = noop,

@@ -3,7 +3,7 @@ local GameCfg = require("common.rules.game_cfg")
 local MainHudLayout = require("client.rules.main_hud_layout")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local SquadView = require("client.views.squad_view")
+local SquadView = require("client.views.squad")
 local Tokens = require("client.ui.tokens")
 local Eui = require("tests.support.eui_double")
 

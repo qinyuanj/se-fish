@@ -11,9 +11,9 @@ local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
-local RescueView = require("client.views.rescue_view")
+local RescueView = require("client.views.rescue")
 local Modal = require("client.views.economy_modal")
-local DialogueBoxView = require("client.views.dialogue_box_view")
+local DialogueBoxView = require("client.views.dialogue_box")
 
 local State = Spoke.State
 local FishermanView = {}

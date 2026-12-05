@@ -10,7 +10,7 @@ local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
-local ReelOverlayView = require("client.views.reel_overlay_view")
+local ReelOverlayView = require("client.views.reel_overlay")
 
 local State = Spoke.State
 local GrillView = {}

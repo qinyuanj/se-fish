@@ -7,7 +7,7 @@ local SpokeClock = require("common.rules.spoke_clock")
 local ServerRuntime = require("server.runtime.server_runtime")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local FishCombatView = require("client.views.fish_combat_view")
+local FishCombatView = require("client.views.fish_combat")
 local Eui = require("tests.support.eui_double")
 
 local function make_signal()

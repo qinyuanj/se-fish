@@ -11,11 +11,11 @@ local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local Modal = require("client.views.economy_modal")
 local UnifiedMenuBackpack = require("client.views.unified_menu_backpack")
-local CompendiumView = require("client.views.compendium_view")
-local BlindboxView = require("client.views.blindbox_view")
-local PlatformShopView = require("client.views.platform_shop_view")
-local SquadView = require("client.views.squad_view")
-local GuideView = require("client.views.guide_view")
+local CompendiumView = require("client.views.compendium")
+local BlindboxView = require("client.views.blindbox")
+local PlatformShopView = require("client.views.platform_shop")
+local SquadView = require("client.views.squad")
+local GuideView = require("client.views.guide")
 
 local State = Spoke.State
 local UnifiedMenuView = {}

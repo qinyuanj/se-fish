@@ -13,7 +13,7 @@ local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
+local MainHudActionButtonsView = require("client.views.main_hud_action_buttons")
 
 local State = spoke.State
 

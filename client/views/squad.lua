@@ -5,7 +5,7 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
-local RescueView = require("client.views.rescue_view")
+local RescueView = require("client.views.rescue")
 local SquadMenuPanel = require("client.views.squad_menu_panel")
 
 local SquadView = {}

@@ -6,10 +6,10 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
+local MainHudItemBarView = require("client.views.main_hud_item_bar")
 local MainHudBackpackPanel = require("client.views.main_hud_backpack_panel")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
-local FishermanView = require("client.views.fisherman_view")
+local FishermanView = require("client.views.fisherman")
 
 local ITEM_POTION = "item167" -- 可堆叠消耗品：加速药水
 local ITEM_GRENADE = "item144" -- 爆炸物：手雷

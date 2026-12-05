@@ -3,7 +3,7 @@
 describe('TestAttrPresentation', function()
     -- 相机刷新尊重其他拥有者，清理时恢复
     it('test_camera_rebuild_restores_old_camera_and_uses_new_character_projection', function()
-        local CameraZoomView = require('client.views.camera_zoom_view')
+        local CameraZoomView = require('client.views.camera_zoom')
         local ctrl = CameraZoomView.new_controller()
         local first = { GetAttribute = function() return 39 end }
         local second = { GetAttribute = function() return 13 end }
@@ -18,7 +18,7 @@ describe('TestAttrPresentation', function()
 
     -- 相机刷新尊重外部改动（他人拥有）并在清理后恢复；新实例不残留上一份
     it('test_camera_refresh_respects_other_owner_and_restores_on_stop', function()
-        local CameraZoomView = require('client.views.camera_zoom_view')
+        local CameraZoomView = require('client.views.camera_zoom')
         local ctrl = CameraZoomView.new_controller()
         local character = { GetAttribute = function() return 52 end }
         local camera = { Distance = 8, TrackingUnit = character }

@@ -13,7 +13,7 @@
 local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local ReelOverlayView = require("client.views.reel_overlay_view")
+local ReelOverlayView = require("client.views.reel_overlay")
 local SpokeClock = require("common.rules.spoke_clock")
 
 local function mount(opts)

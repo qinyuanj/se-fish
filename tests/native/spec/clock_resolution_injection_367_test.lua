@@ -11,18 +11,18 @@ local GameCfg = require("common.rules.game_cfg")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
 local ViewUtil = require("client.views.view_util")
-local AttackView = require("client.views.attack_view")
-local ReelOverlayView = require("client.views.reel_overlay_view")
-local SurvivalOverlayView = require("client.views.survival_overlay_view")
-local FerryView = require("client.views.ferry_view")
-local GuideView = require("client.views.guide_view")
-local StoryView = require("client.views.story_view")
-local SquadView = require("client.views.squad_view")
-local MainHudVitalsView = require("client.views.main_hud_vitals_view")
-local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
-local UnifiedMenuView = require("client.views.unified_menu_view")
+local AttackView = require("client.views.attack")
+local ReelOverlayView = require("client.views.reel_overlay")
+local SurvivalOverlayView = require("client.views.survival_overlay")
+local FerryView = require("client.views.ferry")
+local GuideView = require("client.views.guide")
+local StoryView = require("client.views.story")
+local SquadView = require("client.views.squad")
+local MainHudVitalsView = require("client.views.main_hud_vitals")
+local MainHudActionButtonsView = require("client.views.main_hud_action_buttons")
+local UnifiedMenuView = require("client.views.unified_menu")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
-local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
+local MainHudItemBarView = require("client.views.main_hud_item_bar")
 local EntityEffects = require("server.gameplay.shared.entity_effects")
 local FishTree = require("server.gameplay.fish.fish_tree")
 local WorldRecords = require("server.gameplay.shared.world_records")
@@ -447,7 +447,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
       "common.rules.zone_markers", "common.host.re_util", "client.host.game_ui", "client.packages.ability_system.api",
       "client.store.client_store", "client.views.root_view",
       "client.LocalMgrUtil", "client.LocalMotorUnitCtrl", "client.LocalLoot", "client.views.GarBiteWarning",
-      "client.views.grill_view",
+      "client.views.grill",
     }
     for _, name in ipairs(to_restore) do
       saved_loaded[name] = package.loaded[name]
@@ -487,7 +487,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
         return { root = {}, dispose = noop }
       end,
     }
-    package.loaded["client.views.grill_view"] = {
+    package.loaded["client.views.grill"] = {
       new_shared = function() return {} end,
       spec = function() return { name = "Grill", mount = noop } end,
       bubble_spec = function() return { name = "GrillBubble", mount = noop } end,

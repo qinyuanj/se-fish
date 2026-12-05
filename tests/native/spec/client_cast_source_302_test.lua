@@ -15,7 +15,7 @@
 local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local CastSourceView = require("client.views.cast_source_view")
+local CastSourceView = require("client.views.cast_source")
 local SpokeClock = require("common.rules.spoke_clock")
 
 describe("礁石来源可视化宿主入口（#302）", function()

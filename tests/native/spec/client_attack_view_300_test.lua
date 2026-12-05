@@ -5,7 +5,7 @@ local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local AttackView = require("client.views.attack_view")
+local AttackView = require("client.views.attack")
 local Eui = require("tests.support.eui_double")
 
 local function mount(store, sent, notices, opts)

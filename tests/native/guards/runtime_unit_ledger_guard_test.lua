@@ -8,7 +8,7 @@ local LuaSourceStrip = require('tests.support.lua_source_strip')
 -- 台账：相对路径 -> { count = 真实 CreateUnit 调用次数, reason = 用途说明 }
 local LEDGER = {
     ['client/main.lua'] = { count = 1, reason = 'RootView 统一注入的客户端 EUI 节点工厂' },
-    ['client/views/cast_source_view.lua'] = { count = 1, reason = '抛竿源点视图 EUI 节点回退建点' },
+    ['client/views/cast_source.lua'] = { count = 1, reason = '抛竿源点视图 EUI 节点回退建点' },
     ['server/host/ability_behaviors/melee_hit.lua'] = { count = 2, reason = '近战挂点 SkeletalSocketMount 与命中检测 TriggerUnit' },
     ['server/host/anchor_scheduler.lua'] = { count = 1, reason = '技能锚点级 BindableEvent 信号单位（替代官方包 anchor_logic 深 require）' },
     ['server/main.lua'] = { count = 1, reason = 'ServerRuntime 统一注入的服务端建点工厂（活鱼/鱼饵点/浮漂/武器）' },

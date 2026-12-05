@@ -21,7 +21,7 @@ SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和�
      - **全服纪录**（`server/world_host/world_records.lua`、`server/data/records_adapter.lua`）：按鱼种键 `rec:<fishId>` 存储紧凑三元组 `{ w, u, n }`，经 `FlushIntervalSec = 5` 秒写合并（仅破纪录时提交 `UpdateAsync`）、30 秒命中缓存 / 5 秒未命中缓存与单飞读合并削峰；遇到限流或超时一律降级为 `unavailable`（界面展示「未取得数据」）。已发布图下的真实限流表现归[生产开关台账](../acceptance/production-switches.md)第 7 项复核。
 4. **RemoteEvent 频率与单包大小上限**
    - **引擎事实**：官方未公布频率与包体积上限；公开硬约束为异步单向传参且**不支持直接传递 `CFrame`**（须拆为 `Vector3`、`Quaternion` 或普通 table）。
-   - **自研防线**：通道统一由 `common/re_util.lua` 经 `RemoteEvent.New` 创建，服务端用 `REUtil:check_recd` 按 `World:GetServerTime()` 校验每玩家每通道冷却并在 `PlayerRemoving` 清理；高频收线点击在客户端 `client/views/reel_overlay_view.lua` 用 `common/rate_limit.lua` 的 `RateLimit.new_aggregator`（`AggregateSec = 0.1` 秒）聚合成 `{ s, n, q }` 小包，服务端 `server/world_host/fishing_phase.lua` 用 `RateLimit.new_receiver`（`WindowSec = 1.0`、`MaxCount = 10` 及单调序号校验）限频。
+   - **自研防线**：通道统一由 `common/re_util.lua` 经 `RemoteEvent.New` 创建，服务端用 `REUtil:check_recd` 按 `World:GetServerTime()` 校验每玩家每通道冷却并在 `PlayerRemoving` 清理；高频收线点击在客户端 `client/views/reel_overlay.lua` 用 `common/rate_limit.lua` 的 `RateLimit.new_aggregator`（`AggregateSec = 0.1` 秒）聚合成 `{ s, n, q }` 小包，服务端 `server/world_host/fishing_phase.lua` 用 `RateLimit.new_receiver`（`WindowSec = 1.0`、`MaxCount = 10` 及单调序号校验）限频。
 
 ## 二、未公开语义的工程判据
 
@@ -58,7 +58,7 @@ SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和�
 
 1. **`EggyUnit:SetScale` 3 倍缩放（变大药水）**
    - **编辑器试玩探针读值**（会话 `b23ac0d`，`tests/probes/engine_323_runtime_probe.lua`；2026-12-02 挂点缩放探针复测）：服务端对角色调用 `SetScale(Vector3.New(2, 2, 2))` / `SetScale(Vector3.New(3, 3, 3))` 后，`GetScale()` 与 `.Scale` 立即更新为 `(2.000, 2.000, 2.000)` / `(3.000, 3.000, 3.000)`，还原 `SetScale(Vector3.New(1, 1, 1))` 后精确回到 `(1.000, 1.000, 1.000)`；但 `Controller.CapsuleHeight`（恒为 `1.950`）、`Controller.CapsuleRadius`（恒为 `0.750`）、`Controller.WalkSpeed`（恒为 `7.000`）均不随原生 `SetScale` 自动缩放；角色下挂 `Attachment`（局部 `(0.000, 1.000, 1.000)`、世界 `(-617.000, 1.990, 67.997)`）与 `SkeletalSocketMount.SocketOffset` 均不随角色缩放等比放大（实测 `2x/3x` 下偏移差 `d(offset1-0)` 恒为 `1.0000m`，与 1x 一致），且角色 `SetScale` **不会继承**到挂点下子 `WorldUnit` / `AnimatedUnit` 的 `Scale`（子模型实测恒为 `1.0x`）；服务端单独维持 `3x` 期间，客户端 `World.CurrentCamera` 的 `Distance` 恒为 `13.000`（`FieldOfView = 55.000`、`Mode = 1`、`CameraType = 4`），不会随原生 `SetScale` 自动拉远。
-   - **自研防线**：`common/body_scale.lua`（`scale_of`、`scale_offset`、`scale_vec`）、`server/host/attr_leaf.lua`、`common/carry_mount.lua` 与 `client/views/camera_zoom_view.lua` 将角色体型钳制在 `[1, 3]` 倍，调用 `SetScale` 的同时显式投影 `CameraDistance`、`InteractRange`、`BodyScaleCapped` 属性；全仓四大骨骼挂点消费端均接入 `BodyScale` 同步防线：
+   - **自研防线**：`common/body_scale.lua`（`scale_of`、`scale_offset`、`scale_vec`）、`server/host/attr_leaf.lua`、`common/carry_mount.lua` 与 `client/views/camera_zoom.lua` 将角色体型钳制在 `[1, 3]` 倍，调用 `SetScale` 的同时显式投影 `CameraDistance`、`InteractRange`、`BodyScaleCapped` 属性；全仓四大骨骼挂点消费端均接入 `BodyScale` 同步防线：
      - 手持道具挂点（`server/host/held_rod_leaf.lua`）：订阅 `player_tree.memos.body_scale`（缺省回退 `BodyScale.scale_of(character)`），创建与变大/恢复时同步缩放 `SocketOffset`（保留负分量）与手持子模型 `Scale`；
      - 头顶举鱼挂点（`server/gameplay/fish_phases/lifted.lua`）：创建 `FishMount` 与举鱼期间响应 `holder_tree.memos.body_scale` 实时同步 `SocketOffset`（不改活鱼物理与碰撞尺寸）；
      - 特殊道具挂点（`server/gameplay/player_tree/special_item.lua`）：订阅 `env.memos.body_scale` 实时按 `scale_offset`（保留 `z = -0.3` 负号）与 `scale_vec` 同步 `placeholder_mount.SocketOffset` 与 `placeholder_model.Scale`；

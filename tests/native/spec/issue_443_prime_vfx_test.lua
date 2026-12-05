@@ -7,7 +7,7 @@ local Spoke = require('common.packages.spoke.api')
 local Eui = require('tests.support.eui_double')
 local ClientStore = require('client.store.client_store')
 local RootView = require('client.views.root_view')
-local CastSourceView = require('client.views.cast_source_view')
+local CastSourceView = require('client.views.cast_source')
 
 local function signal()
   local slots = {}

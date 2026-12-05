@@ -685,7 +685,7 @@ describe('条款 11 广告复活入口（客户端）', function()
     end }
     local ClientStore = require('client.store.client_store')
     local RootView = require('client.views.root_view')
-    local SurvivalOverlayView = require('client.views.survival_overlay_view')
+    local SurvivalOverlayView = require('client.views.survival_overlay')
     ctx.store, ctx.writer = ClientStore.new({ initial_now = ctx.now })
     ctx.events.SurvivalState = { OnClientEvent = { Fire = function(_, state)
       ctx.writer:ingest_event('SurvivalState', state)

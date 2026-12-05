@@ -6,7 +6,7 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
-local FerryView = require("client.views.ferry_view")
+local FerryView = require("client.views.ferry")
 
 local State = Spoke.State
 local SurvivalOverlayView = {}

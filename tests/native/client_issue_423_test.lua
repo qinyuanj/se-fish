@@ -1,8 +1,8 @@
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local BlindboxView = require("client.views.blindbox_view")
-local CompendiumView = require("client.views.compendium_view")
-local UnifiedMenuView = require("client.views.unified_menu_view")
+local BlindboxView = require("client.views.blindbox")
+local CompendiumView = require("client.views.compendium")
+local UnifiedMenuView = require("client.views.unified_menu")
 local Eui = require("tests.support.eui_double")
 
 local function child(root, name)

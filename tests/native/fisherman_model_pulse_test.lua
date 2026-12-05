@@ -2,7 +2,7 @@ local GameCfg = require("common.rules.game_cfg")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local FishermanView = require("client.views.fisherman_view")
+local FishermanView = require("client.views.fisherman")
 local Eui = require("tests.support.eui_double")
 local fs = require("tests.support.fs_fixture")
 

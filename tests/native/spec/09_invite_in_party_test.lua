@@ -5,7 +5,7 @@ local GameCfg = require("common.rules.game_cfg")
 local ServerRuntime = require("server.runtime.server_runtime")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local SquadView = require("client.views.squad_view")
+local SquadView = require("client.views.squad")
 local Eui = require("tests.support.eui_double")
 local SpecFixture = require("tests.support.spec_player_fixture")
 

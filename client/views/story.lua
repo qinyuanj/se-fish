@@ -3,7 +3,7 @@
 
 local Tokens = require("client.ui.tokens")
 local ViewUtil = require("client.views.view_util")
-local DialogueBoxView = require("client.views.dialogue_box_view")
+local DialogueBoxView = require("client.views.dialogue_box")
 
 local StoryView = {}
 
