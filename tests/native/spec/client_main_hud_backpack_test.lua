@@ -4,7 +4,7 @@
 --   2. 展开/关闭统一菜单未由 Phase+Dock 干净销毁节点，或选格高亮/空格禁点/烤熟前缀显示错误；
 --   3. 点击 BtnMoveToItemBar 未经 ItemBarAction 发送 MoveToItemBar，或点击 BtnBackpackUse 未接真实使用协议；
 --   4. 统一菜单背包页展开未与 MainHudEquipPopups 及外部遮挡状态联动（关闭装备浮层并隐藏武器/鱼饵栏）；
---   5. 快捷栏↔统一菜单背包页双向跨容器拖拽未发 MoveSlot 或误判为 Drop 丢弃；
+--   5. 道具栏↔统一菜单背包页双向跨容器拖拽未发 MoveSlot 或误判为 Drop 丢弃；
 --   6. 重连重置或根 UI 销毁后遗留面板/格位节点，或 OnClicked 连接未归零。
 
 local spoke = require("common.packages.spoke.api")
@@ -126,7 +126,7 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
     }
   end
 
-  it("底部快捷栏已下线 BtnBackpack，通过统一菜单背包页展开并随扩容增量增删格位", function()
+  it("底部道具栏已下线 BtnBackpack，通过统一菜单背包页展开并随扩容增量增删格位", function()
     local env = mount_hud({ height = 1080 })
 
     assert.is_nil(env.nodes.BtnBackpack)
@@ -235,7 +235,7 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
     assert.same(normal_color, slot2.ButtonNormalColor)
     assert.is_true(env.nodes.BtnMoveToItemBar.Visible)
     assert.is_true(env.nodes.BtnMoveToItemBar.TouchEnabled)
-    assert.equals("放进快捷栏", env.nodes.LabelMoveToItemBar.Text)
+    assert.equals("放进道具栏", env.nodes.LabelMoveToItemBar.Text)
 
     -- 点击关闭按钮：Phase 卸载，遮罩/面板/全部格位销毁且连接归零
     assert.is_true(Eui.click(btn_close))
@@ -362,7 +362,7 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
     env.view:dispose()
   end)
 
-  it("支持统一菜单内背包换格与快捷栏↔统一菜单背包双向跨容器拖拽（绝不误判 Drop 丢弃）", function()
+  it("支持统一菜单内背包换格与道具栏↔统一菜单背包双向跨容器拖拽（绝不误判 Drop 丢弃）", function()
     local store, writer = ClientStore.new({ initial_now = 100 })
     local root_node = Eui.node({ Name = "UIRoot" })
     local nodes = {}
@@ -437,7 +437,7 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
       backpack = { [1] = { itemId = ITEM_FISH, count = 1 } },
     })
 
-    -- 打开统一菜单背包页：底部快捷栏保持可见
+    -- 打开统一菜单背包页：底部道具栏保持可见
     writer:open_modal("menu", { tab = "backpack" })
     assert.is_true(backpack_open:now())
     assert.is_true(nodes.ItemBarSlot1.Visible)
@@ -471,7 +471,7 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
       },
     }, actions[1])
 
-    -- 2. 背包 -> 快捷栏：背包 1 -> 快捷栏 2
+    -- 2. 背包 -> 道具栏：背包 1 -> 道具栏 2
     nodes.BackpackSlot1.OnTouchBegan:Fire({ BeganPosition = { x = bp1.x, y = bp1.y } })
     nodes.BackpackSlot1.OnTouchEnded:Fire({ EndedPosition = { x = ib2.x, y = ib2.y } })
     assert.same({
@@ -482,7 +482,7 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
       },
     }, actions[2])
 
-    -- 3. 快捷栏 -> 统一菜单背包：快捷栏 1 -> 背包 3（必须发 MoveSlot，绝不误判为 Drop！）
+    -- 3. 道具栏 -> 统一菜单背包：道具栏 1 -> 背包 3（必须发 MoveSlot，绝不误判为 Drop！）
     nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = ib1.x, y = ib1.y } })
     nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = bp3.x, y = bp3.y } })
     assert.same({
@@ -493,7 +493,7 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
       },
     }, actions[3])
 
-    -- 4. 快捷栏拖到统一菜单面板内空白处松手：不误发 Drop
+    -- 4. 道具栏拖到统一菜单面板内空白处松手：不误发 Drop
     local panel = nodes.PanelUnifiedMenu
     nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = ib1.x, y = ib1.y } })
     nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = panel.Position.x + panel.Size.x * 0.4, y = panel.Position.y } })

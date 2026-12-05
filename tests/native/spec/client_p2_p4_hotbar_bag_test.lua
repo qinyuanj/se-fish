@@ -1,4 +1,4 @@
--- P2 + P4 快捷栏、两栏背包、武器/鱼饵槽与消耗品堆叠交互黑盒契约测试。
+-- P2 + P4 道具栏、两栏背包、武器/鱼饵槽与消耗品堆叠交互黑盒契约测试。
 
 local Eui = require("tests.support.eui_double")
 local GameCfg = require("common.rules.game_cfg")
@@ -17,7 +17,7 @@ local ITEM_RARE_FISH = "item7" -- 稀有鱼：极品罗非鱼
 local ITEM_BOSS_BAIT = "item121" -- 首领饵：夜明珠
 local WEAPON_KNIFE = "item135"
 
-describe("P2 + P4 快捷栏、背包与装备槽核心交互", function()
+describe("P2 + P4 道具栏、背包与装备槽核心交互", function()
   local saved_globals
 
   before_each(function()
@@ -64,7 +64,7 @@ describe("P2 + P4 快捷栏、背包与装备槽核心交互", function()
     return store, writer, root_node, nodes, sent, create_node, services, notices
   end
 
-  it("快捷栏：长按 0.35s 弹详情浮窗（堆叠拆分/丢1/全丢/放回背包、稀有物二次确认）与爆炸物「i」按钮", function()
+  it("道具栏：长按 0.35s 弹详情浮窗（堆叠拆分/丢1/全丢/放回背包、稀有物二次确认）与爆炸物「i」按钮", function()
     local store, writer, root_node, nodes, sent, create_node, services = make_env()
     local view = RootView.mount(root_node, store, {
       create_node = create_node, services = services,
@@ -98,7 +98,7 @@ describe("P2 + P4 快捷栏、背包与装备槽核心交互", function()
 
     -- 点「拆分」发 SplitStack（拆一半 2 个）
     assert.is_true(Eui.click(nodes.BtnItemDetailSplit))
-    assert.same({ action = "SplitStack", container = "hotbar", slot = 1, count = 2 }, sent[#sent])
+    assert.same({ action = "SplitStack", container = "item_bar", slot = 1, count = 2 }, sent[#sent])
     assert.is_true(nodes.ItemDetailPopover.Destroyed)
 
     -- 2. 稀有鱼长按详情 -> 丢弃需二次点击确认（不另弹模态）
@@ -111,7 +111,7 @@ describe("P2 + P4 快捷栏、背包与装备槽核心交互", function()
     assert.equals("再点确认", nodes.BtnItemDetailDiscard:FindFirstChild("LabelButtonText", false).Text)
     assert.is_true(Eui.click(nodes.BtnItemDetailDiscard))
     assert.equals(before_drop + 1, #sent)
-    assert.same({ action = "Drop", container = "hotbar", index = 2, slot = 2, count = 1 }, sent[#sent])
+    assert.same({ action = "Drop", container = "item_bar", index = 2, slot = 2, count = 1 }, sent[#sent])
 
     -- 3. 爆炸物显示「i」按钮进入详情浮窗，不与长按瞄准冲突
     assert.is_true(nodes.ItemBarInfo3.Visible)
@@ -119,12 +119,12 @@ describe("P2 + P4 快捷栏、背包与装备槽核心交互", function()
     assert.is_true(Eui.click(nodes.ItemBarInfo3))
     assert.is_not_nil(nodes.ItemDetailPopover)
     assert.is_true(Eui.click(nodes.BtnItemDetailDiscardAll))
-    assert.same({ action = "Drop", container = "hotbar", index = 3, slot = 3, all = true }, sent[#sent])
+    assert.same({ action = "Drop", container = "item_bar", index = 3, slot = 3, all = true }, sent[#sent])
 
     view:dispose()
   end)
 
-  it("快捷栏：拖拽显示半透明跟手预览，普通物拖出直接 Drop，稀有物拖出必须走确认弹窗", function()
+  it("道具栏：拖拽显示半透明跟手预览，普通物拖出直接 Drop，稀有物拖出必须走确认弹窗", function()
     local store, writer, root_node, nodes, sent, create_node, services = make_env()
     local view = RootView.mount(root_node, store, {
       create_node = create_node, services = services,
@@ -146,12 +146,12 @@ describe("P2 + P4 快捷栏、背包与装备槽核心交互", function()
     assert.is_true(nodes.ItemBarDragPreview.Visible)
     assert.equals(p1.y + 180, nodes.ItemBarDragPreview.Position.y)
 
-    -- 拖出快捷栏边界松手 -> 隐藏预览并发送 Drop
+    -- 拖出道具栏边界松手 -> 隐藏预览并发送 Drop
     nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = p1.x, y = p1.y + 220 } })
     assert.is_false(nodes.ItemBarDragPreview.Visible)
-    assert.same({ action = "Drop", container = "hotbar", index = 1, slot = 1, count = 1 }, sent[#sent])
+    assert.same({ action = "Drop", container = "item_bar", index = 1, slot = 1, count = 1 }, sent[#sent])
 
-    -- 稀有鱼拖出快捷栏边界松手 -> 弹出确认弹窗而非直接 Drop，点确认后才发 Drop
+    -- 稀有鱼拖出道具栏边界松手 -> 弹出确认弹窗而非直接 Drop，点确认后才发 Drop
     local before_rare = #sent
     local p2 = nodes.ItemBarSlot2.Position
     nodes.ItemBarSlot2.OnTouchBegan:Fire({ BeganPosition = { x = p2.x, y = p2.y } })
@@ -160,7 +160,7 @@ describe("P2 + P4 快捷栏、背包与装备槽核心交互", function()
     assert.equals("confirm", store.active_modal:now())
     assert.is_true(Eui.click(nodes.BtnYes))
     assert.equals(before_rare + 1, #sent)
-    assert.same({ action = "Drop", container = "hotbar", index = 2, slot = 2, count = 1 }, sent[#sent])
+    assert.same({ action = "Drop", container = "item_bar", index = 2, slot = 2, count = 1 }, sent[#sent])
 
     view:dispose()
   end)
@@ -214,7 +214,7 @@ describe("P2 + P4 快捷栏、背包与装备槽核心交互", function()
     assert.is_true(nodes.BtnBackpackSplitOne.Visible)
     assert.is_true(nodes.BtnBackpackSplit.Visible)
     assert.is_true(nodes.BtnBackpackDropAll.Visible)
-    assert.equals("互换到快捷栏", nodes.LabelMoveToItemBar.Text)
+    assert.equals("互换到道具栏", nodes.LabelMoveToItemBar.Text)
 
     assert.is_true(Eui.click(nodes.BtnBackpackSplitOne))
     assert.same({ action = "SplitStack", container = "backpack", slot = 1, count = 1 }, sent[#sent])

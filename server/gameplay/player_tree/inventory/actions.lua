@@ -1,5 +1,5 @@
--- 服务端物品栏与快捷栏总分发与 Spoke 挂载入口（L2 server.gameplay，从 player_data_host.lua 迁入）：
--- 统一基于 PlayerTree 权威状态驱动，协调常规快捷栏、扩展背包、世界掉落与 Operate 状态机。
+-- 服务端物品栏与道具栏总分发与 Spoke 挂载入口（L2 server.gameplay，从 player_data_host.lua 迁入）：
+-- 统一基于 PlayerTree 权威状态驱动，协调常规道具栏、扩展背包、世界掉落与 Operate 状态机。
 local DeepCopy = require("common.rules.deep_copy")
 local GameCfg = require("common.rules.game_cfg")
 local Protocol = require("common.rules.protocol")

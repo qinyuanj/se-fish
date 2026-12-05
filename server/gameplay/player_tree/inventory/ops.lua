@@ -1,4 +1,4 @@
--- 服务端背包与快捷栏底层辅助与 PlayerTree 变更原语（L2 server.gameplay）：
+-- 服务端背包与道具栏底层辅助与 PlayerTree 变更原语（L2 server.gameplay）：
 -- 提供统一的事务提交 execute_tx、权限/冷却校验与无 SaveHost 时的直写原语。
 local DeepCopy = require("common.rules.deep_copy")
 local GameCfg = require("common.rules.game_cfg")

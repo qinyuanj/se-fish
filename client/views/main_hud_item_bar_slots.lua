@@ -1,5 +1,5 @@
 -- 主 HUD 底部道具栏槽位排版、节点创建与拖拽预览辅助（归属 L2 client.views）：
--- 将省出的「背包 N 格」按钮宽度回收给快捷栏 1:1 正方形格位，并管理右下角堆叠角标、爆炸物「i」按钮与拖拽跟手预览。
+-- 将省出的「背包 N 格」按钮宽度回收给道具栏 1:1 正方形格位，并管理右下角堆叠角标、爆炸物「i」按钮与拖拽跟手预览。
 
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")

@@ -1,5 +1,5 @@
 -- 背包两栏界面的右栏详情与上下文操作区（归属 L2 client.views）：
--- 复用 ItemDetailPopover.build_info 展示物品信息，提供使用、放进快捷栏（满栏互换）、拆分与丢弃（含保护物二次确认）。
+-- 复用 ItemDetailPopover.build_info 展示物品信息，提供使用、放进道具栏（满栏互换）、拆分与丢弃（含保护物二次确认）。
 
 local GameCfg = require("common.rules.game_cfg")
 local InventoryStack = require("common.rules.inventory_stack")
@@ -191,7 +191,7 @@ function Behavior.on_server_event(self, event)
   if p ~= nil and result.action == "MoveToItemBar" and p.stage == "move" then
     if result.ok ~= true or type(result.to_slot) ~= "number" then
       self.pending_use = nil
-      ViewUtil.notify(self.ctx, result.reason == "full" and "快捷栏已满，无法使用" or "当前无法使用该物品")
+      ViewUtil.notify(self.ctx, result.reason == "full" and "道具栏已满，无法使用" or "当前无法使用该物品")
       return
     end
     p.target_slot = result.to_slot
@@ -269,7 +269,7 @@ function Behavior.create_right_column(self)
   self.btn_drop, self.label_drop = make_btn("BtnBackpackDrop", "LabelBackpackDrop", "丢弃", "danger", 2, function() self:on_drop_clicked("one") end)
   self.btn_split_one, self.label_split_one = make_btn("BtnBackpackSplitOne", "LabelBackpackSplitOne", "拆 1 个", "secondary", 3, function() self:on_split_clicked(1) end, self.split_one_rect)
   self.btn_split, self.label_split = make_btn("BtnBackpackSplit", "LabelBackpackSplit", "拆分", "secondary", 3, function() self:on_split_clicked() end, self.split_full_rect)
-  self.btn_move, self.label_move = make_btn("BtnMoveToItemBar", "LabelMoveToItemBar", "放进快捷栏", "gold", 4, function() self:on_move_clicked() end)
+  self.btn_move, self.label_move = make_btn("BtnMoveToItemBar", "LabelMoveToItemBar", "放进道具栏", "gold", 4, function() self:on_move_clicked() end)
   self.btn_use, self.label_use = make_btn("BtnBackpackUse", "LabelBackpackUse", "使用", "blue", 5, function() self:on_use_clicked() end)
 end
 
@@ -295,7 +295,7 @@ function Behavior.project_detail(self, cur_selected, backpack, state)
   local usable = is_usable_item(info.def)
   local use_text = (info.def ~= nil and GameCfg.Items.is_potion(info.def)) and "使用" or "吃"
   set_btn_vis(self.btn_use, self.label_use, usable, use_text, "blue")
-  set_btn_vis(self.btn_move, self.label_move, true, has_free_item_bar_slot(state) and "放进快捷栏" or "互换到快捷栏", "gold")
+  set_btn_vis(self.btn_move, self.label_move, true, has_free_item_bar_slot(state) and "放进道具栏" or "互换到道具栏", "gold")
   local is_multi = info.count > 1 and info.stackable
   local show_split_one = is_multi and info.count > 2
   local split_rect = show_split_one and self.split_half_rect or self.split_full_rect

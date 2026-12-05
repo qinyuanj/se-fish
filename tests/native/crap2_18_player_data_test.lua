@@ -343,7 +343,7 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
         assert.is_truthy(logs[2]:find('标记=1', 1, true))
     end)
 
-    -- 迁移分段：基础字段/鱼饵/物品实例/扩展字段/队伍/不可序列化各段的拒绝原因。
+    -- 迁移分段：基础字段/鱼饵/物品实例/扩展字段/小队/不可序列化各段的拒绝原因。
     it('test_migrate_rejects_broken_sections_with_reasons', function()
         local data = fresh_data()
         assert.is_true(data:add_item('carp', 1.2))
@@ -371,14 +371,14 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
         assert.same('鱼饵字段损坏', reason_with(function(c) c.bait = { worm = true } end))
         assert.same('物品实例损坏', reason_with(function(c) c.bar = { { i = 1, id = 'no_such_item', n = 1 } } end))
         assert.same('扩展字段缺失 travel', reason_with(function(c) c.extra.travel = 5 end))
-        assert.same('队伍字段损坏', reason_with(function(c) c.extra.party.id = -1 end))
-        assert.same('队伍纪元损坏', reason_with(function(c) c.extra.party.epoch = 5 end))
+        assert.same('小队字段损坏', reason_with(function(c) c.extra.party.id = -1 end))
+        assert.same('小队纪元损坏', reason_with(function(c) c.extra.party.epoch = 5 end))
         assert.same('扩展字段损坏', reason_with(function(c) c.extra.inventory.selection = nil end))
 
         assert.same('扩展字段缺失 recovery', reason_with(function(c) c.extra.recovery = nil end))
         assert.same('持久身份损坏', reason_with(function(c) c.extra = nil end))
 
-        -- 队伍分区缺省时按默认值补齐，不算损坏
+        -- 小队分区缺省时按默认值补齐，不算损坏
         local patched = data:serialize()
         patched.extra.party = nil
         local migrated = data:migrate(patched)

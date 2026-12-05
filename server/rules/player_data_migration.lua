@@ -153,8 +153,8 @@ local function migrate_v2(saved)
     for name in pairs(defaults(saved.zone)) do
         if type(extra[name]) ~= 'table' then return false, '扩展字段缺失 ' .. name end
     end
-    if not integer(extra.party.id, 0) then return false, '队伍字段损坏' end
-    if extra.party.epoch ~= nil and type(extra.party.epoch) ~= 'string' then return false, '队伍纪元损坏' end
+    if not integer(extra.party.id, 0) then return false, '小队字段损坏' end
+    if extra.party.epoch ~= nil and type(extra.party.epoch) ~= 'string' then return false, '小队纪元损坏' end
     if type(extra.inventory.selection) ~= 'table' or type(extra.travel.arrived) ~= 'table'
         or type(extra.travel.safePoint) ~= 'table' or type(extra.inventory.weapons) ~= 'table' then
         return false, '扩展字段损坏'

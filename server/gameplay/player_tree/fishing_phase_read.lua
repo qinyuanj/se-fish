@@ -1,4 +1,4 @@
--- 钓竿阶段的只读辅助（L2 server.gameplay）：从 fishing_phase.lua 原样搬出的环境读取与落点几何，
+-- 鱼竿阶段的只读辅助（L2 server.gameplay）：从 fishing_phase.lua 原样搬出的环境读取与落点几何，
 -- 行为不变，只依赖 common.game_cfg、common.number、common.math_water_judge；不持有阶段状态、不改任何登记表。
 local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
@@ -46,7 +46,7 @@ local function payload_matches(payload, slot, itemId)
   return payload.slot == slot and payload.itemId == itemId
 end
 
--- 选中钓竿：槽位、道具数量与请求载荷三者一致才有效，返回槽位、条目与配置定义。
+-- 选中鱼竿：槽位、道具数量与请求载荷三者一致才有效，返回槽位、条目与配置定义。
 function FishingPhaseRead.selected_rod(tree, payload)
   local slot = tree.states.selected_slot:now()
   local items = tree.states.item_bar:now() or {}

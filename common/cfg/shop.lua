@@ -3,7 +3,7 @@ return {
     Pages = { '钓具', '武器', '升级', '金币' },
     Goods = {
         { number = 1, itemName = '科技假饵', itemKey = 'item119', description = '可以在火山岛钓到各种神奇生物的高科技。别吃！', minStandLevel = 7, page = '钓具', price = 7, purchaseLimit = 0, source = '商店表!R2' },
-        { number = 2, itemName = '不科学鱼竿', itemKey = 'unscientificRod', description = '可以在火山岛钓到各种神奇生物的神奇钓竿。', minStandLevel = 7, page = '钓具', price = 500, purchaseLimit = 0, source = '商店表!R3' },
+        { number = 2, itemName = '不科学鱼竿', itemKey = 'unscientificRod', description = '可以在火山岛钓到各种神奇生物的神奇鱼竿。', minStandLevel = 7, page = '钓具', price = 500, purchaseLimit = 0, source = '商店表!R3' },
         { number = 3, itemName = '小海龟', itemKey = 'item118', description = '鸟儿们都爱小海龟。真没多少肉，你就别惦记了！', minStandLevel = 6, page = '钓具', price = 6, purchaseLimit = 0, source = '商店表!R4' },
         { number = 4, itemName = '空军之竿', itemKey = 'airforceRod', description = '虽然这竿对于钓鱼来说不太吉利，但有时候却很实用。', minStandLevel = 6, page = '钓具', price = 200, purchaseLimit = 0, source = '商店表!R5' },
         { number = 5, itemName = '椰子', itemKey = 'item117', description = '沙滩岛周围的动物们喜欢把椰子顶鼻子上。你吃就费劲了。', minStandLevel = 5, page = '钓具', price = 5, purchaseLimit = 0, source = '商店表!R6' },

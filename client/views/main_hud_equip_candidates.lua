@@ -39,7 +39,7 @@ function MainHudEquipCandidates.item_name(id)
   return def and def.Name or tostring(id)
 end
 
---- 某种鱼饵的库存数（服务端快照已将快捷栏首领饵并入 state.bait，缺失时再回退槽位统计）；状态非法按 0。
+--- 某种鱼饵的库存数（服务端快照已将道具栏首领饵并入 state.bait，缺失时再回退槽位统计）；状态非法按 0。
 ---@param state any
 ---@param id any
 ---@return number
@@ -144,7 +144,7 @@ local function fixed_bait_set(fixed)
   return set
 end
 
---- 有库存的非固定鱼饵 id（合并 state.bait 与快捷栏里的首领饵），按 id 排序。
+--- 有库存的非固定鱼饵 id（合并 state.bait 与道具栏里的首领饵），按 id 排序。
 ---@param state any
 ---@param is_fixed table
 ---@return table
