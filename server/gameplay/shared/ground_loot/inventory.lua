@@ -253,6 +253,69 @@ local function resolve_drop_count(entry, drop_opts)
   return math.floor(n)
 end
 
+local function try_drop_counted(helpers, self, player, tree, container, item_id)
+  local env, game_cfg = self.ground_loot_env, helpers.game_cfg
+  local items_cfg, loot_cfg = game_cfg.Items, game_cfg.Loot
+  if type(item_id) ~= "string" or item_id == "" then return false, "bad" end
+  local is_bait = container == items_cfg.ContainerId.Bait
+  local expected_kind = is_bait and "bait" or "weapon"
+  if GroundLootSlots.item_kind(items_cfg, item_id) ~= expected_kind then return false, "bad" end
+  local state = is_bait and tree.states.bait or tree.states.weapons
+  local current = state and state:now() or {}
+  local have = current[item_id] or 0
+  if type(have) ~= "number" or have < 1 then return false, "empty" end
+  local ok_pos, pos = EngineRead.read_player_position(player, { context = "GroundLoot.try_drop_counted", logger = env.opts.logger })
+  local x, y, z = helpers.read_pos(ok_pos and pos or nil)
+  if x == nil then return false, "no-character" end
+  local zone_id = tree.states.zone_id:now()
+  if helpers.zone_of(env.zones, zone_id) == nil then zone_id = self.zone_list[1] and self.zone_list[1].id end
+  if helpers.zone_of(env.zones, zone_id) == nil then return false, "no-zone" end
+
+  local drop_id = nil
+  Spoke.batch(function()
+    if not player_can_act(tree) or save_busy(env, player) then return end
+    local updated = {}
+    for k, v in pairs(current) do updated[k] = v end
+    local remaining = have - 1
+    updated[item_id] = remaining > 0 and remaining or nil
+    if is_bait then
+      tree:set_bait(updated)
+      if remaining <= 0 and tree.states.selected_bait and tree.states.selected_bait:now() == item_id then
+        tree:set_selected_bait(nil)
+      end
+    else
+      tree:set_weapons(updated)
+      if remaining <= 0 then
+        if tree.states.selected_weapon and tree.states.selected_weapon:now() == item_id then
+          tree:set_selected_weapon(nil)
+        end
+        local held = tree.states.held and tree.states.held:now() or nil
+        if type(held) == "table" and held.kind == "weapon" and held.id == item_id then
+          tree:set_held(nil)
+        end
+      end
+    end
+    drop_id = helpers.place_row(env, zone_id, {
+      kind = is_bait and "bait" or "item", itemId = item_id, count = 1,
+      x = x + loot_cfg.DropOffset, y = y, z = z,
+    })
+    if drop_id == nil then
+      if is_bait then tree:set_bait(current) else tree:set_weapons(current) end
+    end
+  end)
+  if drop_id == nil then
+    helpers.reply(env, player, { ok = false, action = "Drop", item_id = item_id, reason = "place-failed" })
+    return false, "place-failed"
+  end
+  persist_player_inventory(helpers, env, player, "loot:drop")
+  local item_name = GroundLootSlots.display_name(items_cfg, item_id)
+  helpers.reply(env, player, {
+    ok = true, action = "Drop", drop_id = drop_id, item_id = item_id,
+    item_name = item_name, count = 1, container = container,
+  })
+  return true, { drop_id = drop_id, item_id = item_id, count = 1, container = container }
+end
+
 local function try_drop(helpers, self, player, container, index, pre_taken, drop_opts)
   local env, game_cfg = self.ground_loot_env, helpers.game_cfg
   local items_cfg, loot_cfg = game_cfg.Items, game_cfg.Loot
@@ -262,6 +325,9 @@ local function try_drop(helpers, self, player, container, index, pre_taken, drop
   if pre_taken == nil and save_busy(env, player) then
     helpers.reply(env, player, { ok = false, action = "Drop", index = index, reason = "save-busy" })
     return false, "save-busy"
+  end
+  if pre_taken == nil and (container == items_cfg.ContainerId.Bait or container == "weapon" or container == "weapons") then
+    return try_drop_counted(helpers, self, player, tree, container, index)
   end
   local container_id = InventoryStack.normalize_container_id(container)
   local container_ids = items_cfg.ContainerId

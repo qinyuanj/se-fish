@@ -144,7 +144,25 @@ local function fixed_bait_set(fixed)
   return set
 end
 
---- 有库存的非固定鱼饵 id（合并 state.bait 与道具栏里的首领饵），按 id 排序。
+--- 背包中存放的首领饵计数（不可直接挂饵，但在鱼饵栏浮层可见并提示先转入道具栏）。
+---@param state any
+---@return table<string, integer>
+local function backpack_boss_bait_counts(state)
+  local counts = {}
+  local backpack = type(state) == "table" and state.backpack or nil
+  if type(backpack) ~= "table" then return counts end
+  for _, entry in pairs(backpack) do
+    if type(entry) == "table" and type(entry.itemId) == "string" and is_boss_bait(entry.itemId) then
+      local c = type(entry.count) == "number" and entry.count or 1
+      if c > 0 then
+        counts[entry.itemId] = (counts[entry.itemId] or 0) + math.floor(c)
+      end
+    end
+  end
+  return counts
+end
+
+--- 有库存的非固定鱼饵 id（合并 state.bait、道具栏与背包里的首领饵），按 id 排序。
 ---@param state any
 ---@param is_fixed table
 ---@return table
@@ -152,17 +170,19 @@ local function dynamic_bait_ids(state, is_fixed)
   local bait = type(state) == "table" and state.bait or nil
   local bait_map = type(bait) == "table" and bait or {}
   local slot_boss = slot_boss_bait_counts(state)
+  local bag_boss = backpack_boss_bait_counts(state)
   local seen = {}
   local dynamic = {}
   local function consider(id)
     if seen[id] or is_fixed[id] then return end
-    if MainHudEquipCandidates.bait_stock(state, id) > 0 then
+    if MainHudEquipCandidates.bait_stock(state, id) > 0 or (bag_boss[id] or 0) > 0 then
       seen[id] = true
       dynamic[#dynamic + 1] = id
     end
   end
   for id in pairs(bait_map) do consider(id) end
   for id in pairs(slot_boss) do consider(id) end
+  for id in pairs(bag_boss) do consider(id) end
   table.sort(dynamic)
   return dynamic
 end
@@ -175,6 +195,19 @@ end
 local function bait_entry(state, id, send_action)
   local bait_id = id
   local count = MainHudEquipCandidates.bait_stock(state, bait_id)
+  if count <= 0 and is_boss_bait(bait_id) then
+    local bag_count = backpack_boss_bait_counts(state)[bait_id] or 0
+    if bag_count > 0 then
+      return {
+        key = bait_id,
+        name = MainHudEquipCandidates.item_name(bait_id) .. "（背包，先转入道具栏）",
+        count = bag_count,
+        enabled = false,
+        selected = false,
+        choose = function() end,
+      }
+    end
+  end
   return {
     key = bait_id,
     name = MainHudEquipCandidates.item_name(bait_id),

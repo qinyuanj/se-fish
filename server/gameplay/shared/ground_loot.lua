@@ -295,7 +295,7 @@ function GroundLootHost.handle_item_bar_action(self, player, payload, skip_cd)
   if action == "Pickup" then return self:try_pickup(player, payload.value) end
   if action == "PickupAll" then return self:try_pickup_all(player, payload.ids) end
   if action == "UndoDiscard" then return self:try_undo_discard(player, payload.drop_id) end
-  local index = payload.index ~= nil and payload.index or payload.slot
+  local index = payload.index ~= nil and payload.index or (payload.slot ~= nil and payload.slot or payload.item_id)
   return self:try_drop(player, payload.container, index, nil, { count = payload.count, all = payload.all })
 end
 

@@ -184,14 +184,15 @@ end
 ---@param env SpecialItemEnv
 ---@return string|nil
 local function current_selection(tree, env)
-  local record = tree.data
-  local data_part = type(record) == "table" and record.data or nil
-  local item_bar, slot
-  if type(data_part) == "table" then
-    local containers = type(data_part.containers) == "table" and data_part.containers or {}
-    item_bar, slot = containers[GameCfg.Items.ContainerId.ItemBar], data_part.selected_slot
-  else
-    item_bar, slot = env.states.item_bar:now(), env.states.selected_slot:now()
+  local item_bar = env.states and env.states.item_bar and env.states.item_bar:now() or nil
+  local slot = env.states and env.states.selected_slot and env.states.selected_slot:now() or nil
+  if item_bar == nil and slot == nil then
+    local record = tree.data
+    local data_part = type(record) == "table" and record.data or nil
+    if type(data_part) == "table" then
+      local containers = type(data_part.containers) == "table" and data_part.containers or {}
+      item_bar, slot = containers[GameCfg.Items.ContainerId.ItemBar], data_part.selected_slot
+    end
   end
   if type(slot) ~= "number" or type(item_bar) ~= "table" then return nil end
   local entry = item_bar[slot]

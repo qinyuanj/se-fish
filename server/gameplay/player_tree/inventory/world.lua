@@ -98,13 +98,16 @@ local function handle_undo_discard(ctx, player, raw, payload)
 end
 
 local function handle_drop(ctx, player, raw, payload)
-  local index = payload.index ~= nil and payload.index or payload.slot
+  local is_counted = (payload.container == GameCfg.Items.ContainerId.Bait
+    or payload.container == "weapon" or payload.container == "weapons")
+    and type(payload.item_id) == "string" and payload.item_id ~= ""
+  local index = is_counted and payload.item_id or (payload.index ~= nil and payload.index or payload.slot)
   if not raw or raw.Player ~= player or raw.load_state ~= "ready" then
     reply_item_bar(ctx, player, { ok = false, action = "Drop", index = index, reason = "not-ready" })
     return
   end
-  local container_id = InventoryStack.normalize_container_id(payload.container)
-  if not container_id or not is_positive_int(index) then
+  local container_id = not is_counted and InventoryStack.normalize_container_id(payload.container) or nil
+  if not is_counted and (not container_id or not is_positive_int(index)) then
     reply_item_bar(ctx, player, { ok = false, action = "Drop", index = index, reason = "bad" })
     return
   end
@@ -123,6 +126,10 @@ local function handle_drop(ctx, player, raw, payload)
   end
   if not item_bar_recd_ok(ctx, player) then
     reply_item_bar(ctx, player, { ok = false, action = "Drop", index = index, reason = "cooldown" })
+    return
+  end
+  if is_counted and type(world.handle_item_bar_action) == "function" then
+    world:handle_item_bar_action(player, payload, true)
     return
   end
   if supports_save_tx(ctx.save) and type(world.try_drop) == "function" then
