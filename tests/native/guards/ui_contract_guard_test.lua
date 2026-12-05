@@ -513,7 +513,7 @@ describe("UI 契约与全态几何守卫", function()
     assert.is_true(has_file["client/views/gm/drawer.lua"] == true, "list_lua_files 应递归覆盖 client/views/gm/drawer.lua")
     assert.is_true(has_file["client/views/gm/drawer_tabs.lua"] == true, "list_lua_files 应递归覆盖 client/views/gm/drawer_tabs.lua")
     local violations = scan_static_violations(
-      { "client/ui", "client/views" },
+      { "client/ui", "client/views", "common/rules/game_cfg" },
       { "client/host/host_adapter.lua", "common/rules/game_cfg.lua" }
     )
     assert.same({}, violations)

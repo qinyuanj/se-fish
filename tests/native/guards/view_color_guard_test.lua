@@ -40,9 +40,10 @@ local VIEW_FILES = {
   table.unpack(DIRECT_COLOR_VIEWS),
 }
 
--- 视图从共享配置取色的两个真源：GameCfg.Vitals（血量环/饥饿红边）与道具 IconColor。
+-- 视图从共享配置取色的真源：GameCfg.Vitals / 飘字配色与道具 IconColor。
 local COLOR_SOURCE_FILES = {
   "common/rules/game_cfg.lua",
+  "common/rules/game_cfg/combat_and_fish.lua",
   "common/cfg/placeholder_assets.lua",
 }
 

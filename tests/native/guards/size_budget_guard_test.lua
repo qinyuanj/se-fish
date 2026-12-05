@@ -116,13 +116,7 @@ describe("token 预算门禁", function()
     assert.is_true(found)
   end)
 
-  it("test_repo_baseline_has_only_centralized_cfg_tables_and_no_stale_entries", function()
-    local ALLOWED_CFG_TABLES = {
-      ["common/cfg/boss_moves.lua"] = true,
-      ["common/cfg/fish.lua"] = true,
-      ["common/cfg/items.lua"] = true,
-      ["common/rules/game_cfg.lua"] = true,
-    }
+  it("test_repo_baseline_has_zero_over_budget_entries", function()
     local rows = assert(budget.measure("."))
     local baseline, missing = budget.read_baseline(".")
     assert.is_false(missing, "缺少 tools/size_baseline.txt")
@@ -133,14 +127,8 @@ describe("token 预算门禁", function()
     local stale = {}
     for path in pairs(baseline) do
       local actual = measured[path]
-      if not ALLOWED_CFG_TABLES[path] then
-        stale[#stale + 1] = path .. "（运行期模块禁止进入体积豁免基线，须拆至 <= 5500 tokens）"
-      elseif not budget.in_scope(path) or actual == nil then
-        stale[#stale + 1] = path .. "（文件不存在或不在受管范围）"
-      elseif actual <= budget.LIMIT then
-        stale[#stale + 1] = string.format("%s（当前 %d <= %d，请运行 lua tools/cli.lua size --update-baseline 收紧）",
-          path, actual, budget.LIMIT)
-      end
+      stale[#stale + 1] = string.format("%s（存量基线已清零，不允许新增豁免；当前 %s tokens）",
+        path, tostring(actual))
     end
     table.sort(stale)
     assert.same({}, stale)

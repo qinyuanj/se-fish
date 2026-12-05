@@ -131,8 +131,17 @@
 
 ### 3. 验收与接入状态
 
-- 当前 49 个模型仅完成**导入上传与资产包动画清单盘点**，尚未逐个写入 [common/cfg/fish.lua](../common/cfg/fish.lua) 的 `Model` 字段，也尚未完成接缝 A（游戏内尺寸、原点贴地与逐段动画画面验收）。
-- `data/CustomAsset.lua` 仍保留历史导出快照，下次从编辑器导出同步后将自动更新。
+- **47 种已导入活体鱼模型（已接入，PR #445 / #459 / #460）**：
+  - 已集中登记在 [common/cfg/fish_custom_assets.lua](../common/cfg/fish_custom_assets.lua)（`M.Entries` / `M.BySpeciesId`），在 [common/rules/game_cfg.lua](../common/rules/game_cfg.lua) 加载期经 `FishCustomAssets.apply(GameCfg)` 自动写入对应鱼种（含普通与极品）的 `Model` 字段；原始 [common/cfg/fish.lua](../common/cfg/fish.lua)（及其分区子模块）继续保留官方占位 `Model` 作为未覆盖回退。
+  - 配套表现已全部落地：A/B 组骨骼语义动画（`server/host/fish_animation.lua`）、C 组无动画鱼与精英帝王蟹程序姿态兜底（`server/host/fish_procedural_pose.lua`）、地面整鱼/烧烤点/上钩预览自定义模型复用、极品鱼官方金色特效（`M.PrimeVfx` = `official://effect/432`）、统一 3D 展示缩放（`common/cfg/fish_display_scale.lua`），以及迷你哥斯拉道具复用 `fish_056` 模型与吐息动作（[common/cfg/placeholder_assets.lua](../common/cfg/placeholder_assets.lua) `ItemVisuals.item170` 与 `Special.godzilla`）。
+  - 实机接缝 A 试玩核验已完成并归档（`evidence/2026-11-30-d8dc0c4/session.md`）。
+- **2 个摆渡载具模型（配置已登记，运行时未接入）**：
+  - `ferry_boat`（`custom://0h573nzXec7leJ4jq`）与 `ferry_cart`（`custom://0h573rCD5r3yi1Qqp`）已登记在 [common/cfg/fish_custom_assets.lua](../common/cfg/fish_custom_assets.lua) 的 `M.Ferry` 中，但运行期摆渡逻辑尚未消费 `M.Ferry` 替换场景载具网格。
+- **其余物品视觉与剩余缺口**：
+  - PR #460 已在 [common/cfg/placeholder_assets.lua](../common/cfg/placeholder_assets.lua)（`ItemVisuals`）将武器、爆炸物、属性/自救道具、哥斯拉特殊道具及部分鱼饵升级为正式官方/自定义资产。
+  - 尚未导入的 **9 种活体生物**（`fish_008`、`fish_016` 及礁石岛 7 种空中生物 `fish_041`、`fish_043`~`fish_048`）仍使用 [common/cfg/fish.lua](../common/cfg/fish.lua) 中的官方鱼占位 `Model`；3 种有骨架无动画模型与 13 种无骨架无动画活体鱼当前由程序姿态兜底。
+- **`data/CustomAsset.lua` 导出快照**：
+  - [data/CustomAsset.lua](../data/CustomAsset.lua) 仍保留历史导出快照（`model` 表仅含旧条目 `凤模型`、`罗飞鱼`，未包含 2026-11-27 批次的 49 个自定义模型）；当前运行时以 [common/cfg/fish_custom_assets.lua](../common/cfg/fish_custom_assets.lua) 为准，待后续从编辑器重新导出并 `sync` 后自动刷新。
 
 ---
 
