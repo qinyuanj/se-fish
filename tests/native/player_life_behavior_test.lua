@@ -63,7 +63,7 @@ describe("PlayerLife 行为钉", function()
   end)
 
   it("死亡相位处于 recovering 时不接受伤害", function()
-    local _, player, _, tree = fresh({ survival = { dying = true, health = 1 } })
+    local _, player, _, tree = fresh({ survival = { downed = true, health = 1 } })
     assert.equals("dead", tree.states.life_phase:now())
     assert.is_false(tree:apply_hit(tree:new_hit(nil, "fishAttack"), player, 10))
   end)
@@ -84,7 +84,7 @@ describe("PlayerLife 行为钉", function()
   it("重登恢复 resolve_request 返回 replay 时不执行恢复，保留死亡相位", function()
     local executions = 0
     local _, _, _, tree = fresh({
-      survival = { dying = true, health = 1 },
+      survival = { downed = true, health = 1 },
       save = {
         resolve_request = function() return nil, "replay" end,
         execute = function()
@@ -252,7 +252,7 @@ describe("PlayerLife 行为钉", function()
   end)
 
   it("满血复活拒绝路径：恢复中", function()
-    local host_local, _, _, tree = fresh({ survival = { dying = true, health = 1 } })
+    local host_local, _, _, tree = fresh({ survival = { downed = true, health = 1 } })
     assert.is_true(tree:handle_survival_action({ action = "FullRevive", mode = "ad", seq = 1 }, true))
     assert.equals("recovering", last_result(host_local).value.reason)
   end)

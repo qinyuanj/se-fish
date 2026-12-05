@@ -22,7 +22,7 @@ describe("服务端图鉴、纪录与玩家进度宿主入口（#315）", functi
     assert.is_true(world:landing("bass", 1.5, 2))
     world:landing("bass", 1.5, 2)
     assert.is_true(world:landing("bass", 0.8, 3))
-    local bag = world.data.extra.collection
+    local bag = world.data.extra.compendium
     assert.same(3, bag.total)
     assert.same(3, bag.catches.bass)
     assert.same(heavier, bag.weights.bass)
@@ -30,8 +30,8 @@ describe("服务端图鉴、纪录与玩家进度宿主入口（#315）", functi
     assert.is_true(first < heavier)
     world:persist_ready()
     world:reconnect()
-    assert.same(heavier, world.data.extra.collection.weights.bass)
-    assert.same(3, world.data.extra.collection.total)
+    assert.same(heavier, world.data.extra.compendium.weights.bass)
+    assert.same(3, world.data.extra.compendium.total)
     assert.is_nil(world.data.extra.blindbox)
   end)
 
@@ -45,7 +45,7 @@ describe("服务端图鉴、纪录与玩家进度宿主入口（#315）", functi
     assert.same("ok", record.state)
     assert.same(world.player.UserId, record.userId)
     assert.same(world.player.Name, record.holder)
-    assert.same(world.data.extra.collection.weights.bass, record.weight)
+    assert.same(world.data.extra.compendium.weights.bass, record.weight)
   end)
 
   it("平台纪录不可读时保留个人图鉴并明确返回未取得数据", function()
@@ -53,11 +53,11 @@ describe("服务端图鉴、纪录与玩家进度宿主入口（#315）", functi
     assert.is_true(world:landing("bass", 1, 21))
     world:request("RecordsRequest", { fishId = "bass", seq = 1 })
     assert.same("unavailable", world:last_result("RecordsState").state)
-    assert.is_true(world.data.extra.collection.unlocked.bass)
+    assert.is_true(world.data.extra.compendium.unlocked.bass)
   end)
 
   it("九步任务只按当前步骤推进，重复事件不跳步也不发奖励", function()
-    local before = world.data.data.FishCoin
+    local before = world.data.data.coin
     world:notify("PickBait", { itemId = "worm", count = 5, eventId = "pick-1" })
     world:notify("Feed", { itemId = "worm", count = 5, eventId = "feed-1" })
     world:notify("Buy", { itemId = "starterRod", eventId = "buy-1" })
@@ -69,7 +69,7 @@ describe("服务端图鉴、纪录与玩家进度宿主入口（#315）", functi
     world:notify("Feed", { category = "fish", eventId = "feed-fish-1" })
     world:notify("Feed", { category = "fish", eventId = "feed-fish-1" })
     assert.same(#GameCfg.Quest.Steps + 1, world.data.extra.quest.step)
-    assert.same(before, world.data.data.FishCoin)
+    assert.same(before, world.data.data.coin)
     assert.same("新手任务完成！", world:last_result("QuestState").text)
   end)
 
@@ -116,13 +116,13 @@ describe("服务端图鉴、纪录与玩家进度宿主入口（#315）", functi
   end)
 
   it("GM 只经上行意图修改调试状态，关闭调试后拒绝", function()
-    local before = world.data.data.FishCoin
+    local before = world.data.data.coin
     world:request("GMAction", { action = "Coin", amount = 25 })
-    assert.same(before + 25, world.data.data.FishCoin)
+    assert.same(before + 25, world.data.data.coin)
     assert.is_true(world:last_result("GMResult").ok)
     GameCfg.Debug.Enabled = false
     world:request("GMAction", { action = "Coin", amount = 25 })
-    assert.same(before + 25, world.data.data.FishCoin)
+    assert.same(before + 25, world.data.data.coin)
     assert.is_false(world:last_result("GMResult").ok)
   end)
 end)
@@ -192,7 +192,7 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     assert.is_not_nil(world.runtime:get_player_tree(world.player.UserId))
     world:drain()
     assert.is_nil(world.runtime:get_player_tree(world.player.UserId))
-    assert.same(2, world:saved(world.player.UserId).extra.collection.weights.bass)
+    assert.same(2, world:saved(world.player.UserId).extra.compendium.weights.bass)
   end)
 
   it("图鉴写失败保留空状态，平台恢复后新事件仍可落账", function()
@@ -263,8 +263,8 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     world:advance(GameCfg.Records.FlushIntervalSec + 1)
     assert.same("aU5A95JB9rit0DUl", world.values["rec:bass"].u)
     assert.same("甲", world.values["rec:bass"].n)
-    assert.same(2, world:saved(player.UserId).extra.collection.weights.bass)
-    assert.is_nil(world:saved(1472).extra.collection.weights.bass)
+    assert.same(2, world:saved(player.UserId).extra.compendium.weights.bass)
+    assert.is_nil(world:saved(1472).extra.compendium.weights.bass)
     world:persist_ready()
     world:reconnect()
     assert.same(200, world.data:personal_best_scaled("bass"))
@@ -272,9 +272,9 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
 
   it("任务乱序与重复事实不推进、不发奖，部分计数跨重进且按新 epoch 去重", function()
     assert.is_false(world:notify("Feed", { itemId = "tilapia", eventId = "early" }))
-    local coin = world.data.data.FishCoin
+    local coin = world.data.data.coin
     assert.is_true(world:notify("PickBait", { itemId = "worm", eventId = "same" }))
-    assert.same(coin, world.data.data.FishCoin)
+    assert.same(coin, world.data.data.coin)
     assert.is_false(world:notify("PickBait", { itemId = "worm", eventId = "same" }))
     world:persist_ready()
     world:reconnect()
@@ -359,15 +359,15 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     local other, otherData = world:add_player(2001, "目标")
     world:request("GMAction", { action = "Coin", amount = 10 })
     world:request("GMAction", { action = "Coin", amount = 7, target = other.UserId })
-    assert.same(10, world.data.data.FishCoin)
-    assert.same(7, otherData.data.FishCoin)
+    assert.same(10, world.data.data.coin)
+    assert.same(7, otherData.data.coin)
     world:request("GMAction", { action = "Coin", amount = 7, target = 9999 })
     assert.is_false(world:last_result("GMResult").ok)
     world:request("GMAction", { action = "Coin", amount = -4 })
-    assert.same(6, world.data.data.FishCoin)
+    assert.same(6, world.data.data.coin)
     for _, amount in ipairs({ 0, 2.5, -11 }) do
       world:request("GMAction", { action = "Coin", amount = amount })
-      assert.same(6, world.data.data.FishCoin)
+      assert.same(6, world.data.data.coin)
     end
     local bait = otherData.data.Bait.worm or 0
     world:request("GMAction", { action = "Item", itemId = "worm", count = 5, target = other.UserId })
@@ -380,17 +380,17 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     assert.is_not_nil(snapshot.backpack)
     GameCfg.Debug.Enabled = false
     world:request("GMAction", { action = "Coin", amount = 100 })
-    assert.same(6, world.data.data.FishCoin)
+    assert.same(6, world.data.data.coin)
   end)
 
   it("GM 临时补丁原子保留其他字段，显式保存失败不解除暂停，读档恢复权威快照", function()
     world:request("GMAction", { action = "Coin", amount = 20 })
     world:request("GMAction", { action = "ApplyState", coin = 101 })
-    assert.same(101, world.data.data.FishCoin)
+    assert.same(101, world.data.data.coin)
     assert.is_true(world:last_result("GMResult").status.autosavePaused)
     local before = world.data:get_item_bar_snapshot()
     world:request("GMAction", { action = "ApplyState", coin = 500, upgrade_level = 99 })
-    assert.same(101, world.data.data.FishCoin)
+    assert.same(101, world.data.data.coin)
     assert.same(before.upgrade_level, world.data:get_item_bar_snapshot().upgrade_level)
     world.failWrites = true
     world:request("GMAction", { action = "SaveState" })
@@ -401,9 +401,9 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     assert.is_true(world:last_result("GMResult").ok)
     assert.same(101, world:saved(world.player.UserId).coin)
     world:request("GMAction", { action = "ApplyState", coin = 777 })
-    assert.same(777, world.data.data.FishCoin)
+    assert.same(777, world.data.data.coin)
     world:request("GMAction", { action = "ReadState" })
-    assert.same(101, world.data.data.FishCoin)
+    assert.same(101, world.data.data.coin)
   end)
 
   it("GM 命名存档槽只在重进切换，攻击加成与下一鱼保持服务端权威", function()
@@ -421,7 +421,7 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     assert.is_false(world:last_result("GMResult").ok)
   end)
 
-  it("GM 增删鱼币、发物品、ApplyState 与 ReadState 在 PlayerTree 存在时立即同步库存与 HUD", function()
+  it("GM 增删金币、发物品、ApplyState 与 ReadState 在 PlayerTree 存在时立即同步库存与 HUD", function()
     local tree = assert(world.runtime:get_player_tree(world.player.UserId))
     world:clear_events()
 
@@ -479,9 +479,9 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     world:clear_events()
     world:fire("GMAction", { action = "Coin", amount = 13 }, p2)
     world:drain()
-    assert.same(13, world.players:get_data_inst(p2).data.FishCoin)
-    assert.same(0, world.players:get_data_inst(p3).data.FishCoin)
-    assert.same(0, world.players:get_data_inst(p4).data.FishCoin)
+    assert.same(13, world.players:get_data_inst(p2).data.coin)
+    assert.same(0, world.players:get_data_inst(p3).data.coin)
+    assert.same(0, world.players:get_data_inst(p4).data.coin)
 
     world:clear_events()
     world:fire("CompendiumRequest", { seq = 1 }, p3)

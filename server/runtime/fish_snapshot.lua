@@ -12,7 +12,7 @@ local FishSnapshot = {}
 
 local WEAK_POSE_INTERVAL_SEC = 0.5
 local PHASE_BY_STATE = { [FishTree.State.escaping] = "escape", [FishTree.State.wild] = "wild" }
-local FLEE_GRADES = { elite = true, boss = true }
+local FLEE_TIERS = { elite = true, boss = true }
 local LABEL_BY_PHASE = { combat = "战斗", escape = "逃脱" }
 
 --- 按 id 排序的活鱼列表，保证下发顺序稳定。
@@ -118,7 +118,7 @@ function FishSnapshot.fish_row(fish, logger)
   local max_health = species.Health or 0
   local ratio = (max_health > 0) and ((health or 0) / max_health) or 0
   local boss_phase = resolve_boss_phase(fish.fish_id, ratio)
-  local flee_at = (not lifted and phase ~= "escape" and FLEE_GRADES[species.Grade]
+  local flee_at = (not lifted and phase ~= "escape" and FLEE_TIERS[species.Tier]
     and Number.is_finite_number(fish.flee_at)) and fish.flee_at or nil
   local flee_sec = (flee_at ~= nil and Number.is_finite_number(species.EscapeSec)
     and species.EscapeSec > 0) and species.EscapeSec or nil
@@ -132,7 +132,7 @@ function FishSnapshot.fish_row(fish, logger)
     id = fish.Id,
     fishId = fish.fish_id,
     name = species.Name,
-    grade = species.Grade,
+    tier = species.Tier,
     mult = fish.mult,
     zoneId = species.ZoneId,
     phase = phase,

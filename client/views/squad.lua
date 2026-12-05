@@ -21,9 +21,9 @@ local NOTICE_TEXT = {
 }
 local REASON_TEXT = {
   ["too-far"] = "TooFarText", full = "FullText", offline = "OfflineText",
-  ["target-in-party"] = "TargetInPartyText", ["no-invite"] = "NoInviteText",
+  ["target-in-squad"] = "TargetInSquadText", ["no-invite"] = "NoInviteText",
   expired = "NoInviteText", ["save-failed"] = "UnavailableText",
-  ["already-in-party"] = "UnavailableText", invalid = "UnavailableText",
+  ["already-in-squad"] = "UnavailableText", invalid = "UnavailableText",
 }
 
 local function panel_height(hud)
@@ -41,7 +41,7 @@ local function resolve_zone_display_name(zone_id, zone_name)
   return tostring(zone_id)
 end
 
-local function party_send(send, action)
+local function squad_send(send, action)
   if type(send) == "function" then send({ action = action }) end
 end
 
@@ -92,22 +92,22 @@ local function apply_invitation(ctx, view, invitation, hud)
   Controls.set_button_enabled(view.decline, visible, "blue")
 end
 
-local function apply_party_hud(ctx, view, hud, party, hud_visible)
-  local in_party = hud_visible and party.state == "party"
-  view.panel.Visible = in_party
-  apply_invitation(ctx, view, party.invite, hud)
+local function apply_squad_hud(ctx, view, hud, squad, hud_visible)
+  local in_squad = hud_visible and squad.state == "squad"
+  view.panel.Visible = in_squad
+  apply_invitation(ctx, view, squad.invite, hud)
 end
 
 local function notice_from_event(ctx, event)
   if type(event) ~= "table" or type(event.payload) ~= "table" then return end
   local payload = event.payload
-  if event.channel == Protocol.S2C.PartyResult then
+  if event.channel == Protocol.S2C.SquadResult then
     if payload.ok then return end
     local field = REASON_TEXT[payload.reason]
-    if field then ViewUtil.notify(ctx, GameCfg.Party.HUD[field]) end
-  elseif event.channel == Protocol.S2C.PartyState then
+    if field then ViewUtil.notify(ctx, GameCfg.Squad.HUD[field]) end
+  elseif event.channel == Protocol.S2C.SquadState then
     local field = NOTICE_TEXT[payload.notice]
-    if field then ViewUtil.notify(ctx, GameCfg.Party.HUD[field] or "") end
+    if field then ViewUtil.notify(ctx, GameCfg.Squad.HUD[field] or "") end
   end
 end
 
@@ -115,18 +115,18 @@ function SquadView.hud_spec()
   return {
     name = "SquadHud",
     mount = function(scope, ctx)
-      local hud = GameCfg.Party.HUD
+      local hud = GameCfg.Squad.HUD
       local screen = ViewUtil.get_resolution(ctx)
       if screen == nil then return end
 
       local panel_h = panel_height(hud)
       local right_offset = Layout.snap4(math.min(hud.MarginRight, math.max(Tokens.SPACE.SAFE_EDGE, screen.x - hud.RowWidth - Tokens.SPACE.SAFE_EDGE)))
-      local party_rect = Layout.from_top_right(screen.x, screen.y, right_offset, hud.MarginTop, hud.RowWidth, panel_h)
+      local squad_rect = Layout.from_top_right(screen.x, screen.y, right_offset, hud.MarginTop, hud.RowWidth, panel_h)
       local panel = Primitives.container(scope, ctx, {
-        name = "PartyHud", rect = party_rect, z_order = Tokens.Z.HUD_CONTENT, visible = false,
+        name = "SquadHud", rect = squad_rect, z_order = Tokens.Z.HUD_CONTENT, visible = false,
       })
 
-      local send = ctx.services and ctx.services.send_party
+      local send = ctx.services and ctx.services.send_squad
       local zone_badge_w = screen.x >= 1600 and 296 or 256
       local zone_badge_h = 40
       local zone_badge = Primitives.strip(scope, ctx, {
@@ -144,7 +144,7 @@ function SquadView.hud_spec()
       })
 
       local invite = Primitives.hud_panel(scope, ctx, {
-        name = "PartyInvite",
+        name = "SquadInvite",
         rect = Layout.top_center(screen.x, screen.y, hud.InviteTop, hud.InviteWidth, hud.InviteHeight),
         z_order = Tokens.Z.HUD_POPUP_BG, visible = false,
       })
@@ -152,13 +152,13 @@ function SquadView.hud_spec()
       invite.SwallowTouchEnabled = true
 
       local text = Primitives.label(scope, ctx, {
-        name = "PartyInviteText", parent = invite,
+        name = "SquadInviteText", parent = invite,
         rect = Layout.from_top_left(hud.InviteHeight, 16, 8, hud.InviteWidth - 32, 28),
         text = "", font_size = Tokens.FONT_SIZE.CAPTION, bold = true,
         color = Tokens.COLOR.WHITE, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1,
       })
       local countdown = Primitives.label(scope, ctx, {
-        name = "PartyInviteCountdown", parent = invite,
+        name = "SquadInviteCountdown", parent = invite,
         rect = Layout.from_top_left(hud.InviteHeight, 16, 40, hud.InviteWidth - 32, 24),
         text = "", font_size = Tokens.FONT_SIZE.MICRO, bold = false,
         color = Tokens.COLOR.TEXT_GOLD, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1,
@@ -168,14 +168,14 @@ function SquadView.hud_spec()
         hud.InviteWidth, hud.InviteButtonY, 2, hud.InviteButtonWidth, hud.InviteButtonHeight, hud.InviteButtonGap
       )
       local accept = Controls.button(scope, ctx, {
-        name = "PartyInviteAccept", parent = invite, rect = btn_slots[1],
+        name = "SquadInviteAccept", parent = invite, rect = btn_slots[1],
         text = hud.AcceptText, variant = "gold", font_size = Tokens.FONT_SIZE.CAPTION,
-        z_order = 2, touch = false, on_click = function() party_send(send, "Accept") end,
+        z_order = 2, touch = false, on_click = function() squad_send(send, "Accept") end,
       })
       local decline = Controls.button(scope, ctx, {
-        name = "PartyInviteDecline", parent = invite, rect = btn_slots[2],
+        name = "SquadInviteDecline", parent = invite, rect = btn_slots[2],
         text = hud.DeclineText, variant = "blue", font_size = Tokens.FONT_SIZE.CAPTION,
-        z_order = 2, touch = false, on_click = function() party_send(send, "Decline") end,
+        z_order = 2, touch = false, on_click = function() squad_send(send, "Decline") end,
       })
 
       scope:subscribe(ctx.store.on_server_event, function(event) notice_from_event(ctx, event) end)
@@ -187,11 +187,11 @@ function SquadView.hud_spec()
         invite_memo = {}, zone_state = {},
       }
 
-      scope:effect("PartyHudProjection", function(es)
-        local party = es:d(ctx.store.party)
+      scope:effect("SquadHudProjection", function(es)
+        local squad = es:d(ctx.store.squad)
         local hud_visible = es:d(ctx.store.hud_visible) ~= false
         es:d(ctx.clock.second)
-        apply_party_hud(ctx, hud_view, hud, party, hud_visible)
+        apply_squad_hud(ctx, hud_view, hud, squad, hud_visible)
       end)
 
       scope:effect("ZonePvpBadgeProjection", function(es)
@@ -207,11 +207,11 @@ end
 function SquadView.member_spec()
   return {
     items = function(es, store)
-      local party = es:d(store.party)
-      if party.state ~= "party" then return {} end
-      local max_rows = GameCfg.Party.HUD.MaxRows
+      local squad = es:d(store.squad)
+      if squad.state ~= "squad" then return {} end
+      local max_rows = GameCfg.Squad.HUD.MaxRows
       local rows = {}
-      for _, row in ipairs(party.members) do
+      for _, row in ipairs(squad.members) do
         if not row.self and #rows < max_rows then
           rows[#rows + 1] = {
             userId = row.userId, name = row.name, health = row.health, max_health = row.max_health,
@@ -223,36 +223,36 @@ function SquadView.member_spec()
     end,
     key_of = function(row) return tostring(row.userId) end,
     mount = function(scope, ctx, item_signal)
-      local hud = GameCfg.Party.HUD
-      local panel = ctx.root_node:FindFirstChild("PartyHud", true) or ctx.root_node
+      local hud = GameCfg.Squad.HUD
+      local panel = ctx.root_node:FindFirstChild("SquadHud", true) or ctx.root_node
       local uid = tostring(item_signal:now().userId)
       local total_h = panel_height(hud)
       local row_w, row_h, row_gap = hud.RowWidth, hud.RowHeight, hud.RowGap
       local bar_w, bar_h = hud.BarWidth, hud.BarHeight
 
       local row = Primitives.capsule(scope, ctx, {
-        name = "PartyMember" .. uid, parent = panel,
+        name = "SquadMember" .. uid, parent = panel,
         rect = Layout.from_top_left(total_h, 0, 0, row_w, row_h), z_order = 1, visible = true,
       })
       local name = Primitives.label(scope, ctx, {
-        name = "PartyMemberName" .. uid, parent = row,
+        name = "SquadMemberName" .. uid, parent = row,
         rect = Layout.from_top_left(row_h, 12, 4, 116, 24),
         text = "", font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.WHITE,
         outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_x = 0, align_y = 1, z_order = 1,
       })
       local health_text = Primitives.label(scope, ctx, {
-        name = "PartyHealthText" .. uid, parent = row,
+        name = "SquadHealthText" .. uid, parent = row,
         rect = Layout.from_top_right(row_w, row_h, 12, 4, 88, 24),
         text = "", font_size = Tokens.FONT_SIZE.MICRO, bold = false, color = Tokens.COLOR.TEXT_SOFT_WHITE,
         outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_x = 2, align_y = 1, z_order = 1,
       })
       local bar_bg = Primitives.image(scope, ctx, {
-        name = "PartyHealthBar" .. uid, parent = row,
+        name = "SquadHealthBar" .. uid, parent = row,
         rect = Layout.from_top_left(row_h, 12, 32, bar_w, bar_h),
         image = Tokens.ASSET.BAR_BG, color = Tokens.COLOR.HUD_BAR_BG, opacity = Tokens.OPACITY.SOLID, z_order = 1,
       })
       local fill = ctx.create_node(scope, "EUILoadingBar", {
-        Name = "PartyHealthFill" .. uid, Parent = bar_bg,
+        Name = "SquadHealthFill" .. uid, Parent = bar_bg,
         Position = Tokens.vec2(bar_w / 2, bar_h / 2), Size = Tokens.vec2(bar_w - 4, bar_h - 4),
         Image = Tokens.ASSET.BAR_FILL, Direction = 0, Percent = 100, Visible = true, LocalZOrder = 1,
       })
@@ -260,7 +260,7 @@ function SquadView.member_spec()
       fill.TouchEnabled = false
       fill.SwallowTouchEnabled = false
 
-      scope:effect("PartyMemberProjection", function(es)
+      scope:effect("SquadMemberProjection", function(es)
         local value = es:d(item_signal)
         local health, maximum = value.health or 0, value.max_health or 0
         Layout.apply(row, Layout.from_top_left(total_h, 0, (value.index - 1) * (row_h + row_gap), row_w, row_h))
@@ -278,11 +278,11 @@ SquadView.rescue_state = RescueApi.state
 SquadView.rescue_driver_spec = RescueApi.driver_spec
 SquadView.rescue_bubble_spec = RescueApi.bubble_spec
 
-local function build_party_context(party)
+local function build_squad_context(squad)
   local members, is_full = {}, false
-  if type(party) == "table" and party.state == "party" and type(party.members) == "table" then
-    is_full = #party.members >= GameCfg.Party.MaxMembers
-    for _, row in ipairs(party.members) do
+  if type(squad) == "table" and squad.state == "squad" and type(squad.members) == "table" then
+    is_full = #squad.members >= GameCfg.Squad.MaxMembers
+    for _, row in ipairs(squad.members) do
       if type(row) == "table" and row.userId ~= nil then members[row.userId] = true end
     end
   end
@@ -294,14 +294,14 @@ local function shared_call(shared, name, fallback)
   return type(fn) == "function" and fn() or fallback
 end
 
-local function collect_invite_targets(shared, party, position, hud_visible)
+local function collect_invite_targets(shared, squad, position, hud_visible)
   if hud_visible == false then return {}, false end
-  local member_ids, is_full = build_party_context(party)
+  local member_ids, is_full = build_squad_context(squad)
   if is_full then return {}, false end
 
   local me = shared_call(shared, "get_local_player", nil)
   local me_uid = me ~= nil and RescueView.read_player_user_id(me) or nil
-  local range_sq = GameCfg.Party.InviteRange * GameCfg.Party.InviteRange
+  local range_sq = GameCfg.Squad.InviteRange * GameCfg.Squad.InviteRange
   local list, has_candidates = {}, false
 
   for _, player in ipairs(shared_call(shared, "get_players", {})) do
@@ -350,7 +350,7 @@ function SquadView.invite_driver_spec(shared)
 
       local function refresh()
         local list, has_candidates = collect_invite_targets(
-          shared, ctx.store.party:now(), ctx.store.position:now(), ctx.store.hud_visible:now()
+          shared, ctx.store.squad:now(), ctx.store.position:now(), ctx.store.hud_visible:now()
         )
         shared.rows:set(list)
         local candidates = {}
@@ -358,7 +358,7 @@ function SquadView.invite_driver_spec(shared)
           candidates[#candidates + 1] = {
             id = tostring(row.userId),
             position = row.position,
-            radius = GameCfg.Party.InviteRange,
+            radius = GameCfg.Squad.InviteRange,
             kind = "squad_invite",
           }
         end
@@ -368,7 +368,7 @@ function SquadView.invite_driver_spec(shared)
       end
 
       scope:effect("SquadInviteDriverSync", function(es)
-        es:d(ctx.store.party); es:d(ctx.store.position); es:d(ctx.store.hud_visible); es:d(ctx.clock.second)
+        es:d(ctx.store.squad); es:d(ctx.store.position); es:d(ctx.store.hud_visible); es:d(ctx.clock.second)
         refresh()
       end)
       scope:phase("SquadInviteDriverWatchPhase", watch_active, function(ps)
@@ -397,14 +397,14 @@ function SquadView.invite_bubble_spec(shared)
       end
       return winners
     end,
-    key_of = function(row) return "party_invite:" .. tostring(row.userId) end,
+    key_of = function(row) return "squad_invite:" .. tostring(row.userId) end,
     mount = function(scope, ctx, item_signal)
       local row = item_signal:now()
       local uid_str = tostring(row.userId)
-      local scene_name = "SceneNodePartyInvite_" .. uid_str
+      local scene_name = "SceneNodeSquadInvite_" .. uid_str
       ---@type any
       local node = ViewUtil.create_anchor_scene_node(
-        scope, ctx, row, INVITE_BUBBLE_HEIGHT, "party_invite", scene_name
+        scope, ctx, row, INVITE_BUBBLE_HEIGHT, "squad_invite", scene_name
       )
       if node ~= nil then
         ViewUtil.write_field(node, "Name", scene_name, "SquadView.invite_bubble_spec")
@@ -418,13 +418,13 @@ function SquadView.invite_bubble_spec(shared)
 
       local ok, err = pcall(function()
         Controls.button(scope, ctx, {
-          name = "BtnPartyInvite" .. uid_str, parent = node,
+          name = "BtnSquadInvite" .. uid_str, parent = node,
           rect = Layout.rect(0, 0, 144, 48),
           text = "邀请组队", variant = "gold", font_size = Tokens.FONT_SIZE.BODY,
           z_order = Tokens.Z.HUD_CONTENT,
           on_click = function()
             local latest = item_signal:now() or row
-            local send = ctx.services and ctx.services.send_party
+            local send = ctx.services and ctx.services.send_squad
             if type(send) == "function" then send({ action = "Invite", targetUserId = latest.userId }) end
           end,
         })

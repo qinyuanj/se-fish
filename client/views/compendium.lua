@@ -12,8 +12,8 @@ local CompendiumView = {}
 local PANEL_W, PANEL_H, PAD = 1040, 680, Tokens.SPACE.PANEL_PAD
 local ROW_H, ROW_GAP_X, ROW_GAP_Y = 52, 12, 12
 
-local GRADES = { normal = "普通", rare = "极品", elite = "精英", boss = "首领" }
-local GRADE_ORDER = {
+local TIERS = { normal = "普通", rare = "极品", elite = "精英", boss = "首领" }
+local TIER_ORDER = {
   { id = "normal", label = "普通" },
   { id = "rare", label = "极品" },
   { id = "elite", label = "精英" },
@@ -21,8 +21,8 @@ local GRADE_ORDER = {
 }
 local RANK = { normal = 1, rare = 2, elite = 3, boss = 4 }
 
-function CompendiumView.grade_tabs()
-  return GRADE_ORDER
+function CompendiumView.tier_tabs()
+  return TIER_ORDER
 end
 
 local function zone_index_of(zone_id)
@@ -32,7 +32,7 @@ local function zone_index_of(zone_id)
   return nil
 end
 
-function CompendiumView.catalog_spec()
+function CompendiumView.compendium_spec()
   local rows = {}
   for id, fish in pairs(GameCfg.Fish) do
     rows[#rows + 1] = { id = id, fish = fish, zone = zone_index_of(fish.ZoneId) }
@@ -40,25 +40,25 @@ function CompendiumView.catalog_spec()
   table.sort(rows, function(a, b)
     local zoneA, zoneB = a.zone or 99, b.zone or 99
     if zoneA ~= zoneB then return zoneA < zoneB end
-    if RANK[a.fish.Grade] ~= RANK[b.fish.Grade] then return RANK[a.fish.Grade] < RANK[b.fish.Grade] end
+    if RANK[a.fish.Tier] ~= RANK[b.fish.Tier] then return RANK[a.fish.Tier] < RANK[b.fish.Tier] end
     if a.fish.SourceId ~= b.fish.SourceId then return a.fish.SourceId < b.fish.SourceId end
     return a.id < b.id
   end)
   return rows
 end
 
-function CompendiumView.page_spec(page, grade)
-  local all = CompendiumView.catalog_spec()
+function CompendiumView.page_spec(page, tier)
+  local all = CompendiumView.compendium_spec()
   local zone = GameCfg.Zones[page]
   local view = {
     zone = zone and zone.Name or "未知", zoneId = zone and zone.Id or nil,
     total = #all, entries = {},
   }
   for _, row in ipairs(all) do
-    if row.zone == page and (grade == nil or row.fish.Grade == grade) then
+    if row.zone == page and (tier == nil or row.fish.Tier == tier) then
       view.entries[#view.entries + 1] = {
         id = row.id, fish = row.fish, name = row.fish.Name,
-        grade = GRADES[row.fish.Grade] or tostring(row.fish.Grade), zone = view.zone,
+        tier = TIERS[row.fish.Tier] or tostring(row.fish.Tier), zone = view.zone,
       }
     end
   end
@@ -69,8 +69,8 @@ end
 ---@type CompendiumPanelHandle
 local CompendiumBehavior = {}
 
-local function format_fish_detail(row, is_unlocked, bag, record)
-  local personal = bag.weights and bag.weights[row.id] or nil
+local function format_fish_detail(row, is_unlocked, snapshot, record)
+  local personal = snapshot.weights and snapshot.weights[row.id] or nil
   local zone_idx = zone_index_of(row.fish.ZoneId)
   local zone = zone_idx and GameCfg.Zones[zone_idx] or nil
   local zone_label = zone and zone.Name or tostring(row.fish.ZoneId or "未知")
@@ -79,7 +79,7 @@ local function format_fish_detail(row, is_unlocked, bag, record)
   return string.format(
     "%s｜品级：%s｜钓鱼区：%s\n\n个人最大钓取重量：%s\n\n%s",
     is_unlocked and row.fish.Name or "？？？",
-    GRADES[row.fish.Grade] or tostring(row.fish.Grade),
+    TIERS[row.fish.Tier] or tostring(row.fish.Tier),
     zone_label,
     type(personal) == "number" and string.format("%.2f 千克", personal) or "尚未钓取",
     record_text
@@ -88,21 +88,21 @@ end
 
 ---@param self CompendiumPanelHandle
 function CompendiumBehavior.refresh(self)
-  local bag = type(self.snapshot) == "table" and self.snapshot or {}
+  local snapshot = type(self.snapshot) == "table" and self.snapshot or {}
   local collected = 0
-  for _, unlocked in pairs(bag.unlocked or {}) do
+  for _, unlocked in pairs(snapshot.unlocked or {}) do
     if unlocked == true then collected = collected + 1 end
   end
-  self.summary.Text = string.format("已收集 %d/%d，累计钓取 %d", collected, #self.views, tonumber(bag.total) or 0)
-  self.achievement.Text = bag.state ~= "ready" and "通关成就：数据暂不可用"
-    or (GameCfg.Achievements.final.Name .. (bag.completed == true and "：已完成" or "：未完成"))
+  self.summary.Text = string.format("已收集 %d/%d，累计钓取 %d", collected, #self.views, tonumber(snapshot.total) or 0)
+  self.achievement.Text = snapshot.state ~= "ready" and "通关成就：数据暂不可用"
+    or (GameCfg.Achievements.final.Name .. (snapshot.completed == true and "：已完成" or "：未完成"))
 
   local total_pages = math.max(1, #GameCfg.Zones)
   for index, btn in ipairs(self.page_buttons) do
     Controls.set_button_style(btn, index == self.page and "tab_active" or "tab")
   end
-  for id, btn in pairs(self.grade_buttons) do
-    Controls.set_button_style(btn, id == self.grade and "tab_active" or "tab")
+  for id, btn in pairs(self.tier_buttons) do
+    Controls.set_button_style(btn, id == self.tier and "tab_active" or "tab")
   end
   if self.page_info then
     local zone = GameCfg.Zones[self.page]
@@ -116,8 +116,8 @@ function CompendiumBehavior.refresh(self)
   local list_h = self.scroll_h
   local row_w = self.row_w
   for _, row in ipairs(self.views) do
-    local is_unlocked = bag.unlocked and bag.unlocked[row.id] == true
-    local is_visible = (row.zone == self.page) and (row.fish.Grade == self.grade)
+    local is_unlocked = snapshot.unlocked and snapshot.unlocked[row.id] == true
+    local is_visible = (row.zone == self.page) and (row.fish.Tier == self.tier)
     row.node.Visible = is_visible
     if is_visible then
       visible_index = visible_index + 1
@@ -127,7 +127,7 @@ function CompendiumBehavior.refresh(self)
     Controls.set_button_text(row.button, is_unlocked and row.fish.Name or "？？？")
     if row.id == self.selected then
       Controls.set_button_style(row.button, "selected")
-      self.detail.Text = format_fish_detail(row, is_unlocked, bag, self.record)
+      self.detail.Text = format_fish_detail(row, is_unlocked, snapshot, self.record)
     else
       Controls.set_button_style(row.button, is_unlocked and "card" or "surface")
     end
@@ -144,7 +144,7 @@ function CompendiumBehavior.select_fish(self, fish_id)
 end
 
 CompendiumBehavior.select_page = ViewUtil.refresh_setter("page")
-CompendiumBehavior.select_grade = ViewUtil.refresh_setter("grade")
+CompendiumBehavior.select_tier = ViewUtil.refresh_setter("tier")
 
 --- 建内容区节点：顶部页签/品级筛选 + 左侧可滚动列表（EUIListView） + 右侧详情栏 + 底部翻页条。
 ---@param self CompendiumPanelHandle
@@ -167,17 +167,17 @@ function CompendiumBehavior.create_content_nodes(self)
     })
   end
 
-  local grade_top = top_y + 48
-  for index, item in ipairs(GRADE_ORDER) do
-    self.grade_buttons[item.id] = Controls.button(scope, ctx, {
-      name = "BtnCompendiumGrade_" .. item.id, parent = parent,
-      rect = Layout.from_top_left(area_h, pad + (index - 1) * 116, grade_top, 104, 36),
+  local tier_top = top_y + 48
+  for index, item in ipairs(TIER_ORDER) do
+    self.tier_buttons[item.id] = Controls.button(scope, ctx, {
+      name = "BtnCompendiumTier_" .. item.id, parent = parent,
+      rect = Layout.from_top_left(area_h, pad + (index - 1) * 116, tier_top, 104, 36),
       text = item.label, variant = "tab", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-      on_click = function() self:select_grade(item.id) end,
+      on_click = function() self:select_tier(item.id) end,
     })
   end
 
-  local summary_top = grade_top + 44
+  local summary_top = tier_top + 44
   local half_w = Layout.snap4(math.floor((content_w - 16) / 2), 160)
   self.summary = Primitives.label(scope, ctx, {
     name = "LabelCompendiumSummary", parent = parent,
@@ -221,7 +221,7 @@ function CompendiumBehavior.create_content_nodes(self)
   Primitives.safe_write(scroll_list, "BackgroundOpacity", 0)
   self.scroll_list = scroll_list
 
-  for index, item in ipairs(CompendiumView.catalog_spec()) do
+  for index, item in ipairs(CompendiumView.compendium_spec()) do
     local node = Primitives.container(scope, ctx, {
       name = "CompendiumRow_" .. tostring(index), parent = scroll_list,
       rect = Layout.from_top_left(scroll_h, 0, 0, row_w, ROW_H), visible = false, z_order = 2,
@@ -300,8 +300,8 @@ function CompendiumView.mount_content(scope, ctx, parent, opts)
     pad = opts.pad ~= nil and opts.pad or PAD,
     top_offset = opts.top_offset ~= nil and opts.top_offset or 8,
     bottom_pad = opts.bottom_pad ~= nil and opts.bottom_pad or 12,
-    page = 1, grade = "normal", selected = "bass",
-    views = {}, page_buttons = {}, grade_buttons = {},
+    page = 1, tier = "normal", selected = "bass",
+    views = {}, page_buttons = {}, tier_buttons = {},
   }, CompendiumBehavior)
   self:create_content_nodes()
   scope:effect("CompendiumProjection", function(es) self:on_compendium_projection(es) end)

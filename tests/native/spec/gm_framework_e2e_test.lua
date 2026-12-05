@@ -136,7 +136,7 @@ describe("开发 GM 框架跨端端到端闭环（Client 抽屉 <-> Server 权�
     assert.is_true(Eui.click(env.find("BtnGMTabSave")))
     assert.is_true(Eui.click(env.find("BtnGMPreset_rich")))
     local rich = GmFramework.get_save_preset("rich")
-    assert.equals(rich.coin, data.data.FishCoin)
+    assert.equals(rich.coin, data.data.coin)
     assert.equals(rich.upgrade_level, data.data.upgrade_level)
     assert.is_true(env.world.save:status(env.world.player.UserId).autosavePaused)
     assert.equals("恢复自动存", btn_text(env.find("BtnGMDrawerAutosave")))

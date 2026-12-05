@@ -112,7 +112,7 @@ if studio_services ~= nil then
         unlock_all = function(target) host_services.send_gm({ action = "ResetAttrLocks", target = target }) end,
         restore = function(target) host_services.send_gm({ action = "FullRestore", target = target }) end,
         kill = function(mode, target) host_services.send_gm({ action = "KillSelf", mode = mode, target = target }) end,
-        clear_bag = function(scope, target) host_services.send_gm({ action = "ClearInventory", scope = scope or "all", target = target }) end,
+        clear_backpack = function(scope, target) host_services.send_gm({ action = "ClearInventory", scope = scope or "all", target = target }) end,
         reset_save = function(persist, target) host_services.send_gm({ action = "ResetSave", persist = persist == true, target = target }) end,
         preset = function(id, target) host_services.send_gm({ action = "ApplySavePreset", preset = id, target = target }) end,
         autosave = function(paused, target) host_services.send_gm({ action = "SetAutosavePaused", paused = paused == true, target = target }) end,
@@ -129,9 +129,9 @@ local function get_local_player() return Players.LocalPlayer end
 local rescue_view_state = FishermanView.rescue_state({
     get_players = get_players, get_local_player = get_local_player,
     is_squad_member = function(user_id)
-        local party = client_store.party:now()
-        if party.state ~= "party" then return false end
-        for _, row in ipairs(party.members) do
+        local squad = client_store.squad:now()
+        if squad.state ~= "squad" then return false end
+        for _, row in ipairs(squad.members) do
             if not row.self and row.userId == user_id then return true end
         end
         return false

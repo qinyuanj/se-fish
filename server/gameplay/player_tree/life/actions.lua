@@ -76,8 +76,8 @@ end
 -- ===== 重登恢复 =====
 
 local function write_recover_mark(mark, weak_sec)
-  mark.dying, mark.dead = false, false
-  mark.dyingRemaining, mark.deadRemaining = 0, 0
+  mark.downed, mark.dead = false, false
+  mark.downedRemaining, mark.deadRemaining = 0, 0
   mark.weakRemaining = weak_sec
 end
 

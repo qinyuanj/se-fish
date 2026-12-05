@@ -179,7 +179,7 @@ for idx, player in ipairs(players) do
       or safe(function() return player:GetAttribute('SaveState') end)
       or nil,
     pd_ready = data ~= nil,
-    coins = inner and inner.FishCoin or nil,
+    coins = inner and inner.coin or nil,
     zone = inner and inner.Zone or nil,
     party = party ~= nil and tostring(party) or 'none',
     squad_online = type(online) == 'table' and online[uid] ~= nil or nil,

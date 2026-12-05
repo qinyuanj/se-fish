@@ -10,7 +10,7 @@ local MELEE_KNUCKLE = { Icon = 'official://image/15086', Mesh = 'official://mesh
 local RANGED_HAND_CANNON = { Icon = 'official://image/15371', Mesh = 'official://mesh/400893', Scale = RANGED_ELITE_SCALE, Socket = 'r_weapon' }
 
 local Assets = {
-    Grades = {
+    Tiers = {
         normal = { 255, 255, 255, 255 },
         rare = { 255, 205, 65, 255 },
         elite = { 255, 130, 65, 255 },
@@ -102,8 +102,8 @@ local Assets = {
 }
 
 --- 品级色只补缺：已交付的 VisualColor 不被占位覆盖（重复 Apply 保持幂等）。
-local function fill_grade_color(fish)
-    fish.VisualColor = fish.VisualColor or Assets.Grades[fish.Grade]
+local function fill_tier_color(fish)
+    fish.VisualColor = fish.VisualColor or Assets.Tiers[fish.Tier]
 end
 
 --- 图标：显式配置 > 物品视觉表 > 同 id 鱼占位图标 > 分类图标。
@@ -120,7 +120,7 @@ end
 --- 显示层补全：只补图标 / 模型 / 颜色，判定数值一个都不碰。
 function Assets.apply(cfg)
     for _, fish in pairs(cfg.Fish) do
-        fill_grade_color(fish)
+        fill_tier_color(fish)
     end
     for id, item in pairs(cfg.Items.Definitions) do
         local category = Assets.Categories[item.Type]

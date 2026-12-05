@@ -235,7 +235,7 @@ local function make_env(width, height)
     send_reel = function() end,
     send_close = function() end,
     send_grill = function() end,
-    send_party = function() end,
+    send_squad = function() end,
     send_interact = function() end,
     send_weapon = function() end,
     notify = function(text) writer:show_notice(text) end,
@@ -651,7 +651,7 @@ describe("UI 契约与全态几何守卫", function()
         { id = "gm", setup = function() end },
         { id = "story", setup = function() w:ingest_event("StoryState", { lines = { "欢迎来到钓鱼岛！" } }) end },
         { id = "fisherman", setup = function() w:ingest_event("FishermanState", { npcId = "old_man", lines = { "今天鱼情不错。" } }) end },
-        { id = "confirm", payload = { text = "确定花费 100 鱼币？", onConfirm = function() end } },
+        { id = "confirm", payload = { text = "确定花费 100 金币？", onConfirm = function() end } },
       }
       for _, mc in ipairs(modal_cases) do
         if mc.setup then mc.setup() end

@@ -282,7 +282,7 @@ local function collect_inventory_counts(snapshot)
     end
   end
   add_list(snapshot.slots); add_list(snapshot.backpack)
-  -- 服务端快照已把快捷栏首领饵并入 snapshot.bait，统计 bait 时跳过首领饵防翻倍
+  -- 服务端快照已把道具栏首领饵并入 snapshot.bait，统计 bait 时跳过首领饵防翻倍
   add_map(snapshot.bait, true); add_map(snapshot.weapons, false)
   return counts
 end

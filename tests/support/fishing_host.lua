@@ -85,7 +85,7 @@ function Host.new(opts)
       return opts.cooldown == true and key == "CastAction"
     end,
   }
-  for _, name in ipairs({ "CastAction", "ReelInRE", "CloseReelIn", "CastState", "RequestCastState" }) do channel(name) end
+  for _, name in ipairs({ "CastAction", "ReelAction", "CloseReel", "ReelState", "CastState", "RequestCastState" }) do channel(name) end
   env.zone_snapshot = opts.zone_snapshot or require("tests.support.zone_fixtures").snapshot(GameCfg)
   env.player = make_player(opts.user_id or 1, opts)
   env.data = PlayerData.new(env.player, nil, { zone_snapshot = env.zone_snapshot })
@@ -155,8 +155,8 @@ function Host.new(opts)
       channel("RequestCastState").OnServerEvent:Connect(function(actor) dispatch(actor, { action = "Request" }) end)
     end,
     bind_reel_action = function(dispatch)
-      channel("ReelInRE").OnServerEvent:Connect(function(actor, payload) dispatch(actor, "reel", payload) end)
-      channel("CloseReelIn").OnServerEvent:Connect(function(actor, payload) dispatch(actor, "close", payload) end)
+      channel("ReelAction").OnServerEvent:Connect(function(actor, payload) dispatch(actor, "reel", payload) end)
+      channel("CloseReel").OnServerEvent:Connect(function(actor, payload) dispatch(actor, "close", payload) end)
     end,
   })
   env.runtime:start()
@@ -174,10 +174,10 @@ function Host.new(opts)
     channel("RequestCastState").OnServerEvent:Fire(self.player)
   end
   function env:click(session, n, q)
-    channel("ReelInRE").OnServerEvent:Fire(self.player, { s = session, n = n or 1, q = q })
+    channel("ReelAction").OnServerEvent:Fire(self.player, { s = session, n = n or 1, q = q })
   end
   function env:close(session)
-    channel("CloseReelIn").OnServerEvent:Fire(self.player, { session = session })
+    channel("CloseReel").OnServerEvent:Fire(self.player, { session = session })
   end
   function env:advance(seconds)
     self.now = self.now + seconds
@@ -197,7 +197,7 @@ function Host.new(opts)
   end
   function env:reel_replies(target)
     local found = {}
-    for _, row in ipairs(channel("ReelInRE").clients) do
+    for _, row in ipairs(channel("ReelState").clients) do
       if row.player == (target or self.player) then found[#found + 1] = row.value end
     end
     return found

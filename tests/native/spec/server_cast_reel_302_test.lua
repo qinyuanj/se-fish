@@ -124,7 +124,7 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
 
   local function reel_replies(target)
     local found = {}
-    for _, row in ipairs(channel("ReelInRE").clients) do
+    for _, row in ipairs(channel("ReelState").clients) do
       if row.player == (target or player) then found[#found + 1] = row.value end
     end
     return found
@@ -151,8 +151,9 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
       end,
     }
     channel("CastAction")
-    channel("ReelInRE")
-    channel("CloseReelIn")
+    channel("ReelAction")
+    channel("CloseReel")
+    channel("ReelState")
     channel("CastState")
     channel("RequestCastState")
     player = make_player(overrides.user_id or 1)
@@ -259,10 +260,10 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
         end)
       end,
       bind_reel_action = function(dispatch)
-        channel("ReelInRE").OnServerEvent:Connect(function(actor, payload)
+        channel("ReelAction").OnServerEvent:Connect(function(actor, payload)
           dispatch(actor, "reel", payload)
         end)
-        channel("CloseReelIn").OnServerEvent:Connect(function(actor, payload)
+        channel("CloseReel").OnServerEvent:Connect(function(actor, payload)
           dispatch(actor, "close", payload)
         end)
       end,
@@ -291,7 +292,7 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
   end
 
   local function click(session, n, q)
-    channel("ReelInRE").OnServerEvent:Fire(player, {
+    channel("ReelAction").OnServerEvent:Fire(player, {
       s = session, n = n or 1, q = q,
     })
   end
@@ -406,7 +407,7 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     assert.are.equal("hooked", last_cast().phase)
     assert.is_true(reel_replies()[#reel_replies()].progress > 0)
 
-    channel("CloseReelIn").OnServerEvent:Fire(player, { session = session })
+    channel("CloseReel").OnServerEvent:Fire(player, { session = session })
     cast()
     hook()
     session = last_cast().reelSession
@@ -441,7 +442,7 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     runtime.clock:advance(0.4)
     click(session, 1, 2)
     assert.are.equal(1, reel_replies()[#reel_replies()].accepted)
-    channel("CloseReelIn").OnServerEvent:Fire(player, { session = session })
+    channel("CloseReel").OnServerEvent:Fire(player, { session = session })
 
     cast()
     hook()
@@ -453,9 +454,9 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     player.Character.Controller.Health = GameCfg.Vitals.MaxHealth
     runtime:on_player_removing(player)
     data.extra.survival.health = GameCfg.Vitals.MaxHealth
-    data.extra.survival.dying = false
+    data.extra.survival.downed = false
     data.extra.survival.dead = false
-    data.extra.survival.dyingRemaining = 0
+    data.extra.survival.downedRemaining = 0
     data.extra.survival.deadRemaining = 0
     runtime:on_player_added(player)
     runtime:on_save_ready(player, data)
@@ -621,9 +622,9 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     ctrl.Health = GameCfg.Vitals.MaxHealth
     runtime:on_player_removing(player)
     data.extra.survival.health = GameCfg.Vitals.MaxHealth
-    data.extra.survival.dying = false
+    data.extra.survival.downed = false
     data.extra.survival.dead = false
-    data.extra.survival.dyingRemaining = 0
+    data.extra.survival.downedRemaining = 0
     data.extra.survival.deadRemaining = 0
     runtime:on_player_added(player)
     runtime:on_save_ready(player, data)

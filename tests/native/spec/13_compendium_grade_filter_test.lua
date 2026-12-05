@@ -107,12 +107,13 @@ describe("条款 13-03：图鉴四档品级筛选与七区分页正交", functio
       { id = "elite", label = "精英" },
       { id = "boss", label = "首领" },
     }
+    assert.same(expected, CompendiumView.tier_tabs())
     for _, item in ipairs(expected) do
-      local grade_btn = child(panel, "BtnCompendiumGrade_" .. item.id)
-      assert.is_not_nil(grade_btn)
-      assert.same(item.label, btn_label_text(grade_btn))
-      assert.is_true(grade_btn.TouchEnabled)
-      buttons[#buttons + 1] = grade_btn
+      local tier_btn = child(panel, "BtnCompendiumTier_" .. item.id)
+      assert.is_not_nil(tier_btn)
+      assert.same(item.label, btn_label_text(tier_btn))
+      assert.is_true(tier_btn.TouchEnabled)
+      buttons[#buttons + 1] = tier_btn
     end
 
     for i = 1, #buttons do
@@ -132,24 +133,24 @@ describe("条款 13-03：图鉴四档品级筛选与七区分页正交", functio
     assert.same(6, #normal_ids)
     for _, id in ipairs(normal_ids) do
       assert.same("fishPond", GameCfg.Fish[id].ZoneId)
-      assert.same("normal", GameCfg.Fish[id].Grade)
+      assert.same("normal", GameCfg.Fish[id].Tier)
     end
 
-    Eui.click(child(panel, "BtnCompendiumGrade_rare"))
+    Eui.click(child(panel, "BtnCompendiumTier_rare"))
     local rare_ids = visible_fish_ids(panel)
     assert.same(6, #rare_ids)
     for _, id in ipairs(rare_ids) do
       assert.same("fishPond", GameCfg.Fish[id].ZoneId)
-      assert.same("rare", GameCfg.Fish[id].Grade)
+      assert.same("rare", GameCfg.Fish[id].Tier)
     end
 
-    Eui.click(child(panel, "BtnCompendiumGrade_elite"))
+    Eui.click(child(panel, "BtnCompendiumTier_elite"))
     assert.same({ "eel" }, visible_fish_ids(panel))
 
-    Eui.click(child(panel, "BtnCompendiumGrade_boss"))
+    Eui.click(child(panel, "BtnCompendiumTier_boss"))
     assert.same({ "alligatorGar" }, visible_fish_ids(panel))
 
-    -- page_spec 向后兼容与带 grade 过滤校验
+    -- page_spec 向后兼容与带 tier 过滤校验
     assert.same(14, #CompendiumView.page_spec(1).entries)
     assert.same(1, #CompendiumView.page_spec(1, "elite").entries)
   end)
@@ -158,7 +159,7 @@ describe("条款 13-03：图鉴四档品级筛选与七区分页正交", functio
     Eui.click(child(root, "BtnCompendiumEntry"))
     local panel = child(root, "PanelUnifiedMenu")
 
-    Eui.click(child(panel, "BtnCompendiumGrade_elite"))
+    Eui.click(child(panel, "BtnCompendiumTier_elite"))
     assert.same({ "eel" }, visible_fish_ids(panel))
 
     -- 切到第 2 区（虾池），品级仍保持精英
@@ -166,12 +167,12 @@ describe("条款 13-03：图鉴四档品级筛选与七区分页正交", functio
     assert.same({ "fish15Elite" }, visible_fish_ids(panel))
 
     -- 切回普通，仍停留在第 2 区（虾池）
-    Eui.click(child(panel, "BtnCompendiumGrade_normal"))
+    Eui.click(child(panel, "BtnCompendiumTier_normal"))
     local shrimp_normal = visible_fish_ids(panel)
     assert.same(6, #shrimp_normal)
     for _, id in ipairs(shrimp_normal) do
       assert.same("shrimpPond", GameCfg.Fish[id].ZoneId)
-      assert.same("normal", GameCfg.Fish[id].Grade)
+      assert.same("normal", GameCfg.Fish[id].Tier)
     end
   end)
 
@@ -190,7 +191,7 @@ describe("条款 13-03：图鉴四档品级筛选与七区分页正交", functio
     assert.matches("已收集 1/98", child(panel, "LabelCompendiumSummary").Text, 1, true)
     assert.same("？？？", btn_label_text(child(panel, "BtnCompendiumFish_bass")))
 
-    Eui.click(child(panel, "BtnCompendiumGrade_elite"))
+    Eui.click(child(panel, "BtnCompendiumTier_elite"))
     local eel_btn = child(panel, "BtnCompendiumFish_eel")
     assert.same("电鳗", btn_label_text(eel_btn))
     Eui.click(eel_btn)

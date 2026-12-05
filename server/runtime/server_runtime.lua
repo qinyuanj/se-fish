@@ -466,10 +466,10 @@ local function wire_services(runtime, env)
   local damage_filter = combat.damage_filter
   if damage_filter == nil then
     damage_filter = PkDamageFilter.make({
-      party = {
-        same_party = function(_, source, target)
+      squad = {
+        same_squad = function(_, source, target)
           local squad = runtime.world and runtime.world.squad
-          return squad and squad:same_party(source, target) or false
+          return squad and squad:same_squad(source, target) or false
         end,
       },
       zone_snapshot = env.zone_snapshot,

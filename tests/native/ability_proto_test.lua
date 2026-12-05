@@ -493,17 +493,17 @@ describe("TestFlightPath", function()
     local bounds = Fly.bounds_of(zone, FlightCfg)
     assert.are.equal(zone.Boundary.MinX, bounds.MinX)
     assert.are.equal(zone.Boundary.MaxZ, bounds.MaxZ)
-    assert.are.equal(zone.SafePoint.y, bounds.ground_y)
-    assert.are.equal(zone.SafePoint.y + FlightCfg.MaxHeight, bounds.ceiling_y)
+    assert.are.equal(zone.SafeSpot.y, bounds.ground_y)
+    assert.are.equal(zone.SafeSpot.y + FlightCfg.MaxHeight, bounds.ceiling_y)
     -- 场景合同缺 MaxFlightHeight 时用配置兜底，不能没有天花板
     local patched = {}
     for k, v in pairs(zone.Boundary) do patched[k] = v end
     patched.max_flight_height = nil
-    assert.are.equal(zone.SafePoint.y + FlightCfg.MaxHeight,
-      Fly.bounds_of({ Boundary = patched, SafePoint = zone.SafePoint }, FlightCfg).ceiling_y)
+    assert.are.equal(zone.SafeSpot.y + FlightCfg.MaxHeight,
+      Fly.bounds_of({ Boundary = patched, SafeSpot = zone.SafeSpot }, FlightCfg).ceiling_y)
     -- 没有围栏就没有飞行（不能无边界乱飞）
     assert.is_nil(Fly.bounds_of(nil, FlightCfg))
-    assert.is_nil(Fly.bounds_of({ SafePoint = zone.SafePoint }, FlightCfg))
+    assert.is_nil(Fly.bounds_of({ SafeSpot = zone.SafeSpot }, FlightCfg))
     assert.is_nil(Fly.bounds_of({ Boundary = { MinX = 0 / 0 } }, FlightCfg))
   end)
 

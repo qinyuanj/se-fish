@@ -98,10 +98,10 @@ describe('Issue #443 极品自定义鱼金色特效配置与判定', function()
     local prime_custom_count = 0
     local prime_unimported_count = 0
     for id, species in pairs(GameCfg.Fish) do
-      local expected = species.Grade == 'rare' and FishCustomAssets.get_species_asset(id) ~= nil
+      local expected = species.Tier == 'rare' and FishCustomAssets.get_species_asset(id) ~= nil
       assert.are.equal(expected, FishCustomAssets.should_attach_prime_vfx(species), id .. ' 传 species 判定不一致')
       assert.are.equal(expected, FishCustomAssets.should_attach_prime_vfx(id, GameCfg.Fish), id .. ' 传 id 判定不一致')
-      if species.Grade == 'rare' then
+      if species.Tier == 'rare' then
         if expected then
           prime_custom_count = prime_custom_count + 1
         else

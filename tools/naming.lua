@@ -8,6 +8,7 @@
 -- 退出码：0 成功 / 1 守卫或引擎业务失败 / 2 用法错误 / 3 缺可用的 Python 3。
 local seam = require("tools.seam")
 local guard = require("tools.naming_guard")
+local glossary_guard = require("tools.glossary_guard")
 
 local M = {}
 
@@ -104,14 +105,27 @@ function M.main(args, env)
       io.stderr:write(string.format("naming: guard.scan(%s) 失败：%s\n", target, tostring(reason)))
       return 2
     end
+    local ok_g, bad_g, reason_g = pcall(glossary_guard.scan, target)
+    if not ok_g then
+      io.stderr:write(string.format("naming: glossary_guard.scan(%s) 失败：%s\n", target, tostring(bad_g)))
+      return 2
+    end
+    if not bad_g then
+      io.stderr:write(string.format("naming: glossary_guard.scan(%s) 失败：%s\n", target, tostring(reason_g)))
+      return 2
+    end
     for _, item in ipairs(bad) do
       io.write(string.format("%s  %q -> %s（%s）\n", item.where, item.literal, item.new_name, item.why))
     end
-    if #bad == 0 then
-      io.write("OK：业务源码没有未豁免的旧名字符串\n")
+    for _, item in ipairs(bad_g) do
+      io.write(string.format("%s  %q -> %s（%s）\n", item.where, item.literal, item.new_name, item.why))
+    end
+    local total = #bad + #bad_g
+    if total == 0 then
+      io.write("OK：业务源码没有未豁免的旧名字符串或禁用术语\n")
       return 0
     end
-    io.write(string.format("FAIL：%d 处旧名字符串\n", #bad))
+    io.write(string.format("FAIL：%d 处旧名字符串，%d 处禁用术语\n", #bad, #bad_g))
     return 1
   end
 

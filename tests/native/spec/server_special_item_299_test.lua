@@ -88,7 +88,7 @@ local function make_data(player, item_id, zone)
     inited = true,
     load_state = "ready",
     data = {
-      FishCoin = 0,
+      coin = 0,
       Zone = zone or "fishPond",
       selected_slot = item_id and 1 or nil,
       upgrade_level = 0,

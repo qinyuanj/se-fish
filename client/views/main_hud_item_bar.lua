@@ -183,7 +183,7 @@ function SlotBehavior.apply_drag_drop(self, source, slot_index, ended)
           backdrop_dismiss = false,
           call_back = function(yes)
             if yes == true then
-              self.send_item_bar({ action = "Drop", container = "hotbar", index = slot_index, slot = slot_index, count = 1 })
+              self.send_item_bar({ action = "Drop", container = "item_bar", index = slot_index, slot = slot_index, count = 1 })
             end
           end,
         })
@@ -192,7 +192,7 @@ function SlotBehavior.apply_drag_drop(self, source, slot_index, ended)
       end
       return true
     end
-    self.send_item_bar({ action = "Drop", container = "hotbar", index = slot_index, slot = slot_index, count = 1 })
+    self.send_item_bar({ action = "Drop", container = "item_bar", index = slot_index, slot = slot_index, count = 1 })
     return true
   end
   return false
@@ -342,12 +342,12 @@ function SlotBehavior.bind_detail_phase(self)
     local entry = self:slot_entry_def(slot_index)
     if entry == nil then self.detail_slot:set(nil); return end
     local r = self.slot_rects[slot_index]
-    local empty_bag = MainHudItemBarSlots.first_empty_backpack_slot(self.ctx.store.item_bar:now())
+    local empty_backpack = MainHudItemBarSlots.first_empty_backpack_slot(self.ctx.store.item_bar:now())
     ItemDetailPopover.mount(ps, self.ctx, {
       anchor_rect = r ~= nil and Layout.rect(r.x, r.y, r.hw * 2, r.hh * 2) or nil,
       resolution = self.resolution, item_id = entry.itemId, entry = entry,
-      container = "hotbar", slot = slot_index,
-      can_move_to_backpack = empty_bag ~= nil, backpack_empty_slot = empty_bag,
+      container = "item_bar", slot = slot_index,
+      can_move_to_backpack = empty_backpack ~= nil, backpack_empty_slot = empty_backpack,
       send_item_bar = self.send_item_bar, on_close = function() self.detail_slot:set(nil) end,
     })
   end)

@@ -4,11 +4,11 @@
 
 local PlayerBehaviorKit = {}
 
---- 取（必要时建）存档 extra 下的意图袋：intents / deliveries 两个子表保证存在。
+--- 取（必要时建）存档 extra 下的意图桶：intents / deliveries 两个子表保证存在。
 ---@param data table 玩家存档草稿
 ---@param key string 存档 extra 下的键名（如 "lottery" / "platformShop"）
 ---@return table<string, any>
-function PlayerBehaviorKit.bag(data, key)
+function PlayerBehaviorKit.bucket(data, key)
   local extra = data.extra
   if type(extra) ~= "table" then extra = {}; data.extra = extra end
   local value = extra[key]
@@ -29,7 +29,7 @@ end
 
 -- 取玩家树上的环境字段（行为表方法的 self 实参是玩家树，环境挂在自己的字段名上）。
 ---@param self table 玩家树
----@param spec { env_field: string, bag_key: string }
+---@param spec { env_field: string, bucket_key: string }
 ---@return table env
 local function env_of(self, spec) return self[spec.env_field] end
 
@@ -57,7 +57,7 @@ end
 local function sync_frame_active_of(self, spec)
   local env = env_of(self, spec)
   if env.lifecycle.disposed then return end
-  env.frame_active:set(frame_active_value(PlayerBehaviorKit.bag(env.data, spec.bag_key)))
+  env.frame_active:set(frame_active_value(PlayerBehaviorKit.bucket(env.data, spec.bucket_key)))
 end
 
 -- 存档事务提交后回写进树；已销毁不再回写。
@@ -119,15 +119,15 @@ local function write_of(behavior, methods, self, spec, kind, transform, done)
   return accepted == true, failure
 end
 
---- 造一套意图推进方法，并交回对应的取袋函数。
+--- 造一套意图推进方法，并交回对应的取桶函数。
 --- 生成的 write 走 behavior.reply 回失败包（各模块自己的频道），故不在这里固定频道。
 ---@param behavior table 行为表（self 的实参形态是玩家树，reply 只能从行为表取）
----@param spec { env_field: string, bag_key: string } env_field 环境字段名，bag_key 存档 extra 下的键名
+---@param spec { env_field: string, bucket_key: string } env_field 环境字段名，bucket_key 存档 extra 下的键名
 ---@return table methods { sync_frame_active, sync_tree, current_token, write }
----@return fun(data: table): table<string, any> bag
+---@return fun(data: table): table<string, any> bucket
 function PlayerBehaviorKit.methods(behavior, spec)
   local methods = {}
-  local function bag(data) return PlayerBehaviorKit.bag(data, spec.bag_key) end
+  local function bucket(data) return PlayerBehaviorKit.bucket(data, spec.bucket_key) end
 
   function methods.sync_frame_active(self) return sync_frame_active_of(self, spec) end
   function methods.sync_tree(self) return apply_snapshot_of(self, spec) end
@@ -136,7 +136,7 @@ function PlayerBehaviorKit.methods(behavior, spec)
     return write_of(behavior, methods, self, spec, kind, transform, done)
   end
 
-  return methods, bag
+  return methods, bucket
 end
 
 --- 造幂等请求解析方法 (self, payload)：命中重放的请求把结果回放给客户端，不再改状态。

@@ -84,7 +84,7 @@ function BossAquatic.update_aquatic(self, fish, now)
     elseif not state.head_at then
         local w = state.Water
         if now >= state.next_leap_at then
-            local center, target, tpos, best = state.Scene.SafePoint, nil, nil, nil
+            local center, target, tpos, best = state.Scene.SafeSpot, nil, nil, nil
             for _, player in ipairs(self:players()) do
                 local valid, cp = self:is_target_valid(player, center, { AggroRange = game_cfg.Ability.Flight.AggroRange })
                 if valid then

@@ -185,14 +185,14 @@ describe("P4 消耗品堆叠与存档兼容（ADR-0048）", function()
     local data = PlayerData.new(make_player(104))
     data:init()
     assert.is_true(data:grant_item("item167", 10))
-    local ok, info = data:split_stack("hotbar", 1, 4)
+    local ok, info = data:split_stack("item_bar", 1, 4)
     assert.is_true(ok)
     assert.equals(ITEM_BAR, info.to_container)
     assert.equals(2, info.to_slot)
     assert.equals(6, data:get_item_bar_snapshot().slots[1].count)
     assert.equals(4, data:get_item_bar_snapshot().slots[2].count)
 
-    local ok_bad, reason_bad = data:split_stack("hotbar", 1, 6)
+    local ok_bad, reason_bad = data:split_stack("item_bar", 1, 6)
     assert.is_false(ok_bad)
     assert.equals("bad-count", reason_bad)
   end)
@@ -237,7 +237,7 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
     t1:apply_save_snapshot(d1)
 
     -- 丢弃 2 瓶加速药水
-    local ok = world:handle_item_bar_action(p1, { action = "Drop", container = "hotbar", index = 1, count = 2 }, true)
+    local ok = world:handle_item_bar_action(p1, { action = "Drop", container = "item_bar", index = 1, count = 2 }, true)
     assert.is_true(ok)
     local drop_reply = remote:last("LootResult")
     assert.is_true(drop_reply.ok)
@@ -245,7 +245,7 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
     assert.is_string(drop_reply.drop_id)
     assert.equals("加速药水", drop_reply.item_name)
     assert.equals(2, drop_reply.count)
-    assert.equals("hotbar", drop_reply.source)
+    assert.equals("item_bar", drop_reply.source)
     assert.equals(1, drop_reply.slot)
     assert.equals(3, t1:get_item_bar_snapshot().slots[1].count)
 
@@ -270,7 +270,7 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
     assert.is_true(d1:add_item("carp", 1.2))
     t1:apply_save_snapshot(d1)
 
-    assert.is_true(world:handle_item_bar_action(p1, { action = "Drop", container = "hotbar", index = 1 }, true))
+    assert.is_true(world:handle_item_bar_action(p1, { action = "Drop", container = "item_bar", index = 1 }, true))
     local drop1 = remote:last("LootResult")
     -- p2 走到掉落点拾取
     p2.Character.Position = { x = 2.5, y = 0, z = 1 }
@@ -286,7 +286,7 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
     assert.equals("已被拾取", res.message)
 
     -- 再丢一条鱼，推进 6 秒超时
-    assert.is_true(world:handle_item_bar_action(p1, { action = "Drop", container = "hotbar", index = 2 }, true))
+    assert.is_true(world:handle_item_bar_action(p1, { action = "Drop", container = "item_bar", index = 2 }, true))
     local drop2 = remote:last("LootResult")
     clock:step(6)
     local ok_late = world:handle_item_bar_action(p1, { action = "UndoDiscard", drop_id = drop2.drop_id }, true)
@@ -304,7 +304,7 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
     assert.is_true(d1:add_item("carp", 1.2))
     t1:apply_save_snapshot(d1)
 
-    assert.is_true(world:handle_item_bar_action(p1, { action = "Drop", container = "hotbar", index = 1 }, true))
+    assert.is_true(world:handle_item_bar_action(p1, { action = "Drop", container = "item_bar", index = 1 }, true))
     local drop_reply = remote:last("LootResult")
     -- 用另一条鱼占掉原 1 号格
     assert.is_true(d1:add_item("bass", 1.0))
@@ -422,7 +422,7 @@ describe("P2 满栏互换、武器卸下与一键整理背包", function()
 
     assert.is_true(data:grant_item("item167", 6))
     tree:apply_save_snapshot(data)
-    tree:dispatch_action("item_bar", { action = "SplitStack", container = "hotbar", slot = 1, count = 2 })
+    tree:dispatch_action("item_bar", { action = "SplitStack", container = "item_bar", slot = 1, count = 2 })
     local res_split = remote:last("ItemBarResult")
     assert.is_true(res_split.ok)
     assert.equals(2, res_split.count)
@@ -465,8 +465,8 @@ describe("P3 钓鱼佬一键出售全部普通鱼（SellAllFish）与数量出�
 
   it("SellAllFish 仅出售普通鱼，严格保留稀有鱼与信物，并准确计算 coins/sold_count/kept_count", function()
     local player, data, tree, remote = setup_fisherman(true)
-    assert.is_true(data:add_item("tilapia", 1))     -- 普通鱼：3 金币（快捷栏 1）
-    assert.is_true(data:add_item("item7", 1))       -- 极品罗非鱼（稀有，保留，快捷栏 2）
+    assert.is_true(data:add_item("tilapia", 1))     -- 普通鱼：3 金币（道具栏 1）
+    assert.is_true(data:add_item("item7", 1))       -- 极品罗非鱼（稀有，保留，道具栏 2）
     assert.is_true(data:add_item("goldfish", 1))    -- 普通鱼：8 金币（背包 1）
     assert.is_true(data:add_item("eelHead", 1))     -- 信物（保留，背包 2）
     assert.is_true(data:grant_item("item167", 3))   -- 药水（非鱼，保留，背包 3）
@@ -479,7 +479,7 @@ describe("P3 钓鱼佬一键出售全部普通鱼（SellAllFish）与数量出�
     assert.equals(11, res.coins)
     assert.equals(2, res.sold_count)
     assert.equals(2, res.kept_count)
-    assert.equals(11, data.data.FishCoin)
+    assert.equals(11, data.data.coin)
 
     local snap = tree:get_item_bar_snapshot()
     assert.is_nil(snap.slots[1])
@@ -507,7 +507,7 @@ describe("P3 钓鱼佬一键出售全部普通鱼（SellAllFish）与数量出�
     local res = remote:last("InteractResult")
     assert.is_false(res.ok)
     assert.equals("range", res.reason)
-    assert.equals(0, data.data.FishCoin)
+    assert.equals(0, data.data.coin)
     tree:dispose()
   end)
 

@@ -16,7 +16,7 @@ local function blindbox_item_mult(item_id)
   return nil
 end
 
-local box, bag = PlayerBehaviorKit.methods(BlindboxBehavior, { env_field = "blindbox_env", bag_key = "lottery" })
+local box, bucket = PlayerBehaviorKit.methods(BlindboxBehavior, { env_field = "blindbox_env", bucket_key = "lottery" })
 local sorted_keys = PlayerBehaviorKit.sorted_keys
 
 local function prune(value)
@@ -46,10 +46,10 @@ BlindboxBehavior.write = box.write
 function BlindboxBehavior.publish(self, result, key)
   local env = self.blindbox_env
   local response, pending = DeepCopy.copy(result), false
-  for _, delivery in pairs(bag(env.data).deliveries) do
+  for _, delivery in pairs(bucket(env.data).deliveries) do
     if delivery.intent == key then pending = true; break end
   end
-  local intent = bag(env.data).intents[key]
+  local intent = bucket(env.data).intents[key]
   response.deliveryPending = pending
   response.seq, response.requestId = intent and intent.seq, key
   if intent and intent.token ~= BlindboxBehavior.current_token(self) then response.recovered = true end
@@ -59,7 +59,7 @@ end
 
 function BlindboxBehavior.settle(self, draft, count, key)
   local env = self.blindbox_env
-  local value = bag(draft)
+  local value = bucket(draft)
   local before = value.pity or 0
   local draws, after = BlindboxDraw.draw_many(count, before, env.random)
   if not draws then return nil, "roll" end
@@ -67,7 +67,7 @@ function BlindboxBehavior.settle(self, draft, count, key)
   for index, draw in ipairs(draws) do
     for fishId, fish in pairs(GameCfg.Fish) do
       for _, drop in ipairs(fish.Drops or {}) do
-        if drop.ItemId == draw.itemKey then draft.extra.collection.unlocked[fishId] = true end
+        if drop.ItemId == draw.itemKey then draft.extra.compendium.unlocked[fishId] = true end
       end
     end
     draw.landed = not draft:add_item(draw.itemKey, blindbox_item_mult(draw.itemKey), nil, 1)
@@ -89,15 +89,15 @@ function BlindboxBehavior.pump(self)
   if env.lifecycle.disposed then return end
   BlindboxBehavior.sync_frame_active(self)
   if env.working then return end
-  local value = bag(env.data)
+  local value = bucket(env.data)
   for _, key in ipairs(sorted_keys(value.intents)) do
     local intent = value.intents[key]
     if env.outcomes[key] then
       local outcome = env.outcomes[key]
       BlindboxBehavior.write(self, "blindbox:paid", function(draft)
-        local intent_draft = bag(draft).intents[key]
+        local intent_draft = bucket(draft).intents[key]
         if intent_draft then intent_draft.state = outcome == "success" and "paid" or "cancelled" end
-        prune(bag(draft))
+        prune(bucket(draft))
         return { ok = true }
       end, function(ok) if ok then env.outcomes[key] = nil; BlindboxBehavior.pump(self) end end)
       return
@@ -106,9 +106,9 @@ function BlindboxBehavior.pump(self)
       BlindboxBehavior.write(self, "blindbox", function(draft)
         local result, reason = BlindboxBehavior.settle(self, draft, intent.count, key)
         if not result then return nil, reason end
-        local intent_draft = bag(draft).intents[key]
+        local intent_draft = bucket(draft).intents[key]
         intent_draft.state, intent_draft.result = "settled", result
-        prune(bag(draft))
+        prune(bucket(draft))
         return result
       end, function(ok, result)
         if not ok then BlindboxBehavior.reply(self, { ok = false, reason = result, deliveryPending = true }); return end
@@ -134,11 +134,11 @@ function BlindboxBehavior.pump(self)
         return
       end
       BlindboxBehavior.write(self, "blindbox:delivery", function(draft)
-        bag(draft).deliveries[key] = nil
+        bucket(draft).deliveries[key] = nil
         return { ok = true }
       end, function(ok)
         if ok then
-          local intent = bag(env.data).intents[delivery.intent]
+          local intent = bucket(env.data).intents[delivery.intent]
           if intent and intent.result then BlindboxBehavior.publish(self, intent.result, delivery.intent) end
           BlindboxBehavior.pump(self)
         end
@@ -152,8 +152,8 @@ function BlindboxBehavior.push_state(self)
   local env = self.blindbox_env
   local data = env.data
   local recovery
-  for _, key in ipairs(sorted_keys(bag(data).intents)) do
-    local intent = bag(data).intents[key]
+  for _, key in ipairs(sorted_keys(bucket(data).intents)) do
+    local intent = bucket(data).intents[key]
     if intent.state == "awaiting" or intent.state == "paid" then
       recovery = {
         requestId = key, seq = intent.seq,
@@ -165,7 +165,7 @@ function BlindboxBehavior.push_state(self)
   end
   BlindboxBehavior.reply(self, {
     ok = true, action = "State", recovery = recovery,
-    pity = bag(data).pity or 0, guaranteeAt = GameCfg.Blindbox.Pity.afterMisses + 1,
+    pity = bucket(data).pity or 0, guaranteeAt = GameCfg.Blindbox.Pity.afterMisses + 1,
   })
 end
 
@@ -183,7 +183,7 @@ function BlindboxBehavior.on_action(self, actor, payload)
   local key = payload.action == "Query" and payload.requestId or (token .. ":blindbox:" .. seq)
   if payload.action == "Query" and not key then key = token .. ":blindbox:" .. seq end
 
-  local existing = bag(env.data).intents[key]
+  local existing = bucket(env.data).intents[key]
   if existing then
     if existing.result then
       BlindboxBehavior.publish(self, existing.result, key)
@@ -204,7 +204,7 @@ function BlindboxBehavior.on_action(self, actor, payload)
   local available, unavailable = env.platform:can_purchase(env.player, goods)
   if not available then BlindboxBehavior.reply(self, { ok = false, reason = unavailable }); return true end
 
-  local value = bag(env.data)
+  local value = bucket(env.data)
   for pending_key, intent in pairs(value.intents) do
     if intent.state == "awaiting" or intent.state == "paid" then
       BlindboxBehavior.reply(self, {
@@ -225,10 +225,10 @@ function BlindboxBehavior.on_action(self, actor, payload)
   env.last_seq = seq
 
   local accepted, why = BlindboxBehavior.write(self, "blindbox:intent", function(draft)
-    local draft_bag = bag(draft)
-    draft_bag.order = (draft_bag.order or 0) + 1
-    draft_bag.seqToken, draft_bag.highSeq = token, seq
-    draft_bag.intents[key] = { state = "awaiting", count = count, token = token, seq = seq, order = draft_bag.order }
+    local draft_bucket = bucket(draft)
+    draft_bucket.order = (draft_bucket.order or 0) + 1
+    draft_bucket.seqToken, draft_bucket.highSeq = token, seq
+    draft_bucket.intents[key] = { state = "awaiting", count = count, token = token, seq = seq, order = draft_bucket.order }
     return { ok = true }
   end, function(written, reason)
     if not written then BlindboxBehavior.reply(self, { ok = false, reason = reason }); return end

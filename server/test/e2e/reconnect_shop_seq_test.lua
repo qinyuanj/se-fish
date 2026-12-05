@@ -80,14 +80,14 @@ function ReconnectShopSeqTest.RunForTest(ctx, e2e_ctx)
             fx:AssertForTest("player_near_shop", "玩家前置移动到 1 级商店范围内", moved == true)
             if not moved then return end
         end
-        if data.data.FishCoin < WORM_PRICE then
-            data:update_data(function(d) d.FishCoin = WORM_PRICE end, false)
+        if data.data.coin < WORM_PRICE then
+            data:update_data(function(d) d.coin = WORM_PRICE end, false)
         end
         if session.tree and type(session.tree.apply_save_snapshot) == "function" then
             session.tree:apply_save_snapshot(data, { force_push = true })
         end
 
-        local coin_before_buy = data.data.FishCoin
+        local coin_before_buy = data.data.coin
         local worm_before_buy = data.data.Bait[WORM_BAIT_ID] or 0
         local purchases_before = data:purchase_count(WORM_GOODS_NUMBER)
 

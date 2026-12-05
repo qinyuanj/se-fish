@@ -301,17 +301,17 @@ function HostWiring.bind_world_actions(self)
       end)
     end
   end
-  if not self._party_bound then
-    self._party_bound = true
-    if type(net.bind_party_action) == "function" then
-      net.bind_party_action(function(actor, payload)
+  if not self._squad_bound then
+    self._squad_bound = true
+    if type(net.bind_squad_action) == "function" then
+      net.bind_squad_action(function(actor, payload)
         if self:is_leaving(actor and actor.UserId) then return false end
         local squad = self.world and self.world.squad
         return squad and squad:handle(actor, payload) or false
       end)
     end
-    if type(net.bind_party_state_request) == "function" then
-      net.bind_party_state_request(function(actor)
+    if type(net.bind_squad_state_request) == "function" then
+      net.bind_squad_state_request(function(actor)
         local squad = self.world and self.world.squad
         if squad and squad.online[actor and actor.UserId] == actor then squad:push(actor) end
       end)

@@ -136,8 +136,8 @@ function SaveHost:save_leaving(player, data)
     if not s or s.Player ~= player or s.data ~= data then return end
     if data and data.inited then
         local ok, pos = EngineRead.read_player_position(player, 'SaveHost.save_leaving')
-        if type(data.note_safe_point) == 'function' then
-            data:note_safe_point(ok and pos or nil, self.zone_snapshot)
+        if type(data.note_safe_spot) == 'function' then
+            data:note_safe_spot(ok and pos or nil, self.zone_snapshot)
         end
         self:save(player.UserId, data:serialize(), 'leave')
     end
@@ -161,8 +161,8 @@ local function flush_players_save(host, reason)
         local data = host.player_data:get_data_inst(player)
         if data then
             local ok, pos = EngineRead.read_player_position(player, 'SaveHost.flush_players_save')
-            if data.inited and type(data.note_safe_point) == 'function' then
-                data:note_safe_point(ok and pos or nil, host.zone_snapshot)
+            if data.inited and type(data.note_safe_spot) == 'function' then
+                data:note_safe_spot(ok and pos or nil, host.zone_snapshot)
             end
             host:save(player.UserId, data:serialize(), reason)
         end

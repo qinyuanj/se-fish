@@ -65,7 +65,7 @@ local Casting = {
 local source_cast_rows = {}
 local boss_bait_catalog = {}
 for _, species in pairs(ContentFish.Definitions) do
-    if species.Grade == 'boss' then
+    if species.Tier == 'boss' then
         boss_bait_catalog[species.Bait] = species.Id
     else
         local rows = source_cast_rows[species.ZoneId] or {}

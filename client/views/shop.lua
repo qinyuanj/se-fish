@@ -120,9 +120,10 @@ local function shop_state(ctx)
   return ctx.store.shop and ctx.store.shop:now() or nil
 end
 
-local function row_state(goods, level, current, purchases)
-  if goods.MinShopLevel > level then
-    return "locked", "stand", string.format(ShopView.shop_text.stand_locked, goods.MinShopLevel)
+local function row_state(goods, stand_level, current, purchases)
+  local min_stand_level = goods.MinStandLevel
+  if min_stand_level > stand_level then
+    return "locked", "stand", string.format(ShopView.shop_text.stand_locked, min_stand_level)
   end
   if goods.Upgrade then
     local cur = current or 0
@@ -136,10 +137,10 @@ local function row_state(goods, level, current, purchases)
   return "buy", nil, ""
 end
 
-local function build_rows(ctx, page, level)
+local function build_rows(ctx, page, stand_level)
   local rows = {}
   local shop = shop_state(ctx) or {}
-  for index, goods in ipairs(GameCfg.Shop.list_for_page(level, page, true)) do
+  for index, goods in ipairs(GameCfg.Shop.list_for_page(stand_level, page, true)) do
     local current = nil
     if goods.Upgrade then
       local kind = goods.Upgrade.kind
@@ -150,13 +151,14 @@ local function build_rows(ctx, page, level)
         current = shop.upgrade_levels and shop.upgrade_levels[kind] or 0
       end
     end
-    local state, reason, state_text = row_state(goods, level, current, shop.purchases)
+    local state, reason, state_text = row_state(goods, stand_level, current, shop.purchases)
     local def = goods.ItemId and GameCfg.Items.Definitions[goods.ItemId]
+    local is_new = goods.MinStandLevel == stand_level
     rows[index] = {
       index = index, number = goods.Number, goods = goods, name = goods.Name,
       priceText = tostring(goods.Price), state = state, reason = reason, stateText = state_text,
-      upgrade_level = current, isNew = goods.MinShopLevel == level,
-      newText = goods.MinShopLevel == level and ShopView.shop_text.New or "",
+      upgrade_level = current, isNew = is_new,
+      newText = is_new and ShopView.shop_text.New or "",
       icon = def and def.Icon or nil, selectable = state ~= "owned", purchasable = state == "buy",
     }
   end
@@ -235,7 +237,7 @@ local ShopBehavior = {}
 ---@return table[]
 function ShopBehavior.current_rows(self)
   if self.page:now() == self.coin_page then return {} end
-  return build_rows(self.ctx, self.page:now(), self.level)
+  return build_rows(self.ctx, self.page:now(), self.stand_level)
 end
 
 ---@param self ShopPanelHandle
@@ -287,7 +289,7 @@ function ShopBehavior.on_page_rows(self, es)
   self.row_handles = {}
   es:on_cleanup(function() self.row_handles = {} end)
   if current_page == self.coin_page then return end
-  local rows = build_rows(self.ctx, current_page, self.level)
+  local rows = build_rows(self.ctx, current_page, self.stand_level)
   local content_h = ShopPanelNodes.sync_list_height(self, #rows)
   local sel = self.selected:now()
   for index, row in ipairs(rows) do
@@ -381,7 +383,7 @@ local function mount(scope, ctx)
   ---@type ShopPanelHandle
   local self = ViewUtil.merge_methods({
     scope = scope, ctx = ctx,
-    level = payload.stand and payload.stand.Level or GameCfg.Shop.Stands[1].Level,
+    stand_level = payload.stand and payload.stand.Level or GameCfg.Shop.Stands[1].Level,
     pages = pages, coin_page = coin_page,
     page = State.new("ShopView.page", pages[1]),
     selected = State.new("ShopView.selected", nil),

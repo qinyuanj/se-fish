@@ -87,11 +87,11 @@ WorldRuntime = ServerRuntime.new({
             bind_weapon_action = function(dispatch)
                 router:bind_re(Protocol.C2S.WeaponAction, { cooldown = GameCfg.Ability.GunShared.ActionCooldownSec }, dispatch)
             end,
-            bind_party_action = function(dispatch)
-                router:bind_re(Protocol.C2S.PartyAction, { cooldown = GameCfg.Party.ActionCooldownSec }, dispatch)
+            bind_squad_action = function(dispatch)
+                router:bind_re(Protocol.C2S.SquadAction, { cooldown = GameCfg.Squad.ActionCooldownSec }, dispatch)
             end,
-            bind_party_state_request = function(dispatch)
-                router:bind_re(Protocol.C2S.PartyStateRequest, { cooldown = GameCfg.Party.StateCooldownSec }, dispatch)
+            bind_squad_state_request = function(dispatch)
+                router:bind_re(Protocol.C2S.SquadStateRequest, { cooldown = GameCfg.Squad.StateCooldownSec }, dispatch)
             end,
             bind_ferry_action = function(dispatch)
                 router:bind_re(Protocol.C2S.FerryAction, { cooldown = GameCfg.Items.ActionCooldownSec, require_table = true }, dispatch)
@@ -138,10 +138,10 @@ WorldRuntime = ServerRuntime.new({
                 end)
             end,
             bind_reel_action = function(dispatch)
-                router:bind_re(Protocol.C2S.ReelIn, { cooldown = GameCfg.Items.ActionCooldownSec, require_table = true }, function(player, payload)
+                router:bind_re(Protocol.C2S.ReelAction, { cooldown = GameCfg.Items.ActionCooldownSec, require_table = true }, function(player, payload)
                     dispatch(player, "click", payload)
                 end)
-                router:bind_re(Protocol.C2S.CloseReelIn, { cooldown = GameCfg.Items.ActionCooldownSec, require_table = true }, function(player, payload)
+                router:bind_re(Protocol.C2S.CloseReel, { cooldown = GameCfg.Items.ActionCooldownSec, require_table = true }, function(player, payload)
                     dispatch(player, "close", payload)
                 end)
             end,

@@ -20,7 +20,7 @@ describe("ClientStore 属性汇聚与 CameraZoomView（#297-B）", function()
     assert.is_nil(store.local_character.set)
     assert.has_error(function() store.vitals:now().health = 1 end)
 
-    local attrs = { Health = 240, MaxHealth = 300, Hunger = 80, MaxHunger = 100, FishCoin = 15 }
+    local attrs = { Health = 240, MaxHealth = 300, Hunger = 80, MaxHunger = 100, Coin = 15 }
     local attr_signals = {}
     local function get_sig(key)
       attr_signals[key] = attr_signals[key] or Eui.Signal()
@@ -54,7 +54,7 @@ describe("ClientStore 属性汇聚与 CameraZoomView（#297-B）", function()
       max_hunger = store.vitals:now().max_hunger,
     })
     assert.equals(15, store.coin:now())
-    assert.equals(1, attr_signals.FishCoin:Count())
+    assert.equals(1, attr_signals.Coin:Count())
     assert.equals(1, attr_signals.Health:Count())
 
     -- 属性信号更新血量/饥饿/金币
@@ -64,15 +64,15 @@ describe("ClientStore 属性汇聚与 CameraZoomView（#297-B）", function()
     assert.equals(180, store.vitals:now().health)
     assert.equals(45, store.vitals:now().hunger)
 
-    attrs.FishCoin = 99
-    attr_signals.FishCoin:Fire()
+    attrs.Coin = 99
+    attr_signals.Coin:Fire()
     assert.equals(99, store.coin:now())
 
     -- ItemBarState.coin 同步汇聚到 store.coin
     remote_events.ItemBarState.OnClientEvent:Fire({ slots = {}, coin = 250 })
     assert.equals(250, store.coin:now())
 
-    -- 后续 Health / Hunger 属性信号触发时，不得用陈旧 attrs.FishCoin(99) 回退已更新的 store.coin(250)
+    -- 后续 Health / Hunger 属性信号触发时，不得用陈旧 attrs.Coin(99) 回退已更新的 store.coin(250)
     attrs.Hunger = 44
     attr_signals.Hunger:Fire()
     assert.equals(44, store.vitals:now().hunger)
@@ -100,7 +100,7 @@ describe("ClientStore 属性汇聚与 CameraZoomView（#297-B）", function()
     -- 释放宿主绑定后所有属性信号与心跳连接归零
     binding:dispose()
     assert.equals(0, heartbeat:Count())
-    assert.equals(0, attr_signals.FishCoin:Count())
+    assert.equals(0, attr_signals.Coin:Count())
     assert.equals(0, attr_signals.Health:Count())
   end)
 

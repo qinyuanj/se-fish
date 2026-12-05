@@ -342,19 +342,19 @@ describe('条款 18 存档会话与结算身份', function()
   it('个人持久状态逐项保存与恢复', function()
     local uid = 5209
     local snapshot = seedSnapshot(uid)
-    local safe = env.snap.Zones[env.cfg.Zones[1].Id].SafePoint
-    snapshot.extra.travel.safePoint = { x = safe.x, y = safe.y, z = safe.z }
+    local safe = env.snap.Zones[env.cfg.Zones[1].Id].SafeSpot
+    snapshot.extra.travel.safeSpot = { x = safe.x, y = safe.y, z = safe.z }
     snapshot.extra.survival.health = 210
     snapshot.extra.survival.hunger = 140
-    snapshot.extra.survival.dying = true
+    snapshot.extra.survival.downed = true
     snapshot.extra.survival.dead = true
-    snapshot.extra.survival.dyingRemaining = 12
+    snapshot.extra.survival.downedRemaining = 12
     snapshot.extra.survival.deadRemaining = 25
     snapshot.extra.growth.upgrades.backpack = 1
     snapshot.extra.growth.purchases['33'] = 2
     snapshot.extra.growth.potions.item167 = 1
-    snapshot.extra.collection.weights.goldfish = 0.2
-    snapshot.extra.collection.unlocked.goldfish = true
+    snapshot.extra.compendium.weights.goldfish = 0.2
+    snapshot.extra.compendium.unlocked.goldfish = true
     snapshot.extra.quest = { step = 3, count = 2 }
     snapshot.extra.story.read.opening = true
     snapshot.extra.travel.arrived[2] = 1
@@ -364,15 +364,15 @@ describe('条款 18 存档会话与结算身份', function()
     local _, data = ready(uid, vec(safe.x, safe.y, safe.z), snapshot)
     assert.same(210, data.extra.survival.health)
     assert.same(140, data.extra.survival.hunger)
-    assert.is_true(data.extra.survival.dying)
+    assert.is_true(data.extra.survival.downed)
     assert.is_true(data.extra.survival.dead)
-    assert.same(12, data.extra.survival.dyingRemaining)
+    assert.same(12, data.extra.survival.downedRemaining)
     assert.same(25, data.extra.survival.deadRemaining)
     assert.same(1, data.extra.growth.upgrades.backpack)
     assert.same(2, data.extra.growth.purchases['33'])
     assert.same(1, data.extra.growth.potions.item167)
-    assert.same(0.2, data.extra.collection.weights.goldfish)
-    assert.is_true(data.extra.collection.unlocked.goldfish)
+    assert.same(0.2, data.extra.compendium.weights.goldfish)
+    assert.is_true(data.extra.compendium.unlocked.goldfish)
     assert.same({ step = 3, count = 2 }, data.extra.quest)
     assert.is_true(data.extra.story.read.opening)
     assert.same(1, data.extra.travel.arrived[2])
@@ -382,46 +382,49 @@ describe('条款 18 存档会话与结算身份', function()
     local restored = data:serialize()
     assert.same(210, restored.extra.survival.health)
     assert.same(140, restored.extra.survival.hunger)
-    assert.same(0.2, restored.extra.collection.weights.goldfish)
+    assert.same(0.2, restored.extra.compendium.weights.goldfish)
     assert.same(5, restored.extra.lottery.pity)
     assert.is_true(restored.extra.achievements.final)
   end)
 
   -- 条款 18-01（金币与全部库存条目，含鱼饵）、18-02（每件物品的实例倍率与烤制状态）、
-  -- 18-10（当前钓鱼区与安全落点：落点写回 extra.travel.safePoint，非法落点回退到同区安全点）、
+  -- 18-10（当前钓鱼区与安全落点：落点写回 extra.travel.safeSpot，非法落点回退到同区安全点）、
   -- 18-16（v1 旧档升级为新版结构且保留已有财产）、18-17（新增字段按明确默认值填充）、
   -- 18-05 的重连分支（虚弱剩余时间经 MgrSurvival 公开入口继续生效）、18-31（记录落点不合法时恢复到同区安全点）。
-  it('重进恢复合法落点与虚弱剩余时间，旧档升级保留财产补默认值', function()
+  it('重进恢复合法落点与虚弱剩余时间，非法落点回退安全落点，v1 旧档直接拒绝', function()
     local uid = 5205
     local snapshot = seedSnapshot(uid)
-    snapshot.v = 1
-    snapshot.extra, snapshot.meta = nil, nil
     snapshot.coin = 321
     snapshot.bar = { { i = 1, id = 'starterRod', n = 1, m = 1.5, k = 1.2 } }
     snapshot.bp = { { i = 1, id = 'shrimpTicket', n = 1 }, { i = 2, id = 'shrimpTicket', n = 1 } }
     snapshot.bait = { worm = 2, sausage = 1 }
+    snapshot.extra.travel.safeSpot = { x = 99999, y = 5, z = 99999 }
     local _, data = ready(uid, vec(99999, 5, 99999), snapshot)
-    assert.same(321, data.data.FishCoin, 'v1 旧档财产必须保留')
+    assert.same(321, data.data.coin, '金币必须保留')
     assert.same(1, data:item_count('starterRod'))
     assert.same(2, data:item_count('shrimpTicket'))
-    assert.same(2, data.data.Bait.worm, 'v1 鱼饵计数必须保留')
+    assert.same(2, data.data.Bait.worm, '鱼饵计数必须保留')
     assert.same(1, data.data.Bait.sausage)
     local roundtrip = data:serialize()
-    assert.same(1.5, roundtrip.bar[1].m, 'v1 实例倍率必须保留')
-    assert.same(1.2, roundtrip.bar[1].k, 'v1 烤制状态必须保留')
-    assert.same(env.cfg.Vitals.MaxHealth, data.extra.survival.health, '新增血量字段按默认值填充')
-    assert.same(env.cfg.Vitals.MaxHunger, data.extra.survival.hunger, '新增饥饿字段按默认值填充')
-    assert.same(0, data.extra.survival.weakRemaining, '新增虚弱字段按默认值填充')
-    assert.is_table(data.extra.travel.safePoint)
+    assert.same(1.5, roundtrip.bar[1].m, '实例倍率必须保留')
+    assert.same(1.2, roundtrip.bar[1].k, '烤制状态必须保留')
+    assert.same(env.cfg.Vitals.MaxHealth, data.extra.survival.health)
+    assert.same(env.cfg.Vitals.MaxHunger, data.extra.survival.hunger)
+    assert.same(0, data.extra.survival.weakRemaining)
+    assert.is_table(data.extra.travel.safeSpot)
     assert.is_table(data.extra.recovery)
     assert.same(0, #data:serialize().meta.operations)
-    local safe = env.snap.Zones[env.cfg.Zones[1].Id].SafePoint
-    assert.same(vec(safe.x, safe.y, safe.z), env.savedLanding, '非法记录落点须回到同区安全点')
-    assert.same(vec(safe.x, safe.y, safe.z), data.extra.travel.safePoint)
+    local safe = env.snap.Zones[env.cfg.Zones[1].Id].SafeSpot
+    assert.same(vec(safe.x, safe.y, safe.z), env.savedLanding, '非法记录落点须回到同区安全落点')
+    assert.same(vec(safe.x, safe.y, safe.z), data.extra.travel.safeSpot)
+
+    local v1 = seedSnapshot(uid)
+    v1.v = 1
+    assert.is_nil(data:migrate(v1), 'v1 旧档不再迁移，直接拒绝')
 
     local v2 = seedSnapshot(uid)
     v2.extra.survival.weakRemaining = 37
-    v2.extra.travel.safePoint = { x = safe.x, y = safe.y, z = safe.z }
+    v2.extra.travel.safeSpot = { x = safe.x, y = safe.y, z = safe.z }
     local player, data = ready(uid, vec(safe.x, safe.y, safe.z), v2)
     local host = require('tests.support.life_host').start({
       now = env.now, player_data = env.players, save = env.save,

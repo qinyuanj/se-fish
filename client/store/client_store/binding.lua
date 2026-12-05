@@ -64,7 +64,7 @@ function BindingBehavior.sync_player_vitals(self, player, include_coin)
     max_health = ClientStoreSanitize.finite_or(read_attr_number(read_player_attr, player, "MaxHealth"), c.MaxHealth),
     hunger = ClientStoreSanitize.finite_or(read_attr_number(read_player_attr, player, "Hunger"), c.MaxHunger),
     max_hunger = ClientStoreSanitize.finite_or(read_attr_number(read_player_attr, player, "MaxHunger"), c.MaxHunger),
-    coin = include_coin and ClientStoreSanitize.finite_or(read_attr_number(read_player_attr, player, "FishCoin")) or nil,
+    coin = include_coin and ClientStoreSanitize.finite_or(read_attr_number(read_player_attr, player, "Coin")) or nil,
   })
 end
 
@@ -108,11 +108,11 @@ function BindingBehavior.ensure_player_bound(self, player)
     if conn ~= nil then self.player_attr_conns[#self.player_attr_conns + 1] = conn end
   end
   if type(self.get_player_attr_signal) == "function" then
-    local coin_sig = self.get_player_attr_signal(player, "FishCoin")
+    local coin_sig = self.get_player_attr_signal(player, "Coin")
     if coin_sig ~= nil and type(coin_sig.Connect) == "function" then
       local conn = coin_sig:Connect(function()
         if self.disposed or self.bound_player ~= player then return end
-        local raw = read_attr_number(self.read_player_attr, player, "FishCoin")
+        local raw = read_attr_number(self.read_player_attr, player, "Coin")
         if Number.is_finite_number(raw) then self.writer:set_coin(raw) end
       end)
       self.player_attr_conns[#self.player_attr_conns + 1] = conn

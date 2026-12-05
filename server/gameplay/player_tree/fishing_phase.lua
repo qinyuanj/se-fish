@@ -86,7 +86,7 @@ function FishingBehavior.fire_cast(self, payload)
   RemoteSend.fire_client(env.remote, Protocol.S2C.CastState, env.player, payload, "FishingBehavior.fire_cast")
 end
 
-FishingBehavior.fire_reel = fire_on(Protocol.S2C.ReelIn, "FishingBehavior.fire_reel")
+FishingBehavior.fire_reel = fire_on(Protocol.S2C.ReelState, "FishingBehavior.fire_reel")
 
 function FishingBehavior.holding_info(self)
   local env = self.fishing_env
@@ -231,7 +231,7 @@ function FishingBehavior.hook_now(self)
   local t_now = now_of(tree)
   self.active_reel = {
     id = session.reelSession, receiver = receiver,
-    progress = ReelProgress.new(t_now, GameCfg.ReelIn), lastReport = t_now,
+    progress = ReelProgress.new(t_now, GameCfg.Reel), lastReport = t_now,
   }
   self:fire_reel({ action = "started", session = self.active_reel.id, progress = self.active_reel.progress.Progress })
   self:publish()
@@ -310,7 +310,7 @@ end
 
 local function grace_expired(self, reel, now)
   local zero_at = reel.progress.zero_at
-  if not zero_at or now <= zero_at + GameCfg.ReelIn.GraceSec then return false end
+  if not zero_at or now <= zero_at + GameCfg.Reel.GraceSec then return false end
   local outcome = reel.progress:advance(now)
   if not outcome then return false end
   self:finish_reel(outcome, true)

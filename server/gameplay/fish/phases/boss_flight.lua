@@ -12,7 +12,7 @@ function BossFlight.flight_profile(self, fishId)
     ---@cast profile table?
     if profile then return BossMoves.combat_params(profile, fishId) end
     local fish = game_cfg.Fish[fishId]
-    if fish and fish.CatchSource == 'air' and (fish.Grade == 'normal' or fish.Grade == 'rare') then
+    if fish and fish.CatchSource == 'air' and (fish.Tier == 'normal' or fish.Tier == 'rare') then
         return { Speed = fish.Speed, CruiseHeight = game_cfg.Ability.Flight.CruiseHeight, DiveIntervalSec = math.huge }
     end
 end
@@ -29,7 +29,7 @@ function BossFlight.flight_bounds(self, fishId, position)
     if bounds then return bounds end
     local fallback = (type(self.zone_snapshot) == 'table' and self.zone_snapshot.FallbackBounds)
         or game_cfg.Ability.Flight.FallbackBounds
-    return fallback and FlightPath.bounds_of({ Boundary = fallback, SafePoint = { x = 0, y = 0, z = 0 } },
+    return fallback and FlightPath.bounds_of({ Boundary = fallback, SafeSpot = { x = 0, y = 0, z = 0 } },
         game_cfg.Ability.Flight) or nil
 end
 

@@ -26,7 +26,7 @@
 --   4. 实装翻正：本岛抽鱼池与信物链上的每条鱼 implemented 必须为 true。
 --   5. 可达性：在真实抽鱼池上跑 FishCatch.select——不挂饵竿 1 只出保底行（含极品）、挂本岛饵竿 1
 --      抽不到高阶行、岛屿最高竿级摸得到池里每一行、首领由首领饵必出所以不入池。
---      期望集合按池行的 Bait / RodLevel / Grade 派生，不抄 id 清单。
+--      期望集合按池行的 Bait / RodLevel / Tier 派生，不抄 id 清单。
 --   6. 战斗标签在册：Fish[x].Combat 必须在 GameCfg.FishCombat 里有参数表（防御式取值，写错只会静默不攻击）。
 --
 -- 砍掉的数值快照与接手方（接不住的就写「不再拦」）：
@@ -230,7 +230,7 @@ describe("TestIslandContent", function()
       for _, row in ipairs(rows) do
         byId[row.Id] = row
         if row.RodLevel > maxRodLevel then maxRodLevel = row.RodLevel end
-        if cfg.Fish[row.Id].Grade == 'boss' then bossRows = bossRows + 1 end
+        if cfg.Fish[row.Id].Tier == 'boss' then bossRows = bossRows + 1 end
       end
       assert.are.equal(0, bossRows, island.Name .. ' 的首领混进了普通抽鱼池（首领只由首领饵必出）')
       -- 保底：不挂饵 + 竿 1 只能出不需要饵的保底行（含极品），且池里每条保底行都摸得到

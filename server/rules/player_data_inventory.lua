@@ -389,7 +389,7 @@ function Methods:discard_slot(index, count)
     return true
 end
 
---- 从指定容器（快捷栏或背包）扣除指定数量并返回完整物品快照（兼容旧存档 saved.k 烤熟度）。
+--- 从指定容器（道具栏或背包）扣除指定数量并返回完整物品快照（保留现行格式 cooked 与 saved.k 烤熟度字段）。
 function Methods:take_container_slot(container, index, count, take_all)
     if not self.inited then return nil, 'not-ready' end
     local container_id = InventoryStack.normalize_container_id(container)
@@ -419,7 +419,7 @@ function Methods:take_container_slot(container, index, count, take_all)
     return taken, container_id
 end
 
---- 将物品放回优先格位（若被占或不足则回退到快捷栏/背包空位或可合并堆叠格），用于撤销丢弃与丢弃失败回滚。
+--- 将物品放回优先格位（若被占或不足则回退到道具栏/背包空位或可合并堆叠格），用于撤销丢弃与丢弃失败回滚。
 function Methods:restore_item(spec, preferred_container, preferred_slot)
     if not self.inited or type(spec) ~= 'table' or type(spec.itemId) ~= 'string' then return false, 'bad' end
     local def = GameCfg.Items.Definitions[spec.itemId]

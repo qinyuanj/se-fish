@@ -1,5 +1,5 @@
 -- 统一菜单「组队」页内嵌内容（归属 L2 client.views）：
--- 展示当前小队成员、退出队伍按钮（BtnPartyLeave）与附近可邀请玩家列表。
+-- 展示当前小队成员、退出小队按钮（BtnSquadLeave）与附近可邀请玩家列表。
 
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
@@ -8,7 +8,7 @@ local Controls = require("client.ui.controls")
 
 local SquadMenuPanel = {}
 
-local function party_send(send, action)
+local function squad_send(send, action)
   if type(send) == "function" then send({ action = action }) end
 end
 
@@ -24,7 +24,7 @@ function SquadMenuPanel.mount_content(scope, ctx, parent, opts)
   local content_w = area_w - pad * 2
   local card_h = Layout.snap4(area_h - top_y - 16, 200)
   local col_w = Layout.snap4(math.floor((content_w - 20) / 2), 240)
-  local send = ctx.services and ctx.services.send_party
+  local send = ctx.services and ctx.services.send_squad
 
   local left_card = Primitives.image(scope, ctx, {
     name = "SquadMembersCard", parent = parent,
@@ -34,21 +34,21 @@ function SquadMenuPanel.mount_content(scope, ctx, parent, opts)
   Primitives.label(scope, ctx, {
     name = "LabelSquadMembersTitle", parent = left_card,
     rect = Layout.from_top_left(card_h, 20, 16, col_w - 40, 32),
-    text = "当前队伍", font_size = Tokens.FONT_SIZE.BODY, bold = true,
+    text = "当前小队", font_size = Tokens.FONT_SIZE.BODY, bold = true,
     color = Tokens.COLOR.TEXT_DARK, align_x = 0, align_y = 1, z_order = 2,
   })
   local members_label = Primitives.label(scope, ctx, {
     name = "LabelSquadMembersList", parent = left_card,
     rect = Layout.from_top_left(card_h, 20, 56, col_w - 40, math.max(80, card_h - 140)),
-    text = "当前未加入队伍", font_size = Tokens.FONT_SIZE.CAPTION,
+    text = "当前未加入小队", font_size = Tokens.FONT_SIZE.CAPTION,
     color = Tokens.COLOR.TEXT_DARK, align_x = 0, align_y = 0, z_order = 2,
   })
   local leave_btn = Controls.button(scope, ctx, {
-    name = "BtnPartyLeave", parent = left_card,
+    name = "BtnSquadLeave", parent = left_card,
     rect = Layout.from_top_left(card_h, 20, card_h - 68, 160, 48),
-    text = "退出队伍", variant = "danger", font_size = Tokens.FONT_SIZE.CAPTION,
+    text = "退出小队", variant = "danger", font_size = Tokens.FONT_SIZE.CAPTION,
     z_order = 2, visible = false, touch = false,
-    on_click = function() party_send(send, "Leave") end,
+    on_click = function() squad_send(send, "Leave") end,
   })
 
   local right_w = content_w - col_w - 20
@@ -99,13 +99,13 @@ function SquadMenuPanel.mount_content(scope, ctx, parent, opts)
   end
 
   scope:effect("UnifiedSquadProjection", function(es)
-    local party = es:d(ctx.store.party)
-    local in_party = type(party) == "table" and party.state == "party"
-    leave_btn.Visible = in_party
-    Controls.set_button_enabled(leave_btn, in_party, "danger")
-    if in_party and type(party.members) == "table" and #party.members > 0 then
+    local squad = es:d(ctx.store.squad)
+    local in_squad = type(squad) == "table" and squad.state == "squad"
+    leave_btn.Visible = in_squad
+    Controls.set_button_enabled(leave_btn, in_squad, "danger")
+    if in_squad and type(squad.members) == "table" and #squad.members > 0 then
       local lines = {}
-      for _, m in ipairs(party.members) do
+      for _, m in ipairs(squad.members) do
         local tag = m.self and "（自己）" or ""
         local hp = (m.health ~= nil and m.max_health ~= nil)
           and string.format("  HP %d/%d", math.floor(m.health), math.floor(m.max_health)) or ""
@@ -113,7 +113,7 @@ function SquadMenuPanel.mount_content(scope, ctx, parent, opts)
       end
       members_label.Text = table.concat(lines, "\n")
     else
-      members_label.Text = "当前未加入队伍，靠近其他玩家可发起组队邀请。"
+      members_label.Text = "当前未加入小队，靠近其他玩家可发起组队邀请。"
     end
 
     local invite_state = opts.invite_state

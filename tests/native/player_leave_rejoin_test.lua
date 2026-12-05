@@ -207,7 +207,7 @@ describe('TestPlayerLeaveRejoin', function()
         assert.same('pending', b.attrs.SaveState)
         drain()
         assertRejoined(b)
-        assert.same(17, env.data:get_data_inst(b).data.FishCoin)
+        assert.same(17, env.data:get_data_inst(b).data.coin)
         assert.same(17, env.values.u560.coin)
     end)
 

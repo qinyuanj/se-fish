@@ -181,8 +181,8 @@ local function resolveZone(markers, cfg, index, snapshot)
         scene.Entities[#scene.Entities + 1] = { Name = name, role = role, Position = position, State = 'observed' }
         return position
     end
-    scene.safe_point_name = prefix .. 'Safe'
-    scene.SafePoint = point('Safe', scene.safe_point_name)
+    scene.safe_spot_name = prefix .. 'Safe'
+    scene.SafeSpot = point('Safe', scene.safe_spot_name)
     scene.fisherman_name = cfg.Interact.Fishermen[index].AnchorNames[1]
     point('Fisherman', scene.fisherman_name)
     scene.shop_name = cfg.Shop.Stands[index].AnchorName
@@ -232,10 +232,10 @@ local function resolveZone(markers, cfg, index, snapshot)
         snapshot.Casting[waterId] = casting
     end
     if index == 6 then
-        scene.air_combat = { min_y = 5, max_y = 30, Radius = 35, Center = copyPoint(scene.SafePoint) }
+        scene.air_combat = { min_y = 5, max_y = 30, Radius = 35, Center = copyPoint(scene.SafeSpot) }
     elseif index == 7 then
         scene.cruise_water = scene.Waters[1]
-        scene.boss_arena = { Center = copyPoint(scene.SafePoint), HalfX = 30, HalfZ = 25 }
+        scene.boss_arena = { Center = copyPoint(scene.SafeSpot), HalfX = 30, HalfZ = 25 }
     end
     snapshot.Zones[zone.Id] = scene
     snapshot.ContentWaterIds[zone.WaterId] = zone.Id
@@ -284,8 +284,8 @@ local function resolveFromCatalog(markers, cfg)
         bottom_y = fallback.bottom_y, top_y = fallback.top_y, max_flight_height = fallback.max_flight_height,
     }
     for index, route in ipairs(cfg.Ferry.Routes) do
-        local outDest = copyPoint(scenes[route.ToZoneId].SafePoint)
-        local retDest = copyPoint(scenes[route.FromZoneId].SafePoint)
+        local outDest = copyPoint(scenes[route.ToZoneId].SafeSpot)
+        local retDest = copyPoint(scenes[route.FromZoneId].SafeSpot)
         snapshot.FerryDestinations[route.Id] = { Outbound = outDest, Return = retDest }
         snapshot.ferry_routes[index] = {
             Id = route.Id,

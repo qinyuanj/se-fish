@@ -35,7 +35,7 @@ describe('TestReefCombat', function()
 
     -- 首领在别处水域被召唤时，飞行边界仍取当前区，不跟着水区换。
     it('test_boss_summoned_at_other_water_keeps_the_current_zone_flight_bounds', function()
-        local safe = env.zone_snapshot.Zones[Cfg.Zones[1].Id].SafePoint
+        local safe = env.zone_snapshot.Zones[Cfg.Zones[1].Id].SafeSpot
         env.player.Character.Position = env.vec(safe.x, safe.y, safe.z)
         local fish = env:drop('fish48Boss')
         env:advance(0.05)
@@ -105,7 +105,7 @@ describe('TestReefCombat', function()
         local fish = env:drop('fish47Elite')
         local s6 = env.zone_snapshot.Zones[Cfg.Zones[6].Id]
         local b = s6.Boundary
-        env.player.Character.Position = env.vec(b.MaxX + 10, 6, s6.SafePoint.z)
+        env.player.Character.Position = env.vec(b.MaxX + 10, 6, s6.SafeSpot.z)
         env:advance(20)
         while env.now < 21.75 do
             env:advance(env.now + 0.05)

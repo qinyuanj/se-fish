@@ -214,14 +214,14 @@ function M.is_custom_mesh(uri_or_species)
 end
 
 --- 判断某鱼种是否应挂载极品自定义金色特效：
---- 必须同时满足「属于已导入 47 种自定义鱼」且「Grade == 'rare'（极品）」。
+--- 必须同时满足「属于已导入 47 种自定义鱼」且「Tier == 'rare'（极品）」。
 ---@param species_or_id table|string|nil
 ---@param fish_table? table<string, table>
 ---@return boolean
 function M.should_attach_prime_vfx(species_or_id, fish_table)
     local species = type(species_or_id) == 'table' and species_or_id
         or (type(species_or_id) == 'string' and type(fish_table) == 'table' and fish_table[species_or_id] or nil)
-    if type(species) ~= 'table' or species.Grade ~= 'rare' then
+    if type(species) ~= 'table' or species.Tier ~= 'rare' then
         return false
     end
     return M.get_species_asset(species) ~= nil

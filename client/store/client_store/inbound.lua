@@ -9,14 +9,14 @@ local ClientStoreInbound = {}
 
 local S2C = Protocol.S2C
 local DEFAULT_CHANNELS = {
-  S2C.ItemBarState, S2C.SurvivalState, S2C.PartyState, S2C.CastState, S2C.SpecialItemState,
+  S2C.ItemBarState, S2C.SurvivalState, S2C.SquadState, S2C.CastState, S2C.SpecialItemState,
   S2C.FishCombatState, S2C.LootState, S2C.QuestState, S2C.StoryState, S2C.FerryState,
   S2C.GrillState, S2C.CompendiumState, S2C.RecordsState,
-  S2C.ItemBarResult, S2C.SurvivalResult, S2C.PartyResult, S2C.SpecialItemResult,
+  S2C.ItemBarResult, S2C.SurvivalResult, S2C.SquadResult, S2C.SpecialItemResult,
   S2C.WeaponResult, S2C.LootResult, S2C.InteractResult, S2C.ShopResult,
   S2C.FerryResult, S2C.GrillResult, S2C.LotteryResult, S2C.BlindboxResult,
   S2C.PlatformResult, S2C.GMResult, S2C.DamageNotice, S2C.GarBiteNotice,
-  S2C.StoryNotice, S2C.SurvivalHelp, S2C.ReelIn, S2C.CloseReelIn,
+  S2C.StoryNotice, S2C.SurvivalHelp, S2C.ReelState,
 }
 
 ClientStoreInbound.DEFAULT_CHANNELS = DEFAULT_CHANNELS
@@ -305,7 +305,7 @@ function ClientStoreInbound.snapshot_handlers_of(states)
       ordered_seq = true,
     },
     [S2C.SurvivalState] = { state = states.survival, normalize = ClientStoreSanitize.normalize_survival, ordered_seq = true },
-    [S2C.PartyState] = { state = states.party, normalize = ClientStoreSanitize.normalize_party, ordered_seq = true },
+    [S2C.SquadState] = { state = states.squad, normalize = ClientStoreSanitize.normalize_squad, ordered_seq = true },
     [S2C.QuestState] = {
       state = states.quest,
       normalize = ClientStoreSanitize.normalize_table_snapshot,

@@ -103,7 +103,7 @@ local function make_data(player)
     inited = true,
     load_state = "ready",
     data = {
-      FishCoin = 100,
+      coin = 100,
       Zone = "fishPond",
       weapons = { item137 = 1 },
       containers = {

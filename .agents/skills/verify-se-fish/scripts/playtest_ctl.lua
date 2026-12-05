@@ -121,7 +121,7 @@ print(string.format('[%s] uid=%%s life=%%s hp=%%s hunger=%%s pos=%%.1f,%%.1f,%%.
   tostring(p.UserId), tostring(RT.life:life_status(p)), tostring(RT.life:snapshot_health(p)),
   tostring(p:GetAttribute('Hunger')),
   pos and pos.X or 0, pos and pos.Y or 0, pos and pos.Z or 0,
-  tostring(pd and pd.data and pd.data.FishCoin), tostring(pd and pd.data and (pd.data.Zone or pd.data.CurrentZone)),
+  tostring(pd and pd.data and pd.data.coin), tostring(pd and pd.data and (pd.data.Zone or pd.data.CurrentZone)),
   table.concat(fishes, ',')))
 ]], tag, tag)
   print(exec_and_grep(pid, 'server', code, tag, 4))
@@ -317,7 +317,7 @@ if gl and gl.ground_loot_env and gl.ground_loot_env.records then
 end
 table.sort(loots)
 print(string.format('[%s] coin=%%s zone=%%s rod=%%s bait=%%s wep=%%s bar=[%%s] bag=[%%s] near_loot=[%%s]',
-  tostring(d.FishCoin), tostring(d.Zone or d.CurrentZone),
+  tostring(d.coin), tostring(d.Zone or d.CurrentZone),
   tostring(d.RodId or d.rod), tostring(d.BaitId or d.bait), tostring(d.WeaponId or d.weapon),
   fmt_c(c[ids.ItemBar]), fmt_c(c[ids.Backpack]), table.concat(loots, ';')))
 ]], tag, tag)

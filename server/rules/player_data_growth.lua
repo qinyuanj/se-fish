@@ -159,17 +159,17 @@ end
 
 function Methods:change_coin(delta, apply, reason)
     if not self.inited then return false end
-    local balance = self.data.FishCoin + delta
+    local balance = self.data.coin + delta
     if balance < 0 then
-        print('[PlayerData] 金币不足', self.Player and self.Player.UserId, reason, delta, 'FishCoin=' .. tostring(self.data.FishCoin))
+        print('[PlayerData] 金币不足', self.Player and self.Player.UserId, reason, delta, 'coin=' .. tostring(self.data.coin))
         return false
     end
     self:update_data(function(data)
         if apply then apply(data) end
-        data.FishCoin = balance
+        data.coin = balance
     end, true)
     print('[PlayerData] 金币' .. (delta >= 0 and '收入' or '支出'), self.Player and self.Player.UserId, reason,
-        (delta >= 0 and '+' or '') .. tostring(delta), 'FishCoin=' .. tostring(balance))
+        (delta >= 0 and '+' or '') .. tostring(delta), 'coin=' .. tostring(balance))
     return true
 end
 
@@ -214,8 +214,8 @@ end
 
 function Methods:personal_best_scaled(fishId)
     if not self.inited or type(fishId) ~= 'string' then return nil end
-    local bag = self.extra and self.extra.collection
-    local weight = bag and bag.weights and bag.weights[fishId]
+    local compendium = self.extra and self.extra.compendium
+    local weight = compendium and compendium.weights and compendium.weights[fishId]
     if type(weight) ~= 'number' then return nil end
     return Records.scale(weight)
 end
@@ -264,7 +264,7 @@ end
 
 function Methods:apply_gm_patch(patch)
     if not self.inited or type(patch) ~= 'table' then return false, '状态尚未就绪' end
-    local coin = patch.coin == nil and self.data.FishCoin or patch.coin
+    local coin = patch.coin == nil and self.data.coin or patch.coin
     local level = patch.upgrade_level == nil and self.data.upgrade_level or patch.upgrade_level
     if not integer(coin, 0, math.maxinteger) or not integer(level, 0, #GameCfg.Items.UpgradePrices) then
         return false, '金币或扩容等级无效'
@@ -286,7 +286,7 @@ function Methods:apply_gm_patch(patch)
             if entry and (type(index) ~= 'number' or index > pair[2]) then return false, '缩容将挤掉已有物品' end
         end
     end
-    self:change_coin(coin - self.data.FishCoin, function(data)
+    self:change_coin(coin - self.data.coin, function(data)
         data.upgrade_level = level
         data.containers = containers
     end, 'gm-state')

@@ -26,7 +26,7 @@ local function make_ready_data(player, overrides)
     inited = true,
     load_state = "ready",
     data = {
-      FishCoin = overrides.coin or 0,
+      coin = overrides.coin or 0,
       Zone = overrides.zone or "fishPond",
       selected_slot = overrides.selected_slot,
     },
@@ -41,7 +41,7 @@ local function make_ready_data(player, overrides)
       survival = {
         health = overrides.health or GameCfg.Vitals.MaxHealth,
         hunger = overrides.hunger or GameCfg.Vitals.MaxHunger,
-        dying = false,
+        downed = false,
         dead = false,
         weakRemaining = overrides.weak_remaining or 0,
       },

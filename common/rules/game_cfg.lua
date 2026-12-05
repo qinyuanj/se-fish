@@ -132,7 +132,7 @@ GameCfg.Rescue = {
     InterruptOnDamage = true,
 }
 
-GameCfg.Party = {
+GameCfg.Squad = {
     MaxMembers = 3,
     MinMembers = 2,
     InviteRange = 2,
@@ -169,7 +169,7 @@ GameCfg.Party = {
         TooFarText = '距离太远，走到 2 米内再邀请',
         FullText = '小队已满 3 人',
         OfflineText = '对方不在线',
-        TargetInPartyText = '对方已在小队中',
+        TargetInSquadText = '对方已在小队中',
         NoInviteText = '邀请已失效'
     },
 }
@@ -186,8 +186,8 @@ GameCfg.Fish = ContentFish.Definitions
 for _, species in pairs(GameCfg.Fish) do
     ---@cast species table<string, any>
     if species.ZoneId == 'volcanoIsland' then
-        if species.Grade == 'elite' then species.Combat = 'mosasaur' end
-        if species.Grade == 'boss' then species.Combat = 'godzilla' end
+        if species.Tier == 'elite' then species.Combat = 'mosasaur' end
+        if species.Tier == 'boss' then species.Combat = 'godzilla' end
     end
 end
 GameCfg.FishSourceIdMap = ContentFish.SourceIdMap
@@ -351,7 +351,7 @@ for _, row in ipairs(ContentShop.Goods) do
         Desc = row.description,
         Price = row.price,
         Page = row.page,
-        MinShopLevel = row.minShopLevel,
+        MinStandLevel = row.minStandLevel,
         PurchaseLimit = row.purchaseLimit,
         Upgrade = row.upgrade,
         source = row.source,
@@ -368,17 +368,17 @@ for _, row in ipairs(ContentShop.Goods) do
     end
 end
 
-function GameCfg.Shop.list_for_page(level, page, includeLocked)
+function GameCfg.Shop.list_for_page(stand_level, page, includeLocked)
     local rows = {}
-    if type(level) ~= 'number' or type(page) ~= 'string' then return rows end
+    if type(stand_level) ~= 'number' or type(page) ~= 'string' then return rows end
     for _, row in ipairs(GameCfg.Shop.Goods) do
-        if row.Page == page and (includeLocked or row.MinShopLevel <= level) then
+        if row.Page == page and (includeLocked or row.MinStandLevel <= stand_level) then
             rows[#rows + 1] = row
         end
     end
     table.sort(rows, function(a, b)
-        local a_new = a.MinShopLevel == level and 0 or 1
-        local b_new = b.MinShopLevel == level and 0 or 1
+        local a_new = a.MinStandLevel == stand_level and 0 or 1
+        local b_new = b.MinStandLevel == stand_level and 0 or 1
         if a_new ~= b_new then return a_new < b_new end
         return a.Number < b.Number
     end)
@@ -618,7 +618,7 @@ GameCfg.HighFreqInput = {
     MaxCount = 10,
     AggregateSec = 0.1,
 }
-GameCfg.ReelIn = {
+GameCfg.Reel = {
     Initial = 50,
     DecayPerSec = 5,
     ClickGain = 5,

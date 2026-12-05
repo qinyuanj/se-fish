@@ -185,7 +185,7 @@ describe("P3 统一菜单、红点、底部对话框、钓鱼佬一键卖鱼与�
     local token_id = GameCfg.Content.Exchanges[1].EliteToken
     local rare_fish_id
     for id, f in pairs(GameCfg.Fish) do
-      if f.Grade == "rare" then rare_fish_id = id; break end
+      if f.Tier == "rare" then rare_fish_id = id; break end
     end
     writer:ingest_event("ItemBarState", {
       slotCount = 4,

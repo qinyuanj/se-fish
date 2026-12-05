@@ -131,9 +131,9 @@ describe("视图颜色入口收拢（#415）", function()
         offenders[#offenders + 1] = "GameCfg.Vitals." .. key .. " 不是 4 元素颜色表"
       end
     end
-    for name, rgba in pairs(PlaceholderAssets.Grades) do
+    for name, rgba in pairs(PlaceholderAssets.Tiers) do
       if #rgba ~= 4 then
-        offenders[#offenders + 1] = "Assets.Grades." .. name .. " 不是 4 元素颜色表"
+        offenders[#offenders + 1] = "Assets.Tiers." .. name .. " 不是 4 元素颜色表"
       end
     end
     for name, rgba in pairs(PlaceholderAssets.ItemColors) do

@@ -28,7 +28,7 @@ end
 -- 濒死/死亡旧档优先交给现存复活结算，不能凭该函数抢先恢复虚弱。
 function Probe.weak_remaining(data, maximum)
     local mark = data and data.extra and data.extra.survival
-    if type(mark) ~= 'table' or mark.dying or mark.dead then return 0 end
+    if type(mark) ~= 'table' or mark.downed or mark.dead then return 0 end
     local value = mark.weakRemaining
     if type(value) ~= 'number' or value ~= value or value == math.huge or value <= 0 then return 0 end
     return math.min(value, maximum)

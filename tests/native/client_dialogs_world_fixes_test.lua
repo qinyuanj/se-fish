@@ -286,7 +286,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
 
     -- 钓鱼上岸后自动触发拉取图鉴
     writer:advance_clock(1)
-    writer:ingest_event("ReelInRE", { action = "landed", session = "r1", progress = 100 })
+    writer:ingest_event("ReelState", { action = "landed", session = "r1", progress = 100 })
     assert.equals(2, pulls)
 
     -- 收到含新鱼的 CompendiumState，未切图鉴页红点直接亮起

@@ -1,6 +1,6 @@
 -- 切片 09 补测：common/flight_path.lua 的边界兜底、帧间隔归一与 leap（跃起）相位。
 -- 失败方式（先列后写）：
---   1. 边界兜底缺失：场景缺 bottom_y / top_y / SafePoint / max_flight_height 时给出 nil 或 0，
+--   1. 边界兜底缺失：场景缺 bottom_y / top_y / SafeSpot / max_flight_height 时给出 nil 或 0，
 --      飞行单位立刻被钳到地面（number_or / ground_of / height_of 拆出后必须逐条守住）；
 --   2. 四至不校验：MinX..MaxZ 缺一个或为坏数仍返回边界，等于允许飞出钓鱼区；
 --   3. 帧间隔不归一：dt 传 NaN / ±inf / 负数时位置变坏点，单位从此不可见；
@@ -31,7 +31,7 @@ describe("crap2_09_flight_path", function()
     -- 没有场景、没有围栏、围栏不是表：一律不给边界
     assert.is_nil(Fly.bounds_of(nil, FlightCfg))
     assert.is_truthy(Fly.bounds_of({ Boundary = fence() }, FlightCfg))
-    assert.is_nil(Fly.bounds_of({ SafePoint = { y = 2 } }, FlightCfg))
+    assert.is_nil(Fly.bounds_of({ SafeSpot = { y = 2 } }, FlightCfg))
     assert.is_nil(Fly.bounds_of({ Boundary = 'x' }, FlightCfg))
     -- 四至缺一个或为坏数：不给边界（否则等于允许飞出钓鱼区）
     for _, key in ipairs({ 'MinX', 'MaxX', 'MinZ', 'MaxZ' }) do
@@ -48,19 +48,19 @@ describe("crap2_09_flight_path", function()
     assert.same({ MinX = -10, MaxX = 10, MinZ = -10, MaxZ = 10, bottom_y = -5, top_y = 40,
       ground_y = 2, ceiling_y = 20, MaxHeight = 18 },
       Fly.bounds_of({ Boundary = fence({ bottom_y = -5, top_y = 40, max_flight_height = 18 }),
-        SafePoint = { y = 2 } }, FlightCfg))
+        SafeSpot = { y = 2 } }, FlightCfg))
   end)
 
   it("bounds_ground_and_ceiling_fall_back_when_scene_numbers_are_missing", function()
-    -- 缺 SafePoint：地面 0；缺 bottom_y / top_y：地面 -30 / 地面 +60；缺高度上限：用配置
+    -- 缺 SafeSpot：地面 0；缺 bottom_y / top_y：地面 -30 / 地面 +60；缺高度上限：用配置
     local bare = Fly.bounds_of({ Boundary = fence() }, FlightCfg)
     assert.are.equal(0, bare.ground_y)
     assert.are.equal(-30, bare.bottom_y)
     assert.are.equal(60, bare.top_y)
     assert.are.equal(FlightCfg.MaxHeight, bare.MaxHeight)
     assert.are.equal(FlightCfg.MaxHeight, bare.ceiling_y)
-    -- SafePoint.y 是坏数：同样退回 0
-    local bad_safe = Fly.bounds_of({ Boundary = fence(), SafePoint = { y = 0 / 0 } }, FlightCfg)
+    -- SafeSpot.y 是坏数：同样退回 0
+    local bad_safe = Fly.bounds_of({ Boundary = fence(), SafeSpot = { y = 0 / 0 } }, FlightCfg)
     assert.are.equal(0, bad_safe.ground_y)
     -- max_flight_height 非正或坏数：退回配置上限，天花板不得高过 top_y
     for _, bad in ipairs({ 0, -3, 0 / 0, 'x' }) do
@@ -69,7 +69,7 @@ describe("crap2_09_flight_path", function()
       assert.are.equal(5, flat.ceiling_y, tostring(bad))
     end
     -- 配置自带的上限生效：天花板 = 地面 + max_flight_height
-    local capped = Fly.bounds_of({ Boundary = fence({ max_flight_height = 5 }), SafePoint = { y = 3 } }, FlightCfg)
+    local capped = Fly.bounds_of({ Boundary = fence({ max_flight_height = 5 }), SafeSpot = { y = 3 } }, FlightCfg)
     assert.are.equal(5, capped.MaxHeight)
     assert.are.equal(3, capped.ground_y)
     assert.are.equal(-27, capped.bottom_y)

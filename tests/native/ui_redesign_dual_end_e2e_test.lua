@@ -168,7 +168,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
    bind_shop_action = function(d) bind_re("ShopAction", acd, d) end, bind_interact_action = function(d) bind_re("InteractAction", acd, d) end,
    bind_blindbox_action = function(d) bind_re("BlindboxAction", GameCfg.Blindbox.ActionCooldownSec, d); bind_re("BlindboxStateRequest", GameCfg.Blindbox.ActionCooldownSec, function(a) env.runtime:blindbox_state(a) end) end,
    bind_cast_action = function(d) bind_re("CastAction", nil, d, true); bind_re("RequestCastState", acd, function(a) d(a, { action = "Request" }) end) end,
-   bind_reel_action = function(d) bind_re("ReelInRE", acd, function(a, p) d(a, "click", p) end, true); bind_re("CloseReelIn", acd, function(a, p) d(a, "close", p) end, true) end,
+   bind_reel_action = function(d) bind_re("ReelAction", acd, function(a, p) d(a, "click", p) end, true); bind_re("CloseReel", acd, function(a, p) d(a, "close", p) end, true) end,
    bind_loot_request = function(d) bind_re("RequestLoot", acd, d) end,
   })
   ServerRuntime.set_current(env.runtime); env.runtime.fish_host.Vitals = env.runtime.life
@@ -380,7 +380,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
   eq("5", env:txt("LabelShopQtyValue"))
   env:clear_c2s(); env:step(0.2); env:click("BtnShopBuyDetail")
   local sent = env:sent_on("ShopAction"); eq(1, #sent); eq("Buy", sent[1].action); eq(wg.Number, sent[1].number); eq(5, sent[1].count)
-  eq(500 - 5 * wg.Price, data.data.FishCoin); eq(500 - 5 * wg.Price, env.store.coin:now())
+  eq(500 - 5 * wg.Price, data.data.coin); eq(500 - 5 * wg.Price, env.store.coin:now())
   eq(b0 + 5, data.data.Bait.worm); eq(p0 + 5, data:purchase_count(wg.Number)); eq(p0 + 5, env.store.shop:now().purchases[wg.Number])
   ok(env:vis("LootFeedRow_1")); eq("蚯蚓 ×5", env:txt("LootFeedLabel_1"))
  end)

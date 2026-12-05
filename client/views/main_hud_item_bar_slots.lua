@@ -1,5 +1,5 @@
 -- 主 HUD 底部道具栏槽位排版、节点创建与拖拽预览辅助（归属 L2 client.views）：
--- 将省出的「背包 N 格」按钮宽度回收给快捷栏 1:1 正方形格位，并管理右下角堆叠角标、爆炸物「i」按钮与拖拽跟手预览。
+-- 将省出的「背包 N 格」按钮宽度回收给道具栏 1:1 正方形格位，并管理右下角堆叠角标、爆炸物「i」按钮与拖拽跟手预览。
 
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
@@ -91,9 +91,9 @@ end
 function MainHudItemBarSlots.first_empty_backpack_slot(state)
   if type(state) ~= "table" or not Number.is_finite_number(state.backpackCount) then return nil end
   local cap = math.max(0, math.min(GameCfg.Items.MaxBackpackSlots, math.floor(state.backpackCount)))
-  local bag = type(state.backpack) == "table" and state.backpack or {}
+  local backpack = type(state.backpack) == "table" and state.backpack or {}
   for i = 1, cap do
-    if bag[i] == nil then return i end
+    if backpack[i] == nil then return i end
   end
   return nil
 end

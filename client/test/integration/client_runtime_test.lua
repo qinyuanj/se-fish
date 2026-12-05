@@ -70,7 +70,7 @@ function ClientRuntimeTest.RunForTest(ctx, runtime_ctx)
             return disposed == true
         end)
 
-        fx:AssertEqualForTest("observed_coin_matches", "临时订阅读取到当前鱼币", observed_coin, store.coin:now())
+        fx:AssertEqualForTest("observed_coin_matches", "临时订阅读取到当前金币", observed_coin, store.coin:now())
     end, { scope = "client_spoke_subscription" })
 end
 

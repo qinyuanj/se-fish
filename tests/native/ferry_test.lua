@@ -71,11 +71,11 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       end
     end
     local boat = env.anchors[env.route.Outbound.AnchorName].Position
-    local safePoint = env.snap.Zones[env.cfg.Zones[1].Id].SafePoint
+    local safeSpot = env.snap.Zones[env.cfg.Zones[1].Id].SafeSpot
     env.players = {
       new_player(1, boat.x, boat.y, boat.z),
       new_player(2, boat.x + 1, boat.y, boat.z + 1.5),
-      new_player(3, safePoint.x, safePoint.y, safePoint.z),
+      new_player(3, safeSpot.x, safeSpot.y, safeSpot.z),
     }
     env.data = {}
     for _, player in ipairs(env.players) do
@@ -265,7 +265,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same(1, env.data[3]:item_count(env.route.Outbound.Ticket))
     assert.is_true(env.data[3]:add_coin(env.route.Return.Price, nil, 'test'))
     assert.is_false(back(3, 2))
-    assert.same(env.route.Return.Price, env.data[3].data.FishCoin)
+    assert.same(env.route.Return.Price, env.data[3].data.coin)
   end)
 
   it('test_board_replay_and_stale_seq_rejected', function()
@@ -486,7 +486,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       seq = seq + 1
       assert.message('第' .. index .. '条航线应能交票').is_true(board(1, seq, route))
       assert.message('去程票只扣一次').same(0, data:item_count(route.Outbound.Ticket))
-      assert.message('去程不收金币').same(0, data.data.FishCoin)
+      assert.message('去程不收金币').same(0, data.data.coin)
       sail(route)
       assert.same(index * 2 - 1, player.teleports)
       local destination = env.snap.FerryDestinations[route.Id].Outbound
@@ -498,7 +498,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       standAt(1, route.Return.AnchorName)
       seq = seq + 1
       assert.message('第' .. index .. '条航线应能返程').is_true(back(1, seq, route))
-      assert.message('返程价只扣一次').same(0, data.data.FishCoin)
+      assert.message('返程价只扣一次').same(0, data.data.coin)
       assert.same(index * 2, player.teleports)
       local backPoint = env.snap.FerryDestinations[route.Id].Return
       assert.same(vec(backPoint.x, backPoint.y, backPoint.z), player.Character.Position)
@@ -534,7 +534,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     standAt(1, route.Return.AnchorName)
     assert.is_false(back(1, 2, route))
     assert.same('coin', last_reply(1).reason)
-    assert.same(0, env.data[1].data.FishCoin)
+    assert.same(0, env.data[1].data.coin)
     assert.same(0, env.players[1].teleports)
   end)
 
@@ -720,7 +720,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.data[1].data.Zone = env.route.ToZoneId
     env.data[2].data.Zone = env.route.ToZoneId
     assert.is_true(back(1, 1))
-    assert.same(0, env.data[1].data.FishCoin)
+    assert.same(0, env.data[1].data.coin)
     local retDest = env.snap.FerryDestinations[env.route.Id].Return
     assert.same(vec(retDest.x, retDest.y, retDest.z),
       env.players[1].Character.Position)
@@ -733,7 +733,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     -- 自己掏钱就自己回，与别人无关（按人返程）
     assert.is_true(env.data[2]:add_coin(point.Price, nil, 'test'))
     assert.is_true(back(2, 2))
-    assert.same(0, env.data[2].data.FishCoin)
+    assert.same(0, env.data[2].data.coin)
     assert.same(1, env.players[2].teleports)
     assert.same(env.route.FromZoneId, env.data[2].data.Zone)
   end)
@@ -747,21 +747,21 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       error('引擎拒绝传送')
     end
     back(1, 1)
-    assert.message('退款未落账不能裸加金币').same(40 - env.route.Return.Price, data.data.FishCoin)
+    assert.message('退款未落账不能裸加金币').same(40 - env.route.Return.Price, data.data.coin)
     assert.message('退款未落账不能声称已处理').is_nil(last_reply(1))
     env.writeFailure = false
     env.loseReply = true
     env.save:update()
-    assert.same(40, data.data.FishCoin)
+    assert.same(40, data.data.coin)
     assert.is_false(last_reply(1).ok)
     local operation = last_reply(1).operation
     assert.is_true(env.mgr:handle(player,
       { action = 'Return', route_id = env.route.Id, seq = 2, requestId = operation }))
     assert.same('teleport', last_reply(1).reason)
-    assert.same(40, data.data.FishCoin)
+    assert.same(40, data.data.coin)
     env.save:load_into(player, data)
     env.mgr:update()
-    assert.same(40, data.data.FishCoin)
+    assert.same(40, data.data.coin)
   end)
 
   it('test_return_operation_replay_after_rejoin_never_charges_or_teleports', function()
@@ -778,7 +778,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.save:load_into(player, data)
     assert.is_true(env.mgr:handle(player,
       { action = 'Return', route_id = env.route.Id, seq = 1, requestId = operation }))
-    assert.same(40 - env.route.Return.Price, data.data.FishCoin)
+    assert.same(40 - env.route.Return.Price, data.data.coin)
     assert.same(0, player.teleports)
     assert.is_true(last_reply(1).ok)
   end)
@@ -789,7 +789,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.is_true(env.data[1]:add_coin(point.Price, nil, 'test'))
     env.players[1].Character = nil
     assert.is_false(back(1, 1))
-    assert.same(point.Price, env.data[1].data.FishCoin)
+    assert.same(point.Price, env.data[1].data.coin)
   end)
 
   it('test_return_teleport_failure_reports_teleport_reason', function()
@@ -800,7 +800,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.players[1].Character.SetPosition = function() error('boom') end
     assert.is_false(back(1, 1))
     assert.same('teleport', last_reply(1).reason)
-    assert.same(point.Price, env.data[1].data.FishCoin)
+    assert.same(point.Price, env.data[1].data.coin)
   end)
 
   it('test_return_waits_for_payment_and_recovery_before_teleport', function()
@@ -809,11 +809,11 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     data:add_coin(40)
     env.defer = true
     assert.is_true(back(1, 1))
-    assert.same(40, data.data.FishCoin)
+    assert.same(40, data.data.coin)
     assert.same(0, player.teleports)
     assert.is_nil(last_reply(1))
     drain()
-    assert.same(40 - env.route.Return.Price, data.data.FishCoin)
+    assert.same(40 - env.route.Return.Price, data.data.coin)
     assert.same(1, player.teleports)
     assert.is_true(last_reply(1).ok)
   end)
@@ -847,7 +847,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same(1, env.players[3].teleports)
     assert.same(routeB.ToZoneId, env.data[2].data.Zone)
     assert.same(routeB.ToZoneId, env.data[3].data.Zone)
-    assert.same(0, env.data[3].data.FishCoin)
+    assert.same(0, env.data[3].data.coin)
     assert.same(0, env.data[3]:item_count(routeB.Outbound.Ticket))
     assert.same(1, env.data[3].extra.travel.arrived[routeB.ToZoneId])
     assert.same('departed', (env.broadcasts[#env.broadcasts]).phase)
@@ -948,7 +948,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
         assert.same(0, env.players[1].teleports)
         assert.same(origin, env.players[1].Character.Position)
         assert.same(env.route.ToZoneId, env.data[1].data.Zone)
-        assert.same(point.Price, env.data[1].data.FishCoin)
+        assert.same(point.Price, env.data[1].data.coin)
         assert.is_false(last_reply(1).ok)
         assert.same('teleport', last_reply(1).reason)
         local logged = false

@@ -43,7 +43,7 @@ end
 
 local function findGoods(itemId, level)
   for _, goods in ipairs(require('common.rules.game_cfg').Shop.Goods) do
-    if goods.ItemId == itemId and goods.MinShopLevel <= level then return goods end
+    if goods.ItemId == itemId and goods.MinStandLevel <= level then return goods end
   end
 end
 
@@ -125,7 +125,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     assert.same({ MinX = 180, MaxX = 300, MinZ = -70, MaxZ = 50,
       bottom_y = -30, top_y = 40, max_flight_height = 20, can_climb = false,
       entity_names = scene.Boundary.entity_names }, scene.Boundary)
-    assert.same({ x = 240, y = 6, z = 30.5 }, scene.SafePoint)
+    assert.same({ x = 240, y = 6, z = 30.5 }, scene.SafeSpot)
     local positions = {}
     for _, entity in ipairs(scene.Entities) do positions[entity.Name] = entity.Position end
     assert.same({ x = 213, y = 6, z = -17 }, positions.Z2_Fisherman)
@@ -153,7 +153,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     end
     assert.is_not_nil(runtimeWater)
     assert.same(scene.Waters[1].Center, runtimeWater.Center)
-    assert.same(scene.SafePoint, env.snap.ferry_routes[1].Outbound.destination)
+    assert.same(scene.SafeSpot, env.snap.ferry_routes[1].Outbound.destination)
   end)
 
   it('test_buy_away_from_all_stands_rejected', function()
@@ -162,7 +162,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     env.data:add_coin(10, nil, 'test')
     assert.is_false(buy('worm'))
     assert.same('range', lastReason())
-    assert.same(10, env.data.data.FishCoin)
+    assert.same(10, env.data.data.coin)
   end)
 
   it('test_buy_sausage_at_shrimp_stand_goes_to_bait_counter', function()
@@ -170,7 +170,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     moveTo('Z2_Shop')
     env.data:add_coin(10, nil, 'test')
     assert.is_true(buy('sausage'))
-    assert.same(8, env.data.data.FishCoin)
+    assert.same(8, env.data.data.coin)
     assert.same(1, env.data.data.Bait.sausage)
     assert.is_nil(env.data:get_item_bar_snapshot().slots[2])
     assert.is_true(env.replies[#env.replies].ok)
@@ -222,7 +222,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     end
     assert.is_true(env.data:select_slot(slot))
     assert.is_true(feed(1))
-    assert.same(10, env.data.data.FishCoin)
+    assert.same(10, env.data.data.coin)
     assert.is_true(replies[#replies].ok)
     -- 一区钓鱼佬旁同样可用（按区分派：各自只认本区锚点，互不借用）
     moveTo('Z1_Fisherman')
@@ -233,7 +233,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     end
     assert.is_true(env.data:select_slot(slot))
     assert.is_true(feed(2))
-    assert.same(14, env.data.data.FishCoin)
+    assert.same(14, env.data.data.coin)
   end)
 
   it('test_home_stand_cannot_sell_shrimp_goods', function()
@@ -244,9 +244,9 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     assert.same('item', lastReason())
     assert.is_false(buy('shrimpRod'))
     assert.same('item', lastReason())
-    assert.same(20, env.data.data.FishCoin)
+    assert.same(20, env.data.data.coin)
     assert.is_true(buy('worm'))
-    assert.same(19, env.data.data.FishCoin)
+    assert.same(19, env.data.data.coin)
   end)
 
   it('test_sausage_definition_and_shop_rows', function()
@@ -261,7 +261,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     end
     assert.is_not_nil(goods)
     assert.same(2, goods.Price)
-    assert.same(2, goods.MinShopLevel)
+    assert.same(2, goods.MinStandLevel)
     -- 摊位表：一区摊 1 级、虾池摊 2 级、蟹湖摊 3 级、树林岛摊 4 级、沙滩岛摊 5 级
     -- （等级语义：第 N 钓鱼区起售竿级 N，#84；蟹湖摊 #136、树林岛摊 #141、沙滩岛摊 #142 接入）
     local stands = {}
@@ -305,7 +305,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     moveTo('Z2_Shop')
     env.data:add_coin(12, nil, 'test')
     assert.is_true(buy('shrimpRod'))
-    assert.same(0, env.data.data.FishCoin)
+    assert.same(0, env.data.data.coin)
     assert.same('shrimpRod', env.data:get_item_bar_snapshot().slots[2].itemId)
     assert.is_not_nil(findGoods('shrimpRod', 2))
     assert.is_nil(findGoods('shrimpRod', 1))

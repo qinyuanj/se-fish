@@ -103,10 +103,10 @@ describe('scene_geometry_export (#406)', function()
             local hit = MathWaterJudge.hit_zone(snapshot.Waters, { x = w.Center.x, y = w.SurfaceY, z = w.Center.z })
             assert.same(w.Id, hit and hit.Id)
         end
-        -- 7 个钓鱼区 SafePoint 均在岸上，towardWater 均返回合法单位方向向量
+        -- 7 个钓鱼区 SafeSpot 均在岸上，towardWater 均返回合法单位方向向量
         for _, zone in ipairs(GameCfg.Zones) do
             local scene = snapshot.Zones[zone.Id]
-            local sp = scene.SafePoint
+            local sp = scene.SafeSpot
             assert.is_nil(MathWaterJudge.hit_zone(scene.Waters, { x = sp.x, y = sp.y, z = sp.z }))
             local dx, dz = MathWaterJudge.toward(scene.Waters, sp)
             assert.is_not_nil(dx)

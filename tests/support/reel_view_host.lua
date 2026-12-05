@@ -36,7 +36,7 @@ function Host.new()
   function env:child(name) return self.root:FindFirstChild(name, true) end
   function env:hook(session, cast_id)
     self.writer:ingest_event("CastState", { phase = "hooked", reelSession = session or "s1", castId = cast_id or 1 })
-    self.writer:ingest_event("ReelInRE", { action = "started", session = session or "s1", progress = 50 })
+    self.writer:ingest_event("ReelState", { action = "started", session = session or "s1", progress = 50 })
   end
   function env:alive()
     local n = 0

@@ -127,7 +127,7 @@ end
 -- 返回有序赋值补丁。嵌套路径保留存档其他字段，叶子 table 整体替换以避免残留旧键。
 function PlayerProjection.build_stage1_mirror(values, container_ids)
   local patch = {}
-  put(patch, { "data", "FishCoin" }, values.coin)
+  put(patch, { "data", "coin" }, values.coin)
   put(patch, { "data", "Zone" }, values.zone_id)
   put(patch, { "data", "upgrade_level" }, values.upgrade_level)
   put(patch, { "data", "containers", container_ids.ItemBar }, DeepCopy.copy(values.item_bar or {}))

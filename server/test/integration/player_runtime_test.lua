@@ -33,22 +33,22 @@ function PlayerRuntimeTest.RunForTest(ctx, runtime_ctx)
         local fx = Fixtures.NewForTest(ctx, { scope = "case" })
         local data = session.data
         fx:AssertForTest("data_inited", "玩家数据已初始化", data ~= nil and data.inited == true)
-        fx:AssertForTest("coin_is_number", "鱼币为合法数值", type(data.data.FishCoin) == "number")
+        fx:AssertForTest("coin_is_number", "金币为合法数值", type(data.data.coin) == "number")
         fx:AssertForTest("bait_is_table", "鱼饵容器为表", type(data.data.Bait) == "table")
         fx:AssertForTest("containers_is_table", "物品栏容器为表", type(data.data.containers) == "table")
         if session.tree ~= nil then
             local coin_state = session.tree.states and session.tree.states.coin or nil
             local coin_val = coin_state and type(coin_state.now) == "function" and coin_state:now()
-            fx:AssertEqualForTest("tree_coin_matches_data", "PlayerTree 鱼币与 PlayerData 一致", coin_val, data.data.FishCoin)
+            fx:AssertEqualForTest("tree_coin_matches_data", "PlayerTree 金币与 PlayerData 一致", coin_val, data.data.coin)
         end
     end, { scope = "server_runtime_read" })
 
-    Framework.CaseForTest(ctx, SUITE_ID, "autosave_pause_and_temp_coin_mutation_roundtrip", "自动存档暂停与临时鱼币变更往返", function()
+    Framework.CaseForTest(ctx, SUITE_ID, "autosave_pause_and_temp_coin_mutation_roundtrip", "自动存档暂停与临时金币变更往返", function()
         local fx = Fixtures.NewForTest(ctx, { scope = "case" })
         local data = session.data
         local save_host = session.save_host
 
-        local captured_coin = fx:CaptureForTest("coin_baseline", function() return data.data.FishCoin end)
+        local captured_coin = fx:CaptureForTest("coin_baseline", function() return data.data.coin end)
         local base_coin = tonumber(captured_coin) or 0
         local base_paused = false
         if save_host and type(save_host.status) == "function" then
@@ -64,7 +64,7 @@ function PlayerRuntimeTest.RunForTest(ctx, runtime_ctx)
         end
 
         fx:TrackForTest("restore_coin", function()
-            data:update_data(function(d) d.FishCoin = base_coin end, false)
+            data:update_data(function(d) d.coin = base_coin end, false)
             if session.tree and type(session.tree.apply_save_snapshot) == "function" then
                 session.tree:apply_save_snapshot(data, { force_push = true })
             end
@@ -72,14 +72,14 @@ function PlayerRuntimeTest.RunForTest(ctx, runtime_ctx)
         end)
 
         local delta = 17
-        data:update_data(function(d) d.FishCoin = base_coin + delta end, false)
+        data:update_data(function(d) d.coin = base_coin + delta end, false)
         if session.tree and type(session.tree.apply_save_snapshot) == "function" then
             session.tree:apply_save_snapshot(data, { force_push = true })
         end
-        fx:AssertEqualForTest("coin_incremented", "鱼币实时递增", data.data.FishCoin, base_coin + delta)
+        fx:AssertEqualForTest("coin_incremented", "金币实时递增", data.data.coin, base_coin + delta)
         local coin_state = session.tree and session.tree.states and session.tree.states.coin or nil
         if coin_state and type(coin_state.now) == "function" then
-            fx:AssertEqualForTest("tree_coin_synced", "PlayerTree 同步到递增鱼币", coin_state:now(), base_coin + delta)
+            fx:AssertEqualForTest("tree_coin_synced", "PlayerTree 同步到递增金币", coin_state:now(), base_coin + delta)
         end
     end, { scope = "server_coin_roundtrip" })
 

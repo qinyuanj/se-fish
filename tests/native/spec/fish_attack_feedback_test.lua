@@ -315,7 +315,7 @@ describe("PlayerSession：weapon_fish_unit 默认接入 env.fish_host", function
 			inited = true,
 			load_state = "ready",
 			data = {
-				FishCoin = 0,
+				coin = 0,
 				Zone = "fishPond",
 				weapons = {},
 				selected_slot = 1,

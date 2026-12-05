@@ -119,10 +119,10 @@ describe("钓场商店统一视图行为", function()
       expected[index] = row.Number
       assert.same(row.Name, child(ctx.root, "ShopRowName" .. index).Text)
       assert.same(tostring(row.Price), child(ctx.root, "ShopRowPrice" .. index).Text)
-      assert.same(row.MinShopLevel == ctx.stand.Level and ShopView.shop_text.New or "",
+      assert.same(row.MinStandLevel == ctx.stand.Level and ShopView.shop_text.New or "",
         child(ctx.root, "ShopRowNew" .. index).Text)
-      if row.MinShopLevel > ctx.stand.Level then
-        assert.matches("需 " .. row.MinShopLevel .. " 级摊位", child(ctx.root, "ShopRowState" .. index).Text, 1, true)
+      if row.MinStandLevel > ctx.stand.Level then
+        assert.matches("需 " .. row.MinStandLevel .. " 级摊位", child(ctx.root, "ShopRowState" .. index).Text, 1, true)
       end
     end
     assert.same({ 11, 12, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14 }, expected)

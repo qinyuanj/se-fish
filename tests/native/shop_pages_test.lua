@@ -1,7 +1,7 @@
 -- #86 迁移（原 tests/gameplay/shop_pages_test.lua，#130）。失败方式先列：
 --   1. 50 行有效商品没有全部上架为可购买货架行（漏行、页名错、编号 27 混入）；
 --   2. 分页过滤错（等级不够的行上架、金币页混入金币定价商品）；
---   3. 新品没置顶（minShopLevel == 摊位等级的当地新品须排最前），或同组顺序不稳定（table.sort 不稳定）；
+--   3. 新品没置顶（minStandLevel == 摊位等级的当地新品须排最前），或同组顺序不稳定（table.sort 不稳定）；
 --   4. 升级公式错：不是按基础线性叠加（复利/错位）、系数与商店表不符、弹容没向上取整；
 --   5. 逐级价格与商店表行价不符；
 --   6. 升级行没有稳定的购买键（itemKey 缺失时 number 必须可用）；
@@ -41,7 +41,7 @@ describe("钓场商店货架表", function()
             assert.is_not_nil(perPage[row.Page], '未知分页 ' .. tostring(row.Page))
             perPage[row.Page] = perPage[row.Page] + 1
             assert.is_true(row.Price > 0 and row.Price % 1 == 0)
-            assert.is_true(row.MinShopLevel >= 1 and row.MinShopLevel <= 7)
+            assert.is_true(row.MinStandLevel >= 1 and row.MinStandLevel <= 7)
             assert.is_true(row.PurchaseLimit >= 0 and row.PurchaseLimit % 1 == 0)
             assert.is_not_nil(row.Name)
             assert.is_not_nil(row.source)

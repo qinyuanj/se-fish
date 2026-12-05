@@ -131,8 +131,8 @@ quantity('两同总数', pairTotal)
 quantity('三同总数', tripleTotal)
 quantity('未中奖数', noneCount)
 check('三种结局覆盖全部抽奖', pairTotal + tripleTotal + noneCount == N)
-check('金币账平：FishCoin == 累计赔付', data.data.FishCoin == coinsPaid,
-    data.data.FishCoin .. ' vs ' .. coinsPaid)
+check('金币账平：coin == 累计赔付', data.data.coin == coinsPaid,
+    data.data.coin .. ' vs ' .. coinsPaid)
 
 -- 三同武器应全进独立库存；占格奖品在模拟里被下一次清格覆盖，按结果流计数
 local weaponGrants = 0
@@ -170,7 +170,7 @@ for i, p in ipairs(patterns) do
         index = index + 1
         return assert(script[index], '专项脚本耗尽')
     end
-    local before = data.data.FishCoin
+    local before = data.data.coin
     local result = assert(draw_slot(1))
     local ok = result.outcome == 'triple' and result.patternName == p.name and result.prize ~= nil
     local placement
@@ -184,7 +184,7 @@ for i, p in ipairs(patterns) do
             and entry.itemId == reward.itemKey and entry.count == 1
     end
     check(string.format('[专项探针] 图案%d %s 三同发大奖且落位正确（不叠加金币）', i, p.name),
-        ok and placement and result.coins == nil and data.data.FishCoin == before,
+        ok and placement and result.coins == nil and data.data.coin == before,
         string.format('outcome=%s prize=%s coins=%s', tostring(result.outcome),
             result.prize and tostring(result.prize.itemId) or 'nil', tostring(result.coins)))
 end
