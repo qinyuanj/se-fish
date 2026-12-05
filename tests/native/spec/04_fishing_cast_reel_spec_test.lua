@@ -1,332 +1,50 @@
--- 第 4 节 钓鱼系统（抛竿、扣饵、上钩提示、收线与上岸）黑盒行为断言。
--- 覆盖条款：4-01, 4-02, 4-03, 4-04, 4-05, 4-08, 4-09, 4-10, 4-12, 4-27。
-
-local GameCfg = require("common.rules.game_cfg")
-local Host = require("tests.support.fishing_host")
-local ReelViewHost = require("tests.support.reel_view_host")
-local Eui = require("tests.support.eui_double")
-local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root")
-local MainHudActionButtonsView = require("client.views.main_hud_action_buttons")
-local ReelOverlayView = require("client.views.reel_overlay")
-local SpokeClock = require("common.rules.spoke_clock")
-
-local WORM = GameCfg.Items.Id.Worm
-
-local function bait_count(data, id)
-  return (data.data.Bait and data.data.Bait[id]) or 0
-end
-
-local function mount_hook_hud()
-  local clock = SpokeClock.new(100)
-  local store, writer = ClientStore.new({ clock = clock })
-  local root = Eui.node({ Name = "UIRoot" })
-  local nodes, sent_reel, closed_reel = {}, {}, {}
-  local reel_coord = {}
-
-  local function create_node(kind, props)
-    props = props or {}
-    local node = Eui.node({
-      Name = props.Name,
-      Kind = kind,
-      Parent = props.Parent,
-      Visible = props.Visible,
-      Text = props.Text or props.ButtonText or "",
-      Position = props.Position,
-      Size = props.Size,
-      TouchEnabled = props.TouchEnabled ~= nil and props.TouchEnabled or (kind == "EUIButton"),
-      SwallowTouchEnabled = props.SwallowTouchEnabled,
-    })
-    if kind == "EUIButton" then
-      node.OnTouchBegan = Eui.Signal()
-      node.OnTouchEnded = Eui.Signal()
-    end
-    for k, v in pairs(props) do
-      if k ~= "Parent" and k ~= "Name" then node[k] = v end
-    end
-    if node.Name then nodes[node.Name] = node end
-    return node
-  end
-
-  local view = RootView.mount(root, store, {
-    ui_coord = { reel = reel_coord },
-    services = {
-      now = function() return clock.now() end,
-      get_device_resolution = function() return { x = 1920, y = 1080 } end,
-      send_reel = function(payload) sent_reel[#sent_reel + 1] = payload end,
-      send_close = function(payload) closed_reel[#closed_reel + 1] = payload end,
-    },
-    create_node = create_node,
-    hud = {
-      MainHudActionButtonsView.spec({
-        get_resolution = function() return { x = 1920, y = 1080 } end,
-        on_reel_click = function(session_id)
-          if reel_coord.click then reel_coord.click(session_id) end
-        end,
-      }),
-    },
-    overlays = { reel = ReelOverlayView.spec() },
+local R,A=require,assert
+local GC,H,RVH,Eui=R'common.rules.game_cfg',R'tests.support.fishing_host',R'tests.support.reel_view_host',R'tests.support.eui_double'
+local CS,RV,HUD,RO,CK=R'client.store.client_store',R'client.views.root',R'client.views.main_hud_action_buttons',R'client.views.reel_overlay',R'common.rules.spoke_clock'
+local W=GC.Items.Id.Worm
+it('4-01/4-02/4-03/4-04/4-05/4-08/4-09/4-10/4-12/4-27',function()
+  local e,sv2,sc=nil,rawget(_G,'Vector2'),rawget(_G,'Color')
+  local function wb() return (e.data.data.Bait or {})[W] or 0 end
+  local function ls() return e:last_state() end
+  local function au(k) return e:alive_units(k) end
+  local function rp() local r=e:reel_replies();return r[#r].progress end
+  local function D() e:dispose() end
+  local ok,err=pcall(function()
+  e=H.new{position={x=9999,y=2,z=9999},bait_count=3};local b0=wb();A(b0>=3);e:cast();local s=ls()
+  A(s.phase=='idle' and s.result.reason=='invalidLanding' and wb()==b0 and au'CastLine_'==0)
+  e.player.Character.Position={x=-11.75,y=2,z=-20};e:cast();A(ls().phase=='cast' and wb()==b0-1);D()
+  e=H.new{bait_count=4};b0=wb();A(GC.Casting.HookDelaySec==3);e:cast();local s1=ls();A(s1.phase=='cast' and wb()==b0-1 and au'CastLine_'==1)
+  e:cast();local s2=ls();A(s2.phase=='cast' and s2.castId==s1.castId and s2.result.reason=='alreadyCasting' and wb()==b0-1 and au'CastLine_'==1)
+  e:advance(2.9);A(ls().phase=='cast');e:advance(0.1);s=ls();A(s.phase=='hooked' and GC.Fish[s.fishId] and type(s.reelSession)=='string' and wb()==b0-1)
+  local tr=e.player.Character.played_tracks;local n0=#tr;for q=1,5 do e:click(s.reelSession,2,q) end
+  A(ls().phase=='landed' and wb()==b0-1 and #tr>n0 and tr[#tr].anim==GC.Casting.LandedAnimation and au'LandedFish_'==1);D()
+  local sn=R'tests.support.zone_fixtures'.snapshot(GC);sn.Casting={['fishPond.water']={},WaterCircle2={}}
+  e=H.new{zone_snapshot=sn,bait_count=2};b0=wb();e:cast();A(wb()==b0-1);e:hook();s=ls();A(s.phase=='idle' and s.result.reason=='noFish' and wb()==b0-1 and au'CastLine_'==0);D()
+  for _,c in ipairs{{W,2,nil},{'item126',1,'fish56Boss'}} do e=H.new{bait=c[1],bait_count=c[2]};e:cast();e:hook();s=ls();if c[3] then A(s.fishId==c[3]) end A(rp()==50);e:advance(1);A(rp()==45);e:click(s.reelSession,1,1);A(rp()==50);D() end
+  e=RVH.new();e:hook('s1',1);local br,pn=e:child'ReelBar',e:child'ReelPanel'
+  A(br.TouchEnabled~=true and pn.SwallowTouchEnabled==true and not Eui.click(br))
+  e.clock:advance(0.1);A(#e.sent==0 and math.abs(49.5-br.Percent)<=0.05)
+  A(e.reel.click's1');e.clock:advance(0.1);A(#e.sent==1 and br.Percent>53);assert.same({s='s1',n=1,q=1},e.sent[1]);D();e=nil
+  _G.Vector2={New=function(x,y) return {x=x,y=y} end};_G.Color={New=function(r,g,b,a) return {r,g,b,a} end}
+  local ck,rt,nd,cl,co=CK.new(100),Eui.node{Name='UIRoot'},{},{},{}
+  local st,wr=CS.new{clock=ck};local rs=function() return {x=1920,y=1080} end
+  local vw=RV.mount(rt,st,{
+    ui_coord={reel=co},services={now=function() return ck.now() end,get_device_resolution=rs,send_reel=function() end,send_close=function(p) cl[#cl+1]=p end},
+    create_node=function(k,p) local t={Kind=k,Text=p and (p.Text or p.ButtonText) or '',TouchEnabled=p and p.TouchEnabled~=nil and p.TouchEnabled or k=='EUIButton'};for a,v in pairs(p or {}) do t[a]=v end local n=Eui.node(t);if k=='EUIButton' then n.OnTouchBegan,n.OnTouchEnded=Eui.Signal(),Eui.Signal() end if n.Name then nd[n.Name]=n end return n end,
+    hud={HUD.spec{get_resolution=rs,on_reel_click=function(x) if co.click then co.click(x) end end}},overlays={reel=RO.spec()},
   })
-  assert.is_nil(view.root.fault)
-  return {
-    clock = clock,
-    store = store,
-    writer = writer,
-    root = root,
-    view = view,
-    nodes = nodes,
-    sent_reel = sent_reel,
-    closed_reel = closed_reel,
-    reel_coord = reel_coord,
-  }
-end
-
-describe("第 4 节 钓鱼系统：抛竿、上钩与收线黑盒断言", function()
-  local env
-  local saved_vector2, saved_color
-
-  before_each(function()
-    saved_vector2, saved_color = rawget(_G, "Vector2"), rawget(_G, "Color")
+  e={view=vw};A(vw.root.fault==nil)
+  wr:ingest_event('CastState',{phase='hooked',reelSession='s1',castId=1});wr:ingest_event('ReelState',{action='started',session='s1',progress=50})
+  local HA=GC.HookAlert
+  A(A(rt:FindFirstChild('HookHint',true)).Text==HA.Text)
+  local bt=nd.ItemAction2;A(nd.BtnItemActionLabel.Text=='点击收线')
+  local c0,q=bt.ButtonNormalColor,HA.BreathPeriodSec/4
+  wr:step_clock(q,100+q);assert.is_not.same(c0,bt.ButtonNormalColor)
+  A(type(HA.Sound)=='string' and #HA.Sound>0 and (HA.Volume or 0)>0)
+  local p0=co.progress();for _,m in ipairs{'shop','menu','compendium'} do wr:open_modal(m);ck:advance(1);wr:close_modal(m) end
+  A(#cl==0 and co.active's1' and math.abs((p0-15)-co.progress())<=0.5)
+  wr:ingest_event('CastState',{phase='idle',holding={fishId=GC.Items.Id.Tilapia}});A(bt.Visible and bt.TouchEnabled and nd.BtnItemActionLabel.Text=='放下')
   end)
-
-  after_each(function()
-    if env then
-      if env.dispose then env:dispose() elseif env.view then env.view:dispose() end
-      env = nil
-    end
-    _G.Vector2, _G.Color = saved_vector2, saved_color
-  end)
-
-  it("4-01 抛竿落点不在可钓水域时服务端拒绝、不扣鱼饵并保持可抛竿 idle 态", function()
-    env = Host.new({ position = { x = 9999, y = 2, z = 9999 }, bait_count = 3 })
-    local before = bait_count(env.data, WORM)
-    assert.is_true(before >= 3)
-
-    env:cast()
-    local state = env:last_state()
-    assert.are.equal("idle", state.phase)
-    assert.is_table(state.result)
-    assert.are.equal("invalidLanding", state.result.reason)
-    assert.are.equal(before, bait_count(env.data, WORM))
-    assert.are.equal(0, env:alive_units("CastLine_"))
-
-    -- 移动到水边有效落点后立即可以再次抛竿
-    env.player.Character.Position = { x = -11.75, y = 2, z = -20 }
-    env:cast()
-    assert.are.equal("cast", env:last_state().phase)
-    assert.are.equal(before - 1, bait_count(env.data, WORM))
-  end)
-
-  it("4-02 有效落水扣一次鱼饵，上钩与收线多次点击过程不再扣饵", function()
-    env = Host.new({ bait_count = 4 })
-    local before = bait_count(env.data, WORM)
-    assert.is_true(before >= 4)
-
-    env:cast()
-    assert.are.equal("cast", env:last_state().phase)
-    assert.are.equal(before - 1, bait_count(env.data, WORM))
-
-    env:hook()
-    local state = env:last_state()
-    assert.are.equal("hooked", state.phase)
-    assert.are.equal(before - 1, bait_count(env.data, WORM))
-
-    local session = state.reelSession
-    for q = 1, 5 do
-      env:click(session, 2, q)
-    end
-    assert.are.equal("landed", env:last_state().phase)
-    assert.are.equal(before - 1, bait_count(env.data, WORM))
-  end)
-
-  it("4-03 有效落水后约 3 秒由服务端按配置抽鱼并下发上钩结果", function()
-    assert.are.equal(3, GameCfg.Casting.HookDelaySec)
-    env = Host.new({ bait_count = 2 })
-    env:cast()
-    assert.are.equal("cast", env:last_state().phase)
-
-    -- 2.9 秒时尚未上钩
-    env:advance(2.9)
-    assert.are.equal("cast", env:last_state().phase)
-
-    -- 达到 3 秒后服务端抽出配置内的鱼并切入 hooked
-    env:advance(0.15)
-    local state = env:last_state()
-    assert.are.equal("hooked", state.phase)
-    assert.is_string(state.fishId)
-    assert.is_table(GameCfg.Fish[state.fishId])
-    assert.is_string(state.reelSession)
-  end)
-
-  it("4-04 抽取未抽到鱼时本次钓鱼结束、提示 noFish 且已扣鱼饵不返还", function()
-    local empty_snapshot = require("tests.support.zone_fixtures").snapshot(GameCfg)
-    empty_snapshot.Casting = { ["fishPond.water"] = {}, WaterCircle2 = {} }
-    env = Host.new({ zone_snapshot = empty_snapshot, bait_count = 2 })
-    local before = bait_count(env.data, WORM)
-    assert.is_true(before >= 2)
-
-    env:cast()
-    assert.are.equal("cast", env:last_state().phase)
-    assert.are.equal(before - 1, bait_count(env.data, WORM))
-
-    env:hook()
-    local state = env:last_state()
-    assert.are.equal("idle", state.phase)
-    assert.is_table(state.result)
-    assert.are.equal("noFish", state.result.reason)
-    assert.are.equal(before - 1, bait_count(env.data, WORM))
-    assert.are.equal(0, env:alive_units("CastLine_"))
-  end)
-
-  it("4-05 上钩时给出文字提示、收线按钮呼吸高亮且配置了提示音", function()
-    _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
-    _G.Color = { New = function(r, g, b, a) return { r, g, b, a } end }
-    env = mount_hook_hud()
-
-    env.writer:ingest_event("CastState", { phase = "hooked", reelSession = "s1", castId = 1 })
-    env.writer:ingest_event("ReelState", { action = "started", session = "s1", progress = 50 })
-
-    -- 文字提示
-    local hint = env.root:FindFirstChild("HookHint", true)
-    assert.is_not_nil(hint)
-    assert.are.equal(GameCfg.HookAlert.Text, hint.Text)
-
-    -- 收线按钮文案与呼吸高亮随帧变化
-    local btn = env.nodes.ItemAction2
-    assert.are.equal("点击收线", env.nodes.BtnItemActionLabel.Text)
-    local c0 = btn.ButtonNormalColor
-    local quarter = GameCfg.HookAlert.BreathPeriodSec / 4
-    env.writer:step_clock(quarter, 100 + quarter)
-    local c1 = btn.ButtonNormalColor
-    assert.is_not.same(c0, c1)
-
-    -- 提示音配置有效
-    assert.is_string(GameCfg.HookAlert.Sound)
-    assert.is_true(#GameCfg.HookAlert.Sound > 0)
-    assert.is_true((GameCfg.HookAlert.Volume or 0) > 0)
-  end)
-
-  it("4-08 普通鱼与首领鱼共用同一套收线难度（均 50% 起步、每秒 -5%、每击 +5%）", function()
-    -- 普通鱼（蚯蚓钓出）
-    local normal_env = Host.new({ bait = WORM, bait_count = 2 })
-    normal_env:cast()
-    normal_env:hook()
-    local normal_session = normal_env:last_state().reelSession
-    assert.are.equal(50, normal_env:reel_replies()[1].progress)
-    normal_env:advance(1)
-    assert.are.equal(45, normal_env:reel_replies()[#normal_env:reel_replies()].progress)
-    normal_env:click(normal_session, 1, 1)
-    assert.are.equal(50, normal_env:reel_replies()[#normal_env:reel_replies()].progress)
-    normal_env:dispose()
-
-    -- 首领鱼（核废料桶钓出哥斯拉）
-    env = Host.new({ bait = "item126", bait_count = 1 })
-    env:cast()
-    env:hook()
-    local boss_state = env:last_state()
-    assert.are.equal("fish56Boss", boss_state.fishId)
-    assert.are.equal(50, env:reel_replies()[1].progress)
-    env:advance(1)
-    assert.are.equal(45, env:reel_replies()[#env:reel_replies()].progress)
-    env:click(boss_state.reelSession, 1, 1)
-    assert.are.equal(50, env:reel_replies()[#env:reel_replies()].progress)
-  end)
-
-  it("4-09 收线进度条本身不可点击，只有收线按钮能推进进度", function()
-    env = ReelViewHost.new()
-    env:hook("s1", 1)
-
-    local bar = env:child("ReelBar")
-    local panel = env:child("ReelPanel")
-    assert.is_not_nil(bar)
-    assert.is_false(bar.TouchEnabled == true)
-    -- 面板吞噬点击，避免点击进度条穿透到全屏触发收线
-    assert.is_true(panel.SwallowTouchEnabled == true)
-    assert.is_false(Eui.click(bar))
-    env.clock:advance(0.1)
-    assert.are.equal(0, #env.sent)
-    assert.near(49.5, bar.Percent, 0.05)
-
-    -- 通过收线按钮回调推进进度并上报
-    assert.is_true(env.reel.click("s1"))
-    env.clock:advance(0.1)
-    assert.are.equal(1, #env.sent)
-    assert.are.same({ s = "s1", n = 1, q = 1 }, env.sent[1])
-    assert.is_true(bar.Percent > 53)
-  end)
-
-  it("4-10 收线中被商店、背包、图鉴遮挡时进度照常下降，关闭界面不触发脱钩", function()
-    _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
-    _G.Color = { New = function(r, g, b, a) return { r, g, b, a } end }
-    env = mount_hook_hud()
-
-    env.writer:ingest_event("CastState", { phase = "hooked", reelSession = "s1", castId = 1 })
-    env.writer:ingest_event("ReelState", { action = "started", session = "s1", progress = 50 })
-
-    -- 依次打开并关闭商店、背包、图鉴模态，期间推进时间
-    for _, modal_name in ipairs({ "shop", "menu", "compendium" }) do
-      env.writer:open_modal(modal_name)
-      env.clock:advance(1)
-      env.writer:close_modal(modal_name)
-    end
-
-    -- 关闭界面未发送 CloseReel 脱钩请求，收线会话仍活跃且进度按每秒 5% 正常衰减
-    assert.are.equal(0, #env.closed_reel)
-    assert.is_true(env.reel_coord.active("s1"))
-    assert.near(35, env.reel_coord.progress(), 0.5)
-  end)
-
-  it("4-12 进度到 100% 播放上岸动作、生成上岸活鱼，且客户端举鱼态操作按钮变为「放下」", function()
-    env = Host.new({ bait_count = 2 })
-    env:cast()
-    env:hook()
-    local state = env:last_state()
-    local before_tracks = #env.player.Character.played_tracks
-
-    env:click(state.reelSession, 10, 1)
-    assert.are.equal("landed", env:last_state().phase)
-    -- 播放了上岸动作
-    assert.is_true(#env.player.Character.played_tracks > before_tracks)
-    local last_track = env.player.Character.played_tracks[#env.player.Character.played_tracks]
-    assert.are.equal(GameCfg.Casting.LandedAnimation, last_track.anim)
-    -- 生成了上岸活鱼
-    assert.are.equal(1, env:alive_units("LandedFish_"))
-    env:dispose()
-    env = nil
-
-    -- 客户端进入举鱼态（holding 非空）后主动作按钮变为「放下」
-    _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
-    _G.Color = { New = function(r, g, b, a) return { r, g, b, a } end }
-    env = mount_hook_hud()
-    env.writer:ingest_event("CastState", { phase = "idle", holding = { fishId = GameCfg.Items.Id.Tilapia } })
-    assert.is_true(env.nodes.ItemAction2.Visible)
-    assert.is_true(env.nodes.ItemAction2.TouchEnabled)
-    assert.are.equal("放下", env.nodes.BtnItemActionLabel.Text)
-  end)
-
-  it("4-27 同一玩家同时只能有一次进行中的抛竿，重复抛竿被拒绝且不产生第二条鱼", function()
-    env = Host.new({ bait_count = 3 })
-    local before = bait_count(env.data, WORM)
-    env:cast()
-    local first = env:last_state()
-    assert.are.equal("cast", first.phase)
-    local first_id = first.castId
-    assert.are.equal(before - 1, bait_count(env.data, WORM))
-    assert.are.equal(1, env:alive_units("CastLine_"))
-
-    -- 抛竿进行中再次抛竿：被拒绝（alreadyCasting），不扣第二次饵、不改 castId、不建第二条钓线
-    env:cast()
-    local dup = env:last_state()
-    assert.are.equal("cast", dup.phase)
-    assert.are.equal(first_id, dup.castId)
-    assert.is_table(dup.result)
-    assert.are.equal("alreadyCasting", dup.result.reason)
-    assert.are.equal(before - 1, bait_count(env.data, WORM))
-    assert.are.equal(1, env:alive_units("CastLine_"))
-
-    -- 上钩后收线上岸只产生一条活鱼
-    env:hook()
-    env:click(env:last_state().reelSession, 10, 1)
-    assert.are.equal(1, env:alive_units("LandedFish_"))
-  end)
+  if e then if e.dispose then D() elseif e.view then e.view:dispose() end end
+  _G.Vector2,_G.Color=sv2,sc;if not ok then error(err,0) end
 end)

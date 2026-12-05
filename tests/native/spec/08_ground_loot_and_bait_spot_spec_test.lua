@@ -1,354 +1,50 @@
--- §08 地面掉落、拾取预算、回收预警与固定鱼饵刷新点验收条款黑盒行为测试（8-18 ~ 8-25, 8-34）
-local GameCfg = require("common.rules.game_cfg")
-local ServerRuntime = require("server.runtime.server_runtime")
-local SpokeClock = require("common.rules.spoke_clock")
-local PlayerData = require("server.rules.player_data")
-local ZoneFixtures = require("tests.support.zone_fixtures")
-local Eui = require("tests.support.eui_double")
-local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root")
-local GroundLootView = require("client.views.ground_loot")
-
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function() end }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs(handlers) do fn(...) end
-    end,
-  }
+local R,A=require,assert
+local GC,SR,CK=R'common.rules.game_cfg',R'server.runtime.server_runtime',R'common.rules.spoke_clock'
+local PD,ZF,SF=R'server.rules.player_data',R'tests.support.zone_fixtures',R'tests.support.spec_player_fixture'
+local Eui,CS,RV,GLV=R'tests.support.eui_double',R'client.store.client_store',R'client.views.root',R'client.views.ground_loot'
+local MP,FP,TL,PK=SF.make_player,'fishPond','tilapia','Pickup'
+local function W(rs) local n=0;for _,r in ipairs(rs) do if r.warn then n=n+1 end end return n end
+local function H(o)
+  o=o or {};local sl=GC.Loot
+  if o.cap then local l={};for k,v in pairs(sl) do l[k]=v end l.PerZoneCap=o.cap;GC.Loot=l end
+  local bus,us,dm,ps,ck=SF.make_remote_bus(),{},{},{},CK.new(o.now or 1000)
+  local rt=SR.new{clock=ck,initial_now=o.now or 1000,remote=bus.re_util,player_data={get_data_inst=function(_,p) return dm[p.UserId] end},players=function() return ps end,create_unit=function() local u={Destroyed=false};function u:Destroy() self.Destroyed=true end us[#us+1]=u;return u end,bait_spots=o.bait_spots or {RespawnSec=15,Spots={}}}
+  rt:start();rt:mark_started()
+  return {rt=rt,ck=ck,a=function(_,p) local d=PD.new(p);d:init();d.load_state,d.Player,dm[p.UserId],ps[#ps+1]='ready',p,d,p;rt:on_player_added(p);rt:on_save_ready(p,d);return d end,p=function(_,id,x,z) A(rt:get_world():place_ground_item(FP,{kind='item',itemId=id,count=1,x=x or 0,y=0,z=z or 0})) end,c=function(_,p,m) bus:fire_server('ItemBarAction',p,m) end,r=function() local b=bus:last_broadcast'LootState';return b and b.list or {} end,v=function() local n=0;for _,u in ipairs(us) do if not u.Destroyed then n=n+1 end end return n end,d=function() rt:shutdown();GC.Loot=sl end}
 end
-
-local function make_player(id, x, z, y)
-  local p = {
-    UserId = id,
-    Name = "p" .. tostring(id),
-    attrs = {},
-    Character = { Position = { x = x or 0, y = y or 0, z = z or 0 }, Size = { y = 2 } },
-  }
-  function p:SetAttribute(k, v) self.attrs[k] = v end
-  function p:GetAttribute(k) return self.attrs[k] end
-  return p
-end
-
-local function create_world_host(opts)
-  opts = opts or {}
-  local saved_loot = GameCfg.Loot
-  if opts.cap then
-    local loot = {}
-    for k, v in pairs(saved_loot) do loot[k] = v end
-    loot.PerZoneCap = opts.cap
-    GameCfg.Loot = loot
-  end
-
-  local created, events, data_of, players = {}, {}, {}, {}
-  local function event(name)
-    events[name] = events[name] or {
-      clients = {},
-      OnServerEvent = signal(),
-      FireAllClients = function(self, payload) self.clients[#self.clients + 1] = payload end,
-      FireClient = function(self, target, payload)
-        self.clients[#self.clients + 1] = { userId = target.UserId, payload = payload }
-      end,
-    }
-    return events[name]
-  end
-
-  local clock = SpokeClock.new(opts.now or 1000)
-  local runtime = ServerRuntime.new({
-    clock = clock,
-    initial_now = opts.now or 1000,
-    remote = { get_re = function(_, name) return event(name) end, check_recd = function() return false end },
-    player_data = { get_data_inst = function(_, p) return data_of[p.UserId] end },
-    players = function() return players end,
-    create_unit = function(_, props)
-      local unit = { Destroyed = false, Name = props and props.Name or "" }
-      function unit:Destroy() self.Destroyed = true end
-      created[#created + 1] = unit
-      return unit
-    end,
-    bait_spots = opts.bait_spots or { RespawnSec = 15, Spots = {} },
-  })
-  runtime:start()
-  runtime:mark_started()
-
-  return {
-    saved_loot = saved_loot,
-    runtime = runtime,
-    events = events,
-    created = created,
-    clock = clock,
-    add = function(_, p)
-      local data = PlayerData.new(p)
-      data:init()
-      data.load_state = "ready"
-      data.Player = p
-      data_of[p.UserId] = data
-      players[#players + 1] = p
-      runtime:on_player_added(p)
-      runtime:on_save_ready(p, data)
-      return data
-    end,
-    rows = function()
-      local sent = events.LootState and events.LootState.clients
-      if not sent or #sent == 0 then return {} end
-      local last = sent[#sent]
-      return last.list or (last.payload and last.payload.list) or {}
-    end,
-    alive_units = function()
-      local n = 0
-      for _, unit in ipairs(created) do
-        if not unit.Destroyed then n = n + 1 end
-      end
-      return n
-    end,
-    shutdown = function(self)
-      self.runtime:shutdown()
-      GameCfg.Loot = self.saved_loot
-    end,
-  }
-end
-
-describe("§08 地面掉落、预算回收与固定鱼饵刷新点", function()
-  local env
-
-  before_each(function()
-    GameCfg.Debug = { Enabled = false, InitialGrants = GameCfg.Debug and GameCfg.Debug.InitialGrants }
+it('8-18/8-19/8-20/8-21/8-22/8-23/8-24/8-25/8-34',function()
+  GC.Debug={Enabled=false,InitialGrants=GC.Debug and GC.Debug.InitialGrants}
+  local e;local function rs() return e.r() end;local function av() return e.v() end;local function adv(t) e.ck:advance(t) end
+  local function fill(n,cid) local t={};for i=1,n do t[i]={itemId=TL,count=1,containerId=cid} end return t end
+  local ok,err=pcall(function()
+  e=H();local p1,p2=MP(1,0,0),MP(2,0.5,0);local d1=e:a(p1);e:a(p2)
+  local function s2() return e.rt:get_player_tree(2):get_item_bar_snapshot().slots end
+  e:p('carp',0.5,0);e:c(p2,{action=PK,value=rs()[1].id});A(s2()[1].itemId=='carp' and #rs()==0)
+  local t1=e.rt:get_player_tree(1);t1:set_item_bar{[1]={itemId='bass',count=1,containerId='itemBar'}};t1:set_selected_slot(1)
+  e:c(p1,{action='Drop',container=GC.Items.ContainerId.ItemBar,index=1});A(#rs()==1)
+  local d=rs()[1];p2.Character.Position={x=d.x,y=d.y,z=d.z};e:c(p2,{action=PK,value=d.id});A(s2()[2].itemId=='bass' and #rs()==0)
+  t1:set_item_bar(fill(d1:item_bar_capacity(),'itemBar'));t1:set_backpack(fill(d1:backpack_capacity(),'backpack'))
+  e:p('carp',0,0);local lid=rs()[1].id;e:c(p1,{action=PK,value=lid});A(#rs()==1 and rs()[1].id==lid and av()==1);e:d();e=nil
+  local GL=GC.Loot
+  A(GL.PickupRadius==2);local st,wr=CS.new{clock=CK.new(10)};local nd={}
+  local vw=RV.mount(Eui.node{Name='UIRoot'},st,{create_node=function(k,p) local n=Eui.node(p or {});n.UnitType,nd[#nd+1]=k,n;return n end,docks={ground_loot=GLV.bubble_spec{send=function() end,radius=2}}})
+  local function has() for _,n in ipairs(nd) do if not n.Destroyed and n.Name=='BtnPickupCluster' then return true end end return false end
+  A(wr:ingest_event('LootState',{list={{id='l1',kind='item',itemId=TL,x=10,y=0,z=10}}}))
+  for _,c in ipairs{{12.5,false},{11.8,true},{13.0,false}} do wr:update_spatial({x=c[1],y=0,z=10},{});A(has()==c[2]) end;vw:dispose()
+  A(GL.PerZoneCap==200 and GL.FlashBeforeRecycleSec==30);e=H()
+  for i=1,200 do e:p(i==1 and 'goldfish' or (i<=100 and TL or 'carp'),i<=100 and i or 1000+i,i<=100 and 0 or 500) end
+  A(W(rs())==0 and av()==200);e:p('bass',2000,800)
+  local wr2={};for _,r in ipairs(rs()) do if r.warn then wr2[#wr2+1]=r end end
+  A(#wr2==1 and wr2[1].itemId=='goldfish' and av()==201);adv(29);A(av()==201);adv(1);A(av()==200)
+  local gf,bs=false,false;for _,r in ipairs(rs()) do if r.itemId=='goldfish' then gf=true elseif r.itemId=='bass' then bs=true end end;A(not gf and bs);e:d()
+  local sn=ZF.snapshot(GC);A(GC.BaitSpots.RespawnSec==15 and #sn.BaitSpots>=7)
+  local zb,cov,BS={},{},sn.BaitSpots;for _,z in ipairs(GC.Zones) do zb[z.Id]=z.BaitItemId end
+  for _,s in ipairs(BS) do A(GC.Casting.BossBaitCatalog[s.ItemId]==nil and zb[s.ZoneId]==s.ItemId);cov[s.ZoneId]=true end
+  for _,z in ipairs(GC.Zones) do A(cov[z.Id]) end
+  local sp=BS[1];e=H{bait_spots={RespawnSec=15,Mesh='mesh',Scale=0.3,Spots={sp}}}
+  local p=MP(1,sp.Position.x,sp.Position.z);p.Character.Position.y=sp.Position.y
+  e:a(p);A(#rs()==1);e:c(p,{action=PK,value=rs()[1].id});A(#rs()==0);adv(14);A(#rs()==0);adv(1);A(#rs()==1 and rs()[1].itemId==sp.ItemId);e:d()
+  e=H{cap=5};for r=1,20 do for j=1,3 do e:p('carp',r*10+j,0) end adv(30) end;A(#rs()<=5 and av()<=5 and W(rs())==0)
   end)
-
-  after_each(function()
-    if env then
-      env:shutdown()
-      env = nil
-    end
-  end)
-
-  it("条款 8-18：击杀掉落与主动丢弃的物品可被任何玩家立即拾取，没有击杀者保护期", function()
-    env = create_world_host()
-    local p1 = make_player(1, 0, 0)
-    local p2 = make_player(2, 0.5, 0)
-    env:add(p1)
-    env:add(p2)
-
-    local world = env.runtime:get_world()
-    -- 1. 模拟击杀掉落（无 owner 保护期），p2 立即拾取成功
-    assert.is_true(world:place_ground_item("fishPond", {
-      kind = "item", itemId = "carp", count = 1, x = 0.5, y = 0, z = 0,
-    }))
-    local drop_id = env.rows()[1].id
-    env.events.ItemBarAction.OnServerEvent:Fire(p2, { action = "Pickup", value = drop_id })
-    local p2_snap = env.runtime:get_player_tree(2):get_item_bar_snapshot()
-    assert.equals("carp", p2_snap.slots[1] and p2_snap.slots[1].itemId)
-    assert.equals(0, #env.rows())
-
-    -- 2. p1 主动丢弃道具栏物品，p2 站在 2 米内立即拾取成功
-    local p1_tree = env.runtime:get_player_tree(1)
-    p1_tree:set_item_bar({ [1] = { itemId = "bass", count = 1, containerId = "itemBar" } })
-    p1_tree:set_selected_slot(1)
-    env.events.ItemBarAction.OnServerEvent:Fire(p1, {
-      action = "Drop", container = GameCfg.Items.ContainerId.ItemBar, index = 1,
-    })
-    assert.equals(1, #env.rows())
-    local dropped = env.rows()[1]
-    p2.Character.Position = { x = dropped.x, y = dropped.y, z = dropped.z }
-    env.events.ItemBarAction.OnServerEvent:Fire(p2, { action = "Pickup", value = dropped.id })
-    p2_snap = env.runtime:get_player_tree(2):get_item_bar_snapshot()
-    assert.equals("bass", p2_snap.slots[2] and p2_snap.slots[2].itemId)
-    assert.equals(0, #env.rows())
-  end)
-
-  it("条款 8-19：玩家进入掉落物 2 米范围内显示拾取交互，离开 2 米范围隐藏", function()
-    assert.equals(2, GameCfg.Loot.PickupRadius)
-    local clock = SpokeClock.new(10)
-    local store, writer = ClientStore.new({ clock = clock })
-    local root = Eui.node({ Name = "UIRoot" })
-    local created = {}
-    local view = RootView.mount(root, store, {
-      create_node = function(kind, props)
-        local node = Eui.node(props or {})
-        node.UnitType = kind
-        created[#created + 1] = node
-        return node
-      end,
-      docks = {
-        ground_loot = GroundLootView.bubble_spec({
-          send = function() end,
-          radius = GameCfg.Loot.PickupRadius,
-        }),
-      },
-    })
-
-    local function has_pickup_button()
-      for _, node in ipairs(created) do
-        if not node.Destroyed and node.Name == "BtnPickupCluster" then return true end
-      end
-      return false
-    end
-
-    assert.is_true(writer:ingest_event("LootState", {
-      list = { { id = "loot-1", kind = "item", itemId = "tilapia", x = 10, y = 0, z = 10 } },
-    }))
-    -- 距离 2.5 米：不显示拾取交互
-    writer:update_spatial({ x = 12.5, y = 0, z = 10 }, {})
-    assert.is_false(has_pickup_button())
-
-    -- 进入 2 米内（1.8 米）：显示拾取交互
-    writer:update_spatial({ x = 11.8, y = 0, z = 10 }, {})
-    assert.is_true(has_pickup_button())
-
-    -- 再次离开 2 米外：隐藏
-    writer:update_spatial({ x = 13.0, y = 0, z = 10 }, {})
-    assert.is_false(has_pickup_button())
-    view:dispose()
-  end)
-
-  it("条款 8-20：格子全满时拒绝拾取，物品留在原地", function()
-    env = create_world_host()
-    local p = make_player(1, 1, 0)
-    local data = env:add(p)
-    local tree = env.runtime:get_player_tree(1)
-
-    -- 填满道具栏与背包全部格位
-    local bar, pack = {}, {}
-    for i = 1, data:item_bar_capacity() do
-      bar[i] = { itemId = "tilapia", count = 1, containerId = "itemBar" }
-    end
-    for i = 1, data:backpack_capacity() do
-      pack[i] = { itemId = "tilapia", count = 1, containerId = "backpack" }
-    end
-    tree:set_item_bar(bar)
-    tree:set_backpack(pack)
-
-    local world = env.runtime:get_world()
-    assert.is_true(world:place_ground_item("fishPond", {
-      kind = "item", itemId = "carp", count = 1, x = 1, y = 0, z = 0,
-    }))
-    local loot_id = env.rows()[1].id
-    env.events.ItemBarAction.OnServerEvent:Fire(p, { action = "Pickup", value = loot_id })
-
-    -- 拾取被拒，物品仍留在地面
-    assert.equals(1, #env.rows())
-    assert.equals(loot_id, env.rows()[1].id)
-    assert.equals(1, env.alive_units())
-  end)
-
-  it("条款 8-21、8-22 与 8-23：每完整钓鱼区共享 200 件预算，超预算按最旧顺序先给 30 秒闪烁预警再回收", function()
-    assert.equals(200, GameCfg.Loot.PerZoneCap)
-    assert.equals(30, GameCfg.Loot.FlashBeforeRecycleSec)
-
-    env = create_world_host()
-    local world = env.runtime:get_world()
-    -- 在 fishPond 两个不同水域坐标合计放入 200 件，均未超预算、无预警
-    for i = 1, 100 do
-      assert.is_true(world:place_ground_item("fishPond", {
-        kind = "item", itemId = i == 1 and "goldfish" or "tilapia", count = 1, x = i, y = 0, z = 0,
-      }))
-    end
-    for i = 101, 200 do
-      assert.is_true(world:place_ground_item("fishPond", {
-        kind = "item", itemId = "carp", count = 1, x = 1000 + i, y = 0, z = 500,
-      }))
-    end
-    local warned_at_cap = 0
-    for _, row in ipairs(env.rows()) do
-      if row.warn then warned_at_cap = warned_at_cap + 1 end
-    end
-    assert.equals(0, warned_at_cap)
-    assert.equals(200, env.alive_units())
-
-    -- 第 201 件（落在另一块坐标）触发整区超预算：最旧的第 1 件（goldfish）进入 30 秒预警，尚未销毁
-    assert.is_true(world:place_ground_item("fishPond", {
-      kind = "item", itemId = "bass", count = 1, x = 2000, y = 0, z = 800,
-    }))
-    local warned_rows = {}
-    for _, row in ipairs(env.rows()) do
-      if row.warn then warned_rows[#warned_rows + 1] = row end
-    end
-    assert.equals(1, #warned_rows)
-    assert.equals("goldfish", warned_rows[1].itemId)
-    assert.equals(201, env.alive_units())
-
-    -- 预警 29 秒时仍存活
-    env.clock:advance(29)
-    assert.equals(201, env.alive_units())
-
-    -- 满 30 秒后最旧的 goldfish 被回收，最新放入的 bass 保留
-    env.clock:advance(1)
-    assert.equals(200, env.alive_units())
-    local has_goldfish, has_bass = false, false
-    for _, row in ipairs(env.rows()) do
-      if row.itemId == "goldfish" then has_goldfish = true end
-      if row.itemId == "bass" then has_bass = true end
-    end
-    assert.is_false(has_goldfish)
-    assert.is_true(has_bass)
-  end)
-
-  it("条款 8-24 与 8-25：每区设有当地普通鱼饵固定刷新点（拾取后 15 秒刷新），首领饵没有固定刷新点", function()
-    local snap = ZoneFixtures.snapshot(GameCfg)
-    assert.equals(15, GameCfg.BaitSpots.RespawnSec)
-    assert.is_table(snap.BaitSpots)
-    assert.is_true(#snap.BaitSpots >= 7)
-
-    -- 核对全部 7 个钓鱼区均有当地普通鱼饵刷新点，且没有任何首领饵刷新点
-    local zone_bait = {}
-    for _, z in ipairs(GameCfg.Zones) do zone_bait[z.Id] = z.BaitItemId end
-    local covered = {}
-    for _, spot in ipairs(snap.BaitSpots) do
-      assert.is_nil(GameCfg.Casting.BossBaitCatalog[spot.ItemId], "首领饵不得有固定刷新点")
-      assert.equals(zone_bait[spot.ZoneId], spot.ItemId)
-      covered[spot.ZoneId] = true
-    end
-    for _, z in ipairs(GameCfg.Zones) do
-      assert.is_true(covered[z.Id], "缺少钓鱼区鱼饵刷新点: " .. z.Id)
-    end
-
-    -- 运行时验证：拾取固定点鱼饵后 14 秒不刷新，满 15 秒准时刷新
-    local first_spot = snap.BaitSpots[1]
-    env = create_world_host({
-      bait_spots = { RespawnSec = 15, Mesh = "mesh", Scale = 0.3, Spots = { first_spot } },
-    })
-    local p = make_player(1, first_spot.Position.x, first_spot.Position.z, first_spot.Position.y)
-    env:add(p)
-    assert.equals(1, #env.rows())
-    local spot_loot_id = env.rows()[1].id
-
-    env.events.ItemBarAction.OnServerEvent:Fire(p, { action = "Pickup", value = spot_loot_id })
-    assert.equals(0, #env.rows())
-
-    env.clock:advance(14)
-    assert.equals(0, #env.rows())
-
-    env.clock:advance(1)
-    assert.equals(1, #env.rows())
-    assert.equals(first_spot.ItemId, env.rows()[1].itemId)
-  end)
-
-  it("条款 8-34：掉落物计数与待回收状态有界，长期持续投放与回收后队列不无限增长", function()
-    env = create_world_host({ cap = 5 })
-    local world = env.runtime:get_world()
-
-    -- 连续 20 轮每轮投放 3 件并推进 30 秒回收（总计投放 60 件 >> 上限 5 件）
-    for round = 1, 20 do
-      for j = 1, 3 do
-        assert.is_true(world:place_ground_item("fishPond", {
-          kind = "item", itemId = "carp", count = 1, x = round * 10 + j, y = 0, z = 0,
-        }))
-      end
-      env.clock:advance(30)
-    end
-
-    -- 最终残留地面物品与存活单位严格收敛在预算上限 5 以内，待回收预警数归零
-    local rows = env.rows()
-    assert.is_true(#rows <= 5)
-    assert.is_true(env.alive_units() <= 5)
-    local warned = 0
-    for _, row in ipairs(rows) do
-      if row.warn then warned = warned + 1 end
-    end
-    assert.equals(0, warned)
-  end)
+  if e then e:d() end;if not ok then error(err,0) end
 end)
