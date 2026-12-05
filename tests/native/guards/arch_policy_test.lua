@@ -409,14 +409,14 @@ describe('架构分层门禁', function()
     local allowed = Arch.check(Arch.policy, {
       modules = {
         'server.gameplay.player_tree.player_tree',
-        'server.gameplay.player_tree.player_life_combat',
+        'server.gameplay.player_tree.life.combat',
         'server.gameplay.shared.life_facade',
         'server.gameplay.shared.world_tree',
         'server.gameplay.fish.fish_tree',
         'server.gameplay.fish.phases.combat',
       },
       edges = {
-        { from = 'server.gameplay.player_tree.player_life_combat', to = 'server.gameplay.shared.life_facade' },
+        { from = 'server.gameplay.player_tree.life.combat', to = 'server.gameplay.shared.life_facade' },
         { from = 'server.gameplay.player_tree.player_tree', to = 'server.gameplay.shared.world_tree' },
         { from = 'server.gameplay.fish.fish_tree', to = 'server.gameplay.fish.phases.combat' },
       },

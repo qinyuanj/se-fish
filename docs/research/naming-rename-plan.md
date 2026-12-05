@@ -3,8 +3,8 @@
 > 一句话结论（2026-12-04 松选择修订）：**面向 `deepfuture` / `skynet` 风格演进——只改叶子文件名（不改目录、不改一级条目），松开 G1（改用 U1 同目录唯一）并解绑模块表名强跟随文件名；保守政策从 54 条解放为 66 个文件（−403 stem 字符，跨端 9 组核心概念全部对称同名）；SE 实机探针确认支持 `foo.lua` + `foo/*.lua` 门面展开，禁用 `foo/init.lua` 与斜杠 `require`。**
 > 目录档与一级条目档的实测收益是 0（不是"收益小"，是 0 条候选），不建议做。
 
-本文原基线数字来自三个独立 worktree 的原型实测（54 条，旧严格口径 G1 + 跟随表名）；2026-12-04 经 SE 实机布局探针与风格重构后，已将 `tools/naming/rename_codemod.py` 与 `run_prototype.sh` 默认参数松绑为 `--uniqueness dir --module-name keep`（对应 66 条），旧口径可通过 `--uniqueness global --module-name follow` 完整复现。
-复现命令见第 9 节。度量脚本是本次新增的 `tools/naming/path_audit.py` / `path_report.py` / `rename_codemod.py` / `run_prototype.sh`（未提交，见第 7 节 PR-0）。
+本文原基线数字来自三个独立 worktree 的原型实测（54 条，旧严格口径 G1 + 跟随表名）；2026-12-04 经 SE 实机布局探针与风格重构后，已将 `tools/naming/rename_codemod.py` 与 `run_prototype.py` 默认参数松绑为 `--uniqueness dir --module-name keep`（对应 66 条），旧口径可通过 `--uniqueness global --module-name follow` 完整复现。
+复现命令见第 9 节。度量脚本是本次新增并随 `#467` 入库的 `tools/naming/path_audit.py` / `path_report.py` / `rename_codemod.py` / `run_prototype.py`。
 
 ---
 
@@ -325,7 +325,7 @@ E1 的口径说明：只做整名相等，不做 token 级近似（`gameplay` �
 |---|---|---|
 | `server/gameplay/player_tree/player_tree_sync.lua` | → `player_sync.lua` | 同族规则反转，见上 |
 | `server/runtime/runtime_ports.lua` | → `ports.lua` | `ports` 是通用词，S1 命中面 2→17（8.5×），检索精度明显下降 |
-| `client/views/root.lua`（原 `root_view.lua`） | → `root.lua` | `root` 在 SE 语境里同时指节点根/仓库根，46 处引用是最大单点。若你更看重可读性，这一条最值得留 `root_view` |
+| `client/views/root_view.lua` | → `root.lua` | `root` 在 SE 语境里同时指节点根/仓库根，46 处引用是最大单点。若你更看重可读性，这一条最值得留 `root_view` |
 
 剔除后 **51 个文件 / 225 处引用**，stem 字符 −309。这三条都是"实验能测出代价、但代价值不值得付要你定"的情况，所以我列在这里而不是自己拍。
 
@@ -387,7 +387,7 @@ E1 的口径说明：只做整名相等，不做 token 级近似（`gameplay` �
 
 | PR | 内容 | 文件数 | 门禁 | 回滚 |
 |---|---|---:|---|---|
-| **PR-0** | 工具：`tools/naming/path_audit.py`、`path_report.py`、`rename_codemod.py`、`run_prototype.sh` + `naming --check` 四条新检查（第 6 节） | 4 + 2 | 全绿 | 独立 revert，不影响源码 |
+| **PR-0** | 工具：`tools/naming/path_audit.py`、`path_report.py`、`rename_codemod.py`、`run_prototype.py` + `naming --check` 四条新检查（第 6 节） | 4 + 2 | 全绿 | 独立 revert，不影响源码 |
 | **PR-1** | `client/` 侧 29 条改名（`views` 26 + `store` 3）+ 引用同步 | 约 90 | 全绿 | 独立 revert |
 | **PR-2** | `server/` 侧 22 条改名（`player_tree` 21 + `runtime` 1）+ `shared` 2 条 + 引用同步 | 约 80 | 全绿 | 独立 revert |
 
@@ -435,13 +435,12 @@ python tools/naming/path_audit.py --history
 
 # 原型（在独立 worktree 里跑）
 git worktree add ../se-fish-wt/conservative -b naming/p-conservative main
-cp tools/naming/{path_audit,path_report,rename_codemod}.py tools/naming/run_prototype.sh ../se-fish-wt/conservative/tools/naming/
-cd ../se-fish-wt/conservative && bash tools/naming/run_prototype.sh conservative files
+python tools/naming/run_prototype.py conservative files --base main
 
 # 三档
-BASE=main tools/naming/run_prototype.sh conservative files
-BASE=main tools/naming/run_prototype.sh medium       files
-BASE=main tools/naming/run_prototype.sh aggressive   all
+python tools/naming/run_prototype.py conservative files --base main
+python tools/naming/run_prototype.py medium       files --base main
+python tools/naming/run_prototype.py aggressive   all   --base main
 ```
 
 原型产物（日志、计划 JSON、度量快照）在 `D:/dev/naming-audit/{conservative,medium,aggressive,inventory}/`。

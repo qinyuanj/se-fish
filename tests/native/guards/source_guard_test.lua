@@ -322,52 +322,13 @@ local function init_lua_violations(files)
   return bad
 end
 
--- 扫描静态 require 字面量是否含 '/'（Arch.requires 只收点分路径，这里兜底防斜杠 require 双实例化）。
-local function slash_require_lines(code, raw_src)
-  local src = (type(raw_src) == "string" and #raw_src == #code) and raw_src or code
-  local hits, from = {}, 1
-  while true do
-    local first, last = code:find("require", from, true)
-    if not first then break end
-    from = last + 1
-    local before = first > 1 and code:sub(first - 1, first - 1) or ""
-    local previous_token = code:sub(1, first - 1):match("([%.:]+)%s*$")
-    local after = code:sub(last + 1, last + 1)
-    if previous_token ~= "." and previous_token ~= ":"
-        and not before:match("[%w_]") and not after:match("[%w_]") then
-      local cursor = last + 1
-      while code:sub(cursor, cursor):match("%s") do cursor = cursor + 1 end
-      if code:sub(1, first - 1):match("%f[%w_]pcall%s*%(%s*$") and code:sub(cursor, cursor) == "," then
-        cursor = cursor + 1
-        while code:sub(cursor, cursor):match("%s") do cursor = cursor + 1 end
-      end
-      if code:sub(cursor, cursor) == "(" then
-        cursor = cursor + 1
-        while code:sub(cursor, cursor):match("%s") do cursor = cursor + 1 end
-      end
-      local quote = src:sub(cursor, cursor)
-      local value
-      if quote == '"' or quote == "'" then
-        local stop = cursor + 1
-        while stop <= #src do
-          local ch = src:sub(stop, stop)
-          if ch == "\\" then stop = stop + 2
-          elseif ch == quote then break
-          else stop = stop + 1 end
-        end
-        local decode = load("return " .. src:sub(cursor, stop), "斜杠 require 字面量", "t", {})
-        if decode then value = decode() end
-      else
-        local eqs = src:match("^%[(=*)%[", cursor)
-        if eqs then
-          local start = cursor + 2 + #eqs
-          local stop = src:find("]" .. eqs .. "]", start, true)
-          if stop then value = src:sub(start, stop - 1):gsub("^\r?\n", "") end
-        end
-      end
-      if type(value) == "string" and value:find("/", 1, true) then
-        hits[#hits + 1] = line_of(code, first) .. ":" .. value
-      end
+-- 复用 Arch.require_literals 提取静态 require 字面量，拦截含 '/' 的写法（防斜杠 require 双实例化）。
+local function slash_require_lines(_code, raw_src)
+  local src = type(raw_src) == "string" and raw_src or _code
+  local hits = {}
+  for _, item in ipairs(Arch.require_literals(src)) do
+    if item.value:find("/", 1, true) then
+      hits[#hits + 1] = item.line .. ":" .. item.value
     end
   end
   return hits
@@ -789,56 +750,71 @@ describe("三端源码守卫", function()
   end)
 
   it("test_skill_scripts_require_existing_business_modules", function()
-    local function find_realm_refs(src)
+    local function classify_realm_ref(raw)
+      if not (raw:match("^client[./]") or raw:match("^common[./]") or raw:match("^server[./]")) then
+        return nil
+      end
+      if raw:match("%.exe$") or raw:match("%.md$") or raw:match("%.json$") then return nil end
+      if raw:find("/", 1, true) then
+        if raw:match("%.lua$") then return raw end
+        if not raw:find(".", 1, true) then return raw .. ".lua", raw end
+        return nil
+      end
+      if not raw:match("%.lua$") then
+        return raw:gsub("%.", "/") .. ".lua", raw:gsub("%.", "/")
+      end
+      return nil
+    end
+
+    local function find_realm_refs(src, is_markdown)
       local hits, ln = {}, 0
       for line in (src .. "\n"):gmatch("([^\n]*)\n") do
         ln = ln + 1
-        local no_comment = line:gsub("%-%-.*$", "")
-        for quote, raw in no_comment:gmatch("(['\"])/?([%a_][%w_]*[./][%w_./]+)%1") do
-          local _ = quote
-          if raw:match("^client[./]") or raw:match("^common[./]") or raw:match("^server[./]") then
-            if raw:find("/", 1, true) then
-              if raw:match("%.lua$") then
-                hits[#hits + 1] = { line = ln, ref = raw, want = raw }
-              end
-            elseif not raw:match("%.lua$") then
-              hits[#hits + 1] = { line = ln, ref = raw, want = raw:gsub("%.", "/") .. ".lua" }
-            end
+        local target = is_markdown and line or line:gsub("%-%-.*$", "")
+        local pat = is_markdown and "(['\"`])/?([%a_][%w_]*[./][%w_./]+)%1" or "(['\"])/?([%a_][%w_]*[./][%w_./]+)%1"
+        for _, raw in target:gmatch(pat) do
+          local want, dir_alt = classify_realm_ref(raw)
+          if want then
+            hits[#hits + 1] = { line = ln, ref = raw, want = want, dir_alt = dir_alt }
           end
         end
       end
       return hits
     end
     assert.same({
-      { line = 2, ref = "server.runtime.server_runtime", want = "server/runtime/server_runtime.lua" },
-      { line = 2, ref = "client.host.game_ui", want = "client/host/game_ui.lua" },
-      { line = 3, ref = "common.rules.game_cfg", want = "common/rules/game_cfg.lua" },
+      { line = 2, ref = "server.runtime.server_runtime", want = "server/runtime/server_runtime.lua", dir_alt = "server/runtime/server_runtime" },
+      { line = 2, ref = "client.host.game_ui", want = "client/host/game_ui.lua", dir_alt = "client/host/game_ui" },
+      { line = 3, ref = "common.rules.game_cfg", want = "common/rules/game_cfg.lua", dir_alt = "common/rules/game_cfg" },
       { line = 4, ref = "common/rules/game_cfg.lua", want = "common/rules/game_cfg.lua" },
+      { line = 5, ref = "server/gameplay/inventory", want = "server/gameplay/inventory.lua", dir_alt = "server/gameplay/inventory" },
     }, find_realm_refs(table.concat({
       "local code = [[",
       "  local A = require('server.runtime.server_runtime'); local B = peek_module(\"client.host.game_ui\") -- require('server.missing')",
       "  local C = safe(require, 'common.rules.game_cfg')",
       "  local f = io.open(ROOT .. '/common/rules/game_cfg.lua', 'rb')",
+      "  local bad = require('server/gameplay/inventory')",
       "]]",
-    }, "\n")))
+    }, "\n"), false))
 
     local exact = {}
     for _, path in ipairs(source_files()) do exact[path] = true end
-    local scripts = walk(".agents/skills/verify-se-fish/scripts", {})
-    walk("tests/probes", scripts)
-    assert.is_true(#scripts > 0, "未扫到 verify-se-fish 控制脚本或运行时探针，扫描口径失效")
+    local targets = walk(".agents/skills/verify-se-fish", {}, true)
+    walk("tests/probes", targets)
+    assert.is_true(#targets > 0, "未扫到 verify-se-fish 技能文件或运行时探针，扫描口径失效")
     local checked = 0
-    scan(scripts, function(path, src)
+    scan(targets, function(path, src)
+      if not (path:match("%.lua$") or path:match("%.md$")) then return {} end
       local bad = {}
-      for _, item in ipairs(find_realm_refs(src)) do
+      for _, item in ipairs(find_realm_refs(src, path:match("%.md$") ~= nil)) do
         checked = checked + 1
-        if not exact[item.want] then
+        local ok_ref = exact[item.want] or (item.dir_alt ~= nil and is_dir(item.dir_alt))
+        if not ok_ref then
           bad[#bad + 1] = path .. ":" .. item.line .. " → " .. item.ref .. "（没有这个文件：" .. item.want .. "）"
         end
       end
       return bad
     end)
-    assert.is_true(checked > 0, "未从控制脚本与探针提取到三端模块或路径引用，扫描口径失效")
+    assert.is_true(checked > 0, "未从技能文件与探针提取到三端模块或路径引用，扫描口径失效")
   end)
 end)
 

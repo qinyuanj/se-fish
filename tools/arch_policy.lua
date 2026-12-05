@@ -433,9 +433,21 @@ function M.code_only(source)
   return table.concat(out)
 end
 
-function M.requires(source)
+function M.require_literals(source)
   local text, holes = mask(source)
-  local names, seen, from = {}, {}, 1
+  local items, line, line_at, from = {}, 1, 1, 1
+  local function line_of_pos(pos)
+    while line_at < pos do
+      local nl = text:find('\n', line_at, true)
+      if not nl or nl >= pos then
+        line_at = pos
+        break
+      end
+      line = line + 1
+      line_at = nl + 1
+    end
+    return line
+  end
   while true do
     local first, last = text:find('require', from, true)
     if not first then break end
@@ -443,43 +455,55 @@ function M.requires(source)
     local before = first > 1 and text:sub(first - 1, first - 1) or ''
     local previous_token = text:sub(1, first - 1):match('([%.:]+)%s*$')
     local after = text:sub(last + 1, last + 1)
-    local cursor = last + 1
-    while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
-    local prefix = text:sub(1, first - 1)
-    if prefix:match('%f[%w_]pcall%s*%(%s*$') and text:sub(cursor, cursor) == ',' then
-      cursor = cursor + 1
-      while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
-    end
-    if text:sub(cursor, cursor) == '(' then
-      cursor = cursor + 1
-      while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
-    end
-    local quote = text:sub(cursor, cursor)
-    local value
-    if quote == '"' or quote == "'" then
-      local stop = cursor + 1
-      while stop <= #text do
-        local char = text:sub(stop, stop)
-        if char == '\\' then stop = stop + 2
-        elseif char == quote then break
-        else stop = stop + 1 end
-      end
-      -- 只把完整字符串字面量交给 Lua 解码，空环境且不拼接其他源码。
-      local literal = text:sub(cursor, stop)
-      local decode = load('return ' .. literal, '静态 require 字符串', 't', {})
-      if decode then value = decode() end
-    else
-      local eqs = text:match('^%[(=*)%[', cursor)
-      if eqs then
-        local start = cursor + 2 + #eqs
-        local stop = text:find(']' .. eqs .. ']', start, true)
-        if stop then value = text:sub(start, stop - 1):gsub('^\r?\n', '') end
-      end
-    end
-    local name = value and value:match('^[A-Za-z_][%w_.]*$')
-    if name and not seen[name] and not in_hole(holes, first)
+    if not in_hole(holes, first)
       and previous_token ~= '.' and previous_token ~= ':'
       and not before:match('[%w_]') and not after:match('[%w_]') then
+      local cursor = last + 1
+      while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
+      local prefix = text:sub(1, first - 1)
+      if prefix:match('%f[%w_]pcall%s*%(%s*$') and text:sub(cursor, cursor) == ',' then
+        cursor = cursor + 1
+        while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
+      end
+      if text:sub(cursor, cursor) == '(' then
+        cursor = cursor + 1
+        while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
+      end
+      local quote = text:sub(cursor, cursor)
+      local value
+      if quote == '"' or quote == "'" then
+        local stop = cursor + 1
+        while stop <= #text do
+          local char = text:sub(stop, stop)
+          if char == '\\' then stop = stop + 2
+          elseif char == quote then break
+          else stop = stop + 1 end
+        end
+        -- 只把完整字符串字面量交给 Lua 解码，空环境且不拼接其他源码。
+        local literal = text:sub(cursor, stop)
+        local decode = load('return ' .. literal, '静态 require 字符串', 't', {})
+        if decode then value = decode() end
+      else
+        local eqs = text:match('^%[(=*)%[', cursor)
+        if eqs then
+          local start = cursor + 2 + #eqs
+          local stop = text:find(']' .. eqs .. ']', start, true)
+          if stop then value = text:sub(start, stop - 1):gsub('^\r?\n', '') end
+        end
+      end
+      if type(value) == 'string' then
+        items[#items + 1] = { line = line_of_pos(first), value = value }
+      end
+    end
+  end
+  return items
+end
+
+function M.requires(source)
+  local names, seen = {}, {}
+  for _, item in ipairs(M.require_literals(source)) do
+    local name = item.value:match('^[A-Za-z_][%w_.]*$')
+    if name and not seen[name] then
       names[#names + 1], seen[name] = name, true
     end
   end

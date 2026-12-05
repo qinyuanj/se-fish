@@ -587,7 +587,6 @@ describe("客户端 Spoke 主干契约（#296）", function()
         "client.views.lottery",
         "client.views.blindbox",
         "client.views.platform_shop",
-        "client.views.lottery.interaction",
         "client.views.ferry",
         "client.views.GarBiteWarning",
         "client.packages.ability_system.api",
@@ -683,7 +682,6 @@ describe("客户端 Spoke 主干契约（#296）", function()
         package.loaded["client.views.lottery"] = { modal_spec = empty_modal, interaction_spec = empty_spec }
         package.loaded["client.views.blindbox"] = { entry_spec = empty_spec, modal_spec = empty_modal }
         package.loaded["client.views.platform_shop"] = { entry_spec = empty_spec, modal_spec = empty_modal }
-        package.loaded["client.views.lottery.interaction"] = { spec = empty_spec }
         package.loaded["client.views.ferry"] = { spec = empty_spec, legs_spec = empty_spec }
 
         -- 强制重新加载真实 ClientStore / Views 以绑定到 stub 后的 ZoneMarkers / REUtil
