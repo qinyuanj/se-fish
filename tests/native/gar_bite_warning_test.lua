@@ -3,7 +3,7 @@
 
 local Eui = require('tests.support.eui_double')
 local ClientStore = require('client.store.client_store')
-local RootView = require('client.views.root_view')
+local RootView = require('client.views.root')
 local FishCombatView = require('client.views.fish_combat')
 local SpokeClock = require('common.rules.spoke_clock')
 local GarBiteNotice = require('common.rules.gar_bite_notice')

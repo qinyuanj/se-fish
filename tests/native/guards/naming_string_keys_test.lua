@@ -88,9 +88,9 @@ local quoted = "{ board = \"Board\" }"
 
   it("test_honors_exemption_for_gm_protocol_action", function()
     local src = [[local Actions = { GetState = 'GetState' }]]
-    assert.equals(1, #guard.scan_source("server/gameplay/player_tree/player_gm.lua", src, {}))
-    local exemptions = { ["server/gameplay/player_tree/player_gm.lua\0GetState"] = "test" }
-    assert.equals(0, #guard.scan_source("server/gameplay/player_tree/player_gm.lua", src, exemptions))
+    assert.equals(1, #guard.scan_source("server/gameplay/player_tree/gm.lua", src, {}))
+    local exemptions = { ["server/gameplay/player_tree/gm.lua\0GetState"] = "test" }
+    assert.equals(0, #guard.scan_source("server/gameplay/player_tree/gm.lua", src, exemptions))
     assert.same({}, guard.list_exemptions(fs.repo_root()))
   end)
 

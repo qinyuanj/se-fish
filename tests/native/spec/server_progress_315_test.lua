@@ -640,7 +640,7 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
   -- GM 改动推送（player_gm 的 sync_target）：没有 send_item_bar 的宿主退回玩家树推送。
   -- 失败方式：GM 改完数据没推回玩家树（玩家看到旧值）；已经销毁的树还在被写（写进死对象）。
   it("GM 改动只推给登记过的活树，已销毁的树不再被写", function()
-    local PlayerGM = require("server.gameplay.player_tree.player_gm")
+    local PlayerGM = require("server.gameplay.player_tree.gm")
     local Spoke = require("common.packages.spoke.api")
     local saved = { player_data = PlayerGM.player_data, Save = PlayerGM.Save }
     local target = world:add_player(2600, "GM")

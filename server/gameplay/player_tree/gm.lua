@@ -1,7 +1,7 @@
 local GameCfg = require('common.rules.game_cfg')
 local GmFramework = require('common.rules.gm_framework')
 local Protocol = require('common.rules.protocol')
-local GmOps = require('server.gameplay.player_tree.player_gm_ops')
+local GmOps = require('server.gameplay.player_tree.gm.ops')
 local RemoteSend = require('server.host.remote_send')
 local SignalRouter = require('server.host.world_signal_router')
 

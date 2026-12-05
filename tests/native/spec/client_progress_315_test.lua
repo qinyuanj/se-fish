@@ -1,6 +1,6 @@
 local GameCfg = require("common.rules.game_cfg")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local CompendiumView = require("client.views.compendium")
 local UnifiedMenuView = require("client.views.unified_menu")
 local GuideView = require("client.views.guide")

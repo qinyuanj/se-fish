@@ -311,7 +311,7 @@ describe('架构分层门禁', function()
     local allowed = Arch.check(Arch.policy, {
       modules = {
         'common.rules.spoke_clock',
-        'client.views.root_view',
+        'client.views.root',
         'server.gameplay.player_tree.player_tree',
         'common.packages.spoke.api',
         'common.packages.spoke.runtime.spoke_runtime',
@@ -319,8 +319,8 @@ describe('架构分层门禁', function()
       },
       edges = {
         { from = 'common.rules.spoke_clock', to = 'common.packages.spoke.api' },
-        { from = 'client.views.root_view', to = 'common.packages.spoke.api' },
-        { from = 'client.views.root_view', to = 'common.packages.spoke_eggy.api' },
+        { from = 'client.views.root', to = 'common.packages.spoke.api' },
+        { from = 'client.views.root', to = 'common.packages.spoke_eggy.api' },
         { from = 'server.gameplay.player_tree.player_tree', to = 'common.packages.spoke.api' },
         { from = 'common.packages.spoke.api', to = 'common.packages.spoke.runtime.spoke_runtime' },
         { from = 'common.packages.spoke_eggy.api', to = 'common.packages.spoke.api' },
@@ -362,7 +362,7 @@ describe('架构分层门禁', function()
       modules = {
         'client.main',
         'client.store.client_store',
-        'client.views.root_view',
+        'client.views.root',
         'server.gameplay.fish.behaviors.gar',
         'server.gameplay.fish.behaviors.kit',
         'server.gameplay.fish.phases.combat',
@@ -370,7 +370,7 @@ describe('架构分层门禁', function()
       },
       edges = {
         { from = 'client.main', to = 'client.store.client_store' },
-        { from = 'client.main', to = 'client.views.root_view' },
+        { from = 'client.main', to = 'client.views.root' },
         { from = 'server.gameplay.fish.behaviors.gar', to = 'server.gameplay.fish.behaviors.kit' },
         { from = 'server.gameplay.fish.phases.combat', to = 'server.gameplay.fish.behaviors.registry' },
       },
@@ -380,14 +380,14 @@ describe('架构分层门禁', function()
     local rejected = Arch.check(Arch.policy, {
       modules = {
         'client.store.client_store',
-        'client.views.root_view',
+        'client.views.root',
         'server.gameplay.fish.behaviors.gar',
         'server.gameplay.fish.phases.combat',
         'server.gameplay.fish.fish_tree',
       },
       edges = {
-        { from = 'client.store.client_store', to = 'client.views.root_view' },
-        { from = 'client.views.root_view', to = 'client.store.client_store' },
+        { from = 'client.store.client_store', to = 'client.views.root' },
+        { from = 'client.views.root', to = 'client.store.client_store' },
         { from = 'server.gameplay.fish.behaviors.gar', to = 'server.gameplay.fish.phases.combat' },
         { from = 'server.gameplay.fish.behaviors.gar', to = 'server.gameplay.fish.fish_tree' },
       },
@@ -399,8 +399,8 @@ describe('架构分层门禁', function()
         by_rule[item.rule .. ':' .. item.from .. '->' .. item.to] = true
       end
     end
-    assert.is_true(by_rule['store_no_views:client.store.client_store->client.views.root_view'])
-    assert.is_true(by_rule['views_no_direct_store:client.views.root_view->client.store.client_store'])
+    assert.is_true(by_rule['store_no_views:client.store.client_store->client.views.root'])
+    assert.is_true(by_rule['views_no_direct_store:client.views.root->client.store.client_store'])
     assert.is_true(by_rule['fish_behaviors_no_other_gameplay:server.gameplay.fish.behaviors.gar->server.gameplay.fish.phases.combat'])
     assert.is_true(by_rule['fish_behaviors_no_other_gameplay:server.gameplay.fish.behaviors.gar->server.gameplay.fish.fish_tree'])
   end)
@@ -617,6 +617,23 @@ describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
       assert.equals('server.gameplay.demo', result.violations[1].facade)
       assert.equals('server.gameplay.caller', result.violations[1].from)
       assert.equals('server.gameplay.demo.impl', result.violations[1].to)
+    end)
+
+    it('真实仓库 9 对门面簇（含 player_tree.gm）自动保护私有子模块', function()
+      local real = scan_real()
+      local edges = {}
+      for i, e in ipairs(real.edges) do edges[i] = e end
+      edges[#edges + 1] = {
+        from = 'server.runtime.server_runtime',
+        to = 'server.gameplay.player_tree.gm.ops',
+      }
+      local result = Arch.check(Arch.policy, { modules = real.modules, edges = edges })
+      assert.is_false(result.ok)
+      local hits = by_rule(result)
+      local item = hits['server.runtime.server_runtime -> server.gameplay.player_tree.gm.ops']
+      assert.is_not_nil(item)
+      assert.equals('facade_private_boundary', item.rule)
+      assert.equals('server.gameplay.player_tree.gm', item.facade)
     end)
   end)
 end)

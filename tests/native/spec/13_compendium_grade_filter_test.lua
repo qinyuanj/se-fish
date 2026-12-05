@@ -2,7 +2,7 @@
 -- 普通与极品分类展示，精英与首领另有明确的品级入口。
 local GameCfg = require("common.rules.game_cfg")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local CompendiumView = require("client.views.compendium")
 local UnifiedMenuView = require("client.views.unified_menu")
 local Eui = require("tests.support.eui_double")

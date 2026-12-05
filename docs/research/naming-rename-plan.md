@@ -420,7 +420,7 @@ E1 的口径说明：只做整名相等，不做 token 级近似（`gameplay` �
 | ① | 唯一性口径：G1 全仓唯一 vs U1 同目录唯一 | **已定：U1 同目录唯一**。允许跨端/跨层对称同名，搭配调用点 PascalCase 语义别名消歧，已写入 `CODING_STANDARDS.md` 与 ADR-0034 |
 | ② | 目录与一级条目要不要也改？ | **已定：不改**（目录侧冗余度全 0，一级条目受 `deploy_plan.lua` 与 `ship_manifest_guard_test` 锁定） |
 | ③ | 模块长成多文件包怎么展开？ | **已定：`foo.lua` + `foo/*.lua`（Skynet 门面模式）**，禁用 `foo/init.lua` 与斜杠 `require`（SE 实机探针实证，见 ADR-0045） |
-| ④ | 存量 66 条是立刻拉平，还是新代码先执行、存量按 PR-1/PR-2 分批迁？ | **待启动**：规范与脚本（`--uniqueness dir --module-name keep`）已就绪；建议在需要时按 `client/`（PR-1）→ `server/`（PR-2）分批拉平，并人工剔除 5.3 节 3 条争议项（`player_tree_sync` / `runtime_ports` / `root_view`） |
+| ④ | 存量 66 条是立刻拉平，还是新代码先执行、存量按 PR-1/PR-2 分批迁？ | **已完成（#467）**：存量平铺去冗余与 9 对 Skynet 门面簇均已按两段式 `R100` 迁移落定；原 5.3 节争议项与不对称搭档最终定名为 `client/views/root.lua`、`server/runtime/ports.lua`、`server/gameplay/player_tree/{gm.lua,gm/ops.lua}`、`server/gameplay/player_tree/{tree_stages.lua,tree_sync.lua}` |
 
 ---
 

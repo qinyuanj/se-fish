@@ -181,7 +181,7 @@ describe('TestMeleeHitEntry', function()
         saved = {
             game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'), Quaternion = rawget(_G, 'Quaternion'),
             carrier = package.loaded['server.host.fish_carrier'],
-            gm = package.loaded['server.gameplay.player_tree.player_gm'],
+            gm = package.loaded['server.gameplay.player_tree.gm'],
             vendorApi = package.loaded['server.packages.ability_system.api'],
             api = package.loaded['server.host.ability_api'],
             swing = package.loaded['server.rules.swing_registry'],
@@ -220,11 +220,11 @@ describe('TestMeleeHitEntry', function()
         package.loaded['server.host.fish_carrier'] = {
             resolve_carrier = function(_, target) return target == ctx.target and ctx.carrier or nil end,
         }
-        package.loaded['server.gameplay.player_tree.player_gm'] = { get_melee_damage = function(_, _, damage) return damage end }
+        package.loaded['server.gameplay.player_tree.gm'] = { get_melee_damage = function(_, _, damage) return damage end }
         ctx.services = { Vitals = ctx.vitals,
-            FishCarrier = package.loaded['server.host.fish_carrier'], GM = package.loaded['server.gameplay.player_tree.player_gm'],
+            FishCarrier = package.loaded['server.host.fish_carrier'], GM = package.loaded['server.gameplay.player_tree.gm'],
             Modifier = {} }
-        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.player_tree.player_gm' }) do
+        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.player_tree.gm' }) do
             package.loaded[name] = setmetatable({}, { __index = function()
                 error('近战行为不应再加载上层管理器: ' .. name) end })
         end
@@ -248,7 +248,7 @@ describe('TestMeleeHitEntry', function()
         _G.Vector3 = saved.Vector3
         _G.Quaternion = saved.Quaternion
         package.loaded['server.host.fish_carrier'] = saved.carrier
-        package.loaded['server.gameplay.player_tree.player_gm'] = saved.gm
+        package.loaded['server.gameplay.player_tree.gm'] = saved.gm
         package.loaded['server.host.ability_api'] = saved.api
         package.loaded['server.rules.swing_registry'] = saved.swing
         package.loaded['server.packages.ability_system.api'] = saved.vendorApi

@@ -1,5 +1,5 @@
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local LotteryView = require("client.views.lottery")
 local BlindboxView = require("client.views.blindbox")
 local PlatformShopView = require("client.views.platform_shop")

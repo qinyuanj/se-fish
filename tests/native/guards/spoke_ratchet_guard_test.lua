@@ -116,7 +116,7 @@ describe("Spoke 架构边界与双包守卫", function()
           "client.host.game_ui",
           "client.main",
           "client.store.client_store",
-          "client.views.root_view",
+          "client.views.root",
           "server.host.ability_api",
         },
         edges = {
@@ -126,7 +126,7 @@ describe("Spoke 架构边界与双包守卫", function()
           { from = "server.host.ability_behaviors.melee_hit", to = "server.rules.swing_registry" },
           { from = "client.store.client_store", to = "common.rules.spoke_clock" },
           { from = "client.main", to = "client.store.client_store" },
-          { from = "client.views.root_view", to = "client.host.game_ui" },
+          { from = "client.views.root", to = "client.host.game_ui" },
           { from = "server.host.ability_api", to = "common.rules.game_cfg" },
         },
       })
@@ -139,8 +139,8 @@ describe("Spoke 架构边界与双包守卫", function()
         { from = "server.runtime.server_runtime", to = "server.host.ability_api" },
         { from = "server.host.ability_behaviors.melee_hit", to = "server.gameplay.player_tree.player_tree" },
         { from = "server.host.ability_api", to = "server.gameplay.player_tree.player_tree" },
-        { from = "client.store.client_store", to = "client.views.root_view" },
-        { from = "client.views.root_view", to = "client.store.client_store" },
+        { from = "client.store.client_store", to = "client.views.root" },
+        { from = "client.views.root", to = "client.store.client_store" },
       }
       for _, edge in ipairs(invalid_edges) do
         local result = Arch.check(Arch.policy, {

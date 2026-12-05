@@ -3,7 +3,7 @@
 -- #379 守住六个弹窗内部可见控件按 EUI 中心语义（原点左下、Y 向上）落点，除背景节点外，其余同级控件互不重叠且不越出父容器。
 local GameCfg = require("common.rules.game_cfg")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local CompendiumView = require("client.views.compendium")
 local PlatformShopView = require("client.views.platform_shop")
 local LotteryView = require("client.views.lottery")

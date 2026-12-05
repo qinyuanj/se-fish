@@ -2,7 +2,7 @@
 local GameCfg = require('common.rules.game_cfg')
 local FishCombat = require('tests.support.fish_combat')
 local ClientStore = require('client.store.client_store')
-local RootView = require('client.views.root_view')
+local RootView = require('client.views.root')
 local AttackView = require('client.views.attack')
 
 local function signal()

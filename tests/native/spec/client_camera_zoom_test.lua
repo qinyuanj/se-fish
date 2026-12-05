@@ -6,7 +6,7 @@
 
 local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local CameraZoomView = require("client.views.camera_zoom")
 
 describe("ClientStore 属性汇聚与 CameraZoomView（#297-B）", function()

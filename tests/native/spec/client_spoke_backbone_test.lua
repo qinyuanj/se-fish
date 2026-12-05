@@ -311,7 +311,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
 
     it("承载常驻 HUD、互斥模态弹窗 Phase、覆盖蒙版 Phase 与动态集合 Dock，切换与移除零残留", function()
       local ClientStore = require("client.store.client_store")
-      local RootView = require("client.views.root_view")
+      local RootView = require("client.views.root")
       local store, writer = ClientStore.new({ initial_now = 0 })
       local root_node = Eui.node({ Name = "UIRoot" })
       local create_node = make_factory()
@@ -503,7 +503,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
 
     it("重连重置与根 UI 节点销毁均清空全部动态子节点与点击信号连接，零悬空与重复监听", function()
       local ClientStore = require("client.store.client_store")
-      local RootView = require("client.views.root_view")
+      local RootView = require("client.views.root")
       local store, writer = ClientStore.new({ initial_now = 0 })
       local root_node = Eui.node({ Name = "UIRoot" })
       local create_node, created = make_factory()
@@ -592,7 +592,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
         "client.views.GarBiteWarning",
         "client.packages.ability_system.api",
         "client.store.client_store",
-        "client.views.root_view",
+        "client.views.root",
         "client.views.camera_zoom",
         "client.views.main_hud_vitals",
       }
@@ -688,10 +688,10 @@ describe("客户端 Spoke 主干契约（#296）", function()
 
         -- 强制重新加载真实 ClientStore / Views 以绑定到 stub 后的 ZoneMarkers / REUtil
         package.loaded["client.store.client_store"] = nil
-        package.loaded["client.views.root_view"] = nil
+        package.loaded["client.views.root"] = nil
         package.loaded["client.views.camera_zoom"] = nil
         package.loaded["client.views.main_hud_vitals"] = nil
-        local root_view_module = require("client.views.root_view")
+        local root_view_module = require("client.views.root")
         local real_mount = root_view_module.mount
         root_view_module.mount = function(rn, st, opts)
           mounted_options = opts

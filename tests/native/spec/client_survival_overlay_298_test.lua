@@ -1,7 +1,7 @@
 
 local GameCfg = require("common.rules.game_cfg")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local SurvivalOverlayView = require("client.views.survival_overlay")
 local Layout = require("client.ui.layout")
 local Tokens = require("client.ui.tokens")

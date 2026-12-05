@@ -16,7 +16,7 @@
 local fs = require("tests.support.fs_fixture")
 local Spoke = require("common.packages.spoke.api")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local Tokens = require("client.ui.tokens")
 local Eui = require("tests.support.eui_double")
 

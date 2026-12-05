@@ -5,7 +5,7 @@ local Eui = require("tests.support.eui_double")
 local EconomyWorld = require("tests.support.economy_world")
 local GmFramework = require("common.rules.gm_framework")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local GMView = require("client.views.gm")
 
 local function btn_text(node)

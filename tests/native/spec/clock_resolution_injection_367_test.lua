@@ -9,7 +9,7 @@ local Spoke = require("common.packages.spoke.api")
 local SpokeClock = require("common.rules.spoke_clock")
 local GameCfg = require("common.rules.game_cfg")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local ViewUtil = require("client.views.view_util")
 local AttackView = require("client.views.attack")
 local ReelOverlayView = require("client.views.reel_overlay")
@@ -445,7 +445,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     local saved_loaded = {}
     local to_restore = {
       "common.rules.zone_markers", "common.host.re_util", "client.host.game_ui", "client.packages.ability_system.api",
-      "client.store.client_store", "client.views.root_view",
+      "client.store.client_store", "client.views.root",
       "client.LocalMgrUtil", "client.LocalMotorUnitCtrl", "client.LocalLoot", "client.views.GarBiteWarning",
       "client.views.grill",
     }
@@ -481,7 +481,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     package.loaded["client.host.game_ui"] = { get_ui_root = function() return ui_root end, get_eui_manager = function() return nil end }
     package.loaded["client.packages.ability_system.api"] = { StartClientLifecycle = noop }
     package.loaded["client.store.client_store"] = nil
-    package.loaded["client.views.root_view"] = {
+    package.loaded["client.views.root"] = {
       mount = function(_, _, opts)
         mounted_opts = opts
         return { root = {}, dispose = noop }

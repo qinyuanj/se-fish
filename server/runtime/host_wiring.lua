@@ -12,7 +12,7 @@ local WorldRecords = require("server.gameplay.shared.world_records")
 local InteractionPoints = require("server.host.interaction_points")
 local ModifierLeaf = require("server.host.modifier_leaf")
 local WorldSignalRouter = require("server.host.world_signal_router")
-local RuntimePorts = require("server.runtime.runtime_ports")
+local RuntimePorts = require("server.runtime.ports")
 
 local HostWiring = {}
 HostWiring.normalize_ports = RuntimePorts.normalize

@@ -12,7 +12,7 @@ local PlayerCompendium = require("server.gameplay.player_tree.compendium")
 local PlayerQuest = require("server.gameplay.player_tree.quest")
 local PlayerStory = require("server.gameplay.player_tree.story")
 local PlayerAchievements = require("server.gameplay.player_tree.achievements")
-local PlayerGM = require("server.gameplay.player_tree.player_gm")
+local PlayerGM = require("server.gameplay.player_tree.gm")
 local PlayerWeapon = require("server.gameplay.player_tree.weapon")
 local PlayerGrill = require("server.gameplay.player_tree.grill")
 local PlayerShop = require("server.gameplay.player_tree.shop")
@@ -21,7 +21,7 @@ local Inventory = require("server.gameplay.player_tree.inventory")
 local PlayerLottery = require("server.gameplay.player_tree.lottery")
 local PlayerBlindbox = require("server.gameplay.player_tree.blindbox")
 local PlayerPlatformShop = require("server.gameplay.player_tree.platform_shop")
-local TreeSync = require("server.gameplay.player_tree.player_tree_sync")
+local TreeSync = require("server.gameplay.player_tree.tree_sync")
 
 local State = Spoke.State
 

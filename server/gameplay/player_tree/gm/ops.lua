@@ -1,4 +1,4 @@
--- 服务端开发 GM 扩展操作与属性锁控制（L2 server.gameplay，从 player_gm.lua 拆出控制单文件体积）：
+-- 服务端开发 GM 扩展操作与属性锁控制（L2 server.gameplay.player_tree.gm 私有子模块，从 gm.lua 拆出控制单文件体积）：
 -- 负责属性锁权威读写、满状态恢复、自杀、清包、存档预设应用与统一回包元数据拼装。
 
 local GameCfg = require("common.rules.game_cfg")

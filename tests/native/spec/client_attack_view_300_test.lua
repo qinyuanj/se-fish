@@ -4,7 +4,7 @@ local GameCfg = require("common.rules.game_cfg")
 local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local AttackView = require("client.views.attack")
 local Eui = require("tests.support.eui_double")
 

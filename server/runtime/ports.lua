@@ -1,4 +1,4 @@
--- 服务端运行时窄端口归一化与构造期 Fail-Fast 校验（L1 server.runtime.runtime_ports）。
+-- 服务端运行时窄端口归一化与构造期 Fail-Fast 校验（L1 server.runtime.ports）。
 
 local GameCfg = require("common.rules.game_cfg")
 local ZoneMarkers = require("common.rules.zone_markers")

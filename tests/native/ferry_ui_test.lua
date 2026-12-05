@@ -48,7 +48,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     local InteractPromptArbiter = require('client.views.interact_prompt_arbiter')
     env.arbiter = InteractPromptArbiter.new(nil, { snapshot = env.zone_snapshot })
     local ClientStore = require('client.store.client_store')
-    local RootView = require('client.views.root_view')
+    local RootView = require('client.views.root')
     local FerryView = require('client.views.ferry')
     env.store, env.writer = ClientStore.new({ initial_now = 100 })
     env.root = Eui.node({ Name = 'UIRoot' })
