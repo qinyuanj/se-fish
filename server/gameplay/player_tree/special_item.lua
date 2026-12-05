@@ -6,9 +6,9 @@ local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.rules.game_cfg")
 local Protocol = require("common.rules.protocol")
 local SpecialItem = require("common.rules.special_item")
-local SpecialItemGodzilla = require("server.gameplay.player_tree.special_item_godzilla")
-local SpecialItemShared = require("server.gameplay.player_tree.special_item_shared")
-local SpecialItemWings = require("server.gameplay.player_tree.special_item_wings")
+local SpecialItemGodzilla = require("server.gameplay.player_tree.special_item.godzilla")
+local SpecialItemShared = require("server.gameplay.player_tree.special_item.shared")
+local SpecialItemWings = require("server.gameplay.player_tree.special_item.wings")
 local State = require("common.packages.spoke.api").State
 
 local SpecialItemPhase = {}

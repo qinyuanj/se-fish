@@ -4,7 +4,7 @@ local FlightPath = require("common.rules.flight_path")
 local GameCfg = require("common.rules.game_cfg")
 local Protocol = require("common.rules.protocol")
 local SpecialItem = require("common.rules.special_item")
-local SpecialItemShared = require("server.gameplay.player_tree.special_item_shared")
+local SpecialItemShared = require("server.gameplay.player_tree.special_item.shared")
 
 local SpecialItemWings = {}
 

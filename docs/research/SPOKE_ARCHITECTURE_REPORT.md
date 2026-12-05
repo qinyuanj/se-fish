@@ -40,7 +40,7 @@ python -c "import os, glob; [print(d, len(fs), sum(len(open(p, encoding='utf-8',
 | `FishTree` | [fish_tree.lua](../../server/gameplay/fish/fish_tree.lua) 对应每条活鱼一棵树；当前直接装配 [lifted.lua](../../server/gameplay/fish/phases/lifted.lua)、[combat.lua](../../server/gameplay/fish/phases/combat.lua)、[escaping.lua](../../server/gameplay/fish/phases/escaping.lua)、[wild.lua](../../server/gameplay/fish/phases/wild.lua) 与 [boss.lua](../../server/gameplay/fish/phases/boss.lua) |
 | `ClientStore` | [client_store.lua](../../client/store/client_store.lua) 收敛 RemoteEvent 快照和本地传感器，对视图暴露 Spoke `State` / `Trigger` |
 | `RootView` | [root_view.lua](../../client/views/root_view.lua) 与 [client/main.lua](../../client/main.lua) 装配单棵客户端视图树；HUD、Modal、Overlay 和动态 Dock 均由该树管理 |
-| 跨树与网络边界 | 跨树只读观测使用 `s:d(signal)`，原子状态写入使用 `SpokeRuntime.batch`，依据 ADR-0032 与 [special_item_phase.lua](../../server/gameplay/player_tree/special_item_phase.lua)；服务端 RemoteEvent 连接位于 [server_runtime.lua](../../server/runtime/server_runtime.lua) |
+| 跨树与网络边界 | 跨树只读观测使用 `s:d(signal)`，原子状态写入使用 `SpokeRuntime.batch`，依据 ADR-0032 与 [special_item.lua](../../server/gameplay/player_tree/special_item.lua)；服务端 RemoteEvent 连接位于 [server_runtime.lua](../../server/runtime/server_runtime.lua) |
 
 模块静态依赖以三端源码 `require` 与 `tools/arch_policy.lua` 扫描为准；[docs/uml/se-fish.edn](../../docs/uml/se-fish.edn) 仅是 [policy.edn](../../policy.edn) 经 `uml_ir` 生成的可重算视图投影（非权威真源）。生成图不表示 RemoteEvent、`s:d` 或运行时快照流；这些运行时关系以 ADR-0032 和上表代码路径为证据。
 

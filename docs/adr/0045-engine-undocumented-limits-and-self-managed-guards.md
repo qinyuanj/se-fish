@@ -61,7 +61,7 @@ SE 官方手册与 `EggyAPI.lua` 对多项容量限额、事件签名标签和�
    - **自研防线**：`common/body_scale.lua`（`scale_of`、`scale_offset`、`scale_vec`）、`server/host/attr_leaf.lua`、`common/carry_mount.lua` 与 `client/views/camera_zoom_view.lua` 将角色体型钳制在 `[1, 3]` 倍，调用 `SetScale` 的同时显式投影 `CameraDistance`、`InteractRange`、`BodyScaleCapped` 属性；全仓四大骨骼挂点消费端均接入 `BodyScale` 同步防线：
      - 手持道具挂点（`server/host/held_rod_leaf.lua`）：订阅 `player_tree.memos.body_scale`（缺省回退 `BodyScale.scale_of(character)`），创建与变大/恢复时同步缩放 `SocketOffset`（保留负分量）与手持子模型 `Scale`；
      - 头顶举鱼挂点（`server/gameplay/fish_phases/lifted.lua`）：创建 `FishMount` 与举鱼期间响应 `holder_tree.memos.body_scale` 实时同步 `SocketOffset`（不改活鱼物理与碰撞尺寸）；
-     - 特殊道具挂点（`server/gameplay/special_item_phase.lua`）：订阅 `env.memos.body_scale` 实时按 `scale_offset`（保留 `z = -0.3` 负号）与 `scale_vec` 同步 `placeholder_mount.SocketOffset` 与 `placeholder_model.Scale`；
+     - 特殊道具挂点（`server/gameplay/player_tree/special_item.lua`）：订阅 `env.memos.body_scale` 实时按 `scale_offset`（保留 `z = -0.3` 负号）与 `scale_vec` 同步 `placeholder_mount.SocketOffset` 与 `placeholder_model.Scale`；
      - 近战挥砍挂点（`server/ability_behaviors/melee_hit.lua`）：`spawn_weapon` 按 `BodyScale.scale_of(owner)` 缩放 `ToolMount.SocketOffset` 与 `weapon_unit.Scale`（不改动 `MeleeHitBox` 判定盒）。
      三倍体型在场景中的模型比例、碰撞与相机跟随可用性归条款 `2-18`，钓鱼区顶墙与水下净空归条款 `1-19` 试玩取证。
 2. **`AnimatedUnit` 抓举与挂点兼容性**

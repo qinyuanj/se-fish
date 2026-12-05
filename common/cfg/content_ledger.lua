@@ -42,8 +42,8 @@ for _, key in ipairs({ 'starterRod', 'shrimpRod', 'crabRod', 'normalRod', 'proRo
 end
 ITEM_IMPL.shrimpTicket = 'server/gameplay/shared/ferry_route.lua'
 ITEM_IMPL.item151 = 'server/gameplay/shared/ferry_route.lua'
-ITEM_IMPL.item169 = 'server/gameplay/player_tree/special_item_phase.lua'
-ITEM_IMPL.item170 = 'server/gameplay/player_tree/special_item_phase.lua'
+ITEM_IMPL.item169 = 'server/gameplay/player_tree/special_item.lua'
+ITEM_IMPL.item170 = 'server/gameplay/player_tree/special_item.lua'
 
 local Fish, Items, Shop, Lottery, Blindbox = {}, {}, {}, {}, {}
 for index, key in ipairs(FISH_ORDER) do

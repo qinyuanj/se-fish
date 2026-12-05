@@ -40,7 +40,7 @@ local ENGINE_GLOBAL_BASELINE = {}
 local RAW_WRITE_BASELINE = {
   ["gameplay/player_tree/grill_rules"] = 2, ["gameplay/player_tree/player_achievements"] = 2, ["gameplay/player_tree/player_fisherman"] = 3,
   ["gameplay/player_tree/inventory/operate"] = 5, ["gameplay/player_tree/life"] = 1, ["gameplay/player_tree/life/vitals"] = 1,
-  ["gameplay/player_tree/player_tree_sync"] = 1, ["gameplay/player_tree/special_item_phase"] = 3, ["gameplay/shared/squad_dock"] = 3,
+  ["gameplay/player_tree/player_tree_sync"] = 1, ["gameplay/player_tree/special_item"] = 3, ["gameplay/shared/squad_dock"] = 3,
   ["host/save_host"] = 2, ["host/save_store"] = 3,
 }
 local REENTRANT_ENTRIES = {

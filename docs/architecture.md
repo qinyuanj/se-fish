@@ -28,7 +28,7 @@
 - `server.gameplay`（L2）按三子树与 16 条 `forbidden` 规则严格隔离：
   - `server.gameplay.fish/`（`fish_tree`、`fish_tree_lifecycle`、`phases/*`、`behaviors/*`）：`behaviors/registry` 在加载时拒绝已配置未注册、配置未知和重复的 `Combat` 键；`FishTree` 与 `CombatPhase` 不持有物种键字面量，`behaviors` 不得反向依赖其他 `gameplay` 模块（`fish_behaviors_no_other_gameplay`）。
   - `server.gameplay.shared/`（`shared_world_tree`、`entity_effects`、`ferry_route*`、`ground_loot*`、`life_facade`、`pk_damage_filter`、`squad_dock`、`world_records`）与 `fish/` 互不直接依赖（`gameplay_fish_no_shared`、`gameplay_shared_no_fish`），跨实体协作经 `life_facade` 注入或由 `server.runtime` 编排。
-  - `server.gameplay.player_tree/`（`player_tree`、`fishing_phase*`、`player_*`、`special_item_*`、`grill_rules`）允许单向依赖 `shared/`，而 `fish/` 与 `shared/` 均严禁反向依赖 `player_tree/`（`gameplay_subtrees_no_reverse_dep`）。
+  - `server.gameplay.player_tree/`（`player_tree`、`fishing_phase*`、`player_*`、`special_item`、`grill_rules`）允许单向依赖 `shared/`，而 `fish/` 与 `shared/` 均严禁反向依赖 `player_tree/`（`gameplay_subtrees_no_reverse_dep`）。
   - `client.store` 与 `client.views` 同属 Rank 4 且互不直接依赖（`store_no_views`、`views_no_direct_store`），统一由 `client.main` 组合根装配与注入。
 - `server.rules.swing_registry`（L4）独立持有带 TTL、一次性消费的挥砍登记，`server.gameplay.player_tree.weapon`（L2）与 `server.host.ability_behaviors.melee_hit`（L3）共同依赖它。时钟异常时拒绝登记与消费；失效读取、施法失败及玩家退出时清除登记，施法失败回复失败。
 - 官方包调用边界：遵循「L2 状态与规则（`server.gameplay`）→ L3 无状态投影（`server.host` 等宿主适配器）→ L6 官方 `api.lua`」单向链路；禁止业务代码 `require` 官方包非 `api` 的内部实现模块（`no_official_package_internals` 零豁免）。

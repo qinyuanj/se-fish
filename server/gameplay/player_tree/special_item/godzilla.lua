@@ -5,7 +5,7 @@ local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local SpecialItem = require("common.rules.special_item")
 local RemoteSend = require("server.host.remote_send")
-local SpecialItemShared = require("server.gameplay.player_tree.special_item_shared")
+local SpecialItemShared = require("server.gameplay.player_tree.special_item.shared")
 local WorldQuery = require("server.host.world_query")
 
 local SpecialItemGodzilla = {}
