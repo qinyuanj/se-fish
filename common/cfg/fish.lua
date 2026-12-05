@@ -102,28 +102,6 @@ local M = {
         fish56Boss = { Id = 'fish56Boss', SourceId = 56, Name = '哥斯拉', Tier = 'boss', ZoneId = 'volcanoIsland', WaterId = 'volcanoIsland.water', Health = 25000, Attack = 50, Speed = 15, EscapeSec = 300, BaseWeight = 50000000, BasePrice = 0, Bait = 'item126', RodLevel = 1, DrawWeight = 100, source = '钓鱼表!R99', Drops = { { ItemId = 'item110', Count = 2 }, { ItemId = 'item112', Count = 1 } }, SourceDescription = '普攻2秒爪击，每6秒一次甩尾，每30秒一次原子吐息，一线攻击前方10米范围，被击中秒杀。' },
     },
     SourceIdMap = {},
-    LegacyIdMap = {
-        tilapia = 'tilapia',
-        carp = 'carp',
-        knifeFish = 'knifeFish',
-        bass = 'bass',
-        catfish = 'catfish',
-        goldfish = 'goldfish',
-        eel = 'eel',
-        alligatorGar = 'alligatorGar',
-        shrimp = 'shrimp',
-        riverShrimp = 'riverShrimp',
-        crayfish = 'crayfish',
-        bostonLobster = 'bostonLobster',
-        aussieLobster = 'aussieLobster',
-        milkLobster = 'milkLobster',
-        rareShrimp = 'rareShrimp',
-        rareRiverShrimp = 'rareRiverShrimp',
-        rareCrayfish = 'rareCrayfish',
-        rareBostonLobster = 'rareBostonLobster',
-        rareAussieLobster = 'rareAussieLobster',
-        rareMilkLobster = 'rareMilkLobster',
-    },
 }
 
 for key, species in pairs(M.Definitions) do

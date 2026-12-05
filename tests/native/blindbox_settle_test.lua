@@ -226,7 +226,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world:drain()
     local op = assert(world.save:resolve_request(world.player, world.data, "other", 1))
     assert.is_true(world.save:execute(world.player, world.data, op, function(draft)
-      draft:AddFishCoin(1)
+      draft:add_coin(1)
       return { ok = true }
     end, function() end))
     world:drain()

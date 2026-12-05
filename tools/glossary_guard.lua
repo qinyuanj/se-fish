@@ -16,7 +16,7 @@ local SKIP_DIR_NAMES = { packages = true, _trigger = true, data = true }
 
 local RULES = {
   -- 英文禁用词（标识符 / 字段 / 字面量）
-  { id = "party_lower", pattern = "%f[%w_]party%f[^%w_]", suggestion = "squad", why = "术语对齐：Squad / 小队" },
+  { id = "party_lower", pattern = "%f[%w_%-]party%f[^%w_]", suggestion = "squad", why = "术语对齐：Squad / 小队" },
   { id = "party_snake", pattern = "%f[%w_]party_[%w_]+%f[^%w_]", suggestion = "squad_*", why = "术语对齐：Squad / 小队" },
   { id = "party_camel", pattern = "%f[%w_]party[A-Z][%w_]*%f[^%w_]", suggestion = "squad*", why = "术语对齐：Squad / 小队" },
   { id = "party_pascal", pattern = "%f[%w_]Party[%w_]*%f[^%w_]", suggestion = "Squad*", why = "术语对齐：Squad / 小队" },
@@ -25,7 +25,7 @@ local RULES = {
   { id = "min_shop_level_snake", pattern = "%f[%w_]min_shop_level%f[^%w_]", suggestion = "min_stand_level", why = "术语对齐：Stand level / 摊位等级" },
   { id = "fish_coin", pattern = "%f[%w_][Ff]ishCoin%f[^%w_]", suggestion = "coin / Coin", why = "术语对齐：Coin / 金币" },
   { id = "fish_coin_snake", pattern = "%f[%w_]fish_coin%f[^%w_]", suggestion = "coin", why = "术语对齐：Coin / 金币" },
-  { id = "reel_in", pattern = "%f[%w_]ReelIn[%w_]*%f[^%w_]", suggestion = "Reel / ReelRE", why = "术语对齐：Reel / 收线" },
+  { id = "reel_in", pattern = "%f[%w_]ReelIn[%w_]*%f[^%w_]", suggestion = "Reel / ReelAction / ReelState / CloseReel", why = "术语对齐：Reel / 收线" },
   { id = "close_reel_in", pattern = "%f[%w_]CloseReelIn%f[^%w_]", suggestion = "CloseReel", why = "术语对齐：Reel / 收线" },
   { id = "reel_in_snake", pattern = "%f[%w_]reel_in%f[^%w_]", suggestion = "reel", why = "术语对齐：Reel / 收线" },
   { id = "safe_point", pattern = "%f[%w_][Ss]afePoint%f[^%w_]", suggestion = "SafeSpot / safeSpot", why = "术语对齐：Safe spot / 安全落点" },

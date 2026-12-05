@@ -389,7 +389,7 @@ function Methods:discard_slot(index, count)
     return true
 end
 
---- 从指定容器（道具栏或背包）扣除指定数量并返回完整物品快照（兼容旧存档 saved.k 烤熟度）。
+--- 从指定容器（道具栏或背包）扣除指定数量并返回完整物品快照（保留现行格式 cooked 与 saved.k 烤熟度字段）。
 function Methods:take_container_slot(container, index, count, take_all)
     if not self.inited then return nil, 'not-ready' end
     local container_id = InventoryStack.normalize_container_id(container)

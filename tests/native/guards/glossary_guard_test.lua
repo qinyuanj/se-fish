@@ -90,8 +90,14 @@ local state = {
   Jackpot = true,
 }
 -- 中文合规文案：道具栏、举鱼、鱼竿、摊位等级、金币、小队、安全落点、濒死、首领
+-- 英文连字符复合词：third-party / first-party 正常放行
 ]]
     assert.same({}, glossary.scan_source("common/rules/sample.lua", clean_src))
+
+    -- 同行出现 third-party 与独立 party 时，仍需精确拦截后者
+    local mixed = glossary.scan_source("server/sample.lua", "local note = 'third-party'; local party = 1")
+    assert.equals(1, #mixed)
+    assert.equals("party_lower", mixed[1].rule)
 
     -- 4. */packages/、_trigger/、data/ 以及三端外文件完全放行
     local forbidden = "local party = data.FishCoin; local s = '快捷栏 鱼币 队伍'"
