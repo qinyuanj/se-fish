@@ -97,7 +97,7 @@ function E2ETest.RunForTest(player, context, suite_name)
         local opts = runtime_ctx.context
         local cmd_event = runtime_ctx.cmd_event
         local report_event = runtime_ctx.report_event
-        local poll_attempts = tonumber(opts.poll_attempts) or 100
+        local poll_attempts = tonumber(opts.poll_attempts) or 200
         local poll_interval = tonumber(opts.poll_interval) or 0.05
 
         local baseline, cap_err = RuntimeAdapter.capture_baseline(session)

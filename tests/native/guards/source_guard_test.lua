@@ -787,6 +787,44 @@ describe("三端源码守卫", function()
       return out
     end)
   end)
+
+  it("test_skill_scripts_require_existing_business_modules", function()
+    local function find_realm_requires(src)
+      local hits, ln = {}, 0
+      for line in (src .. "\n"):gmatch("([^\n]*)\n") do
+        ln = ln + 1
+        local no_comment = line:gsub("%-%-.*$", "")
+        for mod in no_comment:gmatch("require%s*%(?%s*['\"]([%w_.]+)['\"]") do
+          if mod:match("^client%.") or mod:match("^common%.") or mod:match("^server%.") then
+            hits[#hits + 1] = { line = ln, mod = mod }
+          end
+        end
+      end
+      return hits
+    end
+    assert.same({
+      { line = 2, mod = "server.runtime.server_runtime" },
+      { line = 2, mod = "client.host.game_ui" },
+    }, find_realm_requires("local code = [[\n  local A = require('server.runtime.server_runtime'); local B = require(\"client.host.game_ui\") -- require('server.missing')\n]]"))
+
+    local exact = {}
+    for _, path in ipairs(source_files()) do exact[path] = true end
+    local scripts = walk(".agents/skills/verify-se-fish/scripts", {})
+    assert.is_true(#scripts > 0, "未扫到 verify-se-fish 控制脚本，扫描口径失效")
+    local checked = 0
+    scan(scripts, function(path, src)
+      local bad = {}
+      for _, item in ipairs(find_realm_requires(src)) do
+        checked = checked + 1
+        local want = item.mod:gsub("%.", "/") .. ".lua"
+        if not exact[want] then
+          bad[#bad + 1] = path .. ":" .. item.line .. " → " .. item.mod .. "（没有这个文件）"
+        end
+      end
+      return bad
+    end)
+    assert.is_true(checked > 0, "未从 verify-se-fish 控制脚本提取到三端 require，扫描口径失效")
+  end)
 end)
 
 local function seam_label_violation(src)

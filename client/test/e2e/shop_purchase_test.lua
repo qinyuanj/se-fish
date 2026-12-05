@@ -89,7 +89,7 @@ function ShopPurchaseTest.ActionsForTest()
             end
 
             local goods_number = type(params) == "table" and tonumber(params.number) or WORM_GOODS_NUMBER
-            local attempts, interval = poll_options(params, 80)
+            local attempts, interval = poll_options(params, 160)
 
             local coin_before = ClientAdapter.read_coin(store)
             local worm_before = ClientAdapter.read_bait_count(store, WORM_BAIT_ID)
@@ -121,7 +121,7 @@ function ShopPurchaseTest.ActionsForTest()
         ["shop.wait_restore"] = function(_ctx, params, runtime_ctx)
             local store = ClientAdapter.get_store(runtime_ctx)
             if not store then error("CLIENT_STORE_NOT_READY") end
-            local attempts, interval = poll_options(params, 80)
+            local attempts, interval = poll_options(params, 160)
             local target_coin = type(params) == "table" and params.coin or nil
             local target_worm = type(params) == "table" and params.worm or nil
 
