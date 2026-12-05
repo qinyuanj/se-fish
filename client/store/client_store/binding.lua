@@ -4,7 +4,7 @@ local Spoke = require("common.packages.spoke.api")
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
-local ClientStoreSanitize = require("client.store.client_store_sanitize")
+local ClientStoreSanitize = require("client.store.client_store.sanitize")
 
 local ClientStoreBinding = {}
 

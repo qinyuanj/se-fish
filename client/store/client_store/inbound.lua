@@ -3,7 +3,7 @@
 local GarBiteNotice = require("common.rules.gar_bite_notice")
 local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
-local ClientStoreSanitize = require("client.store.client_store_sanitize")
+local ClientStoreSanitize = require("client.store.client_store.sanitize")
 
 local ClientStoreInbound = {}
 

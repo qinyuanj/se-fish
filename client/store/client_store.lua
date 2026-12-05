@@ -5,9 +5,9 @@
 local Spoke = require("common.packages.spoke.api")
 local SpokeClock = require("common.rules.spoke_clock")
 local Number = require("common.rules.number")
-local ClientStoreSanitize = require("client.store.client_store_sanitize")
-local ClientStoreInbound = require("client.store.client_store_inbound")
-local ClientStoreBinding = require("client.store.client_store_binding")
+local ClientStoreSanitize = require("client.store.client_store.sanitize")
+local ClientStoreInbound = require("client.store.client_store.inbound")
+local ClientStoreBinding = require("client.store.client_store.binding")
 
 local State = Spoke.State
 local Trigger = Spoke.Trigger

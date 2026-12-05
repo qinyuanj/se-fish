@@ -90,8 +90,8 @@ local function create_harness(opts)
     local stubbed_modules = {
         "common.rules.game_cfg", "common.rules.zone_markers", "server.runtime.server_runtime",
         "server.host.player_data_host", "server.host.save_host", "client.host.game_ui",
-        "client.store.client_store", "client.store.client_store_sanitize",
-        "client.store.client_store_inbound", "client.store.client_store_binding",
+        "client.store.client_store", "client.store.client_store.sanitize",
+        "client.store.client_store.inbound", "client.store.client_store.binding",
     }
     for _, name in ipairs(TEST_MODULES) do
         saved_loaded[name] = package.loaded[name]; package.loaded[name] = nil
