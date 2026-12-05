@@ -4,7 +4,7 @@ local FishBehaviors = require('server.gameplay.fish.behaviors.registry')
 local FishBehaviorKit = require('server.gameplay.fish.behaviors.kit')
 
 ---@class FishEscapingSpecies
----@field Grade string
+---@field Tier string
 ---@field Speed? number
 ---@field EscapeSec number
 ---@field Combat? string
@@ -57,7 +57,7 @@ end
 
 --- 是否走飞行档案分支：普通/稀有鱼种一律不走。
 local function wants_flight(self, species, fish_id)
-    if not species or species.Grade == 'normal' or species.Grade == 'rare' then return false end
+    if not species or species.Tier == 'normal' or species.Tier == 'rare' then return false end
     return self:flight_profile(fish_id) ~= nil
 end
 

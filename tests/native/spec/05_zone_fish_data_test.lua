@@ -53,11 +53,11 @@ describe('条款 5-01：七区鱼种数量', function()
   it('每区恰好 6 普通、6 极品、1 精英、1 首领', function()
     for page = 1, 7 do
       local view = env.Screen.page_spec(page)
-      local grades = {}
+      local tiers = {}
       for _, entry in ipairs(view.entries) do
-        grades[entry.grade] = (grades[entry.grade] or 0) + 1
+        tiers[entry.tier] = (tiers[entry.tier] or 0) + 1
       end
-      assert.same({ ['普通'] = 6, ['极品'] = 6, ['精英'] = 1, ['首领'] = 1 }, grades, view.zone)
+      assert.same({ ['普通'] = 6, ['极品'] = 6, ['精英'] = 1, ['首领'] = 1 }, tiers, view.zone)
     end
   end)
 end)

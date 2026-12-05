@@ -14,14 +14,14 @@ end
 
 describe("TestCfgFishItems", function()
   -- 配置形状：七区各 14 行、四级品分布 42/42/7/7。漏一行或多行同号覆盖会让某一级少一行。
-  it("testFishCatalogKeepsAllGradesWithoutOverwritingRepeatedNumbers", function()
+  it("testFishCatalogKeepsAllTiersWithoutOverwritingRepeatedNumbers", function()
     local fish = require('common.cfg.fish')
-    local zones, grades = {}, { normal = 0, rare = 0, elite = 0, boss = 0 }
+    local zones, tiers = {}, { normal = 0, rare = 0, elite = 0, boss = 0 }
     for _, row in pairs(fish.Definitions) do
-      grades[row.Grade] = grades[row.Grade] + 1
+      tiers[row.Tier] = tiers[row.Tier] + 1
       zones[row.ZoneId] = (zones[row.ZoneId] or 0) + 1
     end
-    assert.same({ normal = 42, rare = 42, elite = 7, boss = 7 }, grades)
+    assert.same({ normal = 42, rare = 42, elite = 7, boss = 7 }, tiers)
     assert.are.equal(7, count(zones))
     for _, zoneCount in pairs(zones) do assert.are.equal(14, zoneCount) end
   end)

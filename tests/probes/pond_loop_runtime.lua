@@ -56,7 +56,7 @@ local shop = { handle = function(_, player, payload)
 end }
 local function findGoodsByNumber(number, level)
     for _, goods in ipairs(GameCfg.Shop.Goods) do
-        if goods.Number == number and goods.MinShopLevel <= level then return goods end
+        if goods.Number == number and goods.MinStandLevel <= level then return goods end
     end
 end
 local FishTree = require('server.gameplay.fish.fish_tree')
@@ -697,7 +697,7 @@ local function pickDrops()
         RT.counts.pick = RT.counts.pick + 1
         say('PICK', best.ItemId, 'loot=' .. tostring(best.Id))
         local fishDef = GameCfg.Fish[best.ItemId]
-        if fishDef and fishDef.Grade == 'rare' then
+        if fishDef and fishDef.Tier == 'rare' then
             local _, _, entry = findEntry(dataOf(), function(e) return e.itemId == best.ItemId end)
             local eligible, reason = require('common.rules.lottery_eligibility').check(entry)
             say('LOTTERY', best.ItemId, 'eligible=' .. tostring(eligible), 'reason=' .. tostring(reason))

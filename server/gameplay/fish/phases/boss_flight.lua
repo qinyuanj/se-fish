@@ -12,7 +12,7 @@ function BossFlight.flight_profile(self, fishId)
     ---@cast profile table?
     if profile then return BossMoves.combat_params(profile, fishId) end
     local fish = game_cfg.Fish[fishId]
-    if fish and fish.CatchSource == 'air' and (fish.Grade == 'normal' or fish.Grade == 'rare') then
+    if fish and fish.CatchSource == 'air' and (fish.Tier == 'normal' or fish.Tier == 'rare') then
         return { Speed = fish.Speed, CruiseHeight = game_cfg.Ability.Flight.CruiseHeight, DiveIntervalSec = math.huge }
     end
 end

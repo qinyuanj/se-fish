@@ -53,7 +53,7 @@ local function backpack_row(data, stand_level)
   local row
   for _, goods in ipairs(GameCfg.Shop.Goods) do
     local u = goods.Upgrade
-    if u and u.kind == "backpack" and u.level == next_level and goods.MinShopLevel <= stand_level then
+    if u and u.kind == "backpack" and u.level == next_level and goods.MinStandLevel <= stand_level then
       row = goods; break
     end
   end
@@ -213,12 +213,12 @@ function ShopBehavior.handle(self, actor, payload)
   if payload.number ~= nil then
     if Number.is_finite_number(payload.number) and payload.number == math.floor(payload.number) and payload.number >= 1 then
       for _, g in ipairs(GameCfg.Shop.Goods) do
-        if g.Number == payload.number and g.MinShopLevel <= stand.Level then goods = g; break end
+        if g.Number == payload.number and g.MinStandLevel <= stand.Level then goods = g; break end
       end
     end
   else
     for _, g in ipairs(GameCfg.Shop.Goods) do
-      if g.ItemId == payload.itemId and g.MinShopLevel <= stand.Level then goods = g; break end
+      if g.ItemId == payload.itemId and g.MinStandLevel <= stand.Level then goods = g; break end
     end
   end
   if not goods then return self:fail(payload.itemId, "item", payload.number) end

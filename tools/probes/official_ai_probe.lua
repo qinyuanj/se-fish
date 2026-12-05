@@ -32,7 +32,7 @@ function Probe.monster_mappings(cfg)
             keep = 'FlightPath 三维巡航/俯冲/跃起、边界钳制、目标追踪与伤害去重'
             if flight.ThrowIntervalSec then keep = keep .. '、周期投掷与落地范围' end
             if flight.Mode == 'leap' then keep = keep .. '、咬中/接触伤害、CarryMount 叼走入海与释放' end
-        elseif fish.Grade == 'normal' or fish.Grade == 'rare' then
+        elseif fish.Tier == 'normal' or fish.Tier == 'rare' then
             behavior, official = '逃跑', { 'MoveToPos', 'MoveDirection', 'StopMove' }
             keep = 'MgrFishUnit 最近水域、地块边界、逃跑时限、举鱼/放下状态与逃脱结算'
         elseif retained[fish.Combat] then
@@ -43,7 +43,7 @@ function Probe.monster_mappings(cfg)
             behavior, official = '未登记行为', { 'ChaseTarget', 'StopMove' }
             keep = '需补业务行为登记：' .. tostring(fish.SourceDescription or fish.Combat or id)
         end
-        rows[#rows + 1] = { id = id, name = fish.Name, grade = fish.Grade,
+        rows[#rows + 1] = { id = id, name = fish.Name, tier = fish.Tier,
             source = fish.source, implemented = fish.implemented, behavior = behavior,
             official = official, retained = keep .. '；仇恨注入、控制中断及 MgrVitals 权威结算保留',
             status = '待试玩验证' }

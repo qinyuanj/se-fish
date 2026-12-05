@@ -4,9 +4,9 @@
 -- 业务入口：tests/support/weapon_world.lua（ctx:throw + ctx:advance），只观察 ctx.spawnedFish、ctx.applied 等外部结果。
 --
 -- 失败方式（编码前列出）：
---   1. 候选池额外限制 Grade == "normal"，错误排除当地 1 级竿可钓的极品与精英鱼；
+--   1. 候选池额外限制 Tier == "normal"，错误排除当地 1 级竿可钓的极品与精英鱼；
 --   2. 高竿级行（RodLevel > 1）漏入候选池；
---   3. 首领专用饵强制召唤行仅靠 Grade ~= "boss" 隐含排除，若首领行或强召行品质为 normal 时漏出；
+--   3. 首领专用饵强制召唤行仅靠 Tier ~= "boss" 隐含排除，若首领行或强召行品质为 normal 时漏出；
 --   4. 权重抽取边界错位或数量未落在 3–5 区间；
 --   5. 爆炸伤害先于保底鱼生成结算，或新生成的鱼未被随后的爆炸伤害命中；
 --   6. 无合法候选鱼时抛错导致爆炸伤害未结算。
@@ -75,7 +75,7 @@ describe('条款 6-13：水中爆炸候选鱼生成与先鱼后伤', function()
             if snapshot == false then
                 GameCfg.Fish[fish_id] = nil
             else
-                GameCfg.Fish[fish_id].Grade = snapshot.Grade
+                GameCfg.Fish[fish_id].Tier = snapshot.Tier
             end
         end
         ctx:tear_down()
@@ -89,14 +89,14 @@ describe('条款 6-13：水中爆炸候选鱼生成与先鱼后伤', function()
         -- tilapia(8)=8, carp(8)=16, knifeFish(8)=24, bass(32)=56, catfish(24)=80, goldfish(16)=96,
         -- eel(10)=106, item7(2)=108, item8(2)=110, item9(2)=112, item10(8)=120, item11(6)=126, item12(4)=130
         local probes = {
-            { roll = 4 / 130, expected_id = 'tilapia', expected_grade = 'normal' },
-            { roll = 40 / 130, expected_id = 'bass', expected_grade = 'normal' },
-            { roll = 101 / 130, expected_id = 'eel', expected_grade = 'elite' },
-            { roll = 107 / 130, expected_id = 'item7', expected_grade = 'rare' },
-            { roll = 128 / 130, expected_id = 'item12', expected_grade = 'rare' },
+            { roll = 4 / 130, expected_id = 'tilapia', expected_tier = 'normal' },
+            { roll = 40 / 130, expected_id = 'bass', expected_tier = 'normal' },
+            { roll = 101 / 130, expected_id = 'eel', expected_tier = 'elite' },
+            { roll = 107 / 130, expected_id = 'item7', expected_tier = 'rare' },
+            { roll = 128 / 130, expected_id = 'item12', expected_tier = 'rare' },
         }
 
-        local seen_grades = {}
+        local seen_tiers = {}
         for _, probe in ipairs(probes) do
             local spawned = throw_at(center, probe.roll)
             if #spawned ~= GameCfg.Ability.Throw.FishMin then
@@ -107,17 +107,17 @@ describe('条款 6-13：水中爆炸候选鱼生成与先鱼后伤', function()
                     fail('roll=%.4f 预期抽中 %s，实际=%s', probe.roll, probe.expected_id, tostring(fish.fishId))
                 end
                 local species = GameCfg.Fish[fish.fishId]
-                if not species or species.Grade ~= probe.expected_grade then
-                    fail('鱼种 %s 品质预期 %s，实际=%s', tostring(fish.fishId), probe.expected_grade,
-                        tostring(species and species.Grade))
+                if not species or species.Tier ~= probe.expected_tier then
+                    fail('鱼种 %s 品级预期 %s，实际=%s', tostring(fish.fishId), probe.expected_tier,
+                        tostring(species and species.Tier))
                 end
-                seen_grades[species.Grade] = true
+                seen_tiers[species.Tier] = true
             end
         end
 
-        if not (seen_grades.normal and seen_grades.rare and seen_grades.elite) then
+        if not (seen_tiers.normal and seen_tiers.rare and seen_tiers.elite) then
             fail('普通/极品/精英未全部覆盖: normal=%s rare=%s elite=%s',
-                tostring(seen_grades.normal), tostring(seen_grades.rare), tostring(seen_grades.elite))
+                tostring(seen_tiers.normal), tostring(seen_tiers.rare), tostring(seen_tiers.elite))
         end
     end)
 
@@ -151,18 +151,18 @@ describe('条款 6-13：水中爆炸候选鱼生成与先鱼后伤', function()
         local zone_id = 'blastBossFilterProbe.water'
         local center = { x = 160, y = 2.183, z = 160 }
         saved_zones[zone_id] = false
-        saved_fish.alligatorGar = { Grade = GameCfg.Fish.alligatorGar.Grade }
+        saved_fish.alligatorGar = { Tier = GameCfg.Fish.alligatorGar.Tier }
         saved_fish.tmpBossBaitNormal = false
 
         -- 构造品质为 normal 但使用首领专用饵的临时鱼种，以及临时改回 normal 品质的 alligatorGar
         GameCfg.Fish.tmpBossBaitNormal = {
             Id = 'tmpBossBaitNormal',
             Name = '测试首领饵普通品质鱼',
-            Grade = 'normal',
+            Tier = 'normal',
             Bait = 'duck',
             RodLevel = 1,
         }
-        GameCfg.Fish.alligatorGar.Grade = 'normal'
+        GameCfg.Fish.alligatorGar.Tier = 'normal'
 
         GameCfg.Casting.Zones[zone_id] = {
             { Id = 'tilapia', Bait = 0, RodLevel = 1, DrawWeight = 1 },

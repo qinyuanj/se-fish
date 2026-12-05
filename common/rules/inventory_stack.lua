@@ -18,13 +18,13 @@ local FISH_ITEM_TYPES = {
   ["极品食物"] = true,
 }
 
-local RARE_GRADES = {
+local RARE_TIERS = {
   rare = true,
   elite = true,
   boss = true,
 }
 
-local GRADE_RANK = {
+local TIER_RANK = {
   boss = 4,
   elite = 3,
   rare = 2,
@@ -61,7 +61,7 @@ end
 function InventoryStack.is_rare_fish(item_id)
   if type(item_id) ~= "string" then return false end
   local fish = GameCfg.Fish and GameCfg.Fish[item_id]
-  if type(fish) == "table" and RARE_GRADES[fish.Grade] == true then return true end
+  if type(fish) == "table" and RARE_TIERS[fish.Tier] == true then return true end
   local def = GameCfg.Items.Definitions[item_id]
   return type(def) == "table" and def.Type == "极品食物"
 end
@@ -185,11 +185,11 @@ local function category_rank(entry)
   return 5
 end
 
-local function grade_rank(entry)
+local function tier_rank(entry)
   local item_id = entry.itemId
   local fish = GameCfg.Fish and GameCfg.Fish[item_id]
-  if type(fish) == "table" and GRADE_RANK[fish.Grade] then
-    return GRADE_RANK[fish.Grade]
+  if type(fish) == "table" and TIER_RANK[fish.Tier] then
+    return TIER_RANK[fish.Tier]
   end
   local def = GameCfg.Items.Definitions[item_id]
   if type(def) == "table" and def.Type == "极品食物" then return 2 end
@@ -264,8 +264,8 @@ function InventoryStack.sort_entries(items, capacity, container_id)
   table.sort(merged, function(a, b)
     local ca, cb = category_rank(a.entry), category_rank(b.entry)
     if ca ~= cb then return ca < cb end
-    local ga, gb = grade_rank(a.entry), grade_rank(b.entry)
-    if ga ~= gb then return ga > gb end
+    local ta, tb = tier_rank(a.entry), tier_rank(b.entry)
+    if ta ~= tb then return ta > tb end
     local va, vb = entry_value(a.entry), entry_value(b.entry)
     if va ~= vb then return va > vb end
     local da = GameCfg.Items.Definitions[a.entry.itemId]

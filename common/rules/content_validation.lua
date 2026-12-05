@@ -45,7 +45,7 @@ local function check_ledger(cfg, fail, activeGoods)
                 end
                 if name == 'Shop' and entry.implemented == true then
                     local active = activeGoods[row.number]
-                    if not active or active.Price ~= row.price or active.MinShopLevel ~= row.minShopLevel then
+                    if not active or active.Price ~= row.price or active.MinStandLevel ~= row.minStandLevel then
                         fail(row.source, '标为可用但现有商店未上架该商品或价格/等级不同')
                     end
                 end
@@ -84,7 +84,7 @@ local function check_fish(cfg, items, zones, waters, fail)
     for key, species in pairs(cfg.Fish) do
         local source = species.source
         if key ~= species.Id then fail(source, '鱼种键与 ID 不同 ' .. tostring(key)) end
-        local sourceKey = tostring(species.SourceId) .. ':' .. tostring(species.Grade)
+        local sourceKey = tostring(species.SourceId) .. ':' .. tostring(species.Tier)
         if fishNumbers[sourceKey] then fail(source, '鱼种编号和品级重复 ' .. sourceKey .. '（' .. fishNumbers[sourceKey] .. '）') end
         fishNumbers[sourceKey] = source
         if cfg.FishSourceIdMap[sourceKey] ~= key then fail(source, '鱼种编号映射失效 ' .. sourceKey) end
@@ -106,7 +106,7 @@ local function check_fish(cfg, items, zones, waters, fail)
                 if not integer(drop.Count) or drop.Count < 1 then fail(source, '掉落数量无效') end
             end
         end
-        if species.Grade ~= 'boss' then zoneSeen[species.ZoneId] = true end
+        if species.Tier ~= 'boss' then zoneSeen[species.ZoneId] = true end
     end
     for _, zone in ipairs(cfg.Zones or {}) do
         if not zoneSeen[zone.Id] then fail(zone.source, '缺少普通抽鱼表 ' .. zone.Id) end
@@ -130,9 +130,9 @@ local function check_shop(cfg, items, fail)
                 fail(row.source, '商品名称与物品表不一致 ' .. row.itemName)
             end
         end
-        if not (positive(row.price) and integer(row.minShopLevel) and row.minShopLevel >= 1 and row.minShopLevel <= 7
+        if not (positive(row.price) and integer(row.minStandLevel) and row.minStandLevel >= 1 and row.minStandLevel <= 7
             and nonnegative(row.purchaseLimit) and integer(row.purchaseLimit)) then
-            fail(row.source, '商品价格/商店等级/限购无效')
+            fail(row.source, '商品价格/摊位等级/限购无效')
         end
     end
     return active
@@ -190,10 +190,10 @@ local function check_exchanges(cfg, items, fish, fail)
     for _, chain in ipairs(chains) do
         local source = chain.source
         local elite, boss = fish[chain.EliteFish], fish[chain.BossFish]
-        if not (elite ~= nil and elite.Grade == 'elite' and elite.ZoneId == chain.ZoneId) then
+        if not (elite ~= nil and elite.Tier == 'elite' and elite.ZoneId == chain.ZoneId) then
             fail(source, '精英鱼不存在或钓鱼区不匹配 ' .. tostring(chain.EliteFish))
         end
-        if not (boss ~= nil and boss.Grade == 'boss' and boss.ZoneId == chain.ZoneId) then
+        if not (boss ~= nil and boss.Tier == 'boss' and boss.ZoneId == chain.ZoneId) then
             fail(source, '首领不存在或钓鱼区不匹配 ' .. tostring(chain.BossFish))
         end
         if elite ~= nil and elite.Drops[2] ~= nil and elite.Drops[2].ItemId ~= chain.EliteToken then

@@ -134,7 +134,7 @@ local function zoneSpecies()
   for _, zone in ipairs(GameCfg.Zones) do
     local fish = {}
     for id, species in pairs(GameCfg.Fish) do
-      if species.ZoneId == zone.Id and (species.Grade == 'normal' or species.Grade == 'rare') then
+      if species.ZoneId == zone.Id and (species.Tier == 'normal' or species.Tier == 'rare') then
         fish[#fish + 1] = id
       end
     end
@@ -153,7 +153,7 @@ describe('条款 1-14 占位资源只替换显示', function()
   local function synthetic()
     local cfg = {
       Fish = {
-        probeElite = { Id = 'probeElite', Name = '探针精英', Grade = 'elite', ZoneId = 'fishPond',
+        probeElite = { Id = 'probeElite', Name = '探针精英', Tier = 'elite', ZoneId = 'fishPond',
           Health = 271, Attack = 33, Speed = 6, EscapeSec = 180, BaseWeight = 12.5, BasePrice = 0,
           Bait = 'worm', RodLevel = 4, DrawWeight = 17,
           Drops = { { ItemId = 'probeMeat', Count = 2 }, { ItemId = 'probeHead', Count = 1 } } },
@@ -167,7 +167,7 @@ describe('条款 1-14 占位资源只替换显示', function()
   end
 
   local JUDGMENT = { 'Health', 'Attack', 'Speed', 'EscapeSec', 'BaseWeight', 'BasePrice',
-    'Bait', 'RodLevel', 'DrawWeight', 'Drops', 'Id', 'Name', 'Grade', 'ZoneId' }
+    'Bait', 'RodLevel', 'DrawWeight', 'Drops', 'Id', 'Name', 'Tier', 'ZoneId' }
 
   local function snapshot_numbers(cfg)
     local copy = {}

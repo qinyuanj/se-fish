@@ -43,7 +43,7 @@ end
 
 local function findGoods(itemId, level)
   for _, goods in ipairs(require('common.rules.game_cfg').Shop.Goods) do
-    if goods.ItemId == itemId and goods.MinShopLevel <= level then return goods end
+    if goods.ItemId == itemId and goods.MinStandLevel <= level then return goods end
   end
 end
 
@@ -261,7 +261,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     end
     assert.is_not_nil(goods)
     assert.same(2, goods.Price)
-    assert.same(2, goods.MinShopLevel)
+    assert.same(2, goods.MinStandLevel)
     -- 摊位表：一区摊 1 级、虾池摊 2 级、蟹湖摊 3 级、树林岛摊 4 级、沙滩岛摊 5 级
     -- （等级语义：第 N 钓鱼区起售竿级 N，#84；蟹湖摊 #136、树林岛摊 #141、沙滩岛摊 #142 接入）
     local stands = {}

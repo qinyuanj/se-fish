@@ -3,7 +3,7 @@
 --   1. 余额不足也发货，或把余额扣成负数；
 --   2. 道具栏满格买鱼竿仍扣钱（钱扣了货没发）；
 --   3. 越出钓场老板范围仍能结算；
---   4. 不在白名单 / 商店等级不够的商品也能买，或采用了客户端带来的价格；
+--   4. 不在白名单 / 摊位等级不够的商品也能买，或采用了客户端带来的价格；
 --   5. 同一请求（同一 seq）重放结算两次、旧 seq 仍结算，或新 seq 不能再次购买；
 --   6. 鱼竿进了鱼饵库存、蚯蚓占了道具栏格；
 --   7. 失败时不回失败原因（客户端无从提示），成功后不推送库存（HUD 与库存不一致）。
@@ -46,7 +46,7 @@ describe("钓场商店购买", function()
 
     local function find_goods(item_id, level)
         for _, goods in ipairs(GameCfg.Shop.Goods) do
-            if goods.ItemId == item_id and goods.MinShopLevel <= level then return goods end
+            if goods.ItemId == item_id and goods.MinStandLevel <= level then return goods end
         end
         return nil
     end
@@ -267,7 +267,7 @@ describe("钓场商店购买", function()
                 if g.ItemId == id then goods = g end
             end
             assert.is_not_nil(goods, id .. ' 不在商店表')
-            assert.same(level, goods.MinShopLevel, id) -- 第 N 钓鱼区起售竿级 N（GameSpec §4.5）
+            assert.same(level, goods.MinStandLevel, id) -- 第 N 钓鱼区起售竿级 N（GameSpec §4.5）
         end
         -- 一区摊等级 1：只有新手鱼竿可购（虾池摊等级 2 的购买路径见 shrimp_pond_test）
         assert.is_not_nil(find_goods('starterRod', 1))
@@ -334,7 +334,7 @@ describe("钓场商店购买", function()
         assert.same(0, ctx.data.data.FishCoin)
         -- 摊位等级不够的商品不上架
         ctx.cfg.Shop = setmetatable({ Stands = { { AnchorName = 'Z1_Shop', Level = 1 } }, Goods = {
-            { ItemId = 'worm', Price = 1, Page = '钓具', MinShopLevel = 2, PurchaseLimit = 0 },
+            { ItemId = 'worm', Price = 1, Page = '钓具', MinStandLevel = 2, PurchaseLimit = 0 },
         } }, { __index = ctx.savedShop })
         ctx.data:add_coin(1, nil, 'test')
         assert.is_false(buy('worm'))
