@@ -183,7 +183,7 @@ end
 
 ---@param member any
 ---@return table|nil
-local function normalize_party_member(member)
+local function normalize_squad_member(member)
   if type(member) ~= "table"
       or not Number.is_finite_number(member.userId)
       or type(member.name) ~= "string" then
@@ -204,7 +204,7 @@ end
 
 ---@param raw any
 ---@return table|nil, boolean
-local function normalize_party_invite(raw)
+local function normalize_squad_invite(raw)
   if raw == nil then return nil, true end
   if type(raw) ~= "table"
       or not Number.is_finite_number(raw.fromUserId)
@@ -223,28 +223,28 @@ end
 
 ---@param payload any
 ---@return table|nil
-function ClientStoreSanitize.normalize_party(payload)
+function ClientStoreSanitize.normalize_squad(payload)
   if type(payload) ~= "table"
-      or (payload.state ~= "none" and payload.state ~= "party")
+      or (payload.state ~= "none" and payload.state ~= "squad")
       or type(payload.members) ~= "table" then
     return nil
   end
   local members = {}
   for i, member in ipairs(payload.members) do
-    local normalized = normalize_party_member(member)
+    local normalized = normalize_squad_member(member)
     if normalized == nil then return nil end
     members[i] = normalized
   end
-  if payload.state == "party" and (not Number.is_finite_number(payload.partyId) or #members < 1) then
+  if payload.state == "squad" and (not Number.is_finite_number(payload.squadId) or #members < 1) then
     return nil
   end
-  local invite, invite_ok = normalize_party_invite(payload.invite)
+  local invite, invite_ok = normalize_squad_invite(payload.invite)
   if not invite_ok then return nil end
   return ClientStoreSanitize.freeze_snapshot({
-    state = payload.state, partyId = payload.partyId,
+    state = payload.state, squadId = payload.squadId,
     members = members, invite = invite,
     notice = type(payload.notice) == "string" and payload.notice or nil,
-  }, 0, "ClientStore.party")
+  }, 0, "ClientStore.squad")
 end
 
 ---@param payload any

@@ -9,7 +9,7 @@ local SquadDock = {}
 local SquadDockBehavior = {}
 
 local function is_valid_player(player) return EngineRead.is_object(player) and player.UserId ~= nil end
-local function party_effect_key(id) return "Squad:" .. tostring(id) end
+local function squad_effect_key(id) return "Squad:" .. tostring(id) end
 local function member_effect_key(id) return "Member:" .. tostring(id) end
 
 local function now(self)
@@ -29,23 +29,23 @@ local function fire(self, player, channel, payload)
   if not ok then log_failure(self, "下发 " .. channel, player, reason) end
 end
 
-local function bump_revision(party)
-  if not party.disbanded then party.revision:set(party.revision:now() + 1) end
+local function bump_revision(squad)
+  if not squad.disbanded then squad.revision:set(squad.revision:now() + 1) end
 end
 
 local function reply_leave(self, player, reason, ok, why)
   if reason ~= "offline" then self:reply(player, "Leave", ok == true, why) end
 end
 
-function SquadDockBehavior.party_id_of(self, player)
-  local id = player and self.party_of[player.UserId]
-  return (id and self.parties[id]) and id or nil
+function SquadDockBehavior.squad_id_of(self, player)
+  local id = player and self.squad_of[player.UserId]
+  return (id and self.squads[id]) and id or nil
 end
 
 function SquadDockBehavior.members(self, player)
-  local party, out = self.parties[self:party_id_of(player) or 0], {}
-  if not party then return out end
-  for _, user_id in ipairs(party.Members) do
+  local squad, out = self.squads[self:squad_id_of(player) or 0], {}
+  if not squad then return out end
+  for _, user_id in ipairs(squad.Members) do
     local member = self.online[user_id]
     if member then out[#out + 1] = member end
   end
@@ -53,13 +53,13 @@ function SquadDockBehavior.members(self, player)
 end
 
 function SquadDockBehavior.count(self, player)
-  local party = self.parties[self:party_id_of(player) or 0]
-  return party and #party.Members or 0
+  local squad = self.squads[self:squad_id_of(player) or 0]
+  return squad and #squad.Members or 0
 end
 
-function SquadDockBehavior.same_party(self, a, b)
-  local id = a and self:party_id_of(a)
-  return id ~= nil and b ~= nil and self:party_id_of(b) == id
+function SquadDockBehavior.same_squad(self, a, b)
+  local id = a and self:squad_id_of(a)
+  return id ~= nil and b ~= nil and self:squad_id_of(b) == id
 end
 
 function SquadDockBehavior.data_of(self, player)
@@ -88,25 +88,25 @@ function SquadDockBehavior.session_epoch(self)
   return self.epoch
 end
 
-function SquadDockBehavior.save_party_id(self, player, id)
+function SquadDockBehavior.save_squad_id(self, player, id)
   local data = self:data_of(player)
   if not data or type(data.extra) ~= "table" then
-    log_failure(self, "写入小队归属 SavePartyId", player, "玩家存档或 Extra 不可用")
+    log_failure(self, "写入小队归属 SaveSquadId", player, "玩家存档或 Extra 不可用")
     return false, "save-failed"
   end
-  if type(data.extra.party) ~= "table" then data.extra.party = { id = 0 } end
-  local party_id = id or 0
-  data.extra.party.id = party_id
-  data.extra.party.epoch = party_id > 0 and self:session_epoch() or nil
+  if type(data.extra.squad) ~= "table" then data.extra.squad = { id = 0 } end
+  local squad_id = id or 0
+  data.extra.squad.id = squad_id
+  data.extra.squad.epoch = squad_id > 0 and self:session_epoch() or nil
   return true
 end
 
-function SquadDockBehavior.saved_party(self, player)
+function SquadDockBehavior.saved_squad(self, player)
   local data = self:data_of(player)
-  local party = data and data.extra and data.extra.party
-  local id = party and party.id
+  local squad = data and data.extra and data.extra.squad
+  local id = squad and squad.id
   if type(id) ~= "number" or id ~= math.floor(id) or id <= 0 then return nil end
-  return id, type(party.epoch) == "string" and party.epoch or nil
+  return id, type(squad.epoch) == "string" and squad.epoch or nil
 end
 
 function SquadDockBehavior.push(self, player, notice)
@@ -115,13 +115,13 @@ function SquadDockBehavior.push(self, player, notice)
   self.state_seq[uid] = (self.state_seq[uid] or 0) + 1
   local snap = self:snapshot_of(player, notice)
   snap.seq = self.state_seq[uid]
-  fire(self, player, Protocol.S2C.PartyState, snap)
+  fire(self, player, Protocol.S2C.SquadState, snap)
 end
 
-function SquadDockBehavior.push_party(self, party, notice)
-  if not party or party.disbanded then return end
+function SquadDockBehavior.push_squad(self, squad, notice)
+  if not squad or squad.disbanded then return end
   local members = {}
-  for i, user_id in ipairs(party.Members or {}) do members[i] = user_id end
+  for i, user_id in ipairs(squad.Members or {}) do members[i] = user_id end
   for _, user_id in ipairs(members) do
     local player = self.online[user_id]
     if player then self:push(player, notice) end
@@ -129,14 +129,14 @@ function SquadDockBehavior.push_party(self, party, notice)
 end
 
 function SquadDockBehavior.reply(self, player, action, ok, reason)
-  fire(self, player, Protocol.S2C.PartyResult, { action = action, ok = ok == true, reason = reason })
+  fire(self, player, Protocol.S2C.SquadResult, { action = action, ok = ok == true, reason = reason })
 end
 
-function SquadDockBehavior.mount_member(self, party, user_id)
-  if not party.member_dock or party.disbanded then return end
+function SquadDockBehavior.mount_member(self, squad, user_id)
+  if not squad.member_dock or squad.disbanded then return end
   local key = member_effect_key(user_id)
-  party.member_dock:drop(key)
-  party.member_dock:effect(key, function(s)
+  squad.member_dock:drop(key)
+  squad.member_dock:effect(key, function(s)
     s:effect("ObservePlayerTree", function(es)
       local row = { phase = "alive" }
       local ok, err = pcall(function()
@@ -151,64 +151,64 @@ function SquadDockBehavior.mount_member(self, party, user_id)
         log_failure(self, "跨树读取小队成员生命", self.online[user_id], err)
         row = { phase = "alive" }
       end
-      party.rows[user_id] = row
-      bump_revision(party)
+      squad.rows[user_id] = row
+      bump_revision(squad)
     end)
     s:on_cleanup(function()
-      party.rows[user_id] = nil
-      bump_revision(party)
+      squad.rows[user_id] = nil
+      bump_revision(squad)
     end)
   end)
 end
 
-function SquadDockBehavior.mount_party(self, party)
-  self.world.squads:effect(party_effect_key(party.Id), function(s)
-    party.member_dock = s:dock("SquadMembers")
-    s:reaction("MergedPartyState", function() self:push_party(party) end, { party.revision })
-    for _, user_id in ipairs(party.Members) do self:mount_member(party, user_id) end
-    s:on_cleanup(function() party.member_dock = nil; party.rows = {} end)
+function SquadDockBehavior.mount_squad(self, squad)
+  self.world.squads:effect(squad_effect_key(squad.Id), function(s)
+    squad.member_dock = s:dock("SquadMembers")
+    s:reaction("MergedSquadState", function() self:push_squad(squad) end, { squad.revision })
+    for _, user_id in ipairs(squad.Members) do self:mount_member(squad, user_id) end
+    s:on_cleanup(function() squad.member_dock = nil; squad.rows = {} end)
   end)
 end
 
-function SquadDockBehavior.new_party(self)
+function SquadDockBehavior.new_squad(self)
   self.next_id = self.next_id + 1
-  local party = { Id = self.next_id, Members = {}, rows = {}, revision = State.new("SquadDock.revision", 0) }
-  self.parties[party.Id] = party
-  self:mount_party(party)
-  return party
+  local squad = { Id = self.next_id, Members = {}, rows = {}, revision = State.new("SquadDock.revision", 0) }
+  self.squads[squad.Id] = squad
+  self:mount_squad(squad)
+  return squad
 end
 
-function SquadDockBehavior.add_member(self, party, player)
-  if self.party_of[player.UserId] then return false, "already-in-party" end
-  local ok, reason = self:save_party_id(player, party.Id)
+function SquadDockBehavior.add_member(self, squad, player)
+  if self.squad_of[player.UserId] then return false, "already-in-squad" end
+  local ok, reason = self:save_squad_id(player, squad.Id)
   if not ok then return false, reason or "save-failed" end
-  party.Members[#party.Members + 1] = player.UserId
-  self.party_of[player.UserId] = party.Id
-  self:mount_member(party, player.UserId)
+  squad.Members[#squad.Members + 1] = player.UserId
+  self.squad_of[player.UserId] = squad.Id
+  self:mount_member(squad, player.UserId)
   return true
 end
 
-function SquadDockBehavior.remove_member(self, party, player)
+function SquadDockBehavior.remove_member(self, squad, player)
   local removed_index
-  for index, user_id in ipairs(party.Members) do
-    if user_id == player.UserId then table.remove(party.Members, index); removed_index = index; break end
+  for index, user_id in ipairs(squad.Members) do
+    if user_id == player.UserId then table.remove(squad.Members, index); removed_index = index; break end
   end
-  self.party_of[player.UserId] = nil
-  if party.member_dock then party.member_dock:drop(member_effect_key(player.UserId)) end
-  party.rows[player.UserId] = nil
+  self.squad_of[player.UserId] = nil
+  if squad.member_dock then squad.member_dock:drop(member_effect_key(player.UserId)) end
+  squad.rows[player.UserId] = nil
   return removed_index
 end
 
-function SquadDockBehavior.restore_member(self, party, player, index)
-  table.insert(party.Members, math.min(index or (#party.Members + 1), #party.Members + 1), player.UserId)
-  self.party_of[player.UserId] = party.Id
-  self:mount_member(party, player.UserId)
+function SquadDockBehavior.restore_member(self, squad, player, index)
+  table.insert(squad.Members, math.min(index or (#squad.Members + 1), #squad.Members + 1), player.UserId)
+  self.squad_of[player.UserId] = squad.Id
+  self:mount_member(squad, player.UserId)
 end
 
 function SquadDockBehavior.snapshot_of(self, player, notice)
   local snapshot = { state = "none", members = {} }
-  local party_id = self:party_id_of(player)
-  local party = party_id and self.parties[party_id]
+  local squad_id = self:squad_id_of(player)
+  local squad = squad_id and self.squads[squad_id]
   local invite = self.invites[player.UserId]
   if invite then
     local from = self.online[invite.from_user_id]
@@ -217,22 +217,22 @@ function SquadDockBehavior.snapshot_of(self, player, notice)
       expiresInSec = math.max(0, math.ceil(invite.expires_at - now(self))), expiresAt = invite.expires_at,
     }
   end
-  if party then
+  if squad then
     local viewer_id, rows = player.UserId, {}
     local function add_row(uid)
       local member = self.online[uid]
       if not member then return end
-      local h = party.rows[uid] or {}
+      local h = squad.rows[uid] or {}
       rows[#rows + 1] = {
         userId = uid, name = member.Name or tostring(uid),
         health = h.health, max_health = h.max_health, phase = h.phase or "alive", self = uid == viewer_id,
       }
     end
     add_row(viewer_id)
-    for _, uid in ipairs(party.Members) do
+    for _, uid in ipairs(squad.Members) do
       if uid ~= viewer_id then add_row(uid) end
     end
-    snapshot.state, snapshot.partyId, snapshot.members = "party", party.Id, rows
+    snapshot.state, snapshot.squadId, snapshot.members = "squad", squad.Id, rows
   end
   if notice then snapshot.notice = notice end
   return snapshot
@@ -240,20 +240,20 @@ end
 
 function SquadDockBehavior.invite(self, player, target_user_id)
   if type(target_user_id) ~= "number" then self:reply(player, "Invite", false, "invalid"); return end
-  if self:party_id_of(player) and self:count(player) >= GameCfg.Party.MaxMembers then
+  if self:squad_id_of(player) and self:count(player) >= GameCfg.Squad.MaxMembers then
     self:reply(player, "Invite", false, "full"); return
   end
   local target = self.online[target_user_id]
   if not target then self:reply(player, "Invite", false, "offline"); return end
-  if self:party_id_of(target) then self:reply(player, "Invite", false, "target-in-party"); return end
+  if self:squad_id_of(target) then self:reply(player, "Invite", false, "target-in-squad"); return end
   local ap, bp = player.Character and player.Character.Position, target.Character and target.Character.Position
   local distance
   if EngineRead.is_object(ap) and EngineRead.is_object(bp) then
     local dx, dz = (ap.x or 0) - (bp.x or 0), (ap.z or 0) - (bp.z or 0)
     distance = math.sqrt(dx * dx + dz * dz)
   end
-  if not distance or distance > GameCfg.Party.InviteRange then self:reply(player, "Invite", false, "too-far"); return end
-  self.invites[target_user_id] = { from_user_id = player.UserId, expires_at = now(self) + GameCfg.Party.InviteTimeoutSec }
+  if not distance or distance > GameCfg.Squad.InviteRange then self:reply(player, "Invite", false, "too-far"); return end
+  self.invites[target_user_id] = { from_user_id = player.UserId, expires_at = now(self) + GameCfg.Squad.InviteTimeoutSec }
   self:reply(player, "Invite", true)
   self:push(target)
 end
@@ -273,26 +273,26 @@ function SquadDockBehavior.accept(self, player, from_user_id)
     self.invites[player.UserId] = nil
     self:reply(player, "Accept", false, "offline"); self:push(player); return
   end
-  if self:party_id_of(player) then self:reply(player, "Accept", false, "already-in-party"); return end
-  local party = self.parties[self:party_id_of(from) or 0]
-  if party and #party.Members >= GameCfg.Party.MaxMembers then self:reply(player, "Accept", false, "full"); return end
+  if self:squad_id_of(player) then self:reply(player, "Accept", false, "already-in-squad"); return end
+  local squad = self.squads[self:squad_id_of(from) or 0]
+  if squad and #squad.Members >= GameCfg.Squad.MaxMembers then self:reply(player, "Accept", false, "full"); return end
   local created = false
-  if not party then party, created = self:new_party(), true end
+  if not squad then squad, created = self:new_squad(), true end
   local ok, reason = true, nil
-  if created then ok, reason = self:add_member(party, from) end
-  if ok then ok, reason = self:add_member(party, player) end
+  if created then ok, reason = self:add_member(squad, from) end
+  if ok then ok, reason = self:add_member(squad, player) end
   if not ok then
-    if created and self:party_id_of(from) then self:remove_member(party, from); self:save_party_id(from, 0) end
+    if created and self:squad_id_of(from) then self:remove_member(squad, from); self:save_squad_id(from, 0) end
     self:reply(player, "Accept", false, reason or "save-failed")
-    if not self:party_id_of(from) and #party.Members == 0 then
-      party.disbanded = true; self.parties[party.Id] = nil; self.world.squads:drop(party_effect_key(party.Id))
+    if not self:squad_id_of(from) and #squad.Members == 0 then
+      squad.disbanded = true; self.squads[squad.Id] = nil; self.world.squads:drop(squad_effect_key(squad.Id))
     end
     self:push(player); self:push(from)
     return
   end
   self.invites[player.UserId] = nil
   self:reply(player, "Accept", true)
-  self:push_party(party, "joined")
+  self:push_squad(squad, "joined")
 end
 
 function SquadDockBehavior.decline(self, player)
@@ -302,30 +302,30 @@ function SquadDockBehavior.decline(self, player)
   self:push(player)
 end
 
-function SquadDockBehavior.disband(self, party, notice, skip_user_id)
+function SquadDockBehavior.disband(self, squad, notice, skip_user_id)
   local previous = {}
-  for _, user_id in ipairs(party.Members) do
+  for _, user_id in ipairs(squad.Members) do
     local member = self.online[user_id]
     if member then
-      local ok, reason = self:save_party_id(member, 0)
+      local ok, reason = self:save_squad_id(member, 0)
       if not ok then
         for uid, saved in pairs(previous) do
           local rollback = self.online[uid]
-          if rollback then self:save_party_id(rollback, saved) end
+          if rollback then self:save_squad_id(rollback, saved) end
         end
         return false, reason or "save-failed"
       end
-      previous[user_id] = party.Id
+      previous[user_id] = squad.Id
     end
   end
-  party.disbanded = true
-  self.parties[party.Id] = nil
-  for _, user_id in ipairs(party.Members) do
-    if user_id ~= skip_user_id then self.party_of[user_id] = nil end
+  squad.disbanded = true
+  self.squads[squad.Id] = nil
+  for _, user_id in ipairs(squad.Members) do
+    if user_id ~= skip_user_id then self.squad_of[user_id] = nil end
     local member = self.online[user_id]
     if member then self.invites[member.UserId] = nil; self:push(member, notice or "disbanded") end
   end
-  self.world.squads:drop(party_effect_key(party.Id))
+  self.world.squads:drop(squad_effect_key(squad.Id))
   return true
 end
 
@@ -335,34 +335,34 @@ function SquadDockBehavior.retry_restore(self, skip_user_id)
   for _, user_id in ipairs(waiting) do
     if user_id ~= skip_user_id then
       local member = self.online[user_id]
-      if member and not self:party_id_of(member) then self:restore(member) end
+      if member and not self:squad_id_of(member) then self:restore(member) end
     end
   end
 end
 
 function SquadDockBehavior.leave(self, player, reason)
-  local party_id = self:party_id_of(player)
-  if not party_id then reply_leave(self, player, reason, true); self:push(player); return true end
-  local party = self.parties[party_id]
-  local index = self:remove_member(party, player)
+  local squad_id = self:squad_id_of(player)
+  if not squad_id then reply_leave(self, player, reason, true); self:push(player); return true end
+  local squad = self.squads[squad_id]
+  local index = self:remove_member(squad, player)
   if reason ~= "offline" then
-    local ok, why = self:save_party_id(player, 0)
+    local ok, why = self:save_squad_id(player, 0)
     if not ok then
-      self:restore_member(party, player, index)
-      self:reply(player, "Leave", false, why); self:push_party(party); return false
+      self:restore_member(squad, player, index)
+      self:reply(player, "Leave", false, why); self:push_squad(squad); return false
     end
   end
-  if #party.Members < GameCfg.Party.MinMembers then
+  if #squad.Members < GameCfg.Squad.MinMembers then
     local offline = reason == "offline"
-    local ok, why = self:disband(party, offline and "disbanded" or "left", offline and player.UserId or nil)
+    local ok, why = self:disband(squad, offline and "disbanded" or "left", offline and player.UserId or nil)
     if not ok then
-      if not offline then self:restore_member(party, player, index); self:save_party_id(player, party.Id) end
-      self:push_party(party)
+      if not offline then self:restore_member(squad, player, index); self:save_squad_id(player, squad.Id) end
+      self:push_squad(squad)
       reply_leave(self, player, reason, false, why)
       return false
     end
   else
-    self:push_party(party)
+    self:push_squad(squad)
     self:retry_restore()
   end
   reply_leave(self, player, reason, true)
@@ -395,20 +395,20 @@ function SquadDockBehavior.update(self)
 end
 
 function SquadDockBehavior.restore(self, player)
-  local saved_id, saved_epoch = self:saved_party(player)
+  local saved_id, saved_epoch = self:saved_squad(player)
   if not saved_id then self:push(player); return end
-  local party = self.parties[saved_id]
-  if saved_epoch ~= self:session_epoch() or not party then
-    if self:save_party_id(player, 0) then self:push(player, "disbanded") end
+  local squad = self.squads[saved_id]
+  if saved_epoch ~= self:session_epoch() or not squad then
+    if self:save_squad_id(player, 0) then self:push(player, "disbanded") end
     return
   end
-  if #party.Members >= GameCfg.Party.MaxMembers then
+  if #squad.Members >= GameCfg.Squad.MaxMembers then
     self.waiting_restore[#self.waiting_restore + 1] = player.UserId
     self:push(player, "full")
     return
   end
-  if self:add_member(party, player) then
-    self:push_party(party); self:push(player, "restored")
+  if self:add_member(squad, player) then
+    self:push_squad(squad); self:push(player, "restored")
   else
     self:push(player, "save-failed")
   end
@@ -423,7 +423,7 @@ end
 function SquadDockBehavior.on_player_removing(self, player)
   if not is_valid_player(player) then return end
   local user_id = player.UserId
-  if self:party_id_of(player) then self:leave(player, "offline") end
+  if self:squad_id_of(player) then self:leave(player, "offline") end
   local invite = self.invites[user_id]
   if invite then
     self.invites[user_id] = nil
@@ -443,7 +443,7 @@ end
 
 function SquadDock.mount(world, opts)
   local self = {
-    world = world, parties = {}, party_of = {}, invites = {}, online = {}, state_seq = {},
+    world = world, squads = {}, squad_of = {}, invites = {}, online = {}, state_seq = {},
     next_id = 0, epoch = nil, waiting_restore = {},
     squad_env = type(opts) == "table" and opts or {},
   }

@@ -34,11 +34,11 @@ describe('条款 1-04 八人以上容量的本地连接路径', function()
   end
 
   local function squad(a, b, c)
-    link:Party(a, { action = 'Invite', targetUserId = b.UserId })
-    link:Party(b, { action = 'Accept' })
+    link:Squad(a, { action = 'Invite', targetUserId = b.UserId })
+    link:Squad(b, { action = 'Accept' })
     if c then
-      link:Party(a, { action = 'Invite', targetUserId = c.UserId })
-      link:Party(c, { action = 'Accept' })
+      link:Squad(a, { action = 'Invite', targetUserId = c.UserId })
+      link:Squad(c, { action = 'Accept' })
     end
   end
 
@@ -78,8 +78,8 @@ describe('条款 1-04 八人以上容量的本地连接路径', function()
     end
     assert.same(5, link:count(), '离开五条连接后在线人数不对')
 
-    assert.same(2, link.managers.Party:count(players[1]), '剩下两名队员的小隊没了')
-    assert.is_true(link.managers.Party:same_party(players[1], players[2]))
+    assert.same(2, link.managers.Squad:count(players[1]), '剩下两名队员的小隊没了')
+    assert.is_true(link.managers.Squad:same_squad(players[1], players[2]))
     assert.same(GameCfg.Vitals.MaxHealth, players[1].Character.Controller.Health, '别人的离开改了留下的人的血量')
     assert.same(health, players[5].Character.Controller.Health, '离开的连接带走了自己的血量（读档会回来）')
     assert.is_not_nil(link:stored(players[1].UserId), '留下的人的存档键被清掉了')

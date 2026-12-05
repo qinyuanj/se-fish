@@ -24,7 +24,7 @@ local function initial_state_values()
   return {
     connected = false,
     survival = ClientStoreSanitize.freeze_snapshot({ phase = "alive" }, 0, "ClientStore.survival"),
-    party = ClientStoreSanitize.freeze_snapshot({ state = "none", members = {} }, 0, "ClientStore.party"),
+    squad = ClientStoreSanitize.freeze_snapshot({ state = "none", members = {} }, 0, "ClientStore.squad"),
     world_warnings = ClientStoreSanitize.freeze_snapshot({}, 0, "ClientStore.world_warnings"),
     loot = ClientStoreSanitize.freeze_snapshot({}, 0, "ClientStore.loot"),
     vitals = ClientStoreSanitize.default_vitals(),

@@ -1,5 +1,5 @@
--- 验收条款 9-19：单人只能同时属于一个小队，禁止直接邀请已在其他小队中的玩家（reason = target-in-party），换队须先主动离队。
--- 失败方式：邀请已在其他小队中的玩家未拒绝或冲散原小队；未主动离队即可跨小队接受邀请；客户端收到 target-in-party 未弹出对应提示文案。
+-- 验收条款 9-19：单人只能同时属于一个小队，禁止直接邀请已在其他小队中的玩家（reason = target-in-squad），换队须先主动离队。
+-- 失败方式：邀请已在其他小队中的玩家未拒绝或冲散原小队；未主动离队即可跨小队接受邀请；客户端收到 target-in-squad 未弹出对应提示文案。
 
 local GameCfg = require("common.rules.game_cfg")
 local ServerRuntime = require("server.runtime.server_runtime")
@@ -22,7 +22,7 @@ local function make_data(player)
   }
 end
 
-local function boot_party_env(ids)
+local function boot_squad_env(ids)
   local bus = SpecFixture.make_remote_bus()
   local ctx = { players = {}, data = {}, bus = bus }
   for _, id in ipairs(ids) do
@@ -41,13 +41,13 @@ local function boot_party_env(ids)
     },
     bait_spots = { Enabled = false },
     session_epoch = "spec-9-19",
-    bind_party_action = function(dispatch)
-      bus.get_event("PartyAction").OnServerEvent:Connect(function(player, payload)
+    bind_squad_action = function(dispatch)
+      bus.get_event("SquadAction").OnServerEvent:Connect(function(player, payload)
         dispatch(player, payload)
       end)
     end,
-    bind_party_state_request = function(dispatch)
-      bus.get_event("PartyStateRequest").OnServerEvent:Connect(function(player)
+    bind_squad_state_request = function(dispatch)
+      bus.get_event("SquadStateRequest").OnServerEvent:Connect(function(player)
         dispatch(player)
       end)
     end,
@@ -65,15 +65,15 @@ local function boot_party_env(ids)
     for k, v in pairs(fields or {}) do
       payload[k] = v
     end
-    self.bus:fire_server("PartyAction", self.players[id], payload)
+    self.bus:fire_server("SquadAction", self.players[id], payload)
   end
 
   function ctx:state(id)
-    return self.bus:last_client("PartyState", self.players[id])
+    return self.bus:last_client("SquadState", self.players[id])
   end
 
   function ctx:result(id)
-    return self.bus:last_client("PartyResult", self.players[id])
+    return self.bus:last_client("SquadResult", self.players[id])
   end
 
   function ctx:close()
@@ -96,8 +96,8 @@ describe("多人小队规则 9-19：拒绝邀请已在小队中的玩家，换�
     end
   end)
 
-  it("条款 9-19：邀请已在其他小队中的玩家返回 target-in-party 且不拆散原小队，主动离队后方可换队", function()
-    ctx = boot_party_env({ 1, 2, 3, 4, 5 })
+  it("条款 9-19：邀请已在其他小队中的玩家返回 target-in-squad 且不拆散原小队，主动离队后方可换队", function()
+    ctx = boot_squad_env({ 1, 2, 3, 4, 5 })
 
     -- 1、2 组成小队 A；3、4 组成小队 B
     ctx:action(1, "Invite", { targetUserId = 2 })
@@ -105,36 +105,36 @@ describe("多人小队规则 9-19：拒绝邀请已在小队中的玩家，换�
     ctx:action(3, "Invite", { targetUserId = 4 })
     ctx:action(4, "Accept", { fromUserId = 3 })
 
-    local party_a = ctx:state(1).partyId
-    local party_b = ctx:state(3).partyId
-    assert.is_not_nil(party_a)
-    assert.is_not_nil(party_b)
-    assert.are_not.equal(party_a, party_b)
+    local squad_a = ctx:state(1).squadId
+    local squad_b = ctx:state(3).squadId
+    assert.is_not_nil(squad_a)
+    assert.is_not_nil(squad_b)
+    assert.are_not.equal(squad_a, squad_b)
 
-    -- 已有小队 A 的玩家 1 邀请小队 B 中的玩家 3：拒绝 target-in-party
+    -- 已有小队 A 的玩家 1 邀请小队 B 中的玩家 3：拒绝 target-in-squad
     ctx:action(1, "Invite", { targetUserId = 3 })
-    assert.same({ action = "Invite", ok = false, reason = "target-in-party" }, ctx:result(1))
+    assert.same({ action = "Invite", ok = false, reason = "target-in-squad" }, ctx:result(1))
     assert.is_nil(ctx:state(3).invite)
-    assert.equals(party_a, ctx:state(1).partyId)
-    assert.equals(party_b, ctx:state(3).partyId)
+    assert.equals(squad_a, ctx:state(1).squadId)
+    assert.equals(squad_b, ctx:state(3).squadId)
     assert.equals(2, #ctx:state(3).members)
 
-    -- 单人未入队的玩家 5 邀请已在小队 B 中的玩家 3：同样拒绝 target-in-party
+    -- 单人未入队的玩家 5 邀请已在小队 B 中的玩家 3：同样拒绝 target-in-squad
     ctx:action(5, "Invite", { targetUserId = 3 })
-    assert.same({ action = "Invite", ok = false, reason = "target-in-party" }, ctx:result(5))
+    assert.same({ action = "Invite", ok = false, reason = "target-in-squad" }, ctx:result(5))
     assert.is_nil(ctx:state(3).invite)
-    assert.equals(party_b, ctx:state(3).partyId)
+    assert.equals(squad_b, ctx:state(3).squadId)
 
     -- 玩家 3 即使伪造 Accept 玩家 1 的邀请也被拒绝（无待处理邀请且已在小队中）
     ctx:action(3, "Accept", { fromUserId = 1 })
     assert.equals(false, ctx:result(3).ok)
-    assert.equals(party_b, ctx:state(3).partyId)
+    assert.equals(squad_b, ctx:state(3).squadId)
 
     -- 玩家 3 先主动离队（小队 B 剩 1 人自动解散），随后可正常被玩家 1 邀请并加入小队 A
     ctx:action(3, "Leave")
     assert.same({ action = "Leave", ok = true }, ctx:result(3))
-    assert.is_nil(ctx:state(3).partyId)
-    assert.is_nil(ctx:state(4).partyId)
+    assert.is_nil(ctx:state(3).squadId)
+    assert.is_nil(ctx:state(4).squadId)
 
     ctx:action(1, "Invite", { targetUserId = 3 })
     assert.same({ action = "Invite", ok = true }, ctx:result(1))
@@ -143,11 +143,11 @@ describe("多人小队规则 9-19：拒绝邀请已在小队中的玩家，换�
 
     ctx:action(3, "Accept", { fromUserId = 1 })
     assert.same({ action = "Accept", ok = true }, ctx:result(3))
-    assert.equals(party_a, ctx:state(3).partyId)
+    assert.equals(squad_a, ctx:state(3).squadId)
     assert.equals(3, #ctx:state(1).members)
   end)
 
-  it("条款 9-19：客户端收到 target-in-party 结果时展示「对方已在小队中」提示", function()
+  it("条款 9-19：客户端收到 target-in-squad 结果时展示「对方已在小队中」提示", function()
     local saved_vec2 = rawget(_G, "Vector2")
     local saved_color = rawget(_G, "Color")
     _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
@@ -174,14 +174,14 @@ describe("多人小队规则 9-19：拒绝邀请已在小队中的玩家，换�
           notify = function(msg)
             notices[#notices + 1] = msg
           end,
-          send_party = function() end,
+          send_squad = function() end,
           send_interact = function() end,
         },
         hud = { SquadView.hud_spec() },
       })
       assert.is_nil(view.root.fault)
-      writer:ingest_event("PartyResult", { action = "Invite", ok = false, reason = "target-in-party" })
-      assert.same({ GameCfg.Party.HUD.TargetInPartyText }, notices)
+      writer:ingest_event("SquadResult", { action = "Invite", ok = false, reason = "target-in-squad" })
+      assert.same({ GameCfg.Squad.HUD.TargetInSquadText }, notices)
       view:dispose()
     end)
 

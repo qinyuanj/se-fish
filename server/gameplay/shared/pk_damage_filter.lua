@@ -29,12 +29,12 @@ local function missing_pair(source, target)
   return not source or not target or source == target
 end
 
--- 同队玩家之间不结算伤害；same_party 读失败按不同队处理。
-local function same_party_blocked(party, source, target)
-  if not party or type(party.same_party) ~= "function" then return false end
-  local ok, same = pcall(party.same_party, party, source, target)
+-- 同队玩家之间不结算伤害；same_squad 读失败按不同队处理。
+local function same_squad_blocked(squad, source, target)
+  if not squad or type(squad.same_squad) ~= "function" then return false end
+  local ok, same = pcall(squad.same_squad, squad, source, target)
   if not ok then
-    print("[PkDamageFilter] same_party 调用失败", tostring(same))
+    print("[PkDamageFilter] same_squad 调用失败", tostring(same))
     return false
   end
   return same == true
@@ -84,9 +84,9 @@ local function pond_blocked(source, target, source_uid, target_uid, zone)
   return inside(pos.source, zone) and inside(pos.target, zone)
 end
 
--- 判决用的小队来源：context.Party 优先，其次构造期 opts.party。
-local function context_party(context, opts)
-  return (context and context.Party) or opts.party
+-- 判决用的小队来源：context.Squad 优先，其次构造期 opts.squad。
+local function context_squad(context, opts)
+  return (context and context.Squad) or opts.squad
 end
 
 -- 判决用的鱼塘几何快照表：context.zone_snapshot / context.ZoneMarkers 优先，其次构造期 opts；
@@ -110,8 +110,8 @@ local function pair_ids(source, target)
 end
 
 -- 同队互伤判决：true 表示这一击必须拦下。
-local function same_party_verdict(source, target, context, opts)
-  return same_party_blocked(context_party(context, opts), source, target)
+local function same_squad_verdict(source, target, context, opts)
+  return same_squad_blocked(context_squad(context, opts), source, target)
 end
 
 -- 鱼塘判决：true 表示这一击照常结算（无鱼塘配置、塘外或区域未解析）。
@@ -126,7 +126,7 @@ end
 local function verdict(hit, target, context, opts)
   local source = hit and hit.sourcePlayer
   if missing_pair(source, target) then return true end
-  if same_party_verdict(source, target, context, opts) then return false end
+  if same_squad_verdict(source, target, context, opts) then return false end
   local source_uid, target_uid = pair_ids(source, target)
   if target_uid == nil then return true end
   return pond_verdict(source, target, source_uid, target_uid, context, opts)

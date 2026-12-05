@@ -28,7 +28,7 @@ local function reset_view_state(view)
   if view ~= nil then
     view.closed:set(nil)
     view.last_payload = nil
-    view.current_progress = GameCfg.ReelIn.Initial
+    view.current_progress = GameCfg.Reel.Initial
   end
 end
 
@@ -109,7 +109,7 @@ end
 ---@param now number|nil
 ---@return table|nil
 function ReelBehavior.ensure_display(self, now)
-  if self.display == nil and now ~= nil then self.display = ReelDisplay.new(now, GameCfg.ReelIn) end
+  if self.display == nil and now ~= nil then self.display = ReelDisplay.new(now, GameCfg.Reel) end
   return self.display
 end
 
@@ -123,8 +123,8 @@ function ReelBehavior.set_session(self, id)
   self.session = id
   self.aggregator = new_aggregator(id)
   local now = self:now_of()
-  self.display = now ~= nil and ReelDisplay.new(now, GameCfg.ReelIn) or nil
-  self:set_progress(GameCfg.ReelIn.Initial)
+  self.display = now ~= nil and ReelDisplay.new(now, GameCfg.Reel) or nil
+  self:set_progress(GameCfg.Reel.Initial)
   return true
 end
 
@@ -258,7 +258,7 @@ function ReelBehavior.create_nodes(self)
     align_x = 0, align_y = 1, z_order = 1,
   })
 
-  local init_pct = GameCfg.ReelIn.Initial
+  local init_pct = GameCfg.Reel.Initial
   local progress = Controls.progress_bar(scope, ctx, {
     name = "ReelBar", parent = panel,
     rect = Layout.from_top_left(PANEL_H, PAD_X, 48, left_w, 36),
@@ -288,7 +288,7 @@ function ReelBehavior.apply_cast_state(self, next_cast)
   end
 end
 
---- ReelInRE 上行：权威进度覆盖插值，结算 / 脱钩即清会话。
+--- ReelState 下行：权威进度覆盖插值，结算 / 脱钩即清会话。
 ---@param self ReelOverlayHandle
 ---@param payload any
 function ReelBehavior.apply_reel_payload(self, payload)
@@ -308,14 +308,14 @@ function ReelBehavior.apply_reel_payload(self, payload)
   end
 end
 
---- 服务端上行分发：CastState 与 ReelInRE 各自处理，其余通道忽略。
+--- 服务端下行分发：CastState 与 ReelState 各自处理，其余通道忽略。
 ---@param self ReelOverlayHandle
 ---@param event any
 function ReelBehavior.on_server_event(self, event)
   if type(event) ~= "table" then return end
   if event.channel == Protocol.S2C.CastState then
     self:apply_cast_state(event.payload)
-  elseif event.channel == Protocol.S2C.ReelIn then
+  elseif event.channel == Protocol.S2C.ReelState then
     self:apply_reel_payload(event.payload)
   end
 end
@@ -369,7 +369,7 @@ function ReelBehavior.mount_view(self, scope, ctx)
   self.session = session
   self.aggregator = session ~= nil and new_aggregator(session) or nil
   local now = session ~= nil and self:now_of() or nil
-  self.display = now ~= nil and ReelDisplay.new(now, GameCfg.ReelIn) or nil
+  self.display = now ~= nil and ReelDisplay.new(now, GameCfg.Reel) or nil
   local ui_coord = type(ctx) == "table" and ctx.ui_coord or nil
   self.controller = self.options.controller
     or (type(ui_coord) == "table" and ui_coord.reel)
@@ -392,7 +392,7 @@ function ReelOverlayView.spec(options)
   local view = ViewUtil.merge_methods({
     options = type(options) == "table" and options or {},
     closed = State.new("ReelOverlay.closedSession", nil),
-    current_progress = GameCfg.ReelIn.Initial,
+    current_progress = GameCfg.Reel.Initial,
   }, ReelBehavior)
   local function reset_view() reset_view_state(view) end
   return {

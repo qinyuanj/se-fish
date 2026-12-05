@@ -39,14 +39,14 @@ local function make_player(id, x, z)
   return player
 end
 
-local function make_data(player, saved_party)
+local function make_data(player, saved_squad)
   return {
     Player = player, inited = true, load_state = "ready",
     data = { FishCoin = 0, Zone = "shrimpPond", containers = {} },
     extra = {
       growth = { potions = {}, upgrades = {} },
       survival = { health = GameCfg.Vitals.MaxHealth, hunger = GameCfg.Vitals.MaxHunger },
-      party = saved_party,
+      squad = saved_squad,
     },
   }
 end
@@ -94,17 +94,17 @@ local function boot(ids, options)
   ctx.runtime = ServerRuntime.new({
     initial_now = 100, remote = re,
     player_data = { get_data_inst = function(_, player)
-      if ctx.fail_read == player.UserId then error(ctx.fail_reason or "party-save-unavailable") end
+      if ctx.fail_read == player.UserId then error(ctx.fail_reason or "squad-save-unavailable") end
       return ctx.data[player.UserId]
     end },
     save = make_save(), bait_spots = { Enabled = false },
     session_epoch = options.session_epoch or "session-314",
     logger = { error = function(_, message) ctx.printed[#ctx.printed + 1] = message end },
-    bind_party_action = function(dispatch)
-      event("PartyAction").OnServerEvent:Connect(function(player, payload) dispatch(player, payload) end)
+    bind_squad_action = function(dispatch)
+      event("SquadAction").OnServerEvent:Connect(function(player, payload) dispatch(player, payload) end)
     end,
-    bind_party_state_request = function(dispatch)
-      event("PartyStateRequest").OnServerEvent:Connect(function(player) dispatch(player) end)
+    bind_squad_state_request = function(dispatch)
+      event("SquadStateRequest").OnServerEvent:Connect(function(player) dispatch(player) end)
     end,
     bind_interact_action = function(dispatch)
       event("InteractAction").OnServerEvent:Connect(function(player, payload) dispatch(player, payload) end)
@@ -121,22 +121,22 @@ local function boot(ids, options)
   function ctx:action(id, action, fields)
     local payload = { action = action }
     for key, value in pairs(fields or {}) do payload[key] = value end
-    self.events.PartyAction.OnServerEvent:Fire(self.players[id], payload)
+    self.events.SquadAction.OnServerEvent:Fire(self.players[id], payload)
   end
-  function ctx:make_party(a, b)
+  function ctx:make_squad(a, b)
     self:action(a, "Invite", { targetUserId = b })
     self:action(b, "Accept", { fromUserId = a })
   end
   function ctx:state(id)
     local found
-    for _, row in ipairs(self.events.PartyState and self.events.PartyState.clients or {}) do
+    for _, row in ipairs(self.events.SquadState and self.events.SquadState.clients or {}) do
       if row.player == self.players[id] then found = row.value end
     end
     return found
   end
   function ctx:result(id)
     local found
-    for _, row in ipairs(self.events.PartyResult and self.events.PartyResult.clients or {}) do
+    for _, row in ipairs(self.events.SquadResult and self.events.SquadResult.clients or {}) do
       if row.player == self.players[id] then found = row.value end
     end
     return found
@@ -156,9 +156,9 @@ local function boot(ids, options)
   return ctx
 end
 
-local function party_id(ctx, id)
+local function squad_id(ctx, id)
   local state = ctx:state(id)
-  return state and state.state == "party" and state.partyId or nil
+  return state and state.state == "squad" and state.squadId or nil
 end
 
 describe("全局小队服务端宿主入口（#314）", function()
@@ -167,29 +167,29 @@ describe("全局小队服务端宿主入口（#314）", function()
 
   it("9-06/9-19 三人上限与拒绝邀请都由服务端权威判定", function()
     ctx = boot({ 1, 2, 3, 4 })
-    ctx:make_party(1, 2)
-    ctx:make_party(1, 3)
-    assert.equals("party", ctx:state(3).state)
+    ctx:make_squad(1, 2)
+    ctx:make_squad(1, 3)
+    assert.equals("squad", ctx:state(3).state)
     ctx:action(1, "Invite", { targetUserId = 4 })
     assert.is_false(ctx:result(1).ok)
     assert.equals("full", ctx:result(1).reason)
     assert.equals("none", ctx:state(4).state)
-    ctx:action(4, "Accept", { fromUserId = 1, partyId = party_id(ctx, 1), members = { 1, 2, 3, 4 } })
+    ctx:action(4, "Accept", { fromUserId = 1, squadId = squad_id(ctx, 1), members = { 1, 2, 3, 4 } })
     assert.is_false(ctx:result(4).ok)
     assert.equals("none", ctx:state(4).state)
   end)
 
   it("9-02 客户端载荷不能替别人离队或改写小队名单", function()
     ctx = boot({ 1, 2, 3 })
-    ctx:make_party(1, 2)
-    local id = party_id(ctx, 1)
-    ctx:action(2, "Invite", { targetUserId = 3, partyId = id, members = { 2, 3 } })
-    ctx:action(3, "Accept", { fromUserId = 2, partyId = id, members = { 2, 3 } })
-    assert.equals(id, party_id(ctx, 3))
-    ctx:action(2, "Leave", { targetUserId = 1, partyId = 999, members = {} })
-    assert.is_nil(party_id(ctx, 2))
-    assert.equals(id, party_id(ctx, 1))
-    assert.equals(id, party_id(ctx, 3))
+    ctx:make_squad(1, 2)
+    local id = squad_id(ctx, 1)
+    ctx:action(2, "Invite", { targetUserId = 3, squadId = id, members = { 2, 3 } })
+    ctx:action(3, "Accept", { fromUserId = 2, squadId = id, members = { 2, 3 } })
+    assert.equals(id, squad_id(ctx, 3))
+    ctx:action(2, "Leave", { targetUserId = 1, squadId = 999, members = {} })
+    assert.is_nil(squad_id(ctx, 2))
+    assert.equals(id, squad_id(ctx, 1))
+    assert.equals(id, squad_id(ctx, 3))
   end)
 
   it("9-07 只有两米内能邀请，超距不建立待处理邀请", function()
@@ -217,27 +217,27 @@ describe("全局小队服务端宿主入口（#314）", function()
     ctx:action(1, "Invite", { targetUserId = 2 })
     ctx:action(2, "Decline")
     assert.is_nil(ctx:state(2).invite)
-    assert.is_nil(party_id(ctx, 2))
+    assert.is_nil(squad_id(ctx, 2))
   end)
 
   it("9-09/9-10/9-11 主动与离线退队即时生效，同队 PK 免伤直接读取新关系", function()
     ctx = boot({ 1, 2, 3 })
-    ctx:make_party(1, 2)
-    ctx:make_party(1, 3)
+    ctx:make_squad(1, 2)
+    ctx:make_squad(1, 3)
     assert.is_false(ctx:hit(ctx.players[1], ctx.players[2], 20))
     assert.equals(GameCfg.Vitals.MaxHealth, ctx.players[2].Character.Controller.Health)
     ctx:action(2, "Leave")
     assert.is_true(ctx:hit(ctx.players[1], ctx.players[2], 20))
     assert.equals(GameCfg.Vitals.MaxHealth - 20, ctx.players[2].Character.Controller.Health)
-    assert.equals("party", ctx:state(1).state)
+    assert.equals("squad", ctx:state(1).state)
     ctx.runtime:on_player_removing(ctx.players[3])
     assert.equals("none", ctx:state(1).state)
-    assert.equals(0, ctx.data[1].extra.party.id)
+    assert.equals(0, ctx.data[1].extra.squad.id)
   end)
 
   it("9-20 小队子域自动汇总血量与濒死相位，并沿用两秒抢救", function()
     ctx = boot({ 1, 2 })
-    ctx:make_party(1, 2)
+    ctx:make_squad(1, 2)
     assert.is_true(ctx:hit(nil, ctx.players[2], 20))
     assert.equals(GameCfg.Vitals.MaxHealth - 20, ctx:member(1, 2).health)
     assert.equals("alive", ctx:member(1, 2).phase)
@@ -256,27 +256,27 @@ describe("全局小队服务端宿主入口（#314）", function()
 
   it("单名成员树拆除不妨碍其余成员继续收到自己的实时快照", function()
     ctx = boot({ 1, 2 })
-    ctx:make_party(1, 2)
+    ctx:make_squad(1, 2)
     ctx.runtime:get_player_tree(2):dispose()
     assert.is_true(ctx:hit(nil, ctx.players[1], 15))
     assert.equals(GameCfg.Vitals.MaxHealth - 15, ctx:member(1, 1).health)
     assert.is_false(ctx.runtime.world:is_faulted())
-    assert.equals("party", ctx:state(1).state)
+    assert.equals("squad", ctx:state(1).state)
   end)
 
   it("9-22 离线保留归属，重连恢复原队；不足两人解散后明确清档", function()
     ctx = boot({ 1, 2, 3 })
-    ctx:make_party(1, 2)
-    ctx:make_party(1, 3)
-    local id = party_id(ctx, 1)
-    assert.equals(id, ctx.data[3].extra.party.id)
-    assert.equals("session-314", ctx.data[3].extra.party.epoch)
+    ctx:make_squad(1, 2)
+    ctx:make_squad(1, 3)
+    local id = squad_id(ctx, 1)
+    assert.equals(id, ctx.data[3].extra.squad.id)
+    assert.equals("session-314", ctx.data[3].extra.squad.epoch)
     ctx.runtime:on_player_removing(ctx.players[3])
     local back = make_player(3, 103, 0)
     ctx.players[3] = back
     ctx.data[3].Player = back
     ctx:join(3)
-    assert.equals(id, party_id(ctx, 3))
+    assert.equals(id, squad_id(ctx, 3))
     assert.equals("restored", ctx:state(3).notice)
     ctx.runtime:on_player_removing(ctx.players[2])
     ctx.runtime:on_player_removing(ctx.players[1])
@@ -286,40 +286,40 @@ describe("全局小队服务端宿主入口（#314）", function()
     ctx.data[2].Player = again
     ctx:join(2)
     assert.equals("disbanded", ctx:state(2).notice)
-    assert.equals(0, ctx.data[2].extra.party.id)
+    assert.equals(0, ctx.data[2].extra.squad.id)
   end)
 
   it("9-22 原队满员返回 full，空位出现后自动恢复", function()
     ctx = boot({ 1, 2, 3, 4 })
-    ctx:make_party(1, 2)
-    ctx:make_party(1, 3)
-    local id = party_id(ctx, 1)
+    ctx:make_squad(1, 2)
+    ctx:make_squad(1, 3)
+    local id = squad_id(ctx, 1)
     ctx.runtime:on_player_removing(ctx.players[3])
     ctx.players[4].Character.Position.x = 102
-    ctx:make_party(1, 4)
+    ctx:make_squad(1, 4)
     local back = make_player(3, 103, 0)
     ctx.players[3] = back
     ctx.data[3].Player = back
     ctx:join(3)
     assert.equals("full", ctx:state(3).notice)
-    assert.equals(id, ctx.data[3].extra.party.id)
+    assert.equals(id, ctx.data[3].extra.squad.id)
     ctx:action(2, "Leave")
-    assert.equals(id, party_id(ctx, 3))
+    assert.equals(id, squad_id(ctx, 3))
     assert.equals("restored", ctx:state(3).notice)
   end)
 
   it("9-22 跨会话相同小队号不能恢复进陌生小队", function()
     ctx = boot({ 1, 2 }, { session_epoch = "session-old" })
-    ctx:make_party(1, 2)
-    local saved_id = party_id(ctx, 1)
+    ctx:make_squad(1, 2)
+    local saved_id = squad_id(ctx, 1)
     local saved = { id = saved_id, epoch = "session-old" }
     ctx:close()
     ctx = boot({ 3, 4, 1 }, { session_epoch = "session-new", saved = { [1] = saved } })
-    ctx:make_party(3, 4)
-    assert.equals(saved_id, party_id(ctx, 3))
+    ctx:make_squad(3, 4)
+    assert.equals(saved_id, squad_id(ctx, 3))
     assert.equals("disbanded", ctx:state(1).notice)
-    assert.equals(0, ctx.data[1].extra.party.id)
-    assert.equals(saved_id, party_id(ctx, 3))
+    assert.equals(0, ctx.data[1].extra.squad.id)
+    assert.equals(saved_id, squad_id(ctx, 3))
   end)
 
   it("9-22 入队与离队清档失败完整回滚，修复后可重试并记录原因", function()
@@ -330,37 +330,37 @@ describe("全局小队服务端宿主入口（#314）", function()
     ctx.fail_read = nil
     assert.is_false(ctx:result(2).ok)
     assert.equals("save-failed", ctx:result(2).reason)
-    assert.is_nil(party_id(ctx, 1))
-    assert.is_nil(party_id(ctx, 2))
-    assert.equals(0, ctx.data[1].extra.party.id)
+    assert.is_nil(squad_id(ctx, 1))
+    assert.is_nil(squad_id(ctx, 2))
+    assert.equals(0, ctx.data[1].extra.squad.id)
     local logged = table.concat(ctx.printed, "\n")
     assert.is_truthy(logged:find("SquadDock", 1, true))
-    assert.is_truthy(logged:find("party%-save%-unavailable"))
+    assert.is_truthy(logged:find("squad%-save%-unavailable"))
     ctx:action(1, "Invite", { targetUserId = 2 })
-    ctx:make_party(1, 2)
-    local id = party_id(ctx, 1)
+    ctx:make_squad(1, 2)
+    local id = squad_id(ctx, 1)
     ctx.fail_read = 1
     ctx:action(2, "Leave")
     ctx.fail_read = nil
     assert.is_false(ctx:result(2).ok)
-    assert.equals(id, party_id(ctx, 1))
-    assert.equals(id, party_id(ctx, 2))
-    assert.equals(id, ctx.data[2].extra.party.id)
+    assert.equals(id, squad_id(ctx, 1))
+    assert.equals(id, squad_id(ctx, 2))
+    assert.equals(id, ctx.data[2].extra.squad.id)
     ctx:action(2, "Leave")
     assert.is_true(ctx:result(2).ok)
-    assert.is_nil(party_id(ctx, 1))
-    assert.is_nil(party_id(ctx, 2))
+    assert.is_nil(squad_id(ctx, 1))
+    assert.is_nil(squad_id(ctx, 2))
   end)
 
   it("9-09 离线解散清档失败仍刷新剩余成员快照，不保留离线者", function()
     ctx = boot({ 1, 2 })
-    ctx:make_party(1, 2)
-    local id = party_id(ctx, 1)
+    ctx:make_squad(1, 2)
+    local id = squad_id(ctx, 1)
     ctx.fail_read = 1
     ctx.runtime:on_player_removing(ctx.players[2])
     ctx.fail_read = nil
-    assert.equals("party", ctx:state(1).state)
-    assert.equals(id, party_id(ctx, 1))
+    assert.equals("squad", ctx:state(1).state)
+    assert.equals(id, squad_id(ctx, 1))
     assert.equals(1, #ctx:state(1).members)
     assert.equals(1, ctx:state(1).members[1].userId)
   end)
@@ -408,10 +408,10 @@ describe("全局小队服务端宿主入口（#314）", function()
       world.squad:on_player_added(p2)
       assert.is_true(world.squad:handle(p1, { action = "Invite", targetUserId = 702 }))
       assert.is_true(world.squad:handle(p2, { action = "Accept", fromUserId = 701 }))
-      assert.is_true(world.squad:same_party(p1, p2))
+      assert.is_true(world.squad:same_squad(p1, p2))
       assert.equals(2, world.squad:count(p1))
       world.squad:on_player_removing(p2)
-      assert.is_false(world.squad:same_party(p1, p2))
+      assert.is_false(world.squad:same_squad(p1, p2))
       assert.equals(0, world.squad:count(p1))
     end)
     _G.type = real_type

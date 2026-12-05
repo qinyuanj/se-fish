@@ -83,7 +83,7 @@ local function bind_compendium_sync(s, ctx)
     s:subscribe(ctx.store.on_server_event, function(event)
       if type(event) ~= "table" then return end
       local payload = event.payload
-      if event.channel == Protocol.S2C.ReelIn and type(payload) == "table" and payload.action == "landed" then
+      if event.channel == Protocol.S2C.ReelState and type(payload) == "table" and payload.action == "landed" then
         pending_after_land = true
         pull(false)
       elseif event.channel == Protocol.S2C.CastState and type(payload) == "table" and payload.phase == "landed" then

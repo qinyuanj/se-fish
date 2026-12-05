@@ -235,14 +235,14 @@ describe('interaction_anchor_source (#410)', function()
             })
             local function active_count()
                 local n = 0
-                for _, name in ipairs({ 'BtnGrill1', 'BtnPickupCluster', 'BtnSquadRescue2', 'BtnPartyInvite3' }) do
+                for _, name in ipairs({ 'BtnGrill1', 'BtnPickupCluster', 'BtnSquadRescue2', 'BtnSquadInvite3' }) do
                     if root:FindFirstChild(name, true) ~= nil then n = n + 1 end
                 end
                 return n
             end
 
-            writer:ingest_event('PartyState', {
-                state = 'party', partyId = 1,
+            writer:ingest_event('SquadState', {
+                state = 'squad', squadId = 1,
                 members = {
                     { userId = 1, name = '自己', health = 300, max_health = 300, phase = 'alive', self = true },
                     { userId = 2, name = '队友', health = 1, max_health = 300, phase = 'downed', self = false },
@@ -257,8 +257,8 @@ describe('interaction_anchor_source (#410)', function()
             assert.is_not_nil(root:FindFirstChild('BtnSquadRescue2', true))
 
             -- 队友恢复后，掉落物最近（0.9m）：仅显示拾取主气泡
-            writer:ingest_event('PartyState', {
-                state = 'party', partyId = 1,
+            writer:ingest_event('SquadState', {
+                state = 'squad', squadId = 1,
                 members = {
                     { userId = 1, name = '自己', health = 300, max_health = 300, phase = 'alive', self = true },
                     { userId = 2, name = '队友', health = 100, max_health = 300, phase = 'alive', self = false },
@@ -271,7 +271,7 @@ describe('interaction_anchor_source (#410)', function()
             -- 拾光掉落物后，陌生人最近（1.2m）：仅显示邀请气泡
             writer:ingest_event('LootState', { list = {} })
             assert.equals(1, active_count())
-            assert.is_not_nil(root:FindFirstChild('BtnPartyInvite3', true))
+            assert.is_not_nil(root:FindFirstChild('BtnSquadInvite3', true))
 
             -- 陌生人走远后，仅剩烧烤架（1.5m）：仅显示烧烤气泡
             stranger.Character.Position.x = 10

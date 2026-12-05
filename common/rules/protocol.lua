@@ -10,11 +10,11 @@ Protocol.C2S = {
   WeaponAction = "WeaponAction",
   CastAction = "CastAction",
   RequestCastState = "RequestCastState",
-  ReelIn = "ReelInRE",
-  CloseReelIn = "CloseReelIn",
+  ReelAction = "ReelAction",
+  CloseReel = "CloseReel",
   SurvivalAction = "SurvivalAction",
-  PartyAction = "PartyAction",
-  PartyStateRequest = "PartyStateRequest",
+  SquadAction = "SquadAction",
+  SquadStateRequest = "SquadStateRequest",
   FerryAction = "FerryAction",
   GrillAction = "GrillAction",
   LotteryAction = "LotteryAction",
@@ -34,12 +34,12 @@ Protocol.C2S = {
   GMAction = "GMAction",
 }
 
---- 服务端下行 -> 客户端入站（33 个活跃频道）
+--- 服务端下行 -> 客户端入站（32 个活跃频道）
 Protocol.S2C = {
   -- 17 个权威快照 / 结果状态通道
   ItemBarState = "ItemBarState",
   SurvivalState = "SurvivalState",
-  PartyState = "PartyState",
+  SquadState = "SquadState",
   CastState = "CastState",
   SpecialItemState = "SpecialItemState",
   FishCombatState = "FishCombatState",
@@ -54,10 +54,10 @@ Protocol.S2C = {
   BlindboxResult = "BlindboxResult",
   PlatformResult = "PlatformResult",
   GMResult = "GMResult",
-  -- 16 个离散动作回执 / 通知通道
+  -- 15 个离散动作回执 / 通知通道
   ItemBarResult = "ItemBarResult",
   SurvivalResult = "SurvivalResult",
-  PartyResult = "PartyResult",
+  SquadResult = "SquadResult",
   SpecialItemResult = "SpecialItemResult",
   WeaponResult = "WeaponResult",
   LootResult = "LootResult",
@@ -69,8 +69,7 @@ Protocol.S2C = {
   GarBiteNotice = "GarBiteNotice",
   StoryNotice = "StoryNotice",
   SurvivalHelp = "SurvivalHelp",
-  ReelIn = "ReelInRE",
-  CloseReelIn = "CloseReelIn",
+  ReelState = "ReelState",
 }
 
 return Protocol

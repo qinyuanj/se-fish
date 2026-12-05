@@ -7,7 +7,7 @@ local service_keys = {
   "open_modal", "close_modal", "set_overlay", "notify", "next_seq",
   "send_gm", "send_hud_operate", "send_item_bar", "send_cast", "send_special",
   "send_lottery", "send_blindbox", "send_platform", "send_story", "send_survival",
-  "send_reel", "send_close", "send_ferry", "send_grill", "send_party", "send_shop",
+  "send_reel", "send_close", "send_ferry", "send_grill", "send_squad", "send_shop",
   "send_interact", "send_weapon", "request_compendium", "request_records",
   "request_blindbox_state", "request_initial_sync", "open_platform_shop",
   "get_eui_manager", "get_device_resolution", "hud_entry_rect", "local_character",

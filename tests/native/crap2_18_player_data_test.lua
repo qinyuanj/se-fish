@@ -361,7 +361,7 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
         assert.same('未知版本或不可序列化数据', reason_with(function(c) c.zone = string.rep('a', 20000) end))
         assert.same('未知版本或不可序列化数据', reason_with(function(c) c.meta[true] = 1 end))
         assert.same('未知版本或不可序列化数据', reason_with(function(c)
-            local cursor = c.extra.party
+            local cursor = c.extra.squad
             for _ = 1, 14 do cursor.junk = {}; cursor = cursor.junk end
         end))
 
@@ -371,8 +371,8 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
         assert.same('鱼饵字段损坏', reason_with(function(c) c.bait = { worm = true } end))
         assert.same('物品实例损坏', reason_with(function(c) c.bar = { { i = 1, id = 'no_such_item', n = 1 } } end))
         assert.same('扩展字段缺失 travel', reason_with(function(c) c.extra.travel = 5 end))
-        assert.same('小队字段损坏', reason_with(function(c) c.extra.party.id = -1 end))
-        assert.same('小队纪元损坏', reason_with(function(c) c.extra.party.epoch = 5 end))
+        assert.same('小队字段损坏', reason_with(function(c) c.extra.squad.id = -1 end))
+        assert.same('小队纪元损坏', reason_with(function(c) c.extra.squad.epoch = 5 end))
         assert.same('扩展字段损坏', reason_with(function(c) c.extra.inventory.selection = nil end))
 
         assert.same('扩展字段缺失 recovery', reason_with(function(c) c.extra.recovery = nil end))
@@ -380,10 +380,10 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
 
         -- 小队分区缺省时按默认值补齐，不算损坏
         local patched = data:serialize()
-        patched.extra.party = nil
+        patched.extra.squad = nil
         local migrated = data:migrate(patched)
         assert.is_true(migrated ~= nil)
         assert.same(2, migrated.v)
-        assert.is_true(type(migrated.extra.party) == 'table')
+        assert.is_true(type(migrated.extra.squad) == 'table')
     end)
 end)

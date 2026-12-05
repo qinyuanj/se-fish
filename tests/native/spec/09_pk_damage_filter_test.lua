@@ -1,8 +1,8 @@
 -- 条款 9（docs/acceptance/09-multiplayer-rules.md）：PK 伤害过滤。
 -- 9-01 统一入口；9-12 同队全武器免伤；9-13 鱼塘免伤；9-14 鱼塘外非同队互伤；
 -- 9-15 PK 不以在线人数为条件；9-16 安全区不挡鱼攻击；9-11 离队后立即失去队友免伤。
--- 黑盒入口：server/main.lua 的 MgrMap 装配 Vitals / Party / ZoneMarkers / DamageFilter，
--- 测试只调 mgr 公开方法 new_hit / apply_hit / PartyAction / same_party，不直接调被过滤的 apply_damage。
+-- 黑盒入口：server/main.lua 的 MgrMap 装配 Vitals / Squad / ZoneMarkers / DamageFilter，
+-- 测试只调 mgr 公开方法 new_hit / apply_hit / SquadAction / same_squad，不直接调被过滤的 apply_damage。
 -- 失败方式（先列后写）：
 --   1. 近战、枪械、范围、爆炸里任一类别绕过统一入口，导致同队仍掉血；
 --   2. 过滤器缓存队伍归属，离队后同队免伤仍生效；
@@ -20,8 +20,8 @@ local function signal()
 end
 
 local WIRING = {
-  'bind_party_action = function(dispatch)',
-  'bind_party_state_request = function(dispatch)',
+  'bind_squad_action = function(dispatch)',
+  'bind_squad_state_request = function(dispatch)',
 }
 
 local function assert_wiring()
@@ -76,14 +76,14 @@ describe('条款 9 PK 伤害过滤', function()
   local function request(player, action, payload)
     payload = payload or {}
     payload.action = action
-    env.re.PartyAction.OnServerEvent:Fire(player, payload)
+    env.re.SquadAction.OnServerEvent:Fire(player, payload)
     drain()
   end
 
   local function makeTeam(a, b)
     request(a, 'Invite', { targetUserId = b.UserId })
     request(b, 'Accept')
-    assert.is_true(env.party:same_party(a, b))
+    assert.is_true(env.squad:same_squad(a, b))
   end
 
   local function hit(source, target, category, amount)
@@ -132,10 +132,10 @@ describe('条款 9 PK 伤害过滤', function()
     -- 真区域解析：鱼塘边界来自与生产同一条 ZoneMarkers 路径，不写死坐标。
     env.zones = assert(loadfile('tests/support/zone_fixtures.lua'))()
     env.cfg, env.snap = env.zones.load()
-    env.party = {}
-    function env.party:same_party(a, b)
+    env.squad = {}
+    function env.squad:same_squad(a, b)
       local squad = env.lifeHost and env.lifeHost.runtime.world.squad
-      return squad and squad:same_party(a, b) or false
+      return squad and squad:same_squad(a, b) or false
     end
     env.lifeHost = require('tests.support.life_host').start({ now = 0, remote = re, zone_snapshot = env.snap })
     env.vitals = env.lifeHost.runtime.life
@@ -143,10 +143,10 @@ describe('条款 9 PK 伤害过滤', function()
     env.save = assert(loadfile('server/host/save_host.lua'))()
     env.players.Save, env.save.player_data = env.save, env.players
     env.filter = require('server.gameplay.shared.pk_damage_filter').make({
-      party = env.party, zone_snapshot = env.snap, zones = env.cfg.Zones,
+      squad = env.squad, zone_snapshot = env.snap, zones = env.cfg.Zones,
     })
     -- 生产装配：过滤函数与区域真源都经宿主注入，不缓存队伍归属。
-    env.vitals.Party = env.party
+    env.vitals.Squad = env.squad
     env.vitals.ZoneMarkers = env.snap
     env.vitals:set_damage_filter(function(hit, target, mgr) return env.filter(hit, target, mgr) end)
     -- 9-12（review #249）：武器管理器照 main.lua 的接线装进同一套环境（伤害仍只经统一入口）。
@@ -219,7 +219,7 @@ describe('条款 9 PK 伤害过滤', function()
     env.weapon:AttackGun(a, 'item137', gun, {}, vec(1, 0, 0))
     assert.same(300, b.Character.Controller.Health, '同队玩家被枪械命中也不掉血')
     request(a, 'Leave', {})
-    assert.is_false(env.party:same_party(a, b))
+    assert.is_false(env.squad:same_squad(a, b))
     env.now = env.now + gun.IntervalSec + 1
     env.lifeHost.runtime.clock:advance(gun.IntervalSec + 1)
     env.weapon:AttackGun(a, 'item137', gun, {}, vec(1, 0, 0))

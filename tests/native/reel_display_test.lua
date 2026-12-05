@@ -30,7 +30,7 @@ describe('本地收线显示（ReelDisplay）', function()
     end
     assert.near(40 - 5 * 0.18, d:value(0.18), 1e-9)
     assert.near(40 - 5 * 0.5, d:value(0.5), 1e-9)
-    assert.is_true(GameCfg.ReelIn.ChaseSec >= 0.15 and GameCfg.ReelIn.ChaseSec <= 0.2)
+    assert.is_true(GameCfg.Reel.ChaseSec >= 0.15 and GameCfg.Reel.ChaseSec <= 0.2)
   end)
 
   it('test_clamped_batch_is_corrected_downward', function()

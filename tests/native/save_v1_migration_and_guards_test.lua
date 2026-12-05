@@ -97,7 +97,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   eq("tilapia", mig.bar[2].id); eq(1, mig.bar[2].n); eq(1.4, mig.bar[2].m)
   eq("item167", mig.bp[1].id); eq(1, mig.bp[1].n)
   eq(7, mig.bait.worm); nil_(mig.bait.legacyWormA); nil_(mig.bait.legacyWormB)
-  for _, k in ipairs({ "growth", "survival", "lottery", "party" }) do assert.is_table(mig.extra[k]) end
+  for _, k in ipairs({ "growth", "survival", "lottery", "squad" }) do assert.is_table(mig.extra[k]) end
   assert.is_table(mig.extra.inventory.selection.held)
   assert.same({ epoch = 0, revision = 0, sequence = 0, floor = 0, operations = {} }, mig.meta)
 

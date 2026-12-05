@@ -53,9 +53,9 @@ local function run()
         end
         check('每条连接独立读档且存档键唯一', unique)
 
-        link:Party(players[1], { action = 'Invite', targetUserId = players[2].UserId })
-        link:Party(players[2], { action = 'Accept' })
-        check('小队建立', link.managers.Party:same_party(players[1], players[2]))
+        link:Squad(players[1], { action = 'Invite', targetUserId = players[2].UserId })
+        link:Squad(players[2], { action = 'Accept' })
+        check('小队建立', link.managers.Squad:same_squad(players[1], players[2]))
         check('同队免伤', link:hit(players[1], players[2], 'weapon', 30) == false)
         check('野外 PK 结算', link:hit(players[1], players[4], 'weapon', 30) == true)
         players[1].Character.Position = POND

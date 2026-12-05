@@ -100,11 +100,11 @@ function M.start(opts)
     zone_snapshot = opts.zone_snapshot,
     zone_markers = opts.zone_markers,
     bind_interact_action = opts.bind_interact_action,
-    bind_party_action = opts.bind_party_action or function(dispatch)
-      remote:get_re("PartyAction").OnServerEvent:Connect(function(player, payload) dispatch(player, payload) end)
+    bind_squad_action = opts.bind_squad_action or function(dispatch)
+      remote:get_re("SquadAction").OnServerEvent:Connect(function(player, payload) dispatch(player, payload) end)
     end,
-    bind_party_state_request = opts.bind_party_state_request or function(dispatch)
-      remote:get_re("PartyStateRequest").OnServerEvent:Connect(function(player) dispatch(player) end)
+    bind_squad_state_request = opts.bind_squad_state_request or function(dispatch)
+      remote:get_re("SquadStateRequest").OnServerEvent:Connect(function(player) dispatch(player) end)
     end,
   })
   runtime:start()

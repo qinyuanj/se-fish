@@ -132,7 +132,7 @@ GameCfg.Rescue = {
     InterruptOnDamage = true,
 }
 
-GameCfg.Party = {
+GameCfg.Squad = {
     MaxMembers = 3,
     MinMembers = 2,
     InviteRange = 2,
@@ -169,7 +169,7 @@ GameCfg.Party = {
         TooFarText = '距离太远，走到 2 米内再邀请',
         FullText = '小队已满 3 人',
         OfflineText = '对方不在线',
-        TargetInPartyText = '对方已在小队中',
+        TargetInSquadText = '对方已在小队中',
         NoInviteText = '邀请已失效'
     },
 }
@@ -618,7 +618,7 @@ GameCfg.HighFreqInput = {
     MaxCount = 10,
     AggregateSec = 0.1,
 }
-GameCfg.ReelIn = {
+GameCfg.Reel = {
     Initial = 50,
     DecayPerSec = 5,
     ClickGain = 5,

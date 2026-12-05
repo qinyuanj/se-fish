@@ -94,7 +94,7 @@ describe("武器攻击换弹与 PK 过滤宿主入口（#300）", function()
   local runtime, events, player, other, data, casts, rays, ray_hit
 
   local function squad_action(actor, payload)
-    events.PartyAction.OnServerEvent:Fire(actor, payload)
+    events.SquadAction.OnServerEvent:Fire(actor, payload)
   end
 
   local function make_squad()
@@ -122,7 +122,7 @@ describe("武器攻击换弹与 PK 过滤宿主入口（#300）", function()
     }
     re:get_re("WeaponAction")
     re:get_re("WeaponResult")
-    re:get_re("PartyAction")
+    re:get_re("SquadAction")
     player = make_player(1, overrides and overrides.px or 0, overrides and overrides.pz or 0)
     other = make_player(2, other_overrides and other_overrides.px or 4, other_overrides and other_overrides.pz or 0)
     data = make_data(player, overrides)
@@ -165,8 +165,8 @@ describe("武器攻击换弹与 PK 过滤宿主入口（#300）", function()
         end,
       },
       zone_snapshot = require("tests.support.zone_fixtures").snapshot(GameCfg),
-      bind_party_action = function(dispatch)
-        events.PartyAction.OnServerEvent:Connect(function(actor, payload) dispatch(actor, payload) end)
+      bind_squad_action = function(dispatch)
+        events.SquadAction.OnServerEvent:Connect(function(actor, payload) dispatch(actor, payload) end)
       end,
       bind_weapon_action = function(dispatch)
         events.WeaponAction.OnServerEvent:Connect(function(actor, payload)

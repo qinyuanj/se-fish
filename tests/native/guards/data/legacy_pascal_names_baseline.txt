@@ -26,15 +26,15 @@ cfg InteractionBubble
 cfg Items
 cfg Loot
 cfg Lottery
-cfg Party
 cfg PlaceholderAssets
 cfg Platform
 cfg Quest
 cfg Records
-cfg ReelIn
+cfg Reel
 cfg Rescue
 cfg Save
 cfg Shop
+cfg Squad
 cfg Story
 cfg Survival
 cfg Vitals
