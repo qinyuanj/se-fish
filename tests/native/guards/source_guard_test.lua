@@ -38,9 +38,9 @@ local FORBIDDEN_GLOBAL_PATTERNS = {
 -- L2/L4/L5 引擎全局符号只减不增基线（已全量清零；新模块默认 0）
 local ENGINE_GLOBAL_BASELINE = {}
 local RAW_WRITE_BASELINE = {
-  ["gameplay/player_tree/grill_rules"] = 2, ["gameplay/player_tree/player_achievements"] = 2, ["gameplay/player_tree/player_fisherman"] = 3,
-  ["gameplay/player_tree/player_inventory_operate"] = 5, ["gameplay/player_tree/player_life"] = 1, ["gameplay/player_tree/player_life_vitals"] = 1,
-  ["gameplay/player_tree/player_tree_sync"] = 1, ["gameplay/player_tree/special_item_phase"] = 3, ["gameplay/shared/squad_dock"] = 3,
+  ["gameplay/player_tree/grill_rules"] = 2, ["gameplay/player_tree/achievements"] = 2, ["gameplay/player_tree/fisherman"] = 3,
+  ["gameplay/player_tree/inventory/operate"] = 5, ["gameplay/player_tree/life"] = 1, ["gameplay/player_tree/life/vitals"] = 1,
+  ["gameplay/player_tree/tree_sync"] = 1, ["gameplay/player_tree/special_item"] = 3, ["gameplay/shared/squad_dock"] = 3,
   ["host/save_host"] = 2, ["host/save_store"] = 3,
 }
 local REENTRANT_ENTRIES = {
@@ -309,6 +309,29 @@ local function health_multi_assign_lines(code, raw_src)
     if has_max and has_hp then lines[#lines + 1] = line_of(code, eq) end
   end)
   return lines
+end
+
+-- 禁止业务目录使用 init.lua 入口（ADR-0045：SE 按字面键缓存 require，混用会双实例化）。
+local function init_lua_violations(files)
+  local bad = {}
+  for _, path in ipairs(files) do
+    if path:match("/init%.lua$") then
+      bad[#bad + 1] = path .. " 禁止使用 init.lua 目录入口（ADR-0045）"
+    end
+  end
+  return bad
+end
+
+-- 复用 Arch.require_literals 提取静态 require 字面量，拦截含 '/' 的写法（防斜杠 require 双实例化）。
+local function slash_require_lines(_code, raw_src)
+  local src = type(raw_src) == "string" and raw_src or _code
+  local hits = {}
+  for _, item in ipairs(Arch.require_literals(src)) do
+    if item.value:find("/", 1, true) then
+      hits[#hits + 1] = item.line .. ":" .. item.value
+    end
+  end
+  return hits
 end
 
 -- 每条断言都是同一形状：逐文件收问题，排序后要求为空。collect 返回 nil 或问题列表，
@@ -676,6 +699,122 @@ describe("三端源码守卫", function()
       local hits = raw_writes(code_only_of(path))
       return #hits, hits, sub
     end)
+  end)
+
+  it("test_business_code_forbids_init_lua", function()
+    assert.same({
+      "server/gameplay/inventory/init.lua 禁止使用 init.lua 目录入口（ADR-0045）",
+      "client/views/shop/init.lua 禁止使用 init.lua 目录入口（ADR-0045）",
+    }, init_lua_violations({
+      "server/gameplay/inventory.lua",
+      "server/gameplay/inventory/init.lua",
+      "server/gameplay/inventory/unit_init.lua",
+      "client/views/shop/init.lua",
+    }))
+    assert.same({}, init_lua_violations(business_files()))
+  end)
+
+  it("test_business_code_forbids_slash_require", function()
+    local bad_samples = {
+      'local A = require("server/gameplay/inventory")',
+      "local B = require 'client/views/shop'",
+      "local C = require [[common/rules/number]]",
+      'local ok, D = pcall(require, "server/gameplay/actions")',
+      'local E = require("common\\x2frules\\x2fnumber")',
+    }
+    for _, sample in ipairs(bad_samples) do
+      local hits = slash_require_lines(Arch.code_only(sample), sample)
+      assert.is_true(#hits > 0, "应当拦截斜杠 require：" .. sample)
+    end
+
+    local ok_samples = {
+      'local A = require("server.gameplay.inventory")',
+      "local B = require 'client.views.shop'",
+      '-- require("server/gameplay/inventory")',
+      'local text = "require(\'server/gameplay/inventory\')"',
+      'obj.require("server/gameplay/inventory")',
+      'obj:require("server/gameplay/inventory")',
+    }
+    for _, sample in ipairs(ok_samples) do
+      local hits = slash_require_lines(Arch.code_only(sample), sample)
+      assert.same({}, hits, "不应误报合法写法：" .. sample)
+    end
+
+    scan(business_files(), function(path, src)
+      local out = {}
+      for _, hit in ipairs(slash_require_lines(code_only_of(path), src)) do
+        out[#out + 1] = path .. ":" .. hit .. " 禁止使用含斜杠的 require 路径（ADR-0045）"
+      end
+      return out
+    end)
+  end)
+
+  it("test_skill_scripts_require_existing_business_modules", function()
+    local function classify_realm_ref(raw)
+      if not (raw:match("^client[./]") or raw:match("^common[./]") or raw:match("^server[./]")) then
+        return nil
+      end
+      if raw:match("%.exe$") or raw:match("%.md$") or raw:match("%.json$") then return nil end
+      if raw:find("/", 1, true) then
+        if raw:match("%.lua$") then return raw end
+        if not raw:find(".", 1, true) then return raw .. ".lua", raw end
+        return nil
+      end
+      if not raw:match("%.lua$") then
+        return raw:gsub("%.", "/") .. ".lua", raw:gsub("%.", "/")
+      end
+      return nil
+    end
+
+    local function find_realm_refs(src, is_markdown)
+      local hits, ln = {}, 0
+      for line in (src .. "\n"):gmatch("([^\n]*)\n") do
+        ln = ln + 1
+        local target = is_markdown and line or line:gsub("%-%-.*$", "")
+        local pat = is_markdown and "(['\"`])/?([%a_][%w_]*[./][%w_./]+)%1" or "(['\"])/?([%a_][%w_]*[./][%w_./]+)%1"
+        for _, raw in target:gmatch(pat) do
+          local want, dir_alt = classify_realm_ref(raw)
+          if want then
+            hits[#hits + 1] = { line = ln, ref = raw, want = want, dir_alt = dir_alt }
+          end
+        end
+      end
+      return hits
+    end
+    assert.same({
+      { line = 2, ref = "server.runtime.server_runtime", want = "server/runtime/server_runtime.lua", dir_alt = "server/runtime/server_runtime" },
+      { line = 2, ref = "client.host.game_ui", want = "client/host/game_ui.lua", dir_alt = "client/host/game_ui" },
+      { line = 3, ref = "common.rules.game_cfg", want = "common/rules/game_cfg.lua", dir_alt = "common/rules/game_cfg" },
+      { line = 4, ref = "common/rules/game_cfg.lua", want = "common/rules/game_cfg.lua" },
+      { line = 5, ref = "server/gameplay/inventory", want = "server/gameplay/inventory.lua", dir_alt = "server/gameplay/inventory" },
+    }, find_realm_refs(table.concat({
+      "local code = [[",
+      "  local A = require('server.runtime.server_runtime'); local B = peek_module(\"client.host.game_ui\") -- require('server.missing')",
+      "  local C = safe(require, 'common.rules.game_cfg')",
+      "  local f = io.open(ROOT .. '/common/rules/game_cfg.lua', 'rb')",
+      "  local bad = require('server/gameplay/inventory')",
+      "]]",
+    }, "\n"), false))
+
+    local exact = {}
+    for _, path in ipairs(source_files()) do exact[path] = true end
+    local targets = walk(".agents/skills/verify-se-fish", {}, true)
+    walk("tests/probes", targets)
+    assert.is_true(#targets > 0, "未扫到 verify-se-fish 技能文件或运行时探针，扫描口径失效")
+    local checked = 0
+    scan(targets, function(path, src)
+      if not (path:match("%.lua$") or path:match("%.md$")) then return {} end
+      local bad = {}
+      for _, item in ipairs(find_realm_refs(src, path:match("%.md$") ~= nil)) do
+        checked = checked + 1
+        local ok_ref = exact[item.want] or (item.dir_alt ~= nil and is_dir(item.dir_alt))
+        if not ok_ref then
+          bad[#bad + 1] = path .. ":" .. item.line .. " → " .. item.ref .. "（没有这个文件：" .. item.want .. "）"
+        end
+      end
+      return bad
+    end)
+    assert.is_true(checked > 0, "未从技能文件与探针提取到三端模块或路径引用，扫描口径失效")
   end)
 end)
 

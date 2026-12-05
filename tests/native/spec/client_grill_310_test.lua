@@ -2,9 +2,9 @@
 local GameCfg = require("common.rules.game_cfg")
 local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
-local GrillView = require("client.views.grill_view")
-local ReelOverlayView = require("client.views.reel_overlay_view")
+local RootView = require("client.views.root")
+local GrillView = require("client.views.grill")
+local ReelOverlayView = require("client.views.reel_overlay")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local Eui = require("tests.support.eui_double")
 

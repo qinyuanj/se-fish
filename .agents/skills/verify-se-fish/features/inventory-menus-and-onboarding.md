@@ -46,4 +46,4 @@ Preconditions:
 
 - **新档未读完 `ScreenStory` 前主 HUD 被模态遮挡**：所有自动化试玩脚本在 `qa-slot new` 首入后必须先处理 `ScreenStory`，否则直接点主 HUD 按钮或判断 `hud_visible` 会因模态锁屏而失败。
 - **两段丢弃 5 秒窗口**：`ItemDiscard` 第一次点击仅进入待确认态，超过 5 秒未点第二次会自动取消，测试「不误丢」与「确认丢弃」时注意控制两次点击间隔。
-- **抽奖机严格过滤鱼获资格**：普通鱼、精英/首领掉落肉块以及任何**已烤制**的极品鱼均不可投入 `ScreenLottery`（由 `common/lottery_eligibility.lua` 统一拦截），仅未烤制 `rare` 整鱼可激活开抽按钮。
+- **抽奖机严格过滤鱼获资格**：普通鱼、精英/首领掉落肉块以及任何**已烤制**的极品鱼均不可投入 `ScreenLottery`（由 `common/rules/lottery_eligibility.lua` 统一拦截），仅未烤制 `rare` 整鱼可激活开抽按钮。

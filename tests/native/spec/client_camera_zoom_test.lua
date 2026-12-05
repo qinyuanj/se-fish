@@ -6,8 +6,8 @@
 
 local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
-local CameraZoomView = require("client.views.camera_zoom_view")
+local RootView = require("client.views.root")
+local CameraZoomView = require("client.views.camera_zoom")
 
 describe("ClientStore 属性汇聚与 CameraZoomView（#297-B）", function()
   it("ClientStore 深冻结汇聚 vitals / coin / local_character / camera_distance 且在 dispose 后零残留", function()

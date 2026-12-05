@@ -9,8 +9,8 @@ local Fixtures = require("common.test.fixtures")
 local Protocol = require("common.rules.protocol")
 local ClientStore = require("client.store.client_store")
 local ClientHostAdapter = require("client.host.host_adapter")
-local RootView = require("client.views.root_view")
-local MainHudVitalsView = require("client.views.main_hud_vitals_view")
+local RootView = require("client.views.root")
+local MainHudVitalsView = require("client.views.main_hud_vitals")
 local ClientAdapter = require("client.test.utility.client_adapter")
 
 local ConnectionSyncTest = {}

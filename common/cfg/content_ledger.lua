@@ -42,8 +42,8 @@ for _, key in ipairs({ 'starterRod', 'shrimpRod', 'crabRod', 'normalRod', 'proRo
 end
 ITEM_IMPL.shrimpTicket = 'server/gameplay/shared/ferry_route.lua'
 ITEM_IMPL.item151 = 'server/gameplay/shared/ferry_route.lua'
-ITEM_IMPL.item169 = 'server/gameplay/player_tree/special_item_phase.lua'
-ITEM_IMPL.item170 = 'server/gameplay/player_tree/special_item_phase.lua'
+ITEM_IMPL.item169 = 'server/gameplay/player_tree/special_item.lua'
+ITEM_IMPL.item170 = 'server/gameplay/player_tree/special_item.lua'
 
 local Fish, Items, Shop, Lottery, Blindbox = {}, {}, {}, {}, {}
 for index, key in ipairs(FISH_ORDER) do
@@ -55,13 +55,13 @@ for index, key in ipairs(ITEM_ORDER) do
         or { source = '物品表!R' .. (index + 1), implemented = false }
 end
 for n = 1, 51 do
-    if n ~= 27 then Shop[n] = { source = '商店表!R' .. (n + 1), implemented = true, path = 'server/gameplay/player_tree/player_shop.lua' } end
+    if n ~= 27 then Shop[n] = { source = '商店表!R' .. (n + 1), implemented = true, path = 'server/gameplay/player_tree/shop.lua' } end
 end
 for n = 1, 7 do
-    Lottery[n] = { source = '抽奖表!R' .. (n + 2), implemented = true, path = 'server/gameplay/player_tree/player_lottery.lua' }
+    Lottery[n] = { source = '抽奖表!R' .. (n + 2), implemented = true, path = 'server/gameplay/player_tree/lottery.lua' }
 end
 for n = 1, 42 do
-    Blindbox[n] = { source = '地图盲盒表!R' .. (n + 2), implemented = true, path = 'server/gameplay/player_tree/player_blindbox.lua' }
+    Blindbox[n] = { source = '地图盲盒表!R' .. (n + 2), implemented = true, path = 'server/gameplay/player_tree/blindbox.lua' }
 end
 
 return { Fish = Fish, Items = Items, Shop = Shop, Lottery = Lottery, Blindbox = Blindbox }

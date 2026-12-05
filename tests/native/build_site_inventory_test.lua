@@ -15,15 +15,15 @@ local fs = require("tests.support.fs_fixture")
 local lfs = require("lfs")
 
 -- 63：#214 审查修复把商品行子节点的两处建点（图片 / 文字各一支）合成一处驱动表建点，client 40 → 39
--- 65：#296 客户端 Spoke 根视图树 client/views/root_view.lua 统一动态 UI 建点，client 40 → 41
--- 62：#297-B2 主 HUD 左上状态区迁入 client/views/main_hud_vitals_view.lua（复用 RootView 统一建点），剥离 ScreenMain 3 处建点，client 41 → 38
+-- 65：#296 客户端 Spoke 根视图树 client/views/root.lua 统一动态 UI 建点，client 40 → 41
+-- 62：#297-B2 主 HUD 左上状态区迁入 client/views/main_hud_vitals.lua（复用 RootView 统一建点），剥离 ScreenMain 3 处建点，client 41 → 38
 -- 61：#297-A3 左手持竿投影迁入 HeldRodLeaf，剥离 MgrPlayerData 2 处建点，在 server/main.lua 注入 1 处统一 create_unit，server 净减 1
 -- 60：#297-C1 主 HUD 武器/鱼饵浮层与背包面板切流至 Spoke 视图（复用 RootView 统一建点），剥离 ScreenMain 1 处建点，client 38 → 37
 -- 58：#297-C2 主 HUD 底部道具栏、拖拽与爆炸物瞄准切流至 Spoke 视图，剥离 ScreenMain 动态格位与瞄准遮罩 2 处建点（含循环内多节点建点），client 37 → 35
 -- 34：移除零生产入边孤岛模块 client/damage_float.lua（1 处）与 client/interaction_bubble.lua（2 处），client 9 → 6
 -- 36：CRAP 清账把 fish_carrier 里重复两遍的"可注入 CreateUnit + 缺省走 World"取函数收成一处，
 -- 文本上的 .CreateUnit 站点 server 26 → 25，总数 34 → 33（运行期行为不变，只是少一处重复字面量）。
--- 32：v5-p1-rootview 删除 client/views/root_view.lua 缺省 World:CreateUnit 回退，client 5 → 4，总数 33 → 32。
+-- 32：v5-p1-rootview 删除 client/views/root.lua 缺省 World:CreateUnit 回退，client 5 → 4，总数 33 → 32。
 -- 33：server/host/anchor_scheduler.lua 接管技能锚点 BindableEvent 建点以移除对官方包 anchor_logic 的深 require，server 25 → 26，总数 32 → 33。
 local SITES = 33
 local SITE_ROOTS = { "client", "common", "server" }

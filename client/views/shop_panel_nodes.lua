@@ -6,7 +6,7 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local Modal = require("client.views.economy_modal")
-local DialogueBoxView = require("client.views.dialogue_box_view")
+local DialogueBoxView = require("client.views.dialogue_box")
 
 local ShopPanelNodes = {}
 

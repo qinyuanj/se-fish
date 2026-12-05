@@ -16,42 +16,51 @@
 local fs = require("tests.support.fs_fixture")
 local Spoke = require("common.packages.spoke.api")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
+local RootView = require("client.views.root")
 local Tokens = require("client.ui.tokens")
 local Eui = require("tests.support.eui_double")
 
-local MainHudVitalsView = require("client.views.main_hud_vitals_view")
+local MainHudVitalsView = require("client.views.main_hud_vitals")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
-local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
-local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
-local AttackView = require("client.views.attack_view")
-local GuideView = require("client.views.guide_view")
-local MessageView = require("client.views.message_view")
-local HudMenuView = require("client.views.hud_menu_view")
-local UnifiedMenuView = require("client.views.unified_menu_view")
-local LootFeedView = require("client.views.loot_feed_view")
-local SquadView = require("client.views.squad_view")
-local GroundLootView = require("client.views.ground_loot_view")
-local GrillView = require("client.views.grill_view")
-local CompendiumView = require("client.views.compendium_view")
-local ShopView = require("client.views.shop_view")
-local BlindboxView = require("client.views.blindbox_view")
-local PlatformShopView = require("client.views.platform_shop_view")
-local LotteryView = require("client.views.lottery_view")
-local GMView = require("client.views.gm_view")
-local StoryView = require("client.views.story_view")
-local FishermanView = require("client.views.fisherman_view")
-local SurvivalOverlayView = require("client.views.survival_overlay_view")
-local ReelOverlayView = require("client.views.reel_overlay_view")
+local MainHudItemBarView = require("client.views.main_hud_item_bar")
+local MainHudActionButtonsView = require("client.views.main_hud_action_buttons")
+local AttackView = require("client.views.attack")
+local GuideView = require("client.views.guide")
+local MessageView = require("client.views.message")
+local HudMenuView = require("client.views.hud_menu")
+local UnifiedMenuView = require("client.views.unified_menu")
+local LootFeedView = require("client.views.loot_feed")
+local SquadView = require("client.views.squad")
+local GroundLootView = require("client.views.ground_loot")
+local GrillView = require("client.views.grill")
+local CompendiumView = require("client.views.compendium")
+local ShopView = require("client.views.shop")
+local BlindboxView = require("client.views.blindbox")
+local PlatformShopView = require("client.views.platform_shop")
+local LotteryView = require("client.views.lottery")
+local GMView = require("client.views.gm")
+local StoryView = require("client.views.story")
+local FishermanView = require("client.views.fisherman")
+local SurvivalOverlayView = require("client.views.survival_overlay")
+local ReelOverlayView = require("client.views.reel_overlay")
 
 local function list_lua_files(dir)
   local out = {}
   local lfs = require("lfs")
-  for name in lfs.dir(dir) do
-    if name:match("%.lua$") then
-      out[#out + 1] = dir .. "/" .. name
+  local function walk(cur)
+    for name in lfs.dir(cur) do
+      if name ~= "." and name ~= ".." then
+        local full = cur .. "/" .. name
+        local mode = lfs.attributes(full, "mode")
+        if mode == "directory" then
+          walk(full)
+        elseif name:match("%.lua$") then
+          out[#out + 1] = full
+        end
+      end
     end
   end
+  walk(dir)
   table.sort(out)
   return out
 end
@@ -498,6 +507,11 @@ describe("UI 契约与全态几何守卫", function()
   end)
 
   it("静态源码红线：全仓 client 与 GameCfg 无黑屏/双字/非法属性/臆造与废弃资产 ID", function()
+    local view_files = list_lua_files("client/views")
+    local has_file = {}
+    for _, path in ipairs(view_files) do has_file[path] = true end
+    assert.is_true(has_file["client/views/gm/drawer.lua"] == true, "list_lua_files 应递归覆盖 client/views/gm/drawer.lua")
+    assert.is_true(has_file["client/views/gm/drawer_tabs.lua"] == true, "list_lua_files 应递归覆盖 client/views/gm/drawer_tabs.lua")
     local violations = scan_static_violations(
       { "client/ui", "client/views" },
       { "client/host/host_adapter.lua", "common/rules/game_cfg.lua" }

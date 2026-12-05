@@ -1,8 +1,8 @@
 local GameCfg = require("common.rules.game_cfg")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
-local ShopView = require("client.views.shop_view")
+local RootView = require("client.views.root")
+local ShopView = require("client.views.shop")
 local Eui = require("tests.support.eui_double")
 
 local function child(root, name) return root:FindFirstChild(name, true) end

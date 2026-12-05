@@ -13,12 +13,12 @@ local GameCfg = require("common.rules.game_cfg")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
-local UnifiedMenuView = require("client.views.unified_menu_view")
+local RootView = require("client.views.root")
+local UnifiedMenuView = require("client.views.unified_menu")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
-local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
-local MainHudVitalsView = require("client.views.main_hud_vitals_view")
-local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
+local MainHudItemBarView = require("client.views.main_hud_item_bar")
+local MainHudVitalsView = require("client.views.main_hud_vitals")
+local MainHudActionButtonsView = require("client.views.main_hud_action_buttons")
 
 local State = spoke.State
 

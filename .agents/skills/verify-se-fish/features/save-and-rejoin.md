@@ -4,7 +4,7 @@
 
 ## Sub-features
 
-- `save-qa-slot-isolation` — `lua tools/cli.lua qa-slot new` 改写 `common/game_cfg.lua` 隔离出全新 QA 存档槽，服务端启动后由 `SaveHost.slot_pinned` 锁定当局槽位，与正式档及其他槽位互不污染。
+- `save-qa-slot-isolation` — `lua tools/cli.lua qa-slot new` 改写 `common/rules/game_cfg.lua` 隔离出全新 QA 存档槽，服务端启动后由 `SaveHost.slot_pinned` 锁定当局槽位，与正式档及其他槽位互不污染。
 - `save-rejoin-persistence` — 确认 `SaveHost` 落账排空后停止试玩并同槽重进，已读剧情标记、个人金币、道具栏/背包物品、武器与已解锁区域保持连续。
 - `save-world-state-boundary` — 共享世界的活鱼与地面掉落物不写入个人存档，重进时不复制成第二份。
 - `save-session-fencing` — 存档未就绪（`SaveState ~= "ready"`）前拒绝可变操作；离线/重连时旧会话异步回调不覆盖新会话存档，退出时烧烤/抽奖等会话有确定结算。
@@ -61,4 +61,4 @@ Preconditions:
 - **试玩中禁止改槽或部署**：`SaveHost.slot_pinned` 在当局首次读档后锁定槽名，运行中改磁盘配置会导致双端认知分裂；必须先 `play stop` 回空闲编辑态再改 `qa-slot` 与 `deploy`。
 - **同槽重进不要再跑 `qa-slot new`**：`qa-slot new` 会生成全新槽名看到空档；复进同一槽只需直接 `play stop` → `play start`。
 - **`play stop` 会让 `map dirty` 变 true**：这是编辑器正常行为，不要因此直接丢弃用户未保存的场景编辑；重开地图前先查 `map dirty --json`。
-- **Cleanup 必须恢复原 `QaSlot` 并 `deploy`**：验证结束后用 `lua tools/cli.lua qa-slot off`（或 `set <原槽名>`）还原 `common/game_cfg.lua` 并执行 `lua tools/cli.lua deploy`（绝不直接 `git checkout` 冲掉同一文件的其他未提交修改）。
+- **Cleanup 必须恢复原 `QaSlot` 并 `deploy`**：验证结束后用 `lua tools/cli.lua qa-slot off`（或 `set <原槽名>`）还原 `common/rules/game_cfg.lua` 并执行 `lua tools/cli.lua deploy`（绝不直接 `git checkout` 冲掉同一文件的其他未提交修改）。

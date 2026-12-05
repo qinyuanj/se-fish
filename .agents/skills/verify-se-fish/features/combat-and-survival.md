@@ -49,7 +49,7 @@ Preconditions:
 ## Gotchas
 
 - **默认生产开关 vs 占位复活通道（[ADR-0036](../../../../docs/adr/0036-platform-commerce-and-ads-not-verifiable-in-editor.md)）**：生产默认配置下广告与金豆占位通道关闭，点击 `SurvivalAdRevive` / `SurvivalPaidRevive` 会立即收到拒绝回包且倒计时照常推进；仅在显式开启占位测试开关的离线单测（`11_ad_revive_placeholder_test.lua`）中才会进入 `platformPending` 挂起倒计时。发布守卫见 `lua tools/cli.lua test spec -- --filter='19%-13'`。
-- **空手攻击与濒死呼救按钮的产品现状（条款 `6-01`、`11-06`）**：当前客户端 `client/views/attack_view.lua` 在未装备武器（`equipped_weapon == nil`）时不挂载主 HUD `BtnAttack`，且 `survival_overlay_view.lua` 未渲染独立「呼救」按钮触发 `CallHelp`——验证这两条时按真实产品现状报告 Product gap，勿用直发服务端消息冒充 UI 按钮已存在。
+- **空手攻击与濒死呼救按钮的产品现状（条款 `6-01`、`11-06`）**：当前客户端 `client/views/attack.lua` 在未装备武器（`equipped_weapon == nil`）时不挂载主 HUD `BtnAttack`，且 `survival_overlay.lua` 未渲染独立「呼救」按钮触发 `CallHelp`——验证这两条时按真实产品现状报告 Product gap，勿用直发服务端消息冒充 UI 按钮已存在。
 - **武器浮层小写节点名**：`WeaponBar` 浮层单元节点名为小写前缀 `weaponPopupCell_<key>`（与 `baitPopupCell_<key>` 一致），查找节点时注意大小写。
 - **禁止直接改血量冒充战斗受击**：证明完整受击濒死链路须经真实活鱼伤害、烤糊爆炸或饥饿扣血，若为单测复现后段复活时序而用服务端探针扣血，必须在证据中明示「前置受击构造方式」。
 - **濒死/死亡退局恢复（11-25～11-27）**：测试退局恢复时，在 `downed`/`dead` 或虚弱态下执行 `play stop` 再同槽 `play start`，核对安全落点与剩余虚弱时长未重置为完整 60 秒。

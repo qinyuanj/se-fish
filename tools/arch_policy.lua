@@ -257,6 +257,28 @@ end
 function M.check(policy, graph)
   local known = {}
   for _, id in ipairs(graph.modules) do known[id] = true end
+  -- Skynet 门面自动发现：同时存在 foo 与 foo.* 模块时，foo 为公共门面（排除整包目录 packages）。
+  local facade_set, facades = {}, {}
+  if policy.enforce_facade_boundary ~= false then
+    for _, id in ipairs(graph.modules) do
+      local prefix
+      for part in id:gmatch('[^.]+') do
+        prefix = prefix and prefix .. '.' .. part or part
+        if prefix ~= id and known[prefix]
+          and not prefix:match('%.packages%.')
+          and not prefix:match('^[^.]+%.packages$') then
+          if not facade_set[prefix] then
+            facade_set[prefix] = true
+            facades[#facades + 1] = prefix
+          end
+        end
+      end
+    end
+    table.sort(facades, function(a, b)
+      if #a ~= #b then return #a < #b end
+      return a < b
+    end)
+  end
   local violations = {}
   local function add(item) violations[#violations + 1] = item end
   for _, id in ipairs(graph.modules) do
@@ -277,6 +299,21 @@ function M.check(policy, graph)
       end
       if not excluded and matches(edge.from, rule.from) and matches(edge.to, rule.to) then
         add({ kind = 'forbidden_dependency', rule = rule.name, from = edge.from, to = edge.to })
+      end
+    end
+    for _, facade in ipairs(facades) do
+      local prefix = facade .. '.'
+      if edge.to:sub(1, #prefix) == prefix then
+        if edge.from ~= facade and edge.from:sub(1, #prefix) ~= prefix then
+          add({
+            kind = 'forbidden_dependency',
+            rule = 'facade_private_boundary',
+            from = edge.from,
+            to = edge.to,
+            facade = facade,
+          })
+          break
+        end
       end
     end
     if known[edge.from] and known[edge.to] then
@@ -396,9 +433,21 @@ function M.code_only(source)
   return table.concat(out)
 end
 
-function M.requires(source)
+function M.require_literals(source)
   local text, holes = mask(source)
-  local names, seen, from = {}, {}, 1
+  local items, line, line_at, from = {}, 1, 1, 1
+  local function line_of_pos(pos)
+    while line_at < pos do
+      local nl = text:find('\n', line_at, true)
+      if not nl or nl >= pos then
+        line_at = pos
+        break
+      end
+      line = line + 1
+      line_at = nl + 1
+    end
+    return line
+  end
   while true do
     local first, last = text:find('require', from, true)
     if not first then break end
@@ -406,43 +455,55 @@ function M.requires(source)
     local before = first > 1 and text:sub(first - 1, first - 1) or ''
     local previous_token = text:sub(1, first - 1):match('([%.:]+)%s*$')
     local after = text:sub(last + 1, last + 1)
-    local cursor = last + 1
-    while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
-    local prefix = text:sub(1, first - 1)
-    if prefix:match('%f[%w_]pcall%s*%(%s*$') and text:sub(cursor, cursor) == ',' then
-      cursor = cursor + 1
-      while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
-    end
-    if text:sub(cursor, cursor) == '(' then
-      cursor = cursor + 1
-      while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
-    end
-    local quote = text:sub(cursor, cursor)
-    local value
-    if quote == '"' or quote == "'" then
-      local stop = cursor + 1
-      while stop <= #text do
-        local char = text:sub(stop, stop)
-        if char == '\\' then stop = stop + 2
-        elseif char == quote then break
-        else stop = stop + 1 end
-      end
-      -- 只把完整字符串字面量交给 Lua 解码，空环境且不拼接其他源码。
-      local literal = text:sub(cursor, stop)
-      local decode = load('return ' .. literal, '静态 require 字符串', 't', {})
-      if decode then value = decode() end
-    else
-      local eqs = text:match('^%[(=*)%[', cursor)
-      if eqs then
-        local start = cursor + 2 + #eqs
-        local stop = text:find(']' .. eqs .. ']', start, true)
-        if stop then value = text:sub(start, stop - 1):gsub('^\r?\n', '') end
-      end
-    end
-    local name = value and value:match('^[A-Za-z_][%w_.]*$')
-    if name and not seen[name] and not in_hole(holes, first)
+    if not in_hole(holes, first)
       and previous_token ~= '.' and previous_token ~= ':'
       and not before:match('[%w_]') and not after:match('[%w_]') then
+      local cursor = last + 1
+      while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
+      local prefix = text:sub(1, first - 1)
+      if prefix:match('%f[%w_]pcall%s*%(%s*$') and text:sub(cursor, cursor) == ',' then
+        cursor = cursor + 1
+        while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
+      end
+      if text:sub(cursor, cursor) == '(' then
+        cursor = cursor + 1
+        while text:sub(cursor, cursor):match('%s') do cursor = cursor + 1 end
+      end
+      local quote = text:sub(cursor, cursor)
+      local value
+      if quote == '"' or quote == "'" then
+        local stop = cursor + 1
+        while stop <= #text do
+          local char = text:sub(stop, stop)
+          if char == '\\' then stop = stop + 2
+          elseif char == quote then break
+          else stop = stop + 1 end
+        end
+        -- 只把完整字符串字面量交给 Lua 解码，空环境且不拼接其他源码。
+        local literal = text:sub(cursor, stop)
+        local decode = load('return ' .. literal, '静态 require 字符串', 't', {})
+        if decode then value = decode() end
+      else
+        local eqs = text:match('^%[(=*)%[', cursor)
+        if eqs then
+          local start = cursor + 2 + #eqs
+          local stop = text:find(']' .. eqs .. ']', start, true)
+          if stop then value = text:sub(start, stop - 1):gsub('^\r?\n', '') end
+        end
+      end
+      if type(value) == 'string' then
+        items[#items + 1] = { line = line_of_pos(first), value = value }
+      end
+    end
+  end
+  return items
+end
+
+function M.requires(source)
+  local names, seen = {}, {}
+  for _, item in ipairs(M.require_literals(source)) do
+    local name = item.value:match('^[A-Za-z_][%w_.]*$')
+    if name and not seen[name] then
       names[#names + 1], seen[name] = name, true
     end
   end

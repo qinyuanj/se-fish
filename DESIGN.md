@@ -9,7 +9,7 @@
   2. **L2 交互控件层**：主/次立体胶囊按钮只允许使用经实证存在的官方贴图（`10047~10054`、`10066/10067`、`10100`、`10099/10102/10103`），按钮高度 `>= 44px` 且必须经 `Primitives.safe_stretch` 按实际宽高 `0.40` 上限自动钳制九宫格；页签（`tab` / `tab_active`）、列表卡片（`card` / `selected` / `surface`）与小型危险键（`danger`）统一用 `11017` 平铺色块，避免在 36–44px 矮控件上发生九宫格穿模；`11089` 实木格仅用于 1:1 正方形物品/装备/背包格位，禁止横拉成文字按钮。
   3. **L3 模态弹窗层**：仅顶层弹窗壳使用 `31006 / 31007` 暖白官方框（通过 `Controls.modal_shell` 统一创建）；弹窗内部分区底板（`EconomyModal.surface`）与列表行卡片统一用 `11017` 暖白/浅米平铺色块，消除嵌套重框。
 - 所有尺寸、字号与间距取 `4` 的整数倍（将技能中的最小内边距 `30` 收紧为 `32`），留白宁可留空也不塞满。
-- 自定义 HUD 避让 `client/main_hud_layout.lua` 中 `ENGINE_RESERVED` 标定的引擎预置控件区，并保持屏幕中央主视野无遮挡。
+- 自定义 HUD 避让 `client/rules/main_hud_layout.lua` 中 `ENGINE_RESERVED` 标定的引擎预置控件区，并保持屏幕中央主视野无遮挡。
 
 ## 文字与容器呼吸感
 
@@ -23,7 +23,7 @@
 
 - 次要操作按钮按游戏态上下文显隐：平时隐藏，仅在玩家进入交互范围、选中目标或切换到对应状态时显示。
 - 次级展开项（如装备候选行、下拉选项）用点击切换，支持点击空白处或关闭按钮收起。
-- 视图挂载、显隐与清理统一走 `client/views/root_view.lua`（`Phase` 控显隐、`store.active_modal` 保证单弹窗互斥、`ctx.create_node` 与 `ctx.connect` 作用域对称释放），覆盖技能文档默认的独立 `Init()` 模块写法。
+- 视图挂载、显隐与清理统一走 `client/views/root.lua`（`Phase` 控显隐、`store.active_modal` 保证单弹窗互斥、`ctx.create_node` 与 `ctx.connect` 作用域对称释放），覆盖技能文档默认的独立 `Init()` 模块写法。
 - 纯展示文本与装饰图片显式设置 `TouchEnabled = false` 与 `SwallowTouchEnabled = false`，避免抢占摇杆与按钮触控。
 - 面板开关与位置过渡时长控制在 `0.15` 到 `0.25` 秒，并设置 `override = true` 防止连点冲突。
 

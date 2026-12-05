@@ -148,7 +148,7 @@ function Fixture.prepare_hosts(live_active, archive_store)
     local AbilityAPI = require("server.host.ability_api") ---@type any
     local FishAbility = require("server.host.fish_ability") ---@type any
     local PlayerData = require("server.rules.player_data") ---@type any
-    local PlayerGM = require("server.gameplay.player_tree.player_gm") ---@type any
+    local PlayerGM = require("server.gameplay.player_tree.gm") ---@type any
     local SwingRegistry = require("server.rules.swing_registry") ---@type any
 
     local prev_current = ServerRuntime.current()

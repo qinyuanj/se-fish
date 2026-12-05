@@ -162,11 +162,11 @@ describe('scene_static_baseline (#411)', function()
 
         -- 全部 5 类客户端交互视图均接入跨设施互斥仲裁器（#410）。
         for _, view_path in ipairs({
-            'client/views/shop_view.lua',
-            'client/views/fisherman_view.lua',
-            'client/views/grill_view.lua',
-            'client/views/ferry_view.lua',
-            'client/views/lottery_interaction.lua',
+            'client/views/shop.lua',
+            'client/views/fisherman.lua',
+            'client/views/grill.lua',
+            'client/views/ferry.lua',
+            'client/views/lottery/interaction.lua',
         }) do
             local view_code = LuaSourceStrip.strip_comments_and_strings(read_source(view_path))
             assert.is_not_nil(view_code:match('interact_arbiter') and view_code:match(':is_exclusive%s*%('),

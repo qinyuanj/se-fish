@@ -19,13 +19,13 @@ local PlaceholderAssets = require("common.cfg.placeholder_assets")
 local ViewUtil = require("client.views.view_util")
 
 local DIRECT_COLOR_VIEWS = {
-  "client/views/cast_source_view.lua",
+  "client/views/cast_source.lua",
   "client/views/main_hud_action_buttons_projection.lua",
-  "client/views/main_hud_action_buttons_view.lua",
+  "client/views/main_hud_action_buttons.lua",
   "client/views/main_hud_backpack_panel.lua",
   "client/views/main_hud_equip_popups.lua",
-  "client/views/main_hud_item_bar_view.lua",
-  "client/views/main_hud_vitals_view.lua",
+  "client/views/main_hud_item_bar.lua",
+  "client/views/main_hud_vitals.lua",
 }
 
 local DIRECT_COLOR_SET = {}

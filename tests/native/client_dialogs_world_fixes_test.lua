@@ -6,17 +6,17 @@ local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
-local ShopView = require("client.views.shop_view")
+local RootView = require("client.views.root")
+local ShopView = require("client.views.shop")
 local ShopPanelNodes = require("client.views.shop_panel_nodes")
-local FishermanView = require("client.views.fisherman_view")
-local StoryView = require("client.views.story_view")
-local HudMenuView = require("client.views.hud_menu_view")
-local FerryView = require("client.views.ferry_view")
-local SurvivalOverlayView = require("client.views.survival_overlay_view")
-local LotteryInteraction = require("client.views.lottery_interaction")
-local GrillView = require("client.views.grill_view")
-local ReelOverlayView = require("client.views.reel_overlay_view")
+local FishermanView = require("client.views.fisherman")
+local StoryView = require("client.views.story")
+local HudMenuView = require("client.views.hud_menu")
+local FerryView = require("client.views.ferry")
+local SurvivalOverlayView = require("client.views.survival_overlay")
+local LotteryView = require("client.views.lottery")
+local GrillView = require("client.views.grill")
+local ReelOverlayView = require("client.views.reel_overlay")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local Eui = require("tests.support.eui_double")
 
@@ -319,7 +319,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
           return n
         end,
       },
-      overlays = { lottery_interaction = LotteryInteraction.spec() },
+      overlays = { lottery_interaction = LotteryView.interaction_spec() },
     })
 
     writer:update_spatial(pos, {})

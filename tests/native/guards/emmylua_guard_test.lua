@@ -25,7 +25,7 @@ describe("EmmyLua 诊断门禁守卫", function()
   end)
 
   it("test_scope_matches_business_lua_only", function()
-    assert.is_true(emmylua.in_scope("client/views/root_view.lua"))
+    assert.is_true(emmylua.in_scope("client/views/root.lua"))
     assert.is_true(emmylua.in_scope("common/rules/game_cfg.lua"))
     assert.is_true(emmylua.in_scope("server/gameplay/player_tree/player_tree.lua"))
     assert.is_true(emmylua.in_scope("server/test/integration_test.lua"))

@@ -43,11 +43,11 @@ end
 local Players = safe(function() return game:GetService('Players') end)
 local WorldService = safe(function() return game:GetService('World') end)
 
-local ServerRuntime = safe(require, 'server.server_runtime')
+local ServerRuntime = safe(require, 'server.runtime.server_runtime')
 local PlayerDataHost = safe(require, 'server.host.player_data_host')
 local SaveHost = (type(PlayerDataHost) == 'table' and rawget(PlayerDataHost, 'Save'))
   or safe(require, 'server.host.save_host')
-local GameCfg = safe(require, 'common.game_cfg')
+local GameCfg = safe(require, 'common.rules.game_cfg')
 
 local nonce = safe(function() return VERIFY_PLAYERS_NONCE end)
 if nonce == nil then

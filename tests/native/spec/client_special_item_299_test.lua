@@ -1,8 +1,8 @@
 
 local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
-local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
+local RootView = require("client.views.root")
+local MainHudActionButtonsView = require("client.views.main_hud_action_buttons")
 
 describe("特殊道具统一视图宿主入口（#299）", function()
   local saved_vector, saved_color

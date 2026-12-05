@@ -27,7 +27,7 @@ describe('条款 5-01：七区鱼种数量', function()
     _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
     _G.Color = { New = function(...) return { ... } end }
     _G.MgrGameUI = {}
-    env.Screen = require('client.views.compendium_view')
+    env.Screen = require('client.views.compendium')
   end)
 
   after_each(function()

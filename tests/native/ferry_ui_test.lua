@@ -28,7 +28,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
   before_each(function()
     restore = { Vector2 = rawget(_G, 'Vector2'), Vector3 = rawget(_G, 'Vector3'),
       Color = rawget(_G, 'Color'), modules = {} }
-    for _, name in ipairs({ 'common.rules.game_cfg', 'client.store.client_store', 'client.views.ferry_view' }) do
+    for _, name in ipairs({ 'common.rules.game_cfg', 'client.store.client_store', 'client.views.ferry' }) do
       restore.modules[name] = package.loaded[name]
       package.loaded[name] = nil
     end
@@ -48,8 +48,8 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     local InteractPromptArbiter = require('client.views.interact_prompt_arbiter')
     env.arbiter = InteractPromptArbiter.new(nil, { snapshot = env.zone_snapshot })
     local ClientStore = require('client.store.client_store')
-    local RootView = require('client.views.root_view')
-    local FerryView = require('client.views.ferry_view')
+    local RootView = require('client.views.root')
+    local FerryView = require('client.views.ferry')
     env.store, env.writer = ClientStore.new({ initial_now = 100 })
     env.root = Eui.node({ Name = 'UIRoot' })
     env.view = RootView.mount(env.root, env.store, {

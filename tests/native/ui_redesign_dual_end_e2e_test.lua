@@ -3,15 +3,15 @@ local DeepCopy, GameCfg = require("common.rules.deep_copy"), require("common.rul
 local Spoke, SpokeClock, ZoneMarkers = require("common.packages.spoke.api"), require("common.rules.spoke_clock"), require("common.rules.zone_markers")
 local ServerRuntime, FishCarrier = require("server.runtime.server_runtime"), require("server.host.fish_carrier")
 local ClientStore, ClientHostAdapter = require("client.store.client_store"), require("client.host.host_adapter")
-local RootView, Eui = require("client.views.root_view"), require("tests.support.eui_double")
-local MainHudItemBarView = require("client.views.main_hud_item_bar_view")
-local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view")
+local RootView, Eui = require("client.views.root"), require("tests.support.eui_double")
+local MainHudItemBarView = require("client.views.main_hud_item_bar")
+local MainHudActionButtonsView = require("client.views.main_hud_action_buttons")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
-local HudMenuView, GroundLootView = require("client.views.hud_menu_view"), require("client.views.ground_loot_view")
-local LootFeedView, MessageView = require("client.views.loot_feed_view"), require("client.views.message_view")
-local UnifiedMenuView, ShopView = require("client.views.unified_menu_view"), require("client.views.shop_view")
-local BlindboxView, FishermanView = require("client.views.blindbox_view"), require("client.views.fisherman_view")
-local ReelOverlayView, StoryView = require("client.views.reel_overlay_view"), require("client.views.story_view")
+local HudMenuView, GroundLootView = require("client.views.hud_menu"), require("client.views.ground_loot")
+local LootFeedView, MessageView = require("client.views.loot_feed"), require("client.views.message")
+local UnifiedMenuView, ShopView = require("client.views.unified_menu"), require("client.views.shop")
+local BlindboxView, FishermanView = require("client.views.blindbox"), require("client.views.fisherman")
+local ReelOverlayView, StoryView = require("client.views.reel_overlay"), require("client.views.story")
 
 local function eq(a, b, m) assert.equals(a, b, m) end
 local function ok(v, m) assert.is_true(v, m) end

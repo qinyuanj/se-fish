@@ -20,7 +20,7 @@ python -c "import os, glob; [print(d, len(fs), sum(len(open(p, encoding='utf-8',
 | 层级 | 当前命名空间 | 职责 |
 |---|---|---|
 | L1 入口 | [client/main.lua](../../client/main.lua)、[server/main.lua](../../server/main.lua) | 启动、宿主适配、玩法服务装配、引擎事件翻译与依赖注入 |
-| L2 应用流程与宿主 | `server.world_host`、`server.ability_api`、`server.ability_behaviors`、`server.host.player_data_host`、`server.host.save_host`、`server.host.platform_host`、`server.fish_ability`；[client/views/](../../client/views/root_view.lua) | 服务端世界、玩家和活鱼树，以及持久化、平台、能力宿主；客户端 Spoke 视图树与交互流程 |
+| L2 应用流程与宿主 | `server.world_host`、`server.ability_api`、`server.ability_behaviors`、`server.host.player_data_host`、`server.host.save_host`、`server.host.platform_host`、`server.fish_ability`；[client/views/](../../client/views/root.lua) | 服务端世界、玩家和活鱼树，以及持久化、平台、能力宿主；客户端 Spoke 视图树与交互流程 |
 | L3 展示与运行端支撑 | [client/store/](../../client/store/client_store.lua)、`client.game_ui`、`client.damage_float`、`client.interaction_bubble`、`client.main_hud_layout`、`client.press_gesture`、`client.weapon_aim`；`server.fish_behaviors`；`common.re_util`、`common.engine_read`、`common.util`、`common.teleport_util`、`common.damage_notice`、`common.gar_bite_notice` | 对视图暴露只读响应式状态，提供展示、布局、手势、瞄准、行为分发与引擎协议适配 |
 | L4 共享规则与业务状态 | `server.data`、`server.swing_registry`；[common/rules/spoke_clock.lua](../../common/rules/spoke_clock.lua)、[common/rules/game_cfg.lua](../../common/rules/game_cfg.lua)、`common.attr_model`、`common.fish_catch`、`common.vitals` 等 | 存档与记录、挥砍登记、确定性时钟、配置解析与共享玩法计算；完整名单以 `M.policy.levels` 为准 |
 | L5 配置内容 | `common.cfg` | 鱼、物品、商店、抽奖、盲盒及占位资产数据 |
@@ -35,12 +35,12 @@ python -c "import os, glob; [print(d, len(fs), sum(len(open(p, encoding='utf-8',
 | 运行单元 | 当前结构与证据 |
 |---|---|
 | `ServerRuntime` | [server_runtime.lua](../../server/runtime/server_runtime.lua) 持有 `SpokeClock`，启动 `SharedWorldTree`，管理玩家树与活鱼宿主，并编排离场三步协议；`step` 驱动时钟和宿主更新 |
-| `SharedWorldTree` | [shared_world_tree.lua](../../server/gameplay/shared/shared_world_tree.lua) 对应全局单棵树；ADR-0032 记录 7 个钓鱼区、地面物品、摆渡与全局 `SquadDock` |
+| `SharedWorldTree` | [shared_world_tree.lua](../../server/gameplay/shared/world_tree.lua) 对应全局单棵树；ADR-0032 记录 7 个钓鱼区、地面物品、摆渡与全局 `SquadDock` |
 | `PlayerTree` | [player_tree.lua](../../server/gameplay/player_tree/player_tree.lua) 对应每名在场玩家一棵树；存档与库存 State、属性 Memo、生命 Phase、动作与设施会话按声明顺序协作，`dispatch_action` 把命令送入树内 Trigger |
 | `FishTree` | [fish_tree.lua](../../server/gameplay/fish/fish_tree.lua) 对应每条活鱼一棵树；当前直接装配 [lifted.lua](../../server/gameplay/fish/phases/lifted.lua)、[combat.lua](../../server/gameplay/fish/phases/combat.lua)、[escaping.lua](../../server/gameplay/fish/phases/escaping.lua)、[wild.lua](../../server/gameplay/fish/phases/wild.lua) 与 [boss.lua](../../server/gameplay/fish/phases/boss.lua) |
 | `ClientStore` | [client_store.lua](../../client/store/client_store.lua) 收敛 RemoteEvent 快照和本地传感器，对视图暴露 Spoke `State` / `Trigger` |
-| `RootView` | [root_view.lua](../../client/views/root_view.lua) 与 [client/main.lua](../../client/main.lua) 装配单棵客户端视图树；HUD、Modal、Overlay 和动态 Dock 均由该树管理 |
-| 跨树与网络边界 | 跨树只读观测使用 `s:d(signal)`，原子状态写入使用 `SpokeRuntime.batch`，依据 ADR-0032 与 [special_item_phase.lua](../../server/gameplay/player_tree/special_item_phase.lua)；服务端 RemoteEvent 连接位于 [server_runtime.lua](../../server/runtime/server_runtime.lua) |
+| `RootView` | [root_view.lua](../../client/views/root.lua) 与 [client/main.lua](../../client/main.lua) 装配单棵客户端视图树；HUD、Modal、Overlay 和动态 Dock 均由该树管理 |
+| 跨树与网络边界 | 跨树只读观测使用 `s:d(signal)`，原子状态写入使用 `SpokeRuntime.batch`，依据 ADR-0032 与 [special_item_phase.lua](../../server/gameplay/player_tree/special_item.lua)；服务端 RemoteEvent 连接位于 [server_runtime.lua](../../server/runtime/server_runtime.lua) |
 
 模块静态依赖以三端源码 `require` 与 `tools/arch_policy.lua` 扫描为准；[docs/uml/se-fish.edn](../../docs/uml/se-fish.edn) 仅是 [policy.edn](../../policy.edn) 经 `uml_ir` 生成的可重算视图投影（非权威真源）。生成图不表示 RemoteEvent、`s:d` 或运行时快照流；这些运行时关系以 ADR-0032 和上表代码路径为证据。
 

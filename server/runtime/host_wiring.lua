@@ -6,13 +6,13 @@ local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local SpokeClock = require("common.rules.spoke_clock")
 local EntityEffects = require("server.gameplay.shared.entity_effects")
-local PlayerInventoryActions = require("server.gameplay.player_tree.player_inventory_actions")
-local SharedWorldTree = require("server.gameplay.shared.shared_world_tree")
+local Inventory = require("server.gameplay.player_tree.inventory")
+local SharedWorldTree = require("server.gameplay.shared.world_tree")
 local WorldRecords = require("server.gameplay.shared.world_records")
 local InteractionPoints = require("server.host.interaction_points")
 local ModifierLeaf = require("server.host.modifier_leaf")
 local WorldSignalRouter = require("server.host.world_signal_router")
-local RuntimePorts = require("server.runtime.runtime_ports")
+local RuntimePorts = require("server.runtime.ports")
 
 local HostWiring = {}
 HostWiring.normalize_ports = RuntimePorts.normalize
@@ -349,7 +349,7 @@ function HostWiring.bind_core_actions(self)
     end
     if env.player_data ~= nil then
       local raw = HostWiring.has_method(env.player_data, "get_raw_data") and env.player_data:get_raw_data(actor) or nil
-      PlayerInventoryActions.handle_unready_payload({
+      Inventory.handle_unready_payload({
         remote = net.remote, save = env.save,
         world = self.world, world_of = function() return self.world end,
       }, actor, raw, payload)

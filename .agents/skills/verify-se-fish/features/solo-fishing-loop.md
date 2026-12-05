@@ -64,5 +64,5 @@ Preconditions:
 - **`SelectSlot` 是 Toggle 开关**：客户端 `store.item_bar:now()` 使用小驼峰字段 `selectedSlot`（且快照挂有冻结元表，不可用 `pairs` 遍历判空）；若鱼竿已在选中态再次发 `SelectSlot(1)` 会取消选中导致服务端报 `invalidRod`。
 - **可点击节点 vs 文本节点 vs 放弃按钮**：主行动按钮可点击节点为 `ItemAction2`（`BtnItemActionLabel` 只是子节点标签）；收线时点击 `ReelMask` 或 `ItemAction2` 升进度，点 `ReelProgress` 进度条无效（条款 `4-09`），误点 `BtnReelClose`（「结束收线」）会直接主动放弃本次收线。
 - **鱼饵浮层小写前缀与首领饵规则（4-17、4-18）**：`BaitBar` 展开后的单元节点名为小写前缀 `baitPopupCell_<id>`；首领饵只有在 `BaitBar` 中被显式选中时才会优先触发首领判定（背包仅持有但未选入 `BaitBar` 时仍消耗当前选中的普通鱼饵）。
-- **脱钩状态产品现状差异（条款 `4-11`）**：规格要求进度降至 0% 脱钩后须再点一次「收竿」才恢复可抛竿，但当前 `server/gameplay/fishing_phase.lua` 在 `unhooked` 时直接清空会话回到 `idle`——核验该条款时如实按 Product gap 记录，不要伪报两步收竿已生效。
+- **脱钩状态产品现状差异（条款 `4-11`）**：规格要求进度降至 0% 脱钩后须再点一次「收竿」才恢复可抛竿，但当前 `server/gameplay/player_tree/fishing_phase.lua` 在 `unhooked` 时直接清空会话回到 `idle`——核验该条款时如实按 Product gap 记录，不要伪报两步收竿已生效。
 - **外围旧探针 `tests/probes/pond_loop_runtime.lua` 已漂移**：该脚本属于单端服务端探针，且当前残留 `#337` 前的 PascalCase 方法名字符串检查（L539–559）与旧原点坐标（L107–110 位于 `(5, -9)`，与当前 Z1 鱼塘 `-630` 偏移约 600 米），直接运行会在 `CHECK-FAIL` 暂停，勿用其充当单人闭环验证入口。

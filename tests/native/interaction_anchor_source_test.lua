@@ -5,12 +5,12 @@ local GameCfg = require('common.rules.game_cfg')
 local GrillRules = require('server.gameplay.player_tree.grill_rules')
 local InteractPromptArbiter = require('client.views.interact_prompt_arbiter')
 local ClientStore = require('client.store.client_store')
-local RootView = require('client.views.root_view')
-local ShopView = require('client.views.shop_view')
-local GrillView = require('client.views.grill_view')
-local GroundLootView = require('client.views.ground_loot_view')
-local SquadView = require('client.views.squad_view')
-local LotteryInteraction = require('client.views.lottery_interaction')
+local RootView = require('client.views.root')
+local ShopView = require('client.views.shop')
+local GrillView = require('client.views.grill')
+local GroundLootView = require('client.views.ground_loot')
+local SquadView = require('client.views.squad')
+local LotteryView = require('client.views.lottery')
 local Eui = require('tests.support.eui_double')
 
 describe('interaction_anchor_source (#410)', function()
@@ -103,7 +103,7 @@ describe('interaction_anchor_source (#410)', function()
                     anchors = { { stand = GameCfg.Shop.Stands[1], name = 'Z1_Shop', position = { x = 0, y = 1, z = 0 } } },
                 }),
             },
-            hud = { LotteryInteraction.spec() },
+            hud = { LotteryView.interaction_spec() },
             services = {
                 zone_snapshot = snap,
                 local_character = function() return big_char end,

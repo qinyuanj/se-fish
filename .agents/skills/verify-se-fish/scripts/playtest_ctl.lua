@@ -107,7 +107,7 @@ local function cmd_state(instance)
   if not pid then die('未找到已运行的编辑器实例') end
   local tag = 'PCTL_ST_' .. tostring(os.time() % 100000)
   local code = string.format([[
-local RT = require('server.server_runtime').current()
+local RT = require('server.runtime.server_runtime').current()
 local PDH = require('server.host.player_data_host')
 local p = game:GetService('Players'):GetPlayers()[1]
 if not p then print('[%s] no_player'); return end
@@ -132,7 +132,7 @@ local function cmd_ui_probe(instance, check_overlap)
   if not pid then die('未找到已运行的编辑器实例') end
   local tag = 'PCTL_UI_' .. tostring(os.time() % 100000)
   local code = string.format([[
-local UI = require('client.game_ui')
+local UI = require('client.host.game_ui')
 local root = UI:get_ui_root()
 local cam = game:GetService('CameraService')
 local live = cam and (cam.LiveCamera or cam.MainCamera)
@@ -194,7 +194,7 @@ local function cmd_ui_click(instance, node_name)
   if not pid then die('未找到已运行的编辑器实例') end
   local tag = 'PCTL_CLK_' .. tostring(os.time() % 100000)
   local code = string.format([[
-local UI = require('client.game_ui')
+local UI = require('client.host.game_ui')
 local root = UI:get_ui_root()
 local cam = game:GetService('CameraService')
 local live = cam and (cam.LiveCamera or cam.MainCamera)
@@ -283,9 +283,9 @@ local function cmd_inv(instance)
   if not pid then die('未找到已运行的编辑器实例') end
   local tag = 'PCTL_INV_' .. tostring(os.time() % 100000)
   local code = string.format([[
-local RT = require('server.server_runtime').current()
+local RT = require('server.runtime.server_runtime').current()
 local PDH = require('server.host.player_data_host')
-local GameCfg = require('common.game_cfg')
+local GameCfg = require('common.rules.game_cfg')
 local p = game:GetService('Players'):GetPlayers()[1]
 if not p then print('[%s] no_player'); return end
 local pd = PDH:get_data_inst(p)

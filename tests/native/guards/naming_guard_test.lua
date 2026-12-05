@@ -197,7 +197,7 @@ describe("方法与配置段命名", function()
     assert.is_true(is_studio_test_method_exempt("server/test/integration_test.lua", "RunForTest"))
     assert.is_true(is_studio_test_method_exempt("client/test/e2e_client.lua", "StartForTest"))
     assert.is_false(is_studio_test_method_exempt("server/test/integration_test.lua", "BadHelper"))
-    assert.is_false(is_studio_test_method_exempt("server/gameplay/player_tree/player_shop.lua", "RunForTest"))
+    assert.is_false(is_studio_test_method_exempt("server/gameplay/player_tree/shop.lua", "RunForTest"))
   end)
 
   it("test_no_new_pascal_method_or_cfg_section", function()

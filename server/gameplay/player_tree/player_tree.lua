@@ -10,8 +10,8 @@ local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local Spoke = require("common.packages.spoke.api")
 local ZoneMarkers = require("common.rules.zone_markers")
-local TreeSync = require("server.gameplay.player_tree.player_tree_sync")
-local TreeStages = require("server.gameplay.player_tree.player_tree_stages")
+local TreeSync = require("server.gameplay.player_tree.tree_sync")
+local TreeStages = require("server.gameplay.player_tree.tree_stages")
 
 local SpokeTree = Spoke.SpokeTree
 local Effect = Spoke.Effect

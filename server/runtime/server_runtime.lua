@@ -4,10 +4,10 @@
 
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
-local PlayerGrowth = require("server.gameplay.player_tree.player_growth")
+local PlayerGrowth = require("server.gameplay.player_tree.growth")
 local FishTree = require("server.gameplay.fish.fish_tree")
 local PkDamageFilter = require("server.gameplay.shared.pk_damage_filter")
-local PlayerGM = require("server.gameplay.player_tree.player_gm")
+local PlayerGM = require("server.gameplay.player_tree.gm")
 local LifeFacade = require("server.gameplay.shared.life_facade")
 local HostLifecycle = require("server.runtime.host_lifecycle")
 local HostWiring = require("server.runtime.host_wiring")

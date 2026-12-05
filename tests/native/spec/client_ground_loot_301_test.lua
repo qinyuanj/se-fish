@@ -1,8 +1,8 @@
 
 local Eui = require("tests.support.eui_double")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
-local GroundLootView = require("client.views.ground_loot_view")
+local RootView = require("client.views.root")
+local GroundLootView = require("client.views.ground_loot")
 local GameCfg = require("common.rules.game_cfg")
 local SpokeClock = require("common.rules.spoke_clock")
 

@@ -8,22 +8,22 @@ local REUtil = require("common.host.re_util")
 local SpokeClock = require("common.rules.spoke_clock")
 local Spoke = require("common.packages.spoke.api")
 local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root_view")
-local CameraZoomView = require("client.views.camera_zoom_view")
-local MainHudVitalsView = require("client.views.main_hud_vitals_view"); local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
-local MainHudItemBarView = require("client.views.main_hud_item_bar_view"); local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view"); local AttackView = require("client.views.attack_view")
-local SurvivalOverlayView = require("client.views.survival_overlay_view"); local GroundLootView = require("client.views.ground_loot_view")
-local FishCombatView = require("client.views.fish_combat_view"); local GrillView = require("client.views.grill_view"); local LotteryView = require("client.views.lottery_view")
-local BlindboxView = require("client.views.blindbox_view"); local PlatformShopView = require("client.views.platform_shop_view"); local LotteryInteraction = require("client.views.lottery_interaction")
-local FerryView = require("client.views.ferry_view")
-local ReelOverlayView = require("client.views.reel_overlay_view"); local CastSourceView = require("client.views.cast_source_view"); local ShopView = require("client.views.shop_view")
-local FishermanView = require("client.views.fisherman_view"); local CompendiumView = require("client.views.compendium_view"); local GuideView = require("client.views.guide_view")
-local MessageView = require("client.views.message_view"); local StoryView = require("client.views.story_view"); local GMView = require("client.views.gm_view")
-local HudMenuView = require("client.views.hud_menu_view")
-local UnifiedMenuView = require("client.views.unified_menu_view")
-local LootFeedView = require("client.views.loot_feed_view")
+local RootView = require("client.views.root")
+local CameraZoomView = require("client.views.camera_zoom")
+local MainHudVitalsView = require("client.views.main_hud_vitals"); local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
+local MainHudItemBarView = require("client.views.main_hud_item_bar"); local MainHudActionButtonsView = require("client.views.main_hud_action_buttons"); local AttackView = require("client.views.attack")
+local SurvivalOverlayView = require("client.views.survival_overlay"); local GroundLootView = require("client.views.ground_loot")
+local FishCombatView = require("client.views.fish_combat"); local GrillView = require("client.views.grill"); local LotteryView = require("client.views.lottery")
+local BlindboxView = require("client.views.blindbox"); local PlatformShopView = require("client.views.platform_shop")
+local FerryView = require("client.views.ferry")
+local ReelOverlayView = require("client.views.reel_overlay"); local CastSourceView = require("client.views.cast_source"); local ShopView = require("client.views.shop")
+local FishermanView = require("client.views.fisherman"); local CompendiumView = require("client.views.compendium"); local GuideView = require("client.views.guide")
+local MessageView = require("client.views.message"); local StoryView = require("client.views.story"); local GMView = require("client.views.gm")
+local HudMenuView = require("client.views.hud_menu")
+local UnifiedMenuView = require("client.views.unified_menu")
+local LootFeedView = require("client.views.loot_feed")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
-local SquadView = require("client.views.squad_view"); local GameUI = require("client.host.game_ui"); local ClientHostAdapter = require("client.host.host_adapter")
+local SquadView = require("client.views.squad"); local GameUI = require("client.host.game_ui"); local ClientHostAdapter = require("client.host.host_adapter")
 local Task = game:GetService("Task") ---@cast Task Task
 local World = game:GetService("World") ---@cast World World
 local Players = game:GetService("Players") ---@cast Players Players
@@ -285,7 +285,7 @@ Task:Spawn(function()
             compendium = CompendiumView.modal_spec(), story = StoryView.modal_spec(), gm = GMView.modal_spec(),
         },
         overlays = {
-            lottery_interaction = LotteryInteraction.spec(),
+            lottery_interaction = LotteryView.interaction_spec(),
             survival = SurvivalOverlayView.spec(),
             aim_pickup = GroundLootView.aim_spec({
                 on_pick = function()
