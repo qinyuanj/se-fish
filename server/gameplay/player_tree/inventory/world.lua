@@ -128,8 +128,16 @@ local function handle_drop(ctx, player, raw, payload)
     reply_item_bar(ctx, player, { ok = false, action = "Drop", index = index, reason = "cooldown" })
     return
   end
-  if is_counted and type(world.handle_item_bar_action) == "function" then
-    world:handle_item_bar_action(player, payload, true)
+  if is_counted and type(world.try_drop) == "function" then
+    local ok_drop, info = world:try_drop(player, payload.container, index)
+    if ok_drop and type(info) == "table" then
+      reply_item_bar(ctx, player, {
+        ok = true, action = "Drop", drop_id = info.drop_id,
+        item_id = info.item_id, count = info.count or 1,
+      })
+    else
+      reply_item_bar(ctx, player, { ok = false, action = "Drop", index = index, reason = tostring(info or "rejected") })
+    end
     return
   end
   if supports_save_tx(ctx.save) and type(world.try_drop) == "function" then

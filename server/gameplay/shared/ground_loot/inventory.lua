@@ -278,19 +278,17 @@ local function try_drop_counted(helpers, self, player, tree, container, item_id)
     for k, v in pairs(current) do updated[k] = v end
     local remaining = have - 1
     updated[item_id] = remaining > 0 and remaining or nil
+    local prev_bait = is_bait and tree.states.selected_bait and tree.states.selected_bait:now() or nil
+    local prev_weap = (not is_bait) and tree.states.selected_weapon and tree.states.selected_weapon:now() or nil
+    local prev_held = (not is_bait) and tree.states.held and tree.states.held:now() or nil
     if is_bait then
       tree:set_bait(updated)
-      if remaining <= 0 and tree.states.selected_bait and tree.states.selected_bait:now() == item_id then
-        tree:set_selected_bait(nil)
-      end
+      if remaining <= 0 and prev_bait == item_id then tree:set_selected_bait(nil) end
     else
       tree:set_weapons(updated)
       if remaining <= 0 then
-        if tree.states.selected_weapon and tree.states.selected_weapon:now() == item_id then
-          tree:set_selected_weapon(nil)
-        end
-        local held = tree.states.held and tree.states.held:now() or nil
-        if type(held) == "table" and held.kind == "weapon" and held.id == item_id then
+        if prev_weap == item_id then tree:set_selected_weapon(nil) end
+        if type(prev_held) == "table" and prev_held.kind == "weapon" and prev_held.id == item_id then
           tree:set_held(nil)
         end
       end
@@ -300,7 +298,16 @@ local function try_drop_counted(helpers, self, player, tree, container, item_id)
       x = x + loot_cfg.DropOffset, y = y, z = z,
     })
     if drop_id == nil then
-      if is_bait then tree:set_bait(current) else tree:set_weapons(current) end
+      if is_bait then
+        tree:set_bait(current)
+        if prev_bait == item_id then tree:set_selected_bait(prev_bait) end
+      else
+        tree:set_weapons(current)
+        if prev_weap == item_id then tree:set_selected_weapon(prev_weap) end
+        if type(prev_held) == "table" and prev_held.kind == "weapon" and prev_held.id == item_id then
+          tree:set_held(prev_held)
+        end
+      end
     end
   end)
   if drop_id == nil then

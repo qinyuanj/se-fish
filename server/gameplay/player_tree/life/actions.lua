@@ -171,7 +171,7 @@ local function full_revive_result(self, pending, outcome)
       LifeVitals.reply(self, { seq = pending.seq, ok = true, action = "FullRevive", mode = pending.mode })
       return
     end
-    if outcome == "timeout" then pending.timedOut = true end
+    if outcome == "timeout" then pending.timed_out = true end
     LifeVitals.resume_platform(self, pending)
     LifeVitals.reply(self, {
       seq = pending.seq,
@@ -182,9 +182,11 @@ local function full_revive_result(self, pending, outcome)
     })
     return
   end
-  -- 支付成功但回调迟到（11-33）：超时已解除阻塞，若仍在同轮濒死/死亡且尚未结算，按已支付结果补一次满血复活。
-  if current == nil and pending.timedOut and outcome == "success"
-      and env.episode:now() == pending.episode and LifeVitals.full_revive(self) then
+  -- 支付成功但回调迟到（11-33）：超时解除阻塞后仍在同轮濒死/死亡（含濒死滑入死亡）即补发满血复活。
+  local cur_ep, cur_ph = env.episode:now(), env.states.life_phase:now()
+  local same_round = cur_ep == pending.episode
+    or (pending.phase == "downed" and cur_ph == "dead" and cur_ep == pending.episode + 1)
+  if current == nil and pending.timed_out and outcome == "success" and same_round and LifeVitals.full_revive(self) then
     pending.settled = true
     LifeVitals.reply(self, { seq = pending.seq, ok = true, action = "FullRevive", mode = pending.mode, late = true })
   end
@@ -201,7 +203,7 @@ function LifeActions.on_full_revive(self, payload, seq, fail)
     or (not env.platform_api) and "unavailable"
   if blocked then return fail(blocked) end
 
-  local pending = { mode = mode, seq = seq, startedAt = env.clock.now(), episode = env.episode:now() }
+  local pending = { mode = mode, seq = seq, startedAt = env.clock.now(), episode = env.episode:now(), phase = phase }
   env.platform:set(pending)
   env.states.platform_pending:set(true)
   local platform_api = env.platform_api

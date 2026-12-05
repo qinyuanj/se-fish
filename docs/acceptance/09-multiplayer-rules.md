@@ -2,7 +2,7 @@
 
 > 本文件是《渔力全开》规格第 9 节的条款清单。格式与必填项见 [TEMPLATE.md](TEMPLATE.md)，小节索引见 [README.md](README.md)。
 > 本节按组物理分开成**四张表**：**契约**是接口与共享世界必须成立的接缝，**规则**是可与实现解耦的玩法判定，**功能**是需要新建的小队系统与队伍界面，最后的 **C 级（试玩取证）** 小节专收只能用试玩观察取证的条款。
-> 本节按 [ADR-0029](../adr/0029-scope-completeness-and-placeholder-first.md) 的范围口径执行：规格内的条款没有永久出界。小队已取证（9-02、9-06～9-11、9-19～9-22，证据在 `tests/native/spec/server_squad_314_test.lua` 与 `tests/native/spec/client_squad_314_test.lua`）；伤害入口相关条款（9-01、9-12～9-16）取证归各自的子单；抢救条款（9-03、9-17、9-18）由 `tests/native/spec/09_rescue_test.lua` 走 InteractAction / SurvivalAction 业务入口取证；9-05 只取了「抢救」这一句的证，伤害与队伍变更两段仍归各自子单，所以它登记在 `tools/acceptance.lua` 的 `M.INFER_EXCEPTIONS` 里，整体保持 `unverified`；C 级条款没有会话记录时由反推标成 `blocked`。
+> 本节按 [ADR-0029](../adr/0029-scope-completeness-and-placeholder-first.md) 的范围口径执行：规格内的条款没有永久出界。小队（9-02、9-06～9-11、9-19～9-22）、伤害入口（9-01、9-12～9-16）、抢救（9-03、9-17、9-18）以及 9-04、9-05 均已由 `tests/native/spec/` 对应 spec 文件取证（9-05 的伤害、抢救与小队变更三类重放幂等由 `09_rescue_test.lua` 与 `09_multiplayer_rules_spec_test.lua` 共同覆盖）；C 级条款没有会话记录时由反推标成 `blocked`。
 
 ## 契约
 
@@ -104,7 +104,7 @@ lua tools/cli.lua screenshot --all
 
 ## Gotchas
 
-- `9-05` 包含伤害、抢救与小队变更三类重放幂等，目前仅「抢救」子句在 `09_rescue_test.lua` 取证，其余两段归对应子单，因此登记在 `tools/acceptance.lua` 的 `M.INFER_EXCEPTIONS` 中保持 `unverified`；未补全全部三段前严禁移除该例外。
+- `9-05` 包含伤害、抢救与小队变更三类重放幂等，已由 `09_rescue_test.lua` 与 `09_multiplayer_rules_spec_test.lua` 全量覆盖。
 - **L2 调试插件 AI 不能充当 C 级多人证据**：单窗 AI 无法验证多客户端各自的 `PartyHud` 布局、受邀弹窗与双端视角，C 级 `9-23`～`9-25` 必须在 L3 本地多人测试多窗口（或 L4）下取证。
 - 客户端 `SquadView` 已实现右上小队血条、顶部 10 秒受邀横幅与 2 米濒死抢救气泡，服务端 `SquadDock` 已实现 `PartyAction`（`Invite` / `Accept` / `Decline` / `Leave`），但客户端尚无点选邻近玩家发起邀请或主动离队的常驻按钮：L3 验证 `9-23` 时可通过客户端 `exec` 建立小队观察 HUD 重叠情况，而验证 `9-24`（2 米点选操作手感）若缺少玩家侧发起入口须如实报缺口，绝不能拿脚本直发事件冒充玩家手动操作通过。
 - Z1 鱼塘安全区只免除**玩家对玩家**的伤害，不免除活鱼对玩家的攻击（`9-13`、`9-16`）；Z2 起 PK 规则在 2 人同场时即生效，不以在线满 8 人为前提（`9-15`）。

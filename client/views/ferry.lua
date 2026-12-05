@@ -158,7 +158,7 @@ function FerryView.mount(scope, ctx)
     })
     Primitives.label(ps, ctx, {
       name = "FerryCountdownWarning", parent = bg,
-      rect = Layout.rect(pill_rect.w / 2, pill_rect.h + 16, pill_rect.w, 24),
+      rect = Layout.rect(pill_rect.w / 2, -16, pill_rect.w, 24),
       text = "中途下车（船），概不负责！", font_size = Tokens.FONT_SIZE.CAPTION, bold = true,
       color = Tokens.COLOR.WHITE, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1,
     })

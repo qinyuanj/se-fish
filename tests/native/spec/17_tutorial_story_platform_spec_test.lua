@@ -41,7 +41,7 @@ local cfg={Fish={b={Id='b',Tier='normal',Health=40}},Items={Definitions={b={Name
 PA.apply(cfg);A(cfg.Fish.b.VisualColor and cfg.Items.Definitions.b.Icon and cfg.Items.Definitions.r.Icon=='f://9')
 local c1,cn0=D:item_count(iid),D.data.coin;A(M('Purchase','adrenaline1',2) and L().notice:find(NR,1,true) and Q() and D:item_count(iid)==c1 and D.data.coin==cn0)
 w.failRecordReads=true;w:request('RecordsRequest',{fishId=B,seq=1});A(L('RecordsState').state=='unavailable')
-C.Debug.Enabled,ph.AllowInPublish=false,false;local cb,br=wp:can_purchase(P,'adrenaline1');A(not cb and br==NO and M('Purchase','adrenaline1',3) and L().reason==NO)
+A(sv[5]==false);C.Debug.Enabled=false;local cb,br=wp:can_purchase(P,'adrenaline1');A(not cb and br==NO and M('Purchase','adrenaline1',3) and L().reason==NO)
 local ao,ar=wp:show_ad(P,'revive','revive',np);A(not ao and ar==NO)
 end)
 end)

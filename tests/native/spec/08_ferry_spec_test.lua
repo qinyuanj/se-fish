@@ -36,5 +36,13 @@ local t1=T(1);Rm(1);D[1]=PD.new(P[1],np,{zone_snapshot=SNAP});D[1]:init();SV:loa
 X(R1,1,11,RT,{requestId=op});A(C0(1)==RP and T(1)==t1 and #RTS==6)
 for i,r in ipairs(RTS) do A(r.Return.Price==10*(3^(i-1))) end
 M(1,RA);S0(1,RP-1);A(not X(R1,1,90) and Q(1).reason=='coin');S0(1,RP);wf=true;X(R1,1,91);A(C0(1)==RP and T(1)==t1)
+local sv2,sc=rawget(_G,'Vector2'),rawget(_G,'Color')
+_G.Vector2={New=function(x,y) return {x=x,y=y} end};_G.Color={New=function(...) return {...} end}
+local Eu,CS,RV,FV=ts'eui_double',R'client.store.client_store',R'client.views.root',R'client.views.ferry'
+local st,wr=CS.new({initial_now=100});local rt=Eu.node({Name='UIRoot'})
+local vw=RV.mount(rt,st,{hud={FV.spec()},services={get_device_resolution=function() return {x=1920,y=1080} end,send_ferry=np,notify=np},create_node=function(k,pr) return Eu.node({Kind=k,Name=pr and pr.Name,Parent=pr and pr.Parent,Text=pr and pr.Text or '',Position=pr and pr.Position,Size=pr and pr.Size}) end})
+wr:ingest_event(FS,{phase='countdown',route_id=RT.Id,seconds=5,operation='op1'})
+local wn=rt:FindFirstChild('FerryCountdownWarning',true);A(wn and wn.Text=='中途下车（船），概不负责！' and wn.Position.y<0)
+vw:dispose();_G.Vector2,_G.Color=sv2,sc
 end)
 end)
