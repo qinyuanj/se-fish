@@ -19,7 +19,7 @@ local CastSourceView = require("client.views.cast_source_view")
 local GroundLoot = require("server.gameplay.shared.ground_loot")
 local PlayerTree = require("server.gameplay.player_tree.player_tree")
 local ServerRuntime = require("server.runtime.server_runtime")
-local PlayerWeapon = require("server.gameplay.player_tree.player_weapon")
+local PlayerWeapon = require("server.gameplay.player_tree.weapon")
 
 local function capture_prints(fn)
   local logs = {}

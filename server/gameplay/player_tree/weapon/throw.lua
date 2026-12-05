@@ -3,7 +3,7 @@ local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
 local MathWaterJudge = require("common.rules.math_water_judge")
 local Number = require("common.rules.number")
-local WeaponShared = require("server.gameplay.player_tree.player_weapon_shared")
+local WeaponShared = require("server.gameplay.player_tree.weapon.shared")
 
 local PlayerWeaponThrow = {}
 

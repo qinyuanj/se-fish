@@ -2,7 +2,7 @@ local GameCfg = require("common.rules.game_cfg")
 local GmFramework = require("common.rules.gm_framework")
 local EconomyWorld = require("tests.support.economy_world")
 local PlayerGM = require("server.gameplay.player_tree.player_gm")
-local PlayerWeaponCombat = require("server.gameplay.player_tree.player_weapon_combat")
+local PlayerWeapon = require("server.gameplay.player_tree.weapon")
 
 local function make_signal()
   local handlers = {}
@@ -242,15 +242,15 @@ describe("服务端开发 GM 框架（属性锁、战斗生存、清包、存档
     }
 
     -- 空手近战：无锁时连续攻击被冷却拦截
-    PlayerWeaponCombat.handle_attack(session, world.player, {})
+    PlayerWeapon.handle_attack(session, world.player, {})
     assert.is_true(replies[#replies].payload.ok)
-    PlayerWeaponCombat.handle_attack(session, world.player, {})
+    PlayerWeapon.handle_attack(session, world.player, {})
     assert.is_false(replies[#replies].payload.ok)
     assert.same("cooldown", replies[#replies].payload.reason)
 
     -- 开启 no_cooldown 后连击不被拦截
     world:request("GMAction", { action = "SetAttrLock", key = "no_cooldown", value = true })
-    PlayerWeaponCombat.handle_attack(session, world.player, {})
+    PlayerWeapon.handle_attack(session, world.player, {})
     assert.is_true(replies[#replies].payload.ok)
 
     -- 装备远程枪械：未开无限弹药时开枪扣弹、换弹中拒绝
@@ -259,20 +259,20 @@ describe("服务端开发 GM 框架（属性锁、战斗生存、清包、存档
     tree:apply_save_snapshot(world.data, { force_push = true })
 
     local aim = { x = 1, y = 0, z = 0 }
-    PlayerWeaponCombat.handle_attack(session, world.player, { aim = aim })
+    PlayerWeapon.handle_attack(session, world.player, { aim = aim })
     assert.is_true(replies[#replies].payload.ok)
     assert.same(gun_cfg.Magazine - 1, session.mags[gun_id].ammo)
 
     -- 模拟换弹中与空匣：无锁时被 reloading 拒绝
     session.mags[gun_id].ammo = 0
     session.mags[gun_id].reload_until = clock_now + 5
-    PlayerWeaponCombat.handle_attack(session, world.player, { aim = aim })
+    PlayerWeapon.handle_attack(session, world.player, { aim = aim })
     assert.is_false(replies[#replies].payload.ok)
     assert.same("reloading", replies[#replies].payload.reason)
 
     -- 开启 infinite_ammo：取消换弹、补满弹匣且开枪不扣弹药
     world:request("GMAction", { action = "SetAttrLock", key = "infinite_ammo", value = true })
-    PlayerWeaponCombat.handle_attack(session, world.player, { aim = aim })
+    PlayerWeapon.handle_attack(session, world.player, { aim = aim })
     assert.is_true(replies[#replies].payload.ok)
     assert.is_nil(session.mags[gun_id].reload_until)
     assert.same(gun_cfg.Magazine, session.mags[gun_id].ammo)

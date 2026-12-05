@@ -3,9 +3,9 @@ local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local SwingRegistry = require("server.rules.swing_registry")
 local State = require("common.packages.spoke.api").State
-local WeaponShared = require("server.gameplay.player_tree.player_weapon_shared")
-local WeaponCombat = require("server.gameplay.player_tree.player_weapon_combat")
-local WeaponThrow = require("server.gameplay.player_tree.player_weapon_throw")
+local WeaponShared = require("server.gameplay.player_tree.weapon.shared")
+local WeaponCombat = require("server.gameplay.player_tree.weapon.combat")
+local WeaponThrow = require("server.gameplay.player_tree.weapon.throw")
 
 local PlayerWeapon = {}
 
@@ -159,5 +159,7 @@ function PlayerWeapon.mount(scope, tree, opts)
     end,
   }
 end
+
+PlayerWeapon.handle_attack = WeaponCombat.handle_attack
 
 return PlayerWeapon
