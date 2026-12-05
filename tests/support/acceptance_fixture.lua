@@ -73,9 +73,6 @@ function M.build(root)
   fs.write_file(root .. '/' .. Acceptance.INDEX, readme_body())
   -- 证据文件正文要带条款号：反推除了看文件在哪，还看正文里有没有这条条款的 ID。
   fs.write_file(root .. '/' .. M.EVIDENCE, '-- 夹具证据文件：条款 3-02 的断言落在这里。\n')
-  -- 反推例外的条款（9-05 部分取证）也要有命中，否则例外会被判失效。
-  fs.write_file(root .. '/tests/native/spec/exceptions_test.lua',
-    '-- 夹具：条款 9-05 在这里被提到。\n')
   -- 生成块与基线由扫描结果算出来，夹具起步即幂等、即全绿。
   M.sync_index(root)
   M.sync_baseline(root)

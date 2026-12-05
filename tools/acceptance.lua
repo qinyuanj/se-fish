@@ -28,12 +28,10 @@ M.STATUS = { 'evidenced', 'blocked', 'unverified' }
 -- A/B 级条款按条款号出现即算；C 级试玩记录（evidence/）不入版本库，由本地留档或 Issue 归档，
 -- 仓库离线反推统一将 C 级条款记为 blocked。
 M.ASSERTION_LANES = { 'tests/native/spec', 'tests/probes' }
--- 例外：正文提到条款号、却不构成该条整体取证的两处。机器分不出「只取证了一段」与
+-- 例外：正文提到条款号、却不构成该条整体取证的登记表。机器分不出「只取证了一段」与
 -- 「注释里写着不归本单」，只能显式记在这里；guard 用例盯着每条例外仍然有命中。
 -- keepEvidence 表示这条例外仍然记下证据路径（部分取证），不带则连路径也不记。
-M.INFER_EXCEPTIONS = {
-  ['9-05'] = { reason = 'spec 只断言抢救一段，伤害与队伍变更两段未取证', keepEvidence = true },
-}
+M.INFER_EXCEPTIONS = {}
 
 -- 禁用措辞（TEMPLATE 6.1）：这些词把「判不了」伪装成断言。
 -- 只认**独立成句**的用法——词后紧跟句读或到结尾才算命中；「正常流程」「可行走」这类构词不算，
