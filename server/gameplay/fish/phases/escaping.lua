@@ -438,12 +438,13 @@ local function drop_in_water(self, fish, zone)
 end
 
 --- 到点朝水转向与射线避障：把朝向维护收在一处。
+--- 精英/首领到期直线逃跑（straight_escape）跳过周期性朝水重对准，但仍执行遇墙转向（条款 4-26）。
 local function steer_toward_water(self, fish, pos, now, cfg)
-    if now >= fish.turn_at then
+    if not fish.straight_escape and now >= fish.turn_at then
         fish.turn_at = now + cfg().TurnSec
         head_to_water(self, fish, pos)
     end
-    if now >= fish.ray_at then
+    if now >= (fish.ray_at or 0) then
         fish.ray_at = now + 1 / cfg().RayHz
         if self:wall_ahead(fish, pos) then
             local h = fish.heading
@@ -483,7 +484,6 @@ function EscapingBehavior.update_escaping(self, fish, now)
             sync_carrier_pos(self, env, fish.carrier, next_pos)
         end
     end
-    if fish.straight_escape then return end
     steer_toward_water(self, fish, pos, now, cfg)
 end
 
