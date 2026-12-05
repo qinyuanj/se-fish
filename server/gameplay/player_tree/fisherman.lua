@@ -3,7 +3,7 @@ local InventoryStack = require("common.rules.inventory_stack")
 local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local InteractionPoints = require("server.host.interaction_points")
-local PlayerBehaviorKit = require("server.gameplay.player_tree.player_behavior_kit")
+local PlayerBehaviorKit = require("server.gameplay.player_tree.behavior_kit")
 local RemoteSend = require("server.host.remote_send")
 local WorldQuery = require("server.host.world_query")
 

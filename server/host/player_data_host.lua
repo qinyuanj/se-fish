@@ -1,5 +1,5 @@
 -- L4 玩家存档生命周期宿主：仅保留 DataMap 管理、进出服存档加载/释放与 ItemBarState 推送转发，
--- 玩法操作状态机全部归属 L2 server/gameplay/player_inventory_actions.lua。
+-- 玩法操作状态机全部归属 L2 server/gameplay/player_tree/inventory/actions.lua（经 inventory.lua 门面暴露）。
 local PlayerData = require("server.rules.player_data")
 
 ---@class PlayerDataHost

@@ -366,7 +366,7 @@ describe("全局小队服务端宿主入口（#314）", function()
   end)
 
   it("运行时 Player/EggyUnit 与 userdata Position 可完成入队、邀请、建队与离场（#392）", function()
-    local SharedWorldTree = require("server.gameplay.shared.shared_world_tree")
+    local SharedWorldTree = require("server.gameplay.shared.world_tree")
     local SpokeClock = require("common.rules.spoke_clock")
     local clock = SpokeClock.new(100)
     local events = {}

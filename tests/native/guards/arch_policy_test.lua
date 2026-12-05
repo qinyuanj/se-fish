@@ -411,13 +411,13 @@ describe('架构分层门禁', function()
         'server.gameplay.player_tree.player_tree',
         'server.gameplay.player_tree.player_life_combat',
         'server.gameplay.shared.life_facade',
-        'server.gameplay.shared.shared_world_tree',
+        'server.gameplay.shared.world_tree',
         'server.gameplay.fish.fish_tree',
         'server.gameplay.fish.phases.combat',
       },
       edges = {
         { from = 'server.gameplay.player_tree.player_life_combat', to = 'server.gameplay.shared.life_facade' },
-        { from = 'server.gameplay.player_tree.player_tree', to = 'server.gameplay.shared.shared_world_tree' },
+        { from = 'server.gameplay.player_tree.player_tree', to = 'server.gameplay.shared.world_tree' },
         { from = 'server.gameplay.fish.fish_tree', to = 'server.gameplay.fish.phases.combat' },
       },
     })

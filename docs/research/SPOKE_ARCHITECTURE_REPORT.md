@@ -35,7 +35,7 @@ python -c "import os, glob; [print(d, len(fs), sum(len(open(p, encoding='utf-8',
 | 运行单元 | 当前结构与证据 |
 |---|---|
 | `ServerRuntime` | [server_runtime.lua](../../server/runtime/server_runtime.lua) 持有 `SpokeClock`，启动 `SharedWorldTree`，管理玩家树与活鱼宿主，并编排离场三步协议；`step` 驱动时钟和宿主更新 |
-| `SharedWorldTree` | [shared_world_tree.lua](../../server/gameplay/shared/shared_world_tree.lua) 对应全局单棵树；ADR-0032 记录 7 个钓鱼区、地面物品、摆渡与全局 `SquadDock` |
+| `SharedWorldTree` | [shared_world_tree.lua](../../server/gameplay/shared/world_tree.lua) 对应全局单棵树；ADR-0032 记录 7 个钓鱼区、地面物品、摆渡与全局 `SquadDock` |
 | `PlayerTree` | [player_tree.lua](../../server/gameplay/player_tree/player_tree.lua) 对应每名在场玩家一棵树；存档与库存 State、属性 Memo、生命 Phase、动作与设施会话按声明顺序协作，`dispatch_action` 把命令送入树内 Trigger |
 | `FishTree` | [fish_tree.lua](../../server/gameplay/fish/fish_tree.lua) 对应每条活鱼一棵树；当前直接装配 [lifted.lua](../../server/gameplay/fish/phases/lifted.lua)、[combat.lua](../../server/gameplay/fish/phases/combat.lua)、[escaping.lua](../../server/gameplay/fish/phases/escaping.lua)、[wild.lua](../../server/gameplay/fish/phases/wild.lua) 与 [boss.lua](../../server/gameplay/fish/phases/boss.lua) |
 | `ClientStore` | [client_store.lua](../../client/store/client_store.lua) 收敛 RemoteEvent 快照和本地传感器，对视图暴露 Spoke `State` / `Trigger` |

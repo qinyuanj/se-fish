@@ -3,7 +3,7 @@ local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local Spoke = require("common.packages.spoke.api")
 local InteractionPoints = require("server.host.interaction_points")
-local PlayerBehaviorKit = require("server.gameplay.player_tree.player_behavior_kit")
+local PlayerBehaviorKit = require("server.gameplay.player_tree.behavior_kit")
 local RemoteSend = require("server.host.remote_send")
 
 local PlayerShop = {}

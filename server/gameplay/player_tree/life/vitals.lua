@@ -11,7 +11,7 @@ local LifeVitals = {}
 
 local is_finite = Number.is_finite_number
 
--- 控制器投影、血量上限与移速派生拆到 player_life_controller，这里保留同一入口名供调用方使用。
+-- 控制器投影、血量上限与移速派生拆到 life.controller（server/gameplay/player_tree/life/controller.lua），这里保留同一入口名供调用方使用。
 LifeVitals.pos_num = PlayerLifeController.pos_num
 LifeVitals.read_health = PlayerLifeController.read_health
 LifeVitals.max_health = PlayerLifeController.max_health

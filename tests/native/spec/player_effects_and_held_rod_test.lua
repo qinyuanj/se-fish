@@ -12,7 +12,7 @@ local BodyScale = require("common.rules.body_scale")
 local SpokeClock = require("common.rules.spoke_clock")
 local spoke = require("common.packages.spoke.api")
 local PlayerTree = require("server.gameplay.player_tree.player_tree")
-local PlayerEffects = require("server.gameplay.player_tree.player_effects")
+local PlayerEffects = require("server.gameplay.player_tree.effects")
 local HeldRodLeaf = require("server.host.held_rod_leaf")
 
 local State = spoke.State

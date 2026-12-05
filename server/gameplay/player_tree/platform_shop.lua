@@ -1,7 +1,7 @@
 local GameCfg = require("common.rules.game_cfg")
 local DeepCopy = require("common.rules.deep_copy")
 local Protocol = require("common.rules.protocol")
-local PlayerBehaviorKit = require("server.gameplay.player_tree.player_behavior_kit")
+local PlayerBehaviorKit = require("server.gameplay.player_tree.behavior_kit")
 local RemoteSend = require("server.host.remote_send")
 
 local PlayerPlatformShop = {}

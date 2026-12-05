@@ -88,7 +88,7 @@ end
 
 describe("服务端 Spoke 主干：SharedWorldTree", function()
   it("以 Auto SpokeTree 挂载 7 个钓鱼区子域骨架与全局小队 Dock，并在 dispose 时逆序清理且不再响应时钟", function()
-    local SharedWorldTree = require("server.gameplay.shared.shared_world_tree")
+    local SharedWorldTree = require("server.gameplay.shared.world_tree")
     local clock = SpokeClock.new(10)
     local logger = silent_logger()
     local log = {}

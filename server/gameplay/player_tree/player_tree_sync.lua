@@ -5,7 +5,7 @@ local GameCfg = require("common.rules.game_cfg")
 local GmFramework = require("common.rules.gm_framework")
 local Number = require("common.rules.number")
 local Spoke = require("common.packages.spoke.api")
-local PlayerProjection = require("server.gameplay.player_tree.player_projection")
+local PlayerProjection = require("server.gameplay.player_tree.projection")
 
 local State = Spoke.State
 
