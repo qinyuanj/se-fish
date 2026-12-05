@@ -91,9 +91,9 @@ end
 function MainHudItemBarSlots.first_empty_backpack_slot(state)
   if type(state) ~= "table" or not Number.is_finite_number(state.backpackCount) then return nil end
   local cap = math.max(0, math.min(GameCfg.Items.MaxBackpackSlots, math.floor(state.backpackCount)))
-  local bag = type(state.backpack) == "table" and state.backpack or {}
+  local backpack = type(state.backpack) == "table" and state.backpack or {}
   for i = 1, cap do
-    if bag[i] == nil then return i end
+    if backpack[i] == nil then return i end
   end
   return nil
 end

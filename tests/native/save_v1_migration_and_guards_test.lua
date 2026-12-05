@@ -1,4 +1,4 @@
--- 存档 v1->v2 迁移、LegacyIdMap、#7/#8/#9 与 Pickup 冷却回归测试
+-- 存档 v2 直读校验、#7/#8/#9 与 Pickup 冷却回归测试
 local DeepCopy = require("common.rules.deep_copy")
 local GameCfg = require("common.rules.game_cfg")
 local GroundLoot = require("server.gameplay.shared.ground_loot")
@@ -25,7 +25,7 @@ local function make_player(id)
  return p
 end
 
-describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫", function()
+describe("存档 v2 直读校验与高危 #7/#8/中低危 #9 守卫", function()
  local cleanups = {}
  local function defer(fn) cleanups[#cleanups + 1] = fn end
  after_each(function() for i = #cleanups, 1, -1 do cleanups[i]() end; cleanups = {} end)
@@ -77,35 +77,39 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   return env
  end
 
- it("v=1 -> v=2 迁移：legacy_item_id_map 合并旧饵、补 n、保留 k/m、补 extra/meta", function()
+ it("v=2 直读校验与往返；拒绝 v=1 旧档（不再保留历史迁移链）", function()
   local M = require("server.rules.player_data_migration")
-  local old = DeepCopy.copy(M.legacy_item_id_map)
-  defer(function() M.legacy_item_id_map = old end)
-  for k, v in pairs({ legacyBass = "bass", legacyTilapia = "tilapia", legacyPotion = "item167", legacyWormA = "worm", legacyWormB = "worm" }) do
-   M.legacy_item_id_map[k] = v
-  end
-
   local env, uid = new_save_harness(), 9101
   local v1 = {
-   v = 1, coin = 456, up = 1, zone = "fishPond", bait = { legacyWormA = 3, legacyWormB = 4 },
-   bar = { { i = 1, id = "legacyBass", k = 1.5 }, { i = 2, id = "legacyTilapia", n = 1, m = 1.4 } },
-   bp = { { i = 1, id = "legacyPotion" } },
+   v = 1, coin = 456, up = 1, zone = "fishPond", bait = { worm = 7 },
+   bar = { { i = 1, id = "bass", k = 1.5 }, { i = 2, id = "tilapia", n = 1, m = 1.4 } },
+   bp = { { i = 1, id = "item167" } },
   }
-  local mig, err = env.PlayerData:migrate(DeepCopy.copy(v1))
+  local rejected, rej_err = env.PlayerData:migrate(DeepCopy.copy(v1))
+  nil_(rejected); eq("未知版本或不可序列化数据", rej_err)
+
+  local v2 = {
+   v = 2, coin = 456, up = 1, zone = "fishPond", bait = { worm = 7 },
+   bar = { { i = 1, id = "bass", k = 1.5 }, { i = 2, id = "tilapia", n = 1, m = 1.4 } },
+   bp = { { i = 1, id = "item167" } },
+   extra = M.defaults("fishPond"),
+   meta = { epoch = 0, revision = 0, sequence = 0, floor = 0, operations = {} },
+  }
+  local mig, err = env.PlayerData:migrate(DeepCopy.copy(v2))
   nil_(err); eq(2, mig.v)
   eq("bass", mig.bar[1].id); eq(1, mig.bar[1].n); eq(1.5, mig.bar[1].k)
   eq("tilapia", mig.bar[2].id); eq(1, mig.bar[2].n); eq(1.4, mig.bar[2].m)
   eq("item167", mig.bp[1].id); eq(1, mig.bp[1].n)
-  eq(7, mig.bait.worm); nil_(mig.bait.legacyWormA); nil_(mig.bait.legacyWormB)
-  for _, k in ipairs({ "growth", "survival", "lottery", "squad" }) do assert.is_table(mig.extra[k]) end
+  eq(7, mig.bait.worm)
+  for _, k in ipairs({ "growth", "survival", "compendium", "lottery", "squad" }) do assert.is_table(mig.extra[k]) end
   assert.is_table(mig.extra.inventory.selection.held)
   assert.same({ epoch = 0, revision = 0, sequence = 0, floor = 0, operations = {} }, mig.meta)
 
   local key, ids = env.save:key(uid), GameCfg.Items.ContainerId
-  env.values[key] = DeepCopy.copy(v1)
+  env.values[key] = DeepCopy.copy(v2)
   local p1 = make_player(uid); local d1 = env.PlayerData.new(p1)
   env.save:load_into(p1, d1); env:drain()
-  eq("ready", d1.load_state); eq(456, d1.data.FishCoin); eq(7, d1.data.Bait.worm)
+  eq("ready", d1.load_state); eq(456, d1.data.coin); eq(7, d1.data.Bait.worm)
   local bar1, bp1 = d1.data.containers[ids.ItemBar], d1.data.containers[ids.Backpack]
   eq("bass", bar1[1].itemId); eq(1, bar1[1].count); eq(1.5, bar1[1].cooked)
   eq("tilapia", bar1[2].itemId); eq(1.4, bar1[2].mult); eq("item167", bp1[1].itemId); eq(1, bp1[1].count)
@@ -130,7 +134,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   world.rolls = { tw }; world:clear_events(); ok(world:blindbox_draw(1, 1, "success"))
   local fr = world:last_result("BlindboxResult")
   ok(fr.ok); eq("item7", fr.draws[1].itemKey); no(fr.draws[1].landed)
-  ok(world.data.extra.collection.unlocked.item7); nil_(world.data.extra.collection.weights.item7)
+  ok(world.data.extra.compendium.unlocked.item7); nil_(world.data.extra.compendium.weights.item7)
   local ff; for _, s in pairs(world.data.data.containers[GameCfg.Items.ContainerId.ItemBar]) do if s.itemId == "item7" then ff = s end end
   nn(ff); eq(1, ff.mult)
 

@@ -48,7 +48,7 @@ local function make_ready_data(player, overrides)
     inited = overrides.inited ~= false,
     load_state = overrides.load_state or "ready",
     data = {
-      FishCoin = overrides.coin or 50,
+      coin = overrides.coin or 50,
       Zone = overrides.zone or "fishPond",
       selected_slot = overrides.selected_slot or 1,
     },
@@ -62,10 +62,10 @@ local function make_ready_data(player, overrides)
       survival = {
         health = overrides.health or GameCfg.Vitals.MaxHealth,
         hunger = overrides.hunger or GameCfg.Vitals.MaxHunger,
-        dying = overrides.dying or false,
+        downed = overrides.downed or false,
         dead = overrides.dead or false,
         weakRemaining = overrides.weak_remaining or 0,
-        dyingRemaining = overrides.dying_remaining or 0,
+        downedRemaining = overrides.downed_remaining or 0,
         deadRemaining = overrides.dead_remaining or 0,
       },
     },
@@ -615,16 +615,16 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
         timeline[#timeline + 1] = "step1:finalize:" .. tostring(player.tag)
           .. ":alive=" .. tostring(player_tree.session_alive:now())
           .. ":handlers=" .. tostring(#local_sig.handlers)
-        data.data.FishCoin = 999
+        data.data.coin = 999
       end,
       on_player_removing = function(player, was_active)
         local data = data_by_player[player]
         timeline[#timeline + 1] = "step3:serialize:" .. tostring(player.tag)
           .. ":active=" .. tostring(was_active)
-          .. ":coin=" .. tostring(data and data.data.FishCoin or -1)
+          .. ":coin=" .. tostring(data and data.data.coin or -1)
           .. ":handlers=" .. tostring(#local_sig.handlers)
         -- 模拟异步写档：尚未落入 store，等 pending_drain_done 执行时才真正落盘
-        player.pending_write_coin = data and data.data.FishCoin
+        player.pending_write_coin = data and data.data.coin
       end,
       after_idle = function(user_id, done)
         timeline[#timeline + 1] = "step3:after_idle_wait:" .. tostring(user_id)
@@ -1059,7 +1059,7 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
     assert.is_not_nil(pt2)
     assert.are_not.equal(pt1, pt2)
     assert.equals(42, pt2.states.coin:now())
-    assert.equals(42, mgrs.PlayerDataHost:get_data_inst(p2).data.FishCoin)
+    assert.equals(42, mgrs.PlayerDataHost:get_data_inst(p2).data.coin)
   end)
 end)
 

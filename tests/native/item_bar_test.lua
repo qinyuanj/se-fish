@@ -130,7 +130,7 @@ describe("道具栏与鱼饵栏", function()
         assert.is_false(ok)
         assert.same('coin', reason)
         assert.same(2, ctx.data:get_item_bar_snapshot().slotCount)
-        assert.same(0, ctx.data.data.FishCoin)
+        assert.same(0, ctx.data.data.coin)
     end)
 
     it("test_initial_snapshot_has_two_slots_and_separate_bait", function()
@@ -227,7 +227,7 @@ describe("道具栏与鱼饵栏", function()
             assert.same(2 + level, snapshot.slotCount)
             assert.same(level == 6 and 40 or 5 + 5 * level, snapshot.backpackCount)
         end
-        assert.same(0, ctx.data.data.FishCoin)
+        assert.same(0, ctx.data.data.coin)
         assert.is_false(ctx.data:upgrade_storage())
         for _ = 1, 47 do assert.is_true(ctx.data:add_item('carp', 1)) end
         assert.is_false(ctx.data:add_item('carp', 1))

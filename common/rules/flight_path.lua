@@ -28,7 +28,7 @@ function M.bounds_of(scene, flightCfg)
         return nil
     end
     flightCfg = flightCfg or GameCfg.Ability.Flight
-    local safe = scene.SafePoint
+    local safe = scene.SafeSpot
     local ground = (type(safe) == 'table' and not isBadNumber(safe.y)) and safe.y or 0
     local height = (not isBadNumber(b.max_flight_height) and b.max_flight_height > 0)
         and b.max_flight_height or flightCfg.MaxHeight

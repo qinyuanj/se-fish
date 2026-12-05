@@ -225,7 +225,7 @@ describe("SpecialItemPhase：BodyScale 实时联动与哥斯拉 Calibration 透�
       inited = true,
       load_state = "ready",
       data = {
-        FishCoin = 0,
+        coin = 0,
         Zone = "fishPond",
         selected_slot = 1,
         containers = {

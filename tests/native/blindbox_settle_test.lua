@@ -31,12 +31,12 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world.rolls = { 1000 }
     world:blindbox_draw(1, 1, "success")
     world:drain()
-    assert.is_true(world.data.extra.collection.unlocked["item7"])
-    assert.same({}, world.data.extra.collection.weights)
-    assert.same({}, world.data.extra.collection.catches or {})
-    assert.same(0, world.data.extra.collection.total or 0)
+    assert.is_true(world.data.extra.compendium.unlocked["item7"])
+    assert.same({}, world.data.extra.compendium.weights)
+    assert.same({}, world.data.extra.compendium.catches or {})
+    assert.same(0, world.data.extra.compendium.total or 0)
     world:reconnect()
-    assert.is_true(world.players:get_data_inst(world.player).extra.collection.unlocked["item7"])
+    assert.is_true(world.players:get_data_inst(world.player).extra.compendium.unlocked["item7"])
   end)
 
   it("test_delivery_confirmation_rejected_then_reconnect_does_not_duplicate", function()
@@ -158,8 +158,8 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
   it("test_no_character_preserves_delivery_and_unlocks_without_record", function()
     while world.data:add_item("carp") do
     end
-    world.data.extra.collection.unlocked.item7 = true
-    world.data.extra.collection.weights.item7 = 12.34
+    world.data.extra.compendium.unlocked.item7 = true
+    world.data.extra.compendium.weights.item7 = 12.34
     world:persist_ready()
     local character = world.player.Character
     world.player.Character = nil
@@ -167,8 +167,8 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world:blindbox_draw(1, 1, "success")
     assert.same(0, #world:ground_items())
     assert.is_true(world:last_result("BlindboxResult").deliveryPending)
-    assert.is_true(world.data.extra.collection.unlocked.item7)
-    assert.same(12.34, world.data.extra.collection.weights.item7)
+    assert.is_true(world.data.extra.compendium.unlocked.item7)
+    assert.same(12.34, world.data.extra.compendium.weights.item7)
     world.player.Character = character
     world:pump()
     world:drain()
@@ -176,7 +176,7 @@ describe("盲盒服务端结算（ServerRuntime × MgrSave × MgrPlatform）", f
     world:blindbox_action({ action = "Draw", count = 1, seq = 1 })
     world:drain()
     assert.same(1, #world:ground_items())
-    assert.same(12.34, world.data.extra.collection.weights.item7)
+    assert.same(12.34, world.data.extra.compendium.weights.item7)
   end)
 
   it("test_old_epoch_does_not_block_current_delivery", function()

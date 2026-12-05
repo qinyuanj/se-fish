@@ -31,8 +31,8 @@ local function coin_amount(offer)
   return math.floor(offer.price * unit + 0.5)
 end
 
-local box, bag = PlayerBehaviorKit.methods(PlatformShopBehavior, {
-  env_field = "platform_shop_env", bag_key = "platformShop",
+local box, bucket = PlayerBehaviorKit.methods(PlatformShopBehavior, {
+  env_field = "platform_shop_env", bucket_key = "platformShop",
 })
 local sorted_keys = PlayerBehaviorKit.sorted_keys
 
@@ -49,10 +49,10 @@ PlatformShopBehavior.write = box.write
 function PlatformShopBehavior.publish(self, result, key)
   local env = self.platform_shop_env
   local response, pending = DeepCopy.copy(result), false
-  for _, delivery in pairs(bag(env.data).deliveries) do
+  for _, delivery in pairs(bucket(env.data).deliveries) do
     if delivery.intent == key then pending = true end
   end
-  local intent = bag(env.data).intents[key]
+  local intent = bucket(env.data).intents[key]
   response.requestId, response.seq = key, intent and intent.seq
   response.deliveryPending = pending or nil
   if pending then response.grounded = nil end
@@ -67,11 +67,11 @@ function PlatformShopBehavior.settle(self, draft, intent, key)
     if not offer then return nil, "unavailable" end
     local amount = coin_amount(offer)
     if not amount then return nil, "unavailable" end
-    local before = draft.data.FishCoin
+    local before = draft.data.coin
     if not draft:add_coin(amount, nil, "coinpage:" .. intent.goods) then return nil, "coin" end
     return {
       ok = true, action = "CoinGrant", goods = intent.goods, name = offer.name,
-      coin = amount, coinBefore = before, coinAfter = draft.data.FishCoin,
+      coin = amount, coinBefore = before, coinAfter = draft.data.coin,
     }
   end
   local row = GameCfg.Platform.Goods[intent.goods]
@@ -82,7 +82,7 @@ function PlatformShopBehavior.settle(self, draft, intent, key)
       granted = granted + 1
     else
       overflow = overflow + 1
-      bag(draft).deliveries[key .. ":" .. index] = { itemId = row.itemId, epoch = env.opts.delivery_epoch, intent = key }
+      bucket(draft).deliveries[key .. ":" .. index] = { itemId = row.itemId, epoch = env.opts.delivery_epoch, intent = key }
     end
   end
   return { ok = true, action = "Grant", goods = intent.goods, itemId = row.itemId, total = total, granted = granted, overflow = overflow }
@@ -93,13 +93,13 @@ function PlatformShopBehavior.pump(self)
   if env.lifecycle.disposed then return end
   PlatformShopBehavior.sync_frame_active(self)
   if env.working then return end
-  local value = bag(env.data)
+  local value = bucket(env.data)
   for _, key in ipairs(sorted_keys(value.intents)) do
     local intent = value.intents[key]
     if env.outcomes[key] then
       local outcome = env.outcomes[key]
       PlatformShopBehavior.write(self, "platform:paid", function(draft)
-        local current = bag(draft).intents[key]
+        local current = bucket(draft).intents[key]
         if current then current.state = outcome == "success" and "paid" or "cancelled" end
         return { ok = true }
       end, function(ok) if ok then env.outcomes[key] = nil; PlatformShopBehavior.pump(self) end end)
@@ -109,7 +109,7 @@ function PlatformShopBehavior.pump(self)
       PlatformShopBehavior.write(self, intent.kind == "coin" and "platform:coin" or "platform:grant", function(draft)
         local result, reason = PlatformShopBehavior.settle(self, draft, intent, key)
         if not result then return nil, reason end
-        local current = bag(draft).intents[key]
+        local current = bucket(draft).intents[key]
         current.state, current.result = "settled", result
         return result
       end, function(ok, result)
@@ -135,11 +135,11 @@ function PlatformShopBehavior.pump(self)
         return
       end
       PlatformShopBehavior.write(self, "platform:delivery", function(draft)
-        bag(draft).deliveries[key] = nil
+        bucket(draft).deliveries[key] = nil
         return { ok = true }
       end, function(ok)
         if ok then
-          local intent = bag(env.data).intents[delivery.intent]
+          local intent = bucket(env.data).intents[delivery.intent]
           if intent and intent.result then PlatformShopBehavior.publish(self, intent.result, delivery.intent) end
           PlatformShopBehavior.pump(self)
         end
@@ -190,7 +190,7 @@ function PlatformShopBehavior.on_action(self, actor, payload)
   if not token then return false end
   local key = payload.action == "Query" and payload.requestId or (token .. ":platformShop:" .. seq)
   local goods = payload.goods
-  local existing = bag(env.data).intents[key]
+  local existing = bucket(env.data).intents[key]
   if existing then
     if existing.result then
       PlatformShopBehavior.publish(self, existing.result, key)
@@ -228,7 +228,7 @@ function PlatformShopBehavior.on_action(self, actor, payload)
 
   local kind = payload.action == "BuyCoin" and "coin" or "goods" ---@type string
   local accepted, why = PlatformShopBehavior.write(self, "platform:intent", function(draft)
-    local value = bag(draft)
+    local value = bucket(draft)
     value.order = (value.order or 0) + 1
     value.intents[key] = { state = "awaiting", kind = kind, goods = goods, count = 1, token = token, seq = seq, order = value.order }
     return { ok = true }

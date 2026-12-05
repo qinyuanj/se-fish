@@ -454,9 +454,9 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     player.Character.Controller.Health = GameCfg.Vitals.MaxHealth
     runtime:on_player_removing(player)
     data.extra.survival.health = GameCfg.Vitals.MaxHealth
-    data.extra.survival.dying = false
+    data.extra.survival.downed = false
     data.extra.survival.dead = false
-    data.extra.survival.dyingRemaining = 0
+    data.extra.survival.downedRemaining = 0
     data.extra.survival.deadRemaining = 0
     runtime:on_player_added(player)
     runtime:on_save_ready(player, data)
@@ -622,9 +622,9 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     ctrl.Health = GameCfg.Vitals.MaxHealth
     runtime:on_player_removing(player)
     data.extra.survival.health = GameCfg.Vitals.MaxHealth
-    data.extra.survival.dying = false
+    data.extra.survival.downed = false
     data.extra.survival.dead = false
-    data.extra.survival.dyingRemaining = 0
+    data.extra.survival.downedRemaining = 0
     data.extra.survival.deadRemaining = 0
     runtime:on_player_added(player)
     runtime:on_save_ready(player, data)

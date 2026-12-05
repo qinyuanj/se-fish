@@ -57,7 +57,7 @@ local function make_data(player, overrides)
     inited = true,
     load_state = "ready",
     data = {
-      FishCoin = 0,
+      coin = 0,
       Zone = "fishPond",
       weapons = overrides.weapons or {},
       containers = {

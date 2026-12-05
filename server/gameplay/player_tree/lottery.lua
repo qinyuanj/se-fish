@@ -56,7 +56,7 @@ local function settle_result(target, context, outcome)
     ok = true, action = "Draw", slot = context.slot, itemId = entry.itemId,
     itemName = def_name(GameCfg.Items.Definitions[entry.itemId], entry.itemId),
     betValue = context.price, axes = context.axes, outcome = outcome.outcome,
-    coinBefore = target.data.FishCoin,
+    coinBefore = target.data.coin,
   }
 end
 
@@ -103,7 +103,7 @@ local function settle(target, slot, random)
   elseif outcome.outcome == "triple" then
     if not settle_triple(target, context, result, outcome) then return nil, "roll" end
   end
-  result.coinAfter = target.data.FishCoin
+  result.coinAfter = target.data.coin
   return result
 end
 

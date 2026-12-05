@@ -32,7 +32,7 @@ local token = rt.token
 local tag = 'C136-' .. tostring(math.floor(world:GetServerTime()))
 local function log(...) print('CRAB136', tag, ...) end
 local function ledger()
-    log('库存', 'coin=' .. tostring(data.data.FishCoin), 'zone=' .. tostring(data.data.Zone),
+    log('库存', 'coin=' .. tostring(data.data.coin), 'zone=' .. tostring(data.data.Zone),
         'shell=' .. data:item_count('item47'), 'eye=' .. data:item_count('item122'),
         'claw=' .. data:item_count('item48'), 'ticket=' .. data:item_count('item148'),
         'weapon=' .. tostring(equippedWeapon(data)))

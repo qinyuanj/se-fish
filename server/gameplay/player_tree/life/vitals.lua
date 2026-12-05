@@ -122,9 +122,9 @@ function LifeVitals.publish(self)
   local downed_at, dead_at = env.downed_until:now(), env.dead_until:now()
   mark.health = env.states.health:now()
   mark.hunger = env.states.hunger:now()
-  mark.dying = phase == "downed" or phase == "rescuing"
+  mark.downed = phase == "downed" or phase == "rescuing"
   mark.dead = phase == "dead"
-  mark.dyingRemaining = (mark.dying and downed_at) and math.max(0, math.ceil((downed_at + paused) - now)) or 0
+  mark.downedRemaining = (mark.downed and downed_at) and math.max(0, math.ceil((downed_at + paused) - now)) or 0
   mark.deadRemaining = (mark.dead and dead_at) and math.max(0, math.ceil((dead_at + paused) - now)) or 0
   mark.weakRemaining = weak_seconds(env.tree)
 end

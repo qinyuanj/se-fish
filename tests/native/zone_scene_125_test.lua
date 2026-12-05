@@ -61,7 +61,7 @@ describe("TestZoneScene125", function()
     for _, zone in ipairs(Cfg.Zones) do
       local scene = Snap.Zones[zone.Id]
       for _, entity in ipairs(scene.Entities) do
-        if entity.role == 'Safe' then assert.are.equal(scene.SafePoint, entity.Position) end
+        if entity.role == 'Safe' then assert.are.equal(scene.SafeSpot, entity.Position) end
         if entity.role == 'Water' then
           for _, water in ipairs(scene.Waters) do
             if water.entity_name == entity.Name then

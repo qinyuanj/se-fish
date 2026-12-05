@@ -31,7 +31,7 @@ end
 
 --- 「岸边干地」起点：本区中线上、水岸线向内 32 米处（干地）。
 --- #102 现场同步后合同安全点挪到了区内侧（离本区水岸线 62.5 米），而入水/逃脱类用例的时序是按
---- 「起点在水岸线外 32 米」调的 —— 这些用例要的只是「岸边」这个位置，所以按水岸线自己取，不借 SafePoint。
+--- 「起点在水岸线外 32 米」调的 —— 这些用例要的只是「岸边」这个位置，所以按水岸线自己取，不借 SafeSpot。
 function M.shore_dry_point(zoneIndex, snap)
     snap = snap or ZoneFixtures.snapshot(Cfg)
     local scene = snap.Zones[Cfg.Zones[zoneIndex].Id]
@@ -39,7 +39,7 @@ function M.shore_dry_point(zoneIndex, snap)
     local boundary = scene.Boundary
     local halfZ = water.HalfZ or water.HalfXZ or 0
     local inland = water.Center.z >= (boundary.MinZ + boundary.MaxZ) / 2 and -1 or 1
-    return vec(water.Center.x, scene.SafePoint.y, water.Center.z + inland * (halfZ + 32))
+    return vec(water.Center.x, scene.SafeSpot.y, water.Center.z + inland * (halfZ + 32))
 end
 
 -- 建世界并接线三个真实管理器；返回的 env 供 spec 逐案例持有，env:tear_down() 负责拆除。

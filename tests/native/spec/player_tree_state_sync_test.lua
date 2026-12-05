@@ -1,6 +1,6 @@
 -- #297-A1b 契约测试：PlayerTree 第一/二因果段、单批 ItemBarState 合并推送、持竿叶子与离场终镜像。
 -- 失败方式先列：
---   1. 单次 Spoke.batch 内多次修改库存/金币/药水/升级，触发多次 ItemBarState 推送或未同步 FishCoin/存档镜像；
+--   1. 单次 Spoke.batch 内多次修改库存/金币/药水/升级，触发多次 ItemBarState 推送或未同步 Coin/存档镜像；
 --   2. 首领饵存在道具栏时未按 PlayerData 口径合并进 ItemBarState.bait，或背包/道具栏扩容容量未随 upgrade_level 同步；
 --   3. 药水/商店升级/持续效果变更时 Stage 2 属性派生未即时重算，或亚秒级 paralyze 错误退出外层 alive 相位；
 --   4. 持竿模型未随切槽/切换 held/角色重建/离场 dispose 自动逆序清理；
@@ -33,7 +33,7 @@ local function make_player(user_id, character)
     end,
     SetAttribute = function(self, key, value)
       attrs[key] = value
-      if key == "FishCoin" then
+      if key == "Coin" then
         set_coin_calls = set_coin_calls + 1
       end
     end,
@@ -48,7 +48,7 @@ local function make_ready_data(player, overrides)
     inited = true,
     load_state = "ready",
     data = {
-      FishCoin = overrides.coin or 100,
+      coin = overrides.coin or 100,
       Zone = overrides.zone or "fishPond",
       upgrade_level = overrides.upgrade_level or 0,
       containers = {
@@ -83,7 +83,7 @@ local function make_ready_data(player, overrides)
       survival = {
         health = overrides.health or GameCfg.Vitals.MaxHealth,
         hunger = overrides.hunger or GameCfg.Vitals.MaxHunger,
-        dying = false,
+        downed = false,
         dead = false,
         weakRemaining = overrides.weak_remaining or 0,
       },
@@ -131,8 +131,8 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
       end,
     })
 
-    -- 初始化即同步 FishCoin 属性，且未产生多余推送
-    assert.equals(200, player.attrs.FishCoin)
+    -- 初始化即同步 Coin 属性，且未产生多余推送
+    assert.equals(200, player.attrs.Coin)
     assert.equals(1, player.get_set_coin_calls())
     assert.equals(0, #pushes)
     assert.equals(2, pt.memos.item_bar_capacity:now())
@@ -165,10 +165,10 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
       assert.is_true(pt:set_cooldown("breath", 125))
     end)
 
-    -- 同一 batch 内 14 次写入，树底 Reaction 严格只合并下发 1 次 ItemBarState、同步 1 次 FishCoin
+    -- 同一 batch 内 14 次写入，树底 Reaction 严格只合并下发 1 次 ItemBarState、同步 1 次 Coin
     assert.equals(1, #pushes)
     assert.equals(player, pushes[1].player)
-    assert.equals(550, player.attrs.FishCoin)
+    assert.equals(550, player.attrs.Coin)
     assert.equals(2, player.get_set_coin_calls())
     assert.equals(before_version + 1, pt.states.save_version:now())
 
@@ -194,7 +194,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
     assert.near(GameCfg.Shop.damage_scale("melee", 2), pt.memos.weapon_damage_scales:now().melee, 1e-9)
 
     -- 存档镜像已同步写回 data.Data / data.Extra
-    assert.equals(550, data.data.FishCoin)
+    assert.equals(550, data.data.coin)
     assert.equals(2, data.data.upgrade_level)
     assert.equals(3, data.extra.growth.potions.item168)
     assert.equals(4, data.extra.growth.potions.item167)
@@ -326,7 +326,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
       end,
       on_leave_finalize = function(_, _, finalized_data)
         observed_in_finalize = {
-          coin = finalized_data.data.FishCoin,
+          coin = finalized_data.data.coin,
           weak = finalized_data.extra.survival.weakRemaining,
           big = finalized_data.extra.growth.potions.item168,
         }
@@ -354,14 +354,14 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
     assert.near(38, observed_in_finalize.weak, 1e-9)
     assert.equals(5, observed_in_finalize.big)
     assert.near(38, data.extra.survival.weakRemaining, 1e-9)
-    assert.equals(777, data.data.FishCoin)
+    assert.equals(777, data.data.coin)
 
     -- Step 2 同步 dispose 后零残留
     pt:dispose()
     assert.is_true(pt:is_disposed())
   end)
 
-  it("FishCoin 属性写入失败时记录含玩家标识的日志且不推进缓存，后续恢复后可重试成功", function()
+  it("Coin 属性写入失败时记录含玩家标识的日志且不推进缓存，后续恢复后可重试成功", function()
     local clock = SpokeClock.new(500)
     local fail_once = true
     local logs = {}
@@ -370,7 +370,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
       UserId = 9105,
       Character = make_character(7),
       SetAttribute = function(_, key, value)
-        if key == "FishCoin" and fail_once then
+        if key == "Coin" and fail_once then
           error("mock-attr-write-fail")
         end
         attrs[key] = value
@@ -388,16 +388,16 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
       },
     })
 
-    assert.is_nil(attrs.FishCoin)
+    assert.is_nil(attrs.Coin)
     assert.equals(1, #logs)
-    assert.matches("sync_fish_coin_attribute", logs[1], nil, true)
+    assert.matches("sync_coin_attribute", logs[1], nil, true)
     assert.matches("9105", logs[1], nil, true)
     assert.matches("mock-attr-write-fail", logs[1], nil, true)
 
     -- 恢复后触发同值状态刷新（如切区），因失败未写入 last_synced_coin，应重试写入成功
     fail_once = false
     assert.is_true(pt:set_zone("shrimpPond"))
-    assert.equals(50, attrs.FishCoin)
+    assert.equals(50, attrs.Coin)
     assert.equals(1, #logs)
 
     pt:dispose()

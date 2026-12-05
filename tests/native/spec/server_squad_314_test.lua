@@ -42,7 +42,7 @@ end
 local function make_data(player, saved_squad)
   return {
     Player = player, inited = true, load_state = "ready",
-    data = { FishCoin = 0, Zone = "shrimpPond", containers = {} },
+    data = { coin = 0, Zone = "shrimpPond", containers = {} },
     extra = {
       growth = { potions = {}, upgrades = {} },
       survival = { health = GameCfg.Vitals.MaxHealth, hunger = GameCfg.Vitals.MaxHunger },

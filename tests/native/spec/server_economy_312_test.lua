@@ -50,7 +50,7 @@ describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", fun
     local result = world:last_result("LotteryResult")
     assert.same(100, result.betValue)
     assert.same(2000, result.coins)
-    assert.same(2000, world.data.data.FishCoin)
+    assert.same(2000, world.data.data.coin)
     assert.is_nil(world.data.data.containers[ITEM_BAR][1])
   end)
 
@@ -63,7 +63,7 @@ describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", fun
     assert.same("triple", result.outcome)
     assert.same({ kind = "weapon", itemId = "item154", name = "黄金匕首" }, result.prize)
     assert.is_nil(result.coins)
-    assert.same(0, world.data.data.FishCoin)
+    assert.same(0, world.data.data.coin)
     assert.same(1, world.data:weapon_count("item154"))
     assert.is_nil(world.data.data.containers[ITEM_BAR][1])
   end)
@@ -107,10 +107,10 @@ describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", fun
     GameCfg.Platform.Placeholder.Enabled = true
     assert.is_true(world:platform_action({ action = "BuyCoin", goods = "coinPouch", seq = 1 }))
     world:resolve_platform("success")
-    assert.same(600, world.data.data.FishCoin)
+    assert.same(600, world.data.data.coin)
     local sequence = world.data:serialize().meta.sequence
     assert.is_true(world:platform_action({ action = "BuyCoin", goods = "coinPouch", seq = 1 }))
-    assert.same(600, world.data.data.FishCoin)
+    assert.same(600, world.data.data.coin)
     assert.same(sequence, world.data:serialize().meta.sequence)
   end)
 

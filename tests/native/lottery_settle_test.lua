@@ -23,7 +23,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
     local result = world:messages("LotteryResult")[1]
     assert.same(100, result.betValue)
     assert.same(2000, result.coins)
-    assert.same(2000, world.data.data.FishCoin)
+    assert.same(2000, world.data.data.coin)
   end)
 
   it("test_consecutive_draws_settle_independently", function()
@@ -37,7 +37,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
     local results = world:messages("LotteryResult")
     assert.same(2, #results)
     assert.same(1000, results[2].coins)
-    assert.same(1008, world.data.data.FishCoin)
+    assert.same(1008, world.data.data.coin)
     assert.same(0, world.data:item_count("item7"))
     assert.same(0, world.data:item_count("item31"))
   end)
@@ -58,7 +58,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
     assert.same(1, #replayed)
     assert.same(first.coins, replayed[1].coins)
     assert.same(first.operation.id, replayed[1].operation.id)
-    assert.same(6, world.data.data.FishCoin)
+    assert.same(6, world.data.data.coin)
     assert.same(0, world.data:item_count("item7"))
   end)
 
@@ -71,7 +71,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
       world.save:update()
       world:drain()
     end
-    assert.same(0, world.data.data.FishCoin)
+    assert.same(0, world.data.data.coin)
     assert.same("item7", world.data.data.containers[ITEM_BAR][1].itemId)
     assert.same({}, world:messages("ItemBarState"))
     assert.is_false(world:messages("LotteryResult")[1].ok)
@@ -86,7 +86,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
     assert.same("none", result.outcome)
     assert.is_nil(result.coins)
     assert.is_nil(result.prize)
-    assert.same(0, world.data.data.FishCoin)
+    assert.same(0, world.data.data.coin)
     assert.is_nil(world.data.data.containers[ITEM_BAR][1])
   end)
 
@@ -106,7 +106,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
     assert.same(1, world.data:item_count("carp"))
     assert.same(1, world.data:item_count("item7"))
     assert.same(1, world.data:item_count("item31"))
-    assert.same(0, world.data.data.FishCoin)
+    assert.same(0, world.data.data.coin)
     assert.same(0, world.data:serialize().meta.sequence)
   end)
 
@@ -121,7 +121,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
     assert.same(2, result.multiplier)
     assert.same(8, result.coins)
     assert.same({ 1, 1, 2 }, result.axes)
-    assert.same(8, world.data.data.FishCoin)
+    assert.same(8, world.data.data.coin)
     assert.is_nil(world.data.data.containers[ITEM_BAR][1])
     assert.same(0, result.coinBefore)
     assert.same(8, result.coinAfter)
@@ -152,7 +152,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
       assert.is_false(world:lottery_action({ action = "Draw", slot = slot, seq = 10 }))
     end
     assert.same(1, world.data:item_count("item7"))
-    assert.same(0, world.data.data.FishCoin)
+    assert.same(0, world.data.data.coin)
     assert.same(0, world.data:serialize().meta.sequence)
   end)
 
@@ -176,7 +176,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
       assert.same(settled.prize, recovered[1].prize)
       assert.same(1, world.data:item_count("item167"))
       assert.same(0, world.data:item_count("item31"))
-      assert.same(0, world.data.data.FishCoin)
+      assert.same(0, world.data.data.coin)
     end)
   end
 

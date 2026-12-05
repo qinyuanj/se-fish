@@ -191,7 +191,7 @@ local function fmt(x) return string.format('%.2f', x) end
 
 local function dataOf() return MgrPlayerData:get_data_inst(player) end
 
-local function coins(data) return data.data.FishCoin or 0 end
+local function coins(data) return data.data.coin or 0 end
 local function worms(data) return data.data.Bait.worm or 0 end
 
 local function snapshot(reason)

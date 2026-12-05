@@ -219,7 +219,7 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
         assert.same('carp', backpack[1].itemId)
         assert.same('backpack', backpack[1].containerId, '溢出物资记背包容器')
         assert.same(5, data.data.Bait.worm, '同 ID 鱼饵累加')
-        assert.same(0, data.data.FishCoin)
+        assert.same(0, data.data.coin)
 
         GameCfg.Debug = { Enabled = true, InitialGrants = {
             { containerId = 'backpack', itemId = 'carp', count = 1 },
@@ -378,12 +378,8 @@ describe('PlayerData 切片 18：槽位恢复与个体倍率', function()
         assert.same('扩展字段缺失 recovery', reason_with(function(c) c.extra.recovery = nil end))
         assert.same('持久身份损坏', reason_with(function(c) c.extra = nil end))
 
-        -- 小队分区缺省时按默认值补齐，不算损坏
-        local patched = data:serialize()
-        patched.extra.squad = nil
-        local migrated = data:migrate(patched)
-        assert.is_true(migrated ~= nil)
-        assert.same(2, migrated.v)
-        assert.is_true(type(migrated.extra.squad) == 'table')
+        assert.same('扩展字段缺失 squad', reason_with(function(c) c.extra.squad = nil end))
+        assert.same('扩展字段缺失 compendium', reason_with(function(c) c.extra.compendium = nil end))
+        assert.same('未知版本或不可序列化数据', reason_with(function(c) c.v = 1 end))
     end)
 end)

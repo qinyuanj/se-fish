@@ -1,19 +1,9 @@
-local ContentItems = require('common.cfg.items')
-local DeepCopy = require('common.rules.deep_copy')
 local GameCfg = require('common.rules.game_cfg')
 local InventoryStack = require('common.rules.inventory_stack')
 
 local PlayerDataMigration = {}
 
 local ARRAY_MARKER_KEY = '__count'
-local LEGACY_ZONE_ID_MAP = { fishPond1 = 'fishPond', shrimpPond = 'shrimpPond' }
-
-PlayerDataMigration.legacy_zone_id_map = LEGACY_ZONE_ID_MAP
-PlayerDataMigration.legacy_item_id_map = DeepCopy.copy(ContentItems.LegacyIdMap)
-
-local function resolve_zone_id(id)
-    return LEGACY_ZONE_ID_MAP[id] or id
-end
 
 local function integer(n, min, max)
     return type(n) == 'number' and n == n and n < math.huge
@@ -44,9 +34,9 @@ local function defaults(zone)
             weapon = nil, held = held } },
         growth = { upgrades = {}, purchases = {}, potions = {} },
         survival = { health = GameCfg.Vitals.MaxHealth, hunger = GameCfg.Vitals.MaxHunger,
-            weakRemaining = 0, dyingRemaining = 0, deadRemaining = 0, dying = false, dead = false },
-        collection = { weights = {}, unlocked = {} }, quest = { step = 1, count = 0 },
-        story = { read = {} }, travel = { arrived = {}, zone = resolve_zone_id(zone), safePoint = {} },
+            weakRemaining = 0, downedRemaining = 0, deadRemaining = 0, downed = false, dead = false },
+        compendium = { weights = {}, unlocked = {} }, quest = { step = 1, count = 0 },
+        story = { read = {} }, travel = { arrived = {}, zone = zone, safeSpot = {} },
         lottery = { pity = 0 }, achievements = {}, recovery = {}, cooldowns = {},
         squad = { id = 0 },
     }
@@ -106,7 +96,6 @@ local function migrate_container(packed, max)
     for key, slot in pairs(packed) do
         total = total + 1
         if not integer(key, 1, max) or type(slot) ~= 'table' then return false, '库存结构损坏' end
-        slot.id = PlayerDataMigration.legacy_item_id_map[slot.id] or slot.id
         if slot.n == nil then slot.n = 1 end
         local def = GameCfg.Items.Definitions[slot.id]
         local max_stack = InventoryStack.max_stack(slot.id)
@@ -131,12 +120,11 @@ local function migrate_base(saved)
     end
     local out = {}
     for id, count in pairs(saved.bait) do
-        local mapped = PlayerDataMigration.legacy_item_id_map[id] or id
-        local def = GameCfg.Items.Definitions[mapped]
+        local def = GameCfg.Items.Definitions[id]
         if not def or def.Container ~= GameCfg.Items.ContainerId.Bait or not integer(count, 0) then
             return false, '鱼饵字段损坏'
         end
-        out[mapped] = (out[mapped] or 0) + count
+        out[id] = count
     end
     saved.bait = out
     return true
@@ -149,14 +137,13 @@ local function migrate_v2(saved)
         or type(meta.operations) ~= 'table' or #meta.operations > 64 or type(extra) ~= 'table' then
         return false, '持久身份损坏'
     end
-    if extra.squad == nil then extra.squad = defaults(saved.zone).squad end
     for name in pairs(defaults(saved.zone)) do
         if type(extra[name]) ~= 'table' then return false, '扩展字段缺失 ' .. name end
     end
     if not integer(extra.squad.id, 0) then return false, '小队字段损坏' end
     if extra.squad.epoch ~= nil and type(extra.squad.epoch) ~= 'string' then return false, '小队纪元损坏' end
     if type(extra.inventory.selection) ~= 'table' or type(extra.travel.arrived) ~= 'table'
-        or type(extra.travel.safePoint) ~= 'table' or type(extra.inventory.weapons) ~= 'table' then
+        or type(extra.travel.safeSpot) ~= 'table' or type(extra.inventory.weapons) ~= 'table' then
         return false, '扩展字段损坏'
     end
     local held = extra.inventory.selection.held
@@ -195,7 +182,7 @@ local function migrate_v2(saved)
 end
 
 function PlayerDataMigration.migrate(_, snapshot)
-    if type(snapshot) ~= 'table' or (snapshot.v ~= 1 and snapshot.v ~= 2) or not serializable(snapshot, {}, 0) then
+    if type(snapshot) ~= 'table' or snapshot.v ~= 2 or not serializable(snapshot, {}, 0) then
         return nil, '未知版本或不可序列化数据'
     end
     local saved = strip_array_meta(snapshot, 'save')
@@ -206,14 +193,8 @@ function PlayerDataMigration.migrate(_, snapshot)
         ok, reason = migrate_container(pair[1], pair[2])
         if not ok then return nil, reason end
     end
-    if saved.v == 1 then
-        saved.extra = defaults(saved.zone)
-        saved.meta = { epoch = 0, revision = 0, sequence = 0, floor = 0, operations = {} }
-    else
-        ok, reason = migrate_v2(saved)
-        if not ok then return nil, reason end
-    end
-    saved.v = 2
+    ok, reason = migrate_v2(saved)
+    if not ok then return nil, reason end
     return saved
 end
 
@@ -221,7 +202,6 @@ function PlayerDataMigration.is_valid_save(self, snapshot)
     return self:migrate(snapshot) ~= nil
 end
 
-PlayerDataMigration.resolve_zone_id = resolve_zone_id
 PlayerDataMigration.integer = integer
 PlayerDataMigration.backpack_capacity = backpack_capacity
 PlayerDataMigration.is_weapon = is_weapon

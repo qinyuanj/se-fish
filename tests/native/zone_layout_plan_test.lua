@@ -30,8 +30,8 @@ describe('#164 场景标记读取合同', function()
       end
     end
     for index, route in ipairs(snap.ferry_routes) do
-      assert.same(snap.Zones[cfg.Zones[index + 1].Id].SafePoint, route.Outbound.destination)
-      assert.same(snap.Zones[cfg.Zones[index].Id].SafePoint, route.Return.destination)
+      assert.same(snap.Zones[cfg.Zones[index + 1].Id].SafeSpot, route.Outbound.destination)
+      assert.same(snap.Zones[cfg.Zones[index].Id].SafeSpot, route.Return.destination)
     end
   end)
 

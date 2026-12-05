@@ -19,7 +19,7 @@ local DATA_DIR = "tools/naming/data"
 -- 官方契约上下文：出现在这些调用/字段里的字符串是引擎/协议名字，不是自研方法名。
 -- 出处：ADR-0034「官方契约与边界一律原样」（docs/adr/0034-self-written-code-snake-case.md）；新增前先确认真是官方或线上协议。
 local OFFICIAL_CONTEXT = {
-  "action", "GetService", "GetAttribute", "SetAttribute", "read_player_attr",
+  "action", "GetService", "GetAttribute", "SetAttribute", "read_player_attr", "get_player_attr_signal",
   "attr", "get_re", "send", "Name", "Parent", "FindFirstChild", "CreateUnit",
   "effect", "Dock", "export", "import", "Kind", "type", "State", "WeaponAction",
   "reply", "fail", "notify", "record_fact", "callback", "logFailure", "dock",

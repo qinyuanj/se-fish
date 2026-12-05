@@ -123,7 +123,7 @@ local function make_data(player, overrides)
     inited = true,
     load_state = "ready",
     data = {
-      FishCoin = overrides.coin or 0,
+      coin = overrides.coin or 0,
       Zone = overrides.zone or "fishPond",
       containers = containers,
       selected_slot = overrides.selected_slot,
@@ -133,10 +133,10 @@ local function make_data(player, overrides)
       survival = {
         health = overrides.health or GameCfg.Vitals.MaxHealth,
         hunger = overrides.hunger or GameCfg.Vitals.MaxHunger,
-        dying = overrides.dying == true,
+        downed = overrides.downed == true,
         dead = overrides.dead == true,
         weakRemaining = overrides.weak_remaining or 0,
-        dyingRemaining = overrides.dying_remaining or 0,
+        downedRemaining = overrides.downed_remaining or 0,
         deadRemaining = overrides.dead_remaining or 0,
       },
     },
@@ -552,16 +552,16 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     runtime.clock:advance(4.2)
     tree:begin_leave()
     local mark = data.extra.survival
-    assert.is_true(mark.dying)
+    assert.is_true(mark.downed)
     assert.is_false(mark.dead)
-    assert.equals(11, mark.dyingRemaining)
+    assert.equals(11, mark.downedRemaining)
     assert.equals(0, mark.deadRemaining)
     runtime:on_player_removing(player)
 
     local rejoined = make_player(1, 0, 0)
     local restored = make_data(rejoined, {
-      dying = true,
-      dying_remaining = 11,
+      downed = true,
+      downed_remaining = 11,
       hunger = 10,
       health = 1,
     })
@@ -597,7 +597,7 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     join(runtime, rejoined, restored)
     local again = runtime:get_player_tree(rejoined.UserId)
     assert.equals(1, calls)
-    assert.is_false(restored.extra.survival.dying)
+    assert.is_false(restored.extra.survival.downed)
     assert.is_false(restored.extra.survival.dead)
     assert.equals(GameCfg.Survival.WeakSec, restored.extra.survival.weakRemaining)
     assert.equals("alive", again.states.life_phase:now())
@@ -616,7 +616,7 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     tree:apply_modifier("weak", { duration = 20 })
     tree:begin_leave()
     assert.equals(20, data.extra.survival.weakRemaining)
-    assert.is_false(data.extra.survival.dying)
+    assert.is_false(data.extra.survival.downed)
     runtime:on_player_removing(player)
     local rejoined = make_player(3, 0, 0)
     local restored = make_data(rejoined, { weak_remaining = 20, health = 30, hunger = 30 })

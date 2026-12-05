@@ -65,7 +65,7 @@ end
 
 function TreeSync.init_all_states(states, raw, character)
   local container_ids = GameCfg.Items.ContainerId
-  states.coin = State.new("PlayerTree.coin", raw.data.FishCoin or 0)
+  states.coin = State.new("PlayerTree.coin", raw.data.coin or 0)
   states.item_bar = State.new("PlayerTree.item_bar", DeepCopy.copy(raw.containers[container_ids.ItemBar] or {}))
   states.backpack = State.new("PlayerTree.backpack", DeepCopy.copy(raw.containers[container_ids.Backpack] or {}))
   states.weapons = State.new("PlayerTree.weapons", DeepCopy.copy(raw.data.weapons or raw.inventory.weapons or {}))
@@ -94,7 +94,7 @@ function TreeSync.init_all_states(states, raw, character)
   states.is_fishing = State.new("PlayerTree.is_fishing", false)
   states.health = State.new("PlayerTree.health", raw.survival.health or GameCfg.Vitals.MaxHealth)
   states.hunger = State.new("PlayerTree.hunger", raw.survival.hunger or GameCfg.Vitals.MaxHunger)
-  local phase = raw.survival.dead and "dead" or (raw.survival.dying and "downed" or "alive")
+  local phase = raw.survival.dead and "dead" or (raw.survival.downed and "downed" or "alive")
   states.life_phase = State.new("PlayerTree.life_phase", phase)
   states.platform_pending = State.new("PlayerTree.platform_pending", false)
   states.gm_locks = State.new("PlayerTree.gm_locks", GmFramework.default_locks())
@@ -109,13 +109,13 @@ function TreeSync.log_error(env, tag, err)
   end
 end
 
-function TreeSync.sync_fish_coin_attribute(env, coin)
+function TreeSync.sync_coin_attribute(env, coin)
   local player, opts = env.player, env.opts
   if coin == env.last_synced_coin then
     return
   end
-  local ok_set = EngineRead.write_attribute(player, "FishCoin", coin, {
-    context = "PlayerTree.sync_fish_coin_attribute (uid=" .. tostring(player.UserId) .. ")",
+  local ok_set = EngineRead.write_attribute(player, "Coin", coin, {
+    context = "PlayerTree.sync_coin_attribute (uid=" .. tostring(player.UserId) .. ")",
     logger = opts.logger,
   })
   if not ok_set then
@@ -174,7 +174,7 @@ function TreeSync.project_to_data(env, force_all)
     survival.health = states.health:now()
     survival.hunger = states.hunger:now()
     local phase = states.life_phase:now()
-    survival.dying = phase == "downed" or phase == "rescuing"
+    survival.downed = phase == "downed" or phase == "rescuing"
     survival.dead = phase == "dead"
   end
   local handle = env.handle
@@ -255,7 +255,7 @@ function TreeSync.collect_save_updates(self, source_data)
   local cid = self.tree_env.container_ids
   local updates, has_item_bar_update = {}, false
   local scalars = {
-    { "coin", raw.data.FishCoin or 0, true },
+    { "coin", raw.data.coin or 0, true },
     { "zone_id", raw.data.Zone or states.zone_id:now(), false },
     { "upgrade_level", raw.data.upgrade_level or 0, true },
     { "selected_slot", raw.data.selected_slot, true },

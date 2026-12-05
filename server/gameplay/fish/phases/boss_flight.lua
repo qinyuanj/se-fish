@@ -29,7 +29,7 @@ function BossFlight.flight_bounds(self, fishId, position)
     if bounds then return bounds end
     local fallback = (type(self.zone_snapshot) == 'table' and self.zone_snapshot.FallbackBounds)
         or game_cfg.Ability.Flight.FallbackBounds
-    return fallback and FlightPath.bounds_of({ Boundary = fallback, SafePoint = { x = 0, y = 0, z = 0 } },
+    return fallback and FlightPath.bounds_of({ Boundary = fallback, SafeSpot = { x = 0, y = 0, z = 0 } },
         game_cfg.Ability.Flight) or nil
 end
 

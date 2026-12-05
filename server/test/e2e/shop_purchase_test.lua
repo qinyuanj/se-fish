@@ -55,10 +55,10 @@ function ShopPurchaseTest.RunForTest(ctx, e2e_ctx)
             local moved = RuntimeAdapter.move_player_to(session, stand_pos)
             fx:AssertForTest("player_near_shop", "玩家前置移动到 1 级商店范围内", moved == true)
         end
-        local coin_before_buy = data.data.FishCoin
+        local coin_before_buy = data.data.coin
         if coin_before_buy < WORM_PRICE then
-            data:update_data(function(d) d.FishCoin = WORM_PRICE end, false)
-            coin_before_buy = data.data.FishCoin
+            data:update_data(function(d) d.coin = WORM_PRICE end, false)
+            coin_before_buy = data.data.coin
             if session.tree and type(session.tree.apply_save_snapshot) == "function" then
                 session.tree:apply_save_snapshot(data, { force_push = true })
             end
@@ -125,7 +125,7 @@ function ShopPurchaseTest.RunForTest(ctx, e2e_ctx)
 
         -- 步骤 3：服务端独立查询权威状态（绝不仅凭客户端回执判通过）。
         local ok_settle, settled_server = pcall(fx.WaitForTest, fx, function()
-            return data.data.FishCoin == expected_coin and (data.data.Bait[WORM_BAIT_ID] or 0) == expected_worm
+            return data.data.coin == expected_coin and (data.data.Bait[WORM_BAIT_ID] or 0) == expected_worm
         end, "wait_server_authority_shop_settle", 60, 0.05)
 
         fx:AssertForTest(
@@ -134,7 +134,7 @@ function ShopPurchaseTest.RunForTest(ctx, e2e_ctx)
             ok_settle and settled_server == true,
             not ok_settle and tostring(settled_server) or nil
         )
-        fx:AssertEqualForTest("server_coin_after", "服务端权威金币扣减 1", data.data.FishCoin, expected_coin)
+        fx:AssertEqualForTest("server_coin_after", "服务端权威金币扣减 1", data.data.coin, expected_coin)
         fx:AssertEqualForTest("server_worm_after", "服务端权威蚯蚓增加 1", data.data.Bait[WORM_BAIT_ID] or 0, expected_worm)
 
         -- 步骤 4：交叉验证客户端上报的真实消费观测值。

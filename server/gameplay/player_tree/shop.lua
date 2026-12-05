@@ -69,14 +69,14 @@ local function settle_purchase(draft, goods, count)
   if goods.Upgrade then
     local allowed, failure = draft:can_shop_upgrade(goods.Upgrade)
     if not allowed then return nil, failure end
-    local before_coin = draft.data.FishCoin
+    local before_coin = draft.data.coin
     if not draft:spend_coin(goods.Price, function() draft:apply_shop_upgrade(goods.Upgrade) end, "shop:" .. goods.Number) then
       return nil, "coin"
     end
     draft:note_purchase(goods.Number, 1)
     return {
       ok = true, action = "Upgrade", number = goods.Number, name = goods.Name, price = goods.Price, count = 1,
-      kind = goods.Upgrade.kind, level = goods.Upgrade.level, coinBefore = before_coin, coinAfter = draft.data.FishCoin,
+      kind = goods.Upgrade.kind, level = goods.Upgrade.level, coinBefore = before_coin, coinAfter = draft.data.coin,
       purchaseTotal = draft:purchase_count(goods.Number),
     }
   end
@@ -84,7 +84,7 @@ local function settle_purchase(draft, goods, count)
   local allowed, failure = draft:can_grant(item_id, amount)
   if not allowed then return nil, failure == "full" and "full" or "item" end
   local total_price = goods.Price * amount
-  local before_coin, before_item = draft.data.FishCoin, item_count(draft, item_id)
+  local before_coin, before_item = draft.data.coin, item_count(draft, item_id)
   if not draft:spend_coin(total_price, function() draft:grant_item(item_id, amount) end, "shop:" .. item_id) then
     return nil, "coin"
   end
@@ -92,7 +92,7 @@ local function settle_purchase(draft, goods, count)
   return {
     ok = true, itemId = item_id, number = goods.Number, name = goods.Name,
     price = total_price, unitPrice = goods.Price, count = amount,
-    coinBefore = before_coin, coinAfter = draft.data.FishCoin,
+    coinBefore = before_coin, coinAfter = draft.data.coin,
     itemBefore = before_item, itemAfter = item_count(draft, item_id),
     purchaseTotal = draft:purchase_count(goods.Number),
   }
@@ -158,13 +158,13 @@ function ShopBehavior.upgrade_storage(self, operation)
   local accepted = commit_tx(env, operation, function(draft)
     local draft_row, failure = backpack_row(draft, stand.Level)
     if not draft_row then return nil, failure end
-    local before_coin, before_level = draft.data.FishCoin, draft.data.upgrade_level
+    local before_coin, before_level = draft.data.coin, draft.data.upgrade_level
     local upgraded, cost = draft:upgrade_storage()
     if not upgraded then return nil, cost end
     draft:note_purchase(draft_row.Number)
     return {
       ok = true, action = "UpgradeStorage", price = cost, level = draft.data.upgrade_level,
-      coinBefore = before_coin, coinAfter = draft.data.FishCoin, levelBefore = before_level,
+      coinBefore = before_coin, coinAfter = draft.data.coin, levelBefore = before_level,
       number = draft_row.Number, purchaseTotal = draft:purchase_count(draft_row.Number),
     }
   end, function(written, result)

@@ -33,7 +33,7 @@ function Probe.spawn(player,species,isolated)
     assert(species=='fish55Elite' or species=='fish56Boss','只允许火山岛战斗目标')
     assert(player and player.Character and not Fish:get_held(player),'需要在线空手玩家')
     local snap=Fish.zone_snapshot or ZoneMarkers.resolve_baked(Cfg)
-    local safe=snap.Zones[Cfg.Zones[7].Id].SafePoint
+    local safe=snap.Zones[Cfg.Zones[7].Id].SafeSpot
     player.Character.Position=Vector3.New(safe.x,safe.y,safe.z)
     local fish,err=Fish:spawn_landed(player,{fishId=species,mult=1},player.Character.Position)
     assert(fish,err)

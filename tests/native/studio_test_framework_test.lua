@@ -177,14 +177,14 @@ local function create_harness(opts)
     local data_inst = {
         inited = true,
         save_meta = save_meta,
-        data = { FishCoin = server_coin, Bait = server_bait, shopPurchases = {}, containers = { bar = {} } },
+        data = { coin = server_coin, Bait = server_bait, shopPurchases = {}, containers = { bar = {} } },
     }
     function data_inst:purchase_count(goods_number)
         return tonumber(self.data.shopPurchases and self.data.shopPurchases[tostring(goods_number)]) or 0
     end
     function data_inst:serialize()
         return {
-            coin = self.data.FishCoin,
+            coin = self.data.coin,
             bait = shallow_copy(self.data.Bait),
             shopPurchases = shallow_copy(self.data.shopPurchases),
             bar = {},
@@ -193,7 +193,7 @@ local function create_harness(opts)
     end
     function data_inst:update_data(mutator) mutator(self.data) end
     function data_inst:apply_save(snap)
-        self.data.FishCoin = snap.coin
+        self.data.coin = snap.coin
         self.data.Bait = shallow_copy(snap.bait)
         self.data.shopPurchases = shallow_copy(snap.shopPurchases)
         if type(snap.meta) == "table" then self.save_meta = snap.meta end
@@ -201,8 +201,8 @@ local function create_harness(opts)
     end
 
     local function sync_tree_to_client()
-        server_tree_coin:set(data_inst.data.FishCoin)
-        coin_signal:set(data_inst.data.FishCoin)
+        server_tree_coin:set(data_inst.data.coin)
+        coin_signal:set(data_inst.data.coin)
         item_bar_signal:set({ bait = shallow_copy(data_inst.data.Bait) })
         local prev_shop = shop_signal:now()
         shop_signal:set({
@@ -272,7 +272,7 @@ local function create_harness(opts)
                 assert.is_false(save_state.autosavePaused, "正式购买期间自动存档不得处于暂停状态")
                 assert.are.equal("Buy", req.action)
                 assert.are.equal(13, req.number)
-                data_inst.data.FishCoin = data_inst.data.FishCoin - 1
+                data_inst.data.coin = data_inst.data.coin - 1
                 data_inst.data.Bait.worm = (data_inst.data.Bait.worm or 0) + 1
                 local key = tostring(req.number)
                 data_inst.data.shopPurchases[key] = (data_inst.data.shopPurchases[key] or 0) + 1
@@ -341,7 +341,7 @@ local function assert_e2e_pass(h, rep, expected_sel, expected_child_cases)
     assert.are.equal(expected_sel, rep.selection)
     assert.are.equal("PASS", rep.cleanup)
     assert.are.equal("PASS", rep.restore)
-    assert.are.equal(10, h.data_inst.data.FishCoin)
+    assert.are.equal(10, h.data_inst.data.coin)
     assert.are.equal(2, h.data_inst.data.Bait.worm)
     assert.are.equal(0, h.player.Character.Position.x)
     local parsed = StudioTestLog.parse_logs(table.concat(h.logs, "\n"))
@@ -435,7 +435,7 @@ describe("Studio 运行时测试框架与协议契约", function()
             assert.are.equal("PASS", report.cleanup)
             assert.are.equal("PASS", report.restore)
             assert.are.equal(3, report.casesPassed)
-            assert.are.equal(25, h.data_inst.data.FishCoin)
+            assert.are.equal(25, h.data_inst.data.coin)
             assert.are.equal(4, h.data_inst.data.Bait.worm)
             assert.is_false(h.save_state.autosavePaused)
         end, { initial_coin = 25, initial_worm = 4 })

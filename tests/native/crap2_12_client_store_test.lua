@@ -220,7 +220,7 @@ describe("client/store 拆分后的边界行为（切片 12）", function()
     local store, writer = new_store()
     assert.has_error(function() writer:bind_host() end)
     local player_a, player_b = { UserId = 1 }, { UserId = 2 }
-    local attrs = { Health = "abc", MaxHealth = "abc", Hunger = "abc", MaxHunger = "abc", FishCoin = "5" }
+    local attrs = { Health = "abc", MaxHealth = "abc", Hunger = "abc", MaxHunger = "abc", Coin = "5" }
     local sigs = { [player_a] = {}, [player_b] = {} }
     local function signal_of(player, key)
       sigs[player] = sigs[player] or {}
@@ -263,9 +263,9 @@ describe("client/store 拆分后的边界行为（切片 12）", function()
     local_player = player_b
     heartbeat:Fire(0.1)
     assert.equals(0, signal_of(player_a, "Health"):Count())
-    assert.equals(0, signal_of(player_a, "FishCoin"):Count())
+    assert.equals(0, signal_of(player_a, "Coin"):Count())
     assert.equals(1, signal_of(player_b, "Health"):Count())
-    assert.equals(1, signal_of(player_b, "FishCoin"):Count())
+    assert.equals(1, signal_of(player_b, "Coin"):Count())
     assert.equals(player_b, binding.bound_player)
 
     -- 解绑后新玩家的连接也全部断开

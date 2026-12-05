@@ -463,7 +463,7 @@ describe("业务侧反向回归测试（#366）", function()
       Player = player,
       inited = true,
       load_state = "ready",
-      data = { FishCoin = 0, Zone = "fishPond", containers = { {}, {} } },
+      data = { coin = 0, Zone = "fishPond", containers = { {}, {} } },
       extra = { growth = { potions = {}, upgrades = {} }, survival = { health = 100, hunger = 100 } },
     }
     local fail_data = false
@@ -563,7 +563,7 @@ describe("业务侧反向回归测试（#366）", function()
       Player = player,
       inited = true,
       load_state = "ready",
-      data = { FishCoin = 0, Zone = "fishPond", containers = { {}, {} } },
+      data = { coin = 0, Zone = "fishPond", containers = { {}, {} } },
       extra = { growth = { potions = {}, upgrades = {} }, survival = {} },
     }
     local pt = PlayerTree.spawn({ player = player, data = data, clock = clock })

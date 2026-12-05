@@ -346,14 +346,14 @@ end
 
 function TreeStages.stage5(env, sb)
   local states, memos, session_alive = env.states, env.memos, env.session_alive
-  TreeSync.sync_fish_coin_attribute(env, states.coin:now())
+  TreeSync.sync_coin_attribute(env, states.coin:now())
   env.last_pushed_snapshot = memos.item_bar_snapshot:now()
 
   sb:reaction("StatePersistAndPush", function()
     if session_alive:now() == false then
       return
     end
-    TreeSync.sync_fish_coin_attribute(env, states.coin:now())
+    TreeSync.sync_coin_attribute(env, states.coin:now())
     if not env.committing_tx then
       env.stage1_dirty = true
       TreeSync.project_stage1_to_data(env)

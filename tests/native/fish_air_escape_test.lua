@@ -77,13 +77,13 @@ function FishAirEscape:set_up()
         return { GetForward = function() return vec(0, 0, 1) end }
     end }
     -- #102 现场同步：合同安全点移到区内侧（离本区水岸线 62.5 米），而本文件的时序是按「起点在水岸线外
-    -- 32 米」调的（1.05 秒仍在岸上、5 秒后飞进水面被回收），所以起点按本区水岸线自己取，不借 SafePoint。
+    -- 32 米」调的（1.05 秒仍在岸上、5 秒后飞进水面被回收），所以起点按本区水岸线自己取，不借 SafeSpot。
     self.zone_snapshot = require('tests.support.zone_fixtures').snapshot(Cfg)
     local s6 = self.zone_snapshot.Zones[Cfg.Zones[6].Id]
     local water = s6.Waters[1]
     local startZ = water.Center.z - (water.HalfZ + 32)
     self.player = { UserId = 5701, Character = {
-        Position = vec(water.Center.x, s6.SafePoint.y, startZ), Rotation = _G.Quaternion.FromEulerAngles(0, 0, 0),
+        Position = vec(water.Center.x, s6.SafeSpot.y, startZ), Rotation = _G.Quaternion.FromEulerAngles(0, 0, 0),
         Controller = { Lift = function() end },
     } }
     _G.game = { GetService = function(_, name)

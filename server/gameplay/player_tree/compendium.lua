@@ -24,13 +24,13 @@ local function shallow_copy(value)
     return out
 end
 
-local function collection(extra)
-    local bag = extra.collection
-    bag.weights = bag.weights or {}
-    bag.unlocked = bag.unlocked or {}
-    bag.catches = bag.catches or {}
-    bag.total = bag.total or 0
-    return bag
+local function compendium_entry(extra)
+    local entry = extra.compendium
+    entry.weights = entry.weights or {}
+    entry.unlocked = entry.unlocked or {}
+    entry.catches = entry.catches or {}
+    entry.total = entry.total or 0
+    return entry
 end
 
 --- 玩家的存档实例；未注入 player_data 时为 nil。
@@ -41,11 +41,11 @@ local function player_data_of(self, player)
 end
 
 --- 图鉴容器；存档未就绪时为 nil。
-local function collection_of(data)
+local function compendium_of(data)
     if not data then return nil end
     local extra = data.extra
     if not extra then return nil end
-    return extra.collection
+    return extra.compendium
 end
 
 --- 存档未就绪时的对外状态：加载中与不可用分开。
@@ -63,14 +63,14 @@ end
 
 function Mgr:snapshot(player)
     local data = player_data_of(self, player)
-    local bag = collection_of(data)
-    if not data or not bag or data.load_state ~= 'ready' then
+    local entry = compendium_of(data)
+    if not data or not entry or data.load_state ~= 'ready' then
         return { state = pending_state(data), unlocked = {}, catches = {}, weights = {}, total = 0 }
     end
     ---@type table<string, any>
     local extra = data.extra
-    return { unlocked = shallow_copy(bag.unlocked), catches = shallow_copy(bag.catches),
-        weights = shallow_copy(bag.weights), total = bag.total or 0, state = 'ready',
+    return { unlocked = shallow_copy(entry.unlocked), catches = shallow_copy(entry.catches),
+        weights = shallow_copy(entry.weights), total = entry.total or 0, state = 'ready',
         completed = completed_of(extra) }
 end
 
@@ -109,15 +109,15 @@ function Mgr.weight(_self, fishId, mult)
 end
 
 local function apply(draft, event, weight)
-    local bag = collection(draft.extra)
-    local previous = bag.weights[event.fishId]
+    local entry = compendium_entry(draft.extra)
+    local previous = entry.weights[event.fishId]
     local record = previous == nil or weight > previous
-    bag.unlocked[event.fishId] = true
-    bag.catches[event.fishId] = (bag.catches[event.fishId] or 0) + 1
-    if record then bag.weights[event.fishId] = weight end
-    bag.total = bag.total + 1
-    return { fishId = event.fishId, weight = weight, best = bag.weights[event.fishId],
-        record = record, count = bag.catches[event.fishId], total = bag.total }
+    entry.unlocked[event.fishId] = true
+    entry.catches[event.fishId] = (entry.catches[event.fishId] or 0) + 1
+    if record then entry.weights[event.fishId] = weight end
+    entry.total = entry.total + 1
+    return { fishId = event.fishId, weight = weight, best = entry.weights[event.fishId],
+        record = record, count = entry.catches[event.fishId], total = entry.total }
 end
 
 --- reelSerial 必须是 >= 1 的整数（与落账事件的幂等键一致）。

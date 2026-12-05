@@ -139,7 +139,7 @@ describe('第 12 节 阶段与复合组（沧龙 / 哥斯拉）', function()
         need(math.sqrt((p2.x - p1.x) ^ 2 + (p2.z - p1.z) ^ 2) > 5, '绕岛巡航没有绕行')
 
         -- 离岛中心 5 米的旁观者比岸上的主玩家更近：沧龙必须咬他而不是咬岸边玩家。
-        local center = scene.SafePoint
+        local center = scene.SafeSpot
         local peer = joinPeer(env.vec(center.x, center.y, center.z + 5))
         env:advance(15.1)
         env:advance(17.6)

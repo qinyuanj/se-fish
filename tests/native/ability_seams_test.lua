@@ -174,7 +174,7 @@ describe('TestFishAbilitySeams', function()
 
     -- 失败方式 5：阶段首领入水咬中结算伤害并叼走玩家
     it('test_boss_phase_bite_lands_damage_and_grabs_the_player', function()
-        local safe = ctx.zone_snapshot.Zones[GameCfg.Zones[7].Id].SafePoint
+        local safe = ctx.zone_snapshot.Zones[GameCfg.Zones[7].Id].SafeSpot
         local fish = newFish(3, 'fish56Boss', { x = safe.x, y = safe.y, z = safe.z })
         ctx.mgr.Fish[fish.Id] = fish
         local player = new_player(9, { x = safe.x + 1, y = safe.y, z = safe.z })
@@ -240,7 +240,7 @@ describe('TestFishAbilitySeams', function()
         local zone = ctx.zone_snapshot.Zones.reefIsland
         local bounds = ctx.mgr:flight_bounds('fish47Elite')
         assert.same(zone.Boundary.MinX, bounds.MinX)
-        assert.same(zone.SafePoint.y + GameCfg.Ability.Flight.MaxHeight, bounds.ceiling_y)
+        assert.same(zone.SafeSpot.y + GameCfg.Ability.Flight.MaxHeight, bounds.ceiling_y)
         -- 未知鱼种用兜底围栏，仍然是有限边界
         local fallback = ctx.mgr:flight_bounds('noSuchFish')
         assert.same(ctx.zone_snapshot.FallbackBounds.MaxX, fallback.MaxX)
@@ -270,7 +270,7 @@ describe('TestFishAbilitySeams', function()
 
     -- 失败方式 3：航线亮起俯冲只在标记帧点亮 dive_active，等爬升收尾才按水平半径结算命中
     it('test_flight_dive_marks_then_lands_on_the_target', function()
-        local safe = GameCfg.zone_scene('reefIsland', ctx.zone_snapshot).SafePoint
+        local safe = GameCfg.zone_scene('reefIsland', ctx.zone_snapshot).SafeSpot
         local fish = newFish(6, 'fish48Boss', { x = safe.x, y = safe.y + GameCfg.Ability.Flight.CruiseHeight, z = safe.z })
         ctx.mgr.Fish[fish.Id] = fish
         local player = new_player(11, { x = safe.x + 1, y = safe.y, z = safe.z })
@@ -303,7 +303,7 @@ describe('TestFishAbilitySeams', function()
 
     -- 失败方式 3：目标在俯冲半径外时只清算标记，不结算命中
     it('test_flight_dive_outside_the_radius_clears_without_damage', function()
-        local safe = GameCfg.zone_scene('reefIsland', ctx.zone_snapshot).SafePoint
+        local safe = GameCfg.zone_scene('reefIsland', ctx.zone_snapshot).SafeSpot
         local fish = newFish(7, 'fish48Boss', { x = safe.x, y = safe.y + 2, z = safe.z })
         ctx.mgr.Fish[fish.Id] = fish
         ctx.players = { new_player(12, { x = safe.x + 20, y = safe.y, z = safe.z }) }

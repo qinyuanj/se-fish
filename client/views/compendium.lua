@@ -32,7 +32,7 @@ local function zone_index_of(zone_id)
   return nil
 end
 
-function CompendiumView.catalog_spec()
+function CompendiumView.compendium_spec()
   local rows = {}
   for id, fish in pairs(GameCfg.Fish) do
     rows[#rows + 1] = { id = id, fish = fish, zone = zone_index_of(fish.ZoneId) }
@@ -48,7 +48,7 @@ function CompendiumView.catalog_spec()
 end
 
 function CompendiumView.page_spec(page, tier)
-  local all = CompendiumView.catalog_spec()
+  local all = CompendiumView.compendium_spec()
   local zone = GameCfg.Zones[page]
   local view = {
     zone = zone and zone.Name or "未知", zoneId = zone and zone.Id or nil,
@@ -69,8 +69,8 @@ end
 ---@type CompendiumPanelHandle
 local CompendiumBehavior = {}
 
-local function format_fish_detail(row, is_unlocked, bag, record)
-  local personal = bag.weights and bag.weights[row.id] or nil
+local function format_fish_detail(row, is_unlocked, snapshot, record)
+  local personal = snapshot.weights and snapshot.weights[row.id] or nil
   local zone_idx = zone_index_of(row.fish.ZoneId)
   local zone = zone_idx and GameCfg.Zones[zone_idx] or nil
   local zone_label = zone and zone.Name or tostring(row.fish.ZoneId or "未知")
@@ -88,14 +88,14 @@ end
 
 ---@param self CompendiumPanelHandle
 function CompendiumBehavior.refresh(self)
-  local bag = type(self.snapshot) == "table" and self.snapshot or {}
+  local snapshot = type(self.snapshot) == "table" and self.snapshot or {}
   local collected = 0
-  for _, unlocked in pairs(bag.unlocked or {}) do
+  for _, unlocked in pairs(snapshot.unlocked or {}) do
     if unlocked == true then collected = collected + 1 end
   end
-  self.summary.Text = string.format("已收集 %d/%d，累计钓取 %d", collected, #self.views, tonumber(bag.total) or 0)
-  self.achievement.Text = bag.state ~= "ready" and "通关成就：数据暂不可用"
-    or (GameCfg.Achievements.final.Name .. (bag.completed == true and "：已完成" or "：未完成"))
+  self.summary.Text = string.format("已收集 %d/%d，累计钓取 %d", collected, #self.views, tonumber(snapshot.total) or 0)
+  self.achievement.Text = snapshot.state ~= "ready" and "通关成就：数据暂不可用"
+    or (GameCfg.Achievements.final.Name .. (snapshot.completed == true and "：已完成" or "：未完成"))
 
   local total_pages = math.max(1, #GameCfg.Zones)
   for index, btn in ipairs(self.page_buttons) do
@@ -116,7 +116,7 @@ function CompendiumBehavior.refresh(self)
   local list_h = self.scroll_h
   local row_w = self.row_w
   for _, row in ipairs(self.views) do
-    local is_unlocked = bag.unlocked and bag.unlocked[row.id] == true
+    local is_unlocked = snapshot.unlocked and snapshot.unlocked[row.id] == true
     local is_visible = (row.zone == self.page) and (row.fish.Tier == self.tier)
     row.node.Visible = is_visible
     if is_visible then
@@ -127,7 +127,7 @@ function CompendiumBehavior.refresh(self)
     Controls.set_button_text(row.button, is_unlocked and row.fish.Name or "？？？")
     if row.id == self.selected then
       Controls.set_button_style(row.button, "selected")
-      self.detail.Text = format_fish_detail(row, is_unlocked, bag, self.record)
+      self.detail.Text = format_fish_detail(row, is_unlocked, snapshot, self.record)
     else
       Controls.set_button_style(row.button, is_unlocked and "card" or "surface")
     end
@@ -221,7 +221,7 @@ function CompendiumBehavior.create_content_nodes(self)
   Primitives.safe_write(scroll_list, "BackgroundOpacity", 0)
   self.scroll_list = scroll_list
 
-  for index, item in ipairs(CompendiumView.catalog_spec()) do
+  for index, item in ipairs(CompendiumView.compendium_spec()) do
     local node = Primitives.container(scope, ctx, {
       name = "CompendiumRow_" .. tostring(index), parent = scroll_list,
       rect = Layout.from_top_left(scroll_h, 0, 0, row_w, ROW_H), visible = false, z_order = 2,

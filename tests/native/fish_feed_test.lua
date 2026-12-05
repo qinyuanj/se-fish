@@ -10,7 +10,7 @@
 --   3. 不复验：不在钓鱼佬 5 米内（按 x/z）、目标不是登记的交互点、动作不是喂食、玩家数据未就绪也能结算；
 --   4. 重放：同一请求序号重复到达、旧序号回放各结算一次；
 --   5. 扣除、入账、选中态归位不同步：扣了没加钱或加了没扣，选中格清空后仍指向空格，不推送库存；
---   6. 金币有第二个写入口，或 FishCoin 属性没随入账更新；
+--   6. 金币有第二个写入口，或 Coin 属性没随入账更新；
 --   7. 吃动作失败（锚点没有动画）连带裁决失败。
 -- it 名字沿用旧方法名，注册顺序 = LuaUnit sortedPairs 的实际执行顺序。
 
@@ -68,8 +68,8 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
     local before = env.data.data.Bait.worm
     assert.is_true(feed())
     assert.same(before - 1, env.data.data.Bait.worm)
-    assert.same(1, env.data.data.FishCoin)
-    assert.same(1, env.player.attrs.FishCoin)
+    assert.same(1, env.data.data.coin)
+    assert.same(1, env.player.attrs.Coin)
     assert.is_nil(env.data.data.Bait.bait)
     assert.is_nil(env.data.data.containers.bait)
   end)
@@ -80,8 +80,8 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
     local slot = give('bass', 1.99)
     assert.is_true(env.data:select_slot(slot))
     assert.is_true(feed())
-    assert.same(11, env.data.data.FishCoin)
-    assert.same(11, env.player.attrs.FishCoin)
+    assert.same(11, env.data.data.coin)
+    assert.same(11, env.player.attrs.Coin)
     assert.is_nil(env.data.data.containers.itemBar[slot])
     assert.same('carp', env.data.data.containers.itemBar[2].itemId)
     assert.is_nil(env.data.data.selected_slot)
@@ -92,17 +92,17 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
     assert.same(11, env.replies[#env.replies].coins)
   end)
 
-  it('test_fish_coin_has_single_write_entry', function()
+  it('test_coin_has_single_write_entry', function()
     local writers = 0
     for _, path in ipairs({ 'server/rules/player_data.lua', 'server/rules/player_data_growth.lua',
       'server/gameplay/player_tree/fisherman.lua', 'server/host/player_data_host.lua', 'server/gameplay/shared/ground_loot.lua' }) do
       local file = assert(io.open(path, 'r'))
       local text = file:read('a')
       file:close()
-      for _ in text:gmatch('[%.%s]FishCoin%s*=%s*[^=]') do writers = writers + 1 end
+      for _ in text:gmatch('%.coin%s*=%s*[^=]') do writers = writers + 1 end
     end
-    -- PlayerData:Init 的初值 + AddCoin 里的唯一一处累加 + ApplySave 的读档恢复（#92，不是运行时收支）
-    assert.same(3, writers)
+    -- change_coin 里的唯一一处运行时写入口 + apply_save 的读档恢复（#92，不是运行时收支）
+    assert.same(2, writers)
   end)
 
   it('test_fish_price_is_floor_of_base_times_mult_and_defaults_to_one', function()
@@ -118,7 +118,7 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
     local slot = give('goldfish', nil)
     env.data:select_slot(slot)
     assert.is_true(feed())
-    assert.same(8, env.data.data.FishCoin)
+    assert.same(8, env.data.data.coin)
   end)
 
   it('test_last_worm_clears_bait_selection', function()
@@ -128,30 +128,30 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
     assert.same(0, env.data.data.Bait.worm)
     assert.is_nil(env.data.data.selected_bait)
     assert.is_false(feed())
-    assert.same(1, env.data.data.FishCoin)
+    assert.same(1, env.data.data.coin)
   end)
 
   it('test_missing_animation_does_not_block_settlement', function()
     env.anchor.PlayAnimation = nil
     env.data:select_bait('worm')
     assert.is_true(feed())
-    assert.same(1, env.data.data.FishCoin)
+    assert.same(1, env.data.data.coin)
     env.anchor.PlayAnimation = function() error('boom') end
     assert.is_true(feed())
-    assert.same(2, env.data.data.FishCoin)
+    assert.same(2, env.data.data.coin)
   end)
 
   it('test_nothing_selected_is_refused_and_plain_items_are_recycled', function()
     -- 什么都不选（或选中格空）才是 'nothing'；选中鱼竿按物品表基础价回收（#127 取代 #44 的「不能卖竿」）
     assert.is_false(feed())             -- 什么都没选
-    assert.same(0, env.data.data.FishCoin)
+    assert.same(0, env.data.data.coin)
     assert.same({}, env.plays)
     assert.same('nothing', env.replies[#env.replies].reason)
 
     env.data:select_slot(1)              -- 新手鱼竿（BasePrice = 3）
     assert.same(1, env.data.data.selected_slot)
     assert.is_true(feed())
-    assert.same(env.cfg.Items.sale_price('starterRod'), env.data.data.FishCoin)
+    assert.same(env.cfg.Items.sale_price('starterRod'), env.data.data.coin)
     assert.is_nil(env.data.data.containers.itemBar[1])
     assert.same('starterRod', env.replies[#env.replies].itemId)
     assert.same('item', env.replies[#env.replies].category)
@@ -164,9 +164,9 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
     assert.is_false(send(env.player, { target = 'fisherman', action = 'Feed', seq = 3 }))
     assert.is_false(send(env.player, { target = 'fisherman', action = 'Feed', seq = 5.5 }))
     assert.is_false(send(env.player, { target = 'fisherman', action = 'Feed' }))
-    assert.same(1, env.data.data.FishCoin)
+    assert.same(1, env.data.data.coin)
     assert.is_true(send(env.player, { target = 'fisherman', action = 'Feed', seq = 6 }))
-    assert.same(2, env.data.data.FishCoin)
+    assert.same(2, env.data.data.coin)
     -- 离线重进后序号重新从头算
     env.host:leave(env.player)
     env.data = env.host:rejoin(env.player)
@@ -179,7 +179,7 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
     env.data:select_bait('worm')
     local worms = env.data.data.Bait.worm
     assert.is_true(feed())
-    assert.same(4, env.data.data.FishCoin)
+    assert.same(4, env.data.data.coin)
     assert.same(worms, env.data.data.Bait.worm)
   end)
 
@@ -194,8 +194,8 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
     assert.is_false(feed({ target = false }))
     assert.is_false(send(env.stranger, { target = 'fisherman', action = 'Feed', seq = 99 }))
     assert.is_false(send(env.player, 'Feed'))
-    assert.same(0, env.data.data.FishCoin)
+    assert.same(0, env.data.data.coin)
     assert.is_true(feed())
-    assert.same(1, env.data.data.FishCoin)
+    assert.same(1, env.data.data.coin)
   end)
 end)

@@ -54,7 +54,7 @@ local function make_ready_data(player, overrides)
     inited = true,
     load_state = "ready",
     data = {
-      FishCoin = overrides.coin or 0,
+      coin = overrides.coin or 0,
       Zone = "fishPond",
       upgrade_level = 0,
       containers = {
@@ -242,7 +242,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     local ref_potions = d1.extra.growth.potions
     local ref_upgrades = d1.extra.growth.upgrades
     local ref_cooldowns = d1.extra.cooldowns
-    d1.data.FishCoin = 321
+    d1.data.coin = 321
     d1.extra.growth.potions.item168 = 3
     assert.is_true(pt1:apply_save_snapshot(d1))
     assert.equals(321, pt1.states.coin:now())
@@ -543,11 +543,11 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
       Spoke.batch(function()
         pt:set_coin(888)
         pt:set_upgrade_level(1)
-        data.data.FishCoin = 888
+        data.data.coin = 888
         data.data.upgrade_level = 1
         data.data.selected_slot = nil
         pt:apply_save_snapshot(data)
-        data.data.FishCoin = 999
+        data.data.coin = 999
         pt:apply_save_snapshot(data)
       end)
       assert.equals(before_batch_pushes + 1, #item_bar_pushes)

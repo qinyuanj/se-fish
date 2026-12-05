@@ -479,7 +479,7 @@ describe("P3 钓鱼佬一键出售全部普通鱼（SellAllFish）与数量出�
     assert.equals(11, res.coins)
     assert.equals(2, res.sold_count)
     assert.equals(2, res.kept_count)
-    assert.equals(11, data.data.FishCoin)
+    assert.equals(11, data.data.coin)
 
     local snap = tree:get_item_bar_snapshot()
     assert.is_nil(snap.slots[1])
@@ -507,7 +507,7 @@ describe("P3 钓鱼佬一键出售全部普通鱼（SellAllFish）与数量出�
     local res = remote:last("InteractResult")
     assert.is_false(res.ok)
     assert.equals("range", res.reason)
-    assert.equals(0, data.data.FishCoin)
+    assert.equals(0, data.data.coin)
     tree:dispose()
   end)
 

@@ -132,13 +132,13 @@ function LifeBehavior.finish_spawn(self)
   end
   LifeVitals.sync_controller_max_health(self)
   LifeVitals.apply_walk(self)
-  if (raw.dying or raw.dead) and states.life_phase:now() ~= "alive" then
+  if (raw.downed or raw.dead) and states.life_phase:now() ~= "alive" then
     env.recovering:set(true)
     states.life_phase:set("dead")
     LifeVitals.set_controller_health(self, 1)
     LifeVitals.publish(self)
     LifeActions.try_recover(self)
-  elseif is_finite(raw.weakRemaining) and raw.weakRemaining > 0 and not (raw.dying or raw.dead) then
+  elseif is_finite(raw.weakRemaining) and raw.weakRemaining > 0 and not (raw.downed or raw.dead) then
     local seconds = math.min(raw.weakRemaining, env.survival_cfg.WeakSec)
     if tree:get_modifier_remaining("weak") <= 0 then
       tree:apply_modifier("weak", { duration = seconds })

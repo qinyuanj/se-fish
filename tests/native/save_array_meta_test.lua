@@ -64,12 +64,15 @@ local function capturePrint(fn)
     return logs
 end
 
--- 真机同形 v1 档：up=6 coin=4966 zone=fishPond1，bar/bp 各两条实例——即 21:56 那份读不回来的存档。
+-- 真机同形 v2 档：up=6 coin=4966 zone=fishPond，bar/bp 各两条实例，带平台 __count 标记。
 local function realSnapshot()
+    local Migration = require('server.rules.player_data_migration')
     return {
-        v = 1, coin = 4966, up = 6, zone = 'fishPond1', bait = { sausage = 0, worm = 3 },
+        v = 2, coin = 4966, up = 6, zone = 'fishPond', bait = { sausage = 0, worm = 3 },
         bar = { { i = 2, id = 'garMeat', m = 1.23, n = 1 }, { i = 3, id = 'shrimpRod', n = 1 }, __count = 2 },
         bp = { { i = 2, id = 'eelMeat', m = 1.87, n = 1 }, { i = 3, id = 'tilapia', m = 1.42, n = 1 }, __count = 2 },
+        extra = Migration.defaults('fishPond'),
+        meta = { epoch = 0, revision = 0, sequence = 0, floor = 0, operations = { __count = 0 } },
     }
 end
 
@@ -155,7 +158,7 @@ describe('TestSaveArrayMeta', function()
         local upstream = realSnapshot()
         assert.is_not_nil(migrator(98):migrate(upstream))
         assert.same(2, upstream.bar.__count)
-        assert.same(1, upstream.v)
+        assert.same(2, upstream.v)
     end)
 
     it('test_mgr_save_joins_ready_and_stores_without_platform_metadata', function()
@@ -169,7 +172,7 @@ describe('TestSaveArrayMeta', function()
         assert.same('ready', env.attributes.SaveState)
         assert.same('ready', data.load_state)
         assert.is_true(data.inited)
-        assert.same(4966, data.data.FishCoin)
+        assert.same(4966, data.data.coin)
         assert.same(1, data:item_count('garMeat'))
         assert.same(1, data:item_count('eelMeat'))
         assert.is_false(hasCountKey(data:serialize()))
@@ -198,7 +201,7 @@ describe('TestSaveArrayMeta', function()
         end, function(ok, value) result = { ok, value } end))
         drain()
         assert.is_true(result[1])
-        assert.same(4969, data.data.FishCoin)
+        assert.same(4969, data.data.coin)
         assert.is_nil(data.save_meta.operations.__count)
         assert.is_false(hasCountKey(data:serialize()))
         assert.is_false(hasCountKey(env.values.u81))
@@ -246,9 +249,9 @@ describe('TestSaveArrayMeta', function()
         local data = pending(90)
         assert.is_true(data:complete_load(realSnapshot()))
         assert.same('ready', data.load_state)
-        assert.same(4966, data.data.FishCoin)
+        assert.same(4966, data.data.coin)
         assert.same(6, data.data.upgrade_level)
-        assert.same('fishPond1', data.data.Zone)
+        assert.same('fishPond', data.data.Zone)
         assert.same(3, data.data.Bait.worm)
         assert.same(0, data.data.Bait.sausage)
         local bar = data.data.containers[GameCfg.Items.ContainerId.ItemBar]

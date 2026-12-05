@@ -181,7 +181,7 @@ local function exchange_draft(draft, request, product)
   if not changed then return nil, failure end
   local result = {
     ok = true, action = "Feed", exchange = { from = request.tokenId, to = request.product },
-    coinBefore = draft.data.FishCoin, coinAfter = draft.data.FishCoin,
+    coinBefore = draft.data.coin, coinAfter = draft.data.coin,
     tokenBefore = before_token, tokenAfter = item_count(draft, request.tokenId),
     itemBefore = before_product, itemAfter = item_count(draft, request.product),
   }
@@ -233,7 +233,7 @@ end
 local function feed_draft(draft, point, operation, opts, req_count, sell_all)
   local earned, consume, item_id, category, sold_count = saleable(draft, point, req_count, sell_all)
   if not earned then return nil, "nothing" end
-  local before_coin, before_item = draft.data.FishCoin, item_count(draft, item_id)
+  local before_coin, before_item = draft.data.coin, item_count(draft, item_id)
   if not draft:add_coin(earned, consume, "feed") then return nil, "nothing" end
   if opts.quest and opts.quest.record_fact then
     opts.quest:record_fact(draft, "Feed", {
@@ -242,7 +242,7 @@ local function feed_draft(draft, point, operation, opts, req_count, sell_all)
   end
   return {
     ok = true, action = "Feed", coins = earned, itemId = item_id, category = category, count = sold_count,
-    coinBefore = before_coin, coinAfter = draft.data.FishCoin,
+    coinBefore = before_coin, coinAfter = draft.data.coin,
     itemBefore = before_item, itemAfter = item_count(draft, item_id),
   }
 end
@@ -281,7 +281,7 @@ local function sell_all_fish_draft(draft, operation, opts)
   if sold_count == 0 or total_coins <= 0 then
     return nil, "nothing", kept_count
   end
-  local before_coin = draft.data.FishCoin
+  local before_coin = draft.data.coin
   local ok = draft:add_coin(total_coins, function(d)
     for _, row in ipairs(to_sell) do
       d.containers[row.container][row.slot] = nil
@@ -298,7 +298,7 @@ local function sell_all_fish_draft(draft, operation, opts)
   return {
     ok = true, action = "SellAllFish", coins = total_coins,
     sold_count = sold_count, kept_count = kept_count,
-    coinBefore = before_coin, coinAfter = draft.data.FishCoin,
+    coinBefore = before_coin, coinAfter = draft.data.coin,
   }
 end
 

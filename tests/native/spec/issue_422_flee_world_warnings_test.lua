@@ -451,7 +451,7 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
       inited = true,
       load_state = "ready",
       data = {
-        FishCoin = 0,
+        coin = 0,
         Zone = "fishPond",
         selected_slot = 1,
         upgrade_level = 0,

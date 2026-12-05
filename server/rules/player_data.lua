@@ -48,26 +48,26 @@ local function inside_boundary(point, bounds)
         and point.z > bounds.MinZ and point.z < bounds.MaxZ
 end
 
-function PlayerData:resolve_safe_point(zone_snapshot)
-    local scene = GameCfg.zone_scene(Migration.resolve_zone_id(self.data.Zone), zone_snapshot or self.zone_snapshot)
-    if not scene or not scene.Boundary or not finite_point(scene.SafePoint) then return nil, false end
-    local mark = self.extra.travel.safePoint
+function PlayerData:resolve_safe_spot(zone_snapshot)
+    local scene = GameCfg.zone_scene(self.data.Zone, zone_snapshot or self.zone_snapshot)
+    if not scene or not scene.Boundary or not finite_point(scene.SafeSpot) then return nil, false end
+    local mark = self.extra.travel.safeSpot
     if inside_boundary(mark, scene.Boundary) then
         return { x = mark.x, y = mark.y, z = mark.z }, false
     end
-    local fallback = { x = scene.SafePoint.x, y = scene.SafePoint.y, z = scene.SafePoint.z }
-    self.extra.travel.safePoint = fallback
+    local fallback = { x = scene.SafeSpot.x, y = scene.SafeSpot.y, z = scene.SafeSpot.z }
+    self.extra.travel.safeSpot = fallback
     return fallback, true
 end
 
-function PlayerData:note_safe_point(pos_xyz, zone_snapshot)
+function PlayerData:note_safe_spot(pos_xyz, zone_snapshot)
     if not self.inited then return end
     local snap = zone_snapshot or self.zone_snapshot
-    local scene = GameCfg.zone_scene(Migration.resolve_zone_id(self.data.Zone), snap)
+    local scene = GameCfg.zone_scene(self.data.Zone, snap)
     if not scene or not scene.Boundary then return end
-    self:resolve_safe_point(snap)
+    self:resolve_safe_spot(snap)
     if pos_xyz and inside_boundary(pos_xyz, scene.Boundary) then
-        self.extra.travel.safePoint = { x = pos_xyz.x, y = pos_xyz.y, z = pos_xyz.z }
+        self.extra.travel.safeSpot = { x = pos_xyz.x, y = pos_xyz.y, z = pos_xyz.z }
     end
 end
 
@@ -111,7 +111,7 @@ function PlayerData:init(waitForLoad)
     local backpack = {}
     local bait = initial_grants(items, backpack)
     self.data = {
-        FishCoin = 0,
+        coin = 0,
         containers = { [GameCfg.Items.ContainerId.ItemBar] = items, [GameCfg.Items.ContainerId.Backpack] = backpack },
         upgrade_level = 0,
         Bait = bait,
@@ -143,7 +143,7 @@ end
 
 function PlayerData:serialize()
     if not self.inited then return nil end
-    self:note_safe_point()
+    self:note_safe_spot()
     local function pack(containerId)
         local out = {}
         for index, entry in pairs(self.data.containers[containerId]) do
@@ -163,12 +163,12 @@ function PlayerData:serialize()
     self.extra.inventory.selection.bait = self.data.selected_bait
     self.extra.inventory.selection.weapon = self.data.selected_weapon
     self.extra.inventory.weapons = DeepCopy.copy(self.data.weapons)
-    self.extra.travel.zone = Migration.resolve_zone_id(self.data.Zone)
+    self.extra.travel.zone = self.data.Zone
     return {
         v = 2,
         extra = DeepCopy.copy(self.extra),
         meta = DeepCopy.copy(self.save_meta),
-        coin = self.data.FishCoin,
+        coin = self.data.coin,
         bar = pack(GameCfg.Items.ContainerId.ItemBar),
         bp = pack(GameCfg.Items.ContainerId.Backpack),
         bait = bait,
@@ -192,7 +192,7 @@ function PlayerData:apply_save(snapshot)
         end
         return items
     end
-    self.data.FishCoin = saved.coin
+    self.data.coin = saved.coin
     self.data.upgrade_level, self.data.Zone = saved.up, saved.zone
     self.data.Bait = saved.bait
     self.data.containers = {
@@ -252,7 +252,7 @@ function PlayerData:get_item_bar_snapshot()
         backpackCount = self:backpack_capacity(),
         upgrade_level = self.data.upgrade_level,
         bait = bait,
-        coin = self.data.FishCoin,
+        coin = self.data.coin,
         selectedSlot = self.data.selected_slot,
         selectedBait = self.data.selected_bait,
         weapons = DeepCopy.copy(self.data.weapons),
@@ -478,7 +478,7 @@ function PlayerData:reset_to_initial(include_initial_grants)
     local backpack = {}
     local bait = include_initial_grants == true and initial_grants(items, backpack) or {}
     local ids = GameCfg.Items.ContainerId
-    local ok = self:change_coin(-self.data.FishCoin, function(data)
+    local ok = self:change_coin(-self.data.coin, function(data)
         data.containers = { [ids.ItemBar] = items, [ids.Backpack] = backpack }
         data.upgrade_level = 0
         data.Bait = bait
@@ -521,7 +521,7 @@ end
 
 function PlayerData:sync()
     if not self.Player or not self.inited then return end
-    self.Player:SetAttribute('FishCoin', self.data.FishCoin)
+    self.Player:SetAttribute('Coin', self.data.coin)
 end
 
 function PlayerData:destroy()

@@ -39,9 +39,9 @@ end
 local function has_free_backpack_slot(state)
   if type(state) ~= "table" or not Number.is_finite_number(state.backpackCount) then return true end
   local capacity = math.max(0, math.min(GameCfg.Items.MaxBackpackSlots, math.floor(state.backpackCount)))
-  local bag = type(state.backpack) == "table" and state.backpack or {}
+  local backpack = type(state.backpack) == "table" and state.backpack or {}
   for i = 1, capacity do
-    if bag[i] == nil then return true end
+    if backpack[i] == nil then return true end
   end
   return false
 end
@@ -86,8 +86,8 @@ end
 local function selected_backpack_entry(handle)
   local idx = handle.selected_slot:now()
   local state = handle.ctx.store.item_bar:now()
-  local bag = type(state) == "table" and type(state.backpack) == "table" and state.backpack or nil
-  local entry = (idx ~= nil and bag ~= nil) and bag[idx] or nil
+  local backpack = type(state) == "table" and type(state.backpack) == "table" and state.backpack or nil
+  local entry = (idx ~= nil and backpack ~= nil) and backpack[idx] or nil
   return idx, entry
 end
 
