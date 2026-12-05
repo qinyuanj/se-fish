@@ -1,6 +1,4 @@
--- 鱼塘（fishPond）与虾池（shrimpPond）鱼种定义（由 common/cfg/fish.lua 门面组装）。
--- #134：极品六条按鱼名复用同名普通鱼模型。原表 R11/R12 的极品鲶鱼/极品鲈鱼数值与
--- 普通鲈鱼/鲶鱼同号行对调，数值按原表保留，模型按鱼名取（7000553 即官方「鲶鱼」）。
+-- 鱼塘与虾池鱼种定义（极品按鱼名复用模型，R11/R12 数值按原表保留）。
 return {
     tilapia = { Id = 'tilapia', SourceId = 1, Name = '罗非鱼', Tier = 'normal', ZoneId = 'fishPond', WaterId = 'fishPond.water', Health = 5, Attack = 0, Speed = 3, EscapeSec = 1, BaseWeight = 1, BasePrice = 3, Bait = 0, RodLevel = 1, DrawWeight = 8, source = '钓鱼表!R2', Drops = { { ItemId = 'tilapia', Count = 1 } }, Model = '7000557' },
     carp = { Id = 'carp', SourceId = 2, Name = '鲤鱼', Tier = 'normal', ZoneId = 'fishPond', WaterId = 'fishPond.water', Health = 10, Attack = 0, Speed = 3, EscapeSec = 1, BaseWeight = 5, BasePrice = 4, Bait = 'worm', RodLevel = 1, DrawWeight = 8, source = '钓鱼表!R3', Drops = { { ItemId = 'carp', Count = 1 } }, Model = '7000552' },

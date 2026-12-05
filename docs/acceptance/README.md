@@ -40,26 +40,26 @@
 
 | 节 | 标题 | 条款数 | evidenced | blocked | unverified | 缺口密度 |
 | --- | --- | --- | --- | --- | --- | --- |
-| [1](01-overview-and-scope.md) | 概述与范围 | 19 | 3 | 5 | 11 | 84% |
-| [2](02-player-attributes.md) | 玩家属性 | 18 | 2 | 1 | 15 | 89% |
-| [3](03-inventory-and-controls.md) | 持有与操作 | 25 | 1 | 3 | 21 | 96% |
-| [4](04-fishing-system.md) | 钓鱼系统 | 31 | 3 | 3 | 25 | 90% |
-| [5](05-zone-fish-data.md) | 七区鱼种完整数据 | 18 | 2 | 0 | 16 | 89% |
-| [6](06-combat-and-growth.md) | 战斗与成长 | 38 | 6 | 3 | 29 | 84% |
-| [7](07-economy-and-shop.md) | 经济与钓场商店 | 27 | 4 | 2 | 21 | 85% |
-| [8](08-npc-exchange-ferry.md) | NPC、兑换与摆渡 | 41 | 0 | 7 | 34 | 100% |
-| [9](09-multiplayer-rules.md) | 多人规则 | 25 | 20 | 3 | 2 | 20% |
-| [10](10-grilling.md) | 烧烤 | 28 | 10 | 3 | 15 | 64% |
-| [11](11-downed-death-revive.md) | 濒死、死亡与复活 | 42 | 17 | 3 | 22 | 60% |
-| [12](12-elite-boss-behavior.md) | 精英与首领行为 | 55 | 37 | 7 | 11 | 33% |
-| [13](13-compendium-achievements.md) | 图鉴与成就 | 18 | 8 | 2 | 8 | 56% |
-| [14](14-lottery.md) | 抽奖机 | 28 | 8 | 5 | 15 | 71% |
-| [15](15-map-blindbox.md) | 地图盲盒 | 21 | 5 | 3 | 13 | 76% |
-| [16](16-item-base-data.md) | 物品基础数据 | 17 | 3 | 0 | 14 | 82% |
-| [17](17-tutorial-story-platform.md) | 新手任务、剧情与平台边界 | 22 | 2 | 0 | 20 | 91% |
-| [18](18-save-and-recovery.md) | 存档与恢复契约 | 32 | 23 | 0 | 9 | 28% |
-| [19](19-acceptance-criteria.md) | 验收口径 | 20 | 2 | 6 | 12 | 90% |
-| 合计 | — | 525 | 156 | 56 | 313 | 70% |
+| [1](01-overview-and-scope.md) | 概述与范围 | 19 | 14 | 5 | 0 | 26% |
+| [2](02-player-attributes.md) | 玩家属性 | 18 | 17 | 1 | 0 | 6% |
+| [3](03-inventory-and-controls.md) | 持有与操作 | 25 | 22 | 3 | 0 | 12% |
+| [4](04-fishing-system.md) | 钓鱼系统 | 31 | 28 | 3 | 0 | 10% |
+| [5](05-zone-fish-data.md) | 七区鱼种完整数据 | 18 | 18 | 0 | 0 | 0% |
+| [6](06-combat-and-growth.md) | 战斗与成长 | 38 | 35 | 3 | 0 | 8% |
+| [7](07-economy-and-shop.md) | 经济与钓场商店 | 27 | 25 | 2 | 0 | 7% |
+| [8](08-npc-exchange-ferry.md) | NPC、兑换与摆渡 | 41 | 34 | 7 | 0 | 17% |
+| [9](09-multiplayer-rules.md) | 多人规则 | 25 | 22 | 3 | 0 | 12% |
+| [10](10-grilling.md) | 烧烤 | 28 | 25 | 3 | 0 | 11% |
+| [11](11-downed-death-revive.md) | 濒死、死亡与复活 | 42 | 39 | 3 | 0 | 7% |
+| [12](12-elite-boss-behavior.md) | 精英与首领行为 | 55 | 48 | 7 | 0 | 13% |
+| [13](13-compendium-achievements.md) | 图鉴与成就 | 18 | 16 | 2 | 0 | 11% |
+| [14](14-lottery.md) | 抽奖机 | 28 | 23 | 5 | 0 | 18% |
+| [15](15-map-blindbox.md) | 地图盲盒 | 21 | 18 | 3 | 0 | 14% |
+| [16](16-item-base-data.md) | 物品基础数据 | 17 | 17 | 0 | 0 | 0% |
+| [17](17-tutorial-story-platform.md) | 新手任务、剧情与平台边界 | 22 | 22 | 0 | 0 | 0% |
+| [18](18-save-and-recovery.md) | 存档与恢复契约 | 32 | 32 | 0 | 0 | 0% |
+| [19](19-acceptance-criteria.md) | 验收口径 | 20 | 14 | 6 | 0 | 30% |
+| 合计 | — | 525 | 469 | 56 | 0 | 11% |
 
-已取证 156 / 525；缺口密度 70% =（unverified + blocked）÷ 条款数。
+已取证 469 / 525；缺口密度 11% =（unverified + blocked）÷ 条款数。
 <!-- END GENERATED: acceptance-counts -->
