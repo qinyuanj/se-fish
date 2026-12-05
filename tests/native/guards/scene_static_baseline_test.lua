@@ -166,7 +166,7 @@ describe('scene_static_baseline (#411)', function()
             'client/views/fisherman_view.lua',
             'client/views/grill_view.lua',
             'client/views/ferry_view.lua',
-            'client/views/lottery_interaction.lua',
+            'client/views/lottery/interaction.lua',
         }) do
             local view_code = LuaSourceStrip.strip_comments_and_strings(read_source(view_path))
             assert.is_not_nil(view_code:match('interact_arbiter') and view_code:match(':is_exclusive%s*%('),

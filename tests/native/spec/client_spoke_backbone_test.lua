@@ -584,10 +584,10 @@ describe("客户端 Spoke 主干契约（#296）", function()
         "client.LocalMgrUtil",
         "client.LocalMotorUnitCtrl",
         "client.LocalLoot",
-        "client.views.lottery_view",
+        "client.views.lottery",
         "client.views.blindbox_view",
         "client.views.platform_shop_view",
-        "client.views.lottery_interaction",
+        "client.views.lottery.interaction",
         "client.views.ferry_view",
         "client.views.GarBiteWarning",
         "client.packages.ability_system.api",
@@ -680,10 +680,10 @@ describe("客户端 Spoke 主干契约（#296）", function()
         end
         local empty_spec = function() return { name = "EconomyEntry", mount = noop } end
         local empty_modal = function() return noop end
-        package.loaded["client.views.lottery_view"] = { modal_spec = empty_modal }
+        package.loaded["client.views.lottery"] = { modal_spec = empty_modal, interaction_spec = empty_spec }
         package.loaded["client.views.blindbox_view"] = { entry_spec = empty_spec, modal_spec = empty_modal }
         package.loaded["client.views.platform_shop_view"] = { entry_spec = empty_spec, modal_spec = empty_modal }
-        package.loaded["client.views.lottery_interaction"] = { spec = empty_spec }
+        package.loaded["client.views.lottery.interaction"] = { spec = empty_spec }
         package.loaded["client.views.ferry_view"] = { spec = empty_spec, legs_spec = empty_spec }
 
         -- 强制重新加载真实 ClientStore / Views 以绑定到 stub 后的 ZoneMarkers / REUtil

@@ -6,6 +6,7 @@ local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local Modal = require("client.views.economy_modal")
 local ViewUtil = require("client.views.view_util")
+local LotteryInteraction = require("client.views.lottery.interaction")
 
 local LotteryView = {}
 
@@ -231,5 +232,7 @@ end
 function LotteryView.modal_spec()
   return mount
 end
+
+LotteryView.interaction_spec = LotteryInteraction.spec
 
 return LotteryView

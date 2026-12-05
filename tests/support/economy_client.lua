@@ -1,10 +1,9 @@
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local LotteryView = require("client.views.lottery_view")
+local LotteryView = require("client.views.lottery")
 local BlindboxView = require("client.views.blindbox_view")
 local PlatformShopView = require("client.views.platform_shop_view")
 local UnifiedMenuView = require("client.views.unified_menu_view")
-local LotteryInteraction = require("client.views.lottery_interaction")
 local Eui = require("tests.support.eui_double")
 
 local M = {}
@@ -40,7 +39,7 @@ function M.new(options)
       end,
     },
     hud = { BlindboxView.entry_spec(), PlatformShopView.entry_spec() },
-    overlays = options.interaction and { LotteryInteraction.spec() } or {},
+    overlays = options.interaction and { LotteryView.interaction_spec() } or {},
     modals = {
       menu = UnifiedMenuView.modal_spec(),
       lottery = LotteryView.modal_spec(),

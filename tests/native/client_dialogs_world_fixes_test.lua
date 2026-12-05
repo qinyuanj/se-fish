@@ -14,7 +14,7 @@ local StoryView = require("client.views.story_view")
 local HudMenuView = require("client.views.hud_menu_view")
 local FerryView = require("client.views.ferry_view")
 local SurvivalOverlayView = require("client.views.survival_overlay_view")
-local LotteryInteraction = require("client.views.lottery_interaction")
+local LotteryView = require("client.views.lottery")
 local GrillView = require("client.views.grill_view")
 local ReelOverlayView = require("client.views.reel_overlay_view")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
@@ -319,7 +319,7 @@ describe("商店/对话框/世界气泡/烧烤/卷线/红点与防重叠行为�
           return n
         end,
       },
-      overlays = { lottery_interaction = LotteryInteraction.spec() },
+      overlays = { lottery_interaction = LotteryView.interaction_spec() },
     })
 
     writer:update_spatial(pos, {})

@@ -10,7 +10,7 @@ local ShopView = require('client.views.shop_view')
 local GrillView = require('client.views.grill_view')
 local GroundLootView = require('client.views.ground_loot_view')
 local SquadView = require('client.views.squad_view')
-local LotteryInteraction = require('client.views.lottery_interaction')
+local LotteryView = require('client.views.lottery')
 local Eui = require('tests.support.eui_double')
 
 describe('interaction_anchor_source (#410)', function()
@@ -103,7 +103,7 @@ describe('interaction_anchor_source (#410)', function()
                     anchors = { { stand = GameCfg.Shop.Stands[1], name = 'Z1_Shop', position = { x = 0, y = 1, z = 0 } } },
                 }),
             },
-            hud = { LotteryInteraction.spec() },
+            hud = { LotteryView.interaction_spec() },
             services = {
                 zone_snapshot = snap,
                 local_character = function() return big_char end,

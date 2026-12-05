@@ -13,8 +13,8 @@ local CameraZoomView = require("client.views.camera_zoom_view")
 local MainHudVitalsView = require("client.views.main_hud_vitals_view"); local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
 local MainHudItemBarView = require("client.views.main_hud_item_bar_view"); local MainHudActionButtonsView = require("client.views.main_hud_action_buttons_view"); local AttackView = require("client.views.attack_view")
 local SurvivalOverlayView = require("client.views.survival_overlay_view"); local GroundLootView = require("client.views.ground_loot_view")
-local FishCombatView = require("client.views.fish_combat_view"); local GrillView = require("client.views.grill_view"); local LotteryView = require("client.views.lottery_view")
-local BlindboxView = require("client.views.blindbox_view"); local PlatformShopView = require("client.views.platform_shop_view"); local LotteryInteraction = require("client.views.lottery_interaction")
+local FishCombatView = require("client.views.fish_combat_view"); local GrillView = require("client.views.grill_view"); local LotteryView = require("client.views.lottery")
+local BlindboxView = require("client.views.blindbox_view"); local PlatformShopView = require("client.views.platform_shop_view")
 local FerryView = require("client.views.ferry_view")
 local ReelOverlayView = require("client.views.reel_overlay_view"); local CastSourceView = require("client.views.cast_source_view"); local ShopView = require("client.views.shop_view")
 local FishermanView = require("client.views.fisherman_view"); local CompendiumView = require("client.views.compendium_view"); local GuideView = require("client.views.guide_view")
@@ -285,7 +285,7 @@ Task:Spawn(function()
             compendium = CompendiumView.modal_spec(), story = StoryView.modal_spec(), gm = GMView.modal_spec(),
         },
         overlays = {
-            lottery_interaction = LotteryInteraction.spec(),
+            lottery_interaction = LotteryView.interaction_spec(),
             survival = SurvivalOverlayView.spec(),
             aim_pickup = GroundLootView.aim_spec({
                 on_pick = function()
