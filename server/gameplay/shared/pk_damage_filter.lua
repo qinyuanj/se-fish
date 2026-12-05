@@ -84,7 +84,7 @@ local function pond_blocked(source, target, source_uid, target_uid, zone)
   return inside(pos.source, zone) and inside(pos.target, zone)
 end
 
--- 判决用的队伍来源：context.Party 优先，其次构造期 opts.party。
+-- 判决用的小队来源：context.Party 优先，其次构造期 opts.party。
 local function context_party(context, opts)
   return (context and context.Party) or opts.party
 end

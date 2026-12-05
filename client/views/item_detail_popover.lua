@@ -1,5 +1,5 @@
 -- 物品长按详情浮窗与纯详情信息构建（归属 L2 client.views）：
--- 供快捷栏长按/爆炸物「i」按钮、武器槽长按、鱼饵槽长按复用；
+-- 供道具栏长按/爆炸物「i」按钮、武器槽长按、鱼饵槽长按复用；
 -- 背包右栏详情复用 ItemDetailPopover.build_info，确保名称/倍率/售价/数量/描述与保护规则单一真源。
 
 local GameCfg = require("common.rules.game_cfg")
@@ -113,7 +113,7 @@ local function build_action_rows(info, spec)
   local is_stack_multi = info.count > 1 and info.stackable
 
   local row1 = {}
-  if spec.container == "hotbar" and spec.can_move_to_backpack then
+  if spec.container == "item_bar" and spec.can_move_to_backpack then
     row1[#row1 + 1] = { id = "to_backpack", name = "BtnItemDetailToBackpack", text = "放回背包", variant = "hud" }
   end
   if is_stack_multi then

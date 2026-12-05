@@ -1,4 +1,4 @@
--- 服务端快捷栏 Operate 状态机（L2 server.gameplay，从 player_data_host.lua 迁入）：
+-- 服务端道具栏 Operate 状态机（L2 server.gameplay，从 player_data_host.lua 迁入）：
 -- 处理手持、吃鱼、吃药成长、快捷丢弃与武器准备状态机，有 SaveHost 时经 tree:execute_tx 提交 CAS 事务。
 local DeepCopy = require("common.rules.deep_copy")
 local GameCfg = require("common.rules.game_cfg")

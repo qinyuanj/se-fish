@@ -132,7 +132,7 @@ local function check_shop(cfg, items, fail)
         end
         if not (positive(row.price) and integer(row.minShopLevel) and row.minShopLevel >= 1 and row.minShopLevel <= 7
             and nonnegative(row.purchaseLimit) and integer(row.purchaseLimit)) then
-            fail(row.source, '商品价格/商店等级/限购无效')
+            fail(row.source, '商品价格/摊位等级/限购无效')
         end
     end
     return active

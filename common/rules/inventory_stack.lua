@@ -1,4 +1,4 @@
--- 背包/快捷栏消耗品堆叠、排序与一键卖鱼纯规则（L5，零引擎 I/O；契约见 ADR-0048）。
+-- 背包/道具栏消耗品堆叠、排序与一键卖鱼纯规则（L5，零引擎 I/O；契约见 ADR-0048）。
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 
@@ -66,7 +66,7 @@ function InventoryStack.is_rare_fish(item_id)
   return type(def) == "table" and def.Type == "极品食物"
 end
 
---- 返回物品在背包/快捷栏格位中的单格堆叠上限（不含鱼类、独立鱼饵栏与武器）。
+--- 返回物品在背包/道具栏格位中的单格堆叠上限（不含鱼类、独立鱼饵栏与武器）。
 ---@param item_id any
 ---@return integer
 function InventoryStack.max_stack(item_id)
@@ -120,22 +120,22 @@ function InventoryStack.normalize_count(raw, max_allowed)
   return count
 end
 
---- 规范化容器名：兼容 "hotbar" / "itemBar" -> ItemBar，"backpack" -> Backpack。
+--- 规范化容器名：兼容 "item_bar" / "itemBar" -> ItemBar，"backpack" -> Backpack。
 ---@param raw any
 ---@return string|nil
 function InventoryStack.normalize_container_id(raw)
   local ids = GameCfg.Items.ContainerId
-  if raw == ids.ItemBar or raw == "hotbar" then return ids.ItemBar end
+  if raw == ids.ItemBar or raw == "item_bar" then return ids.ItemBar end
   if raw == ids.Backpack then return ids.Backpack end
   return nil
 end
 
---- 面向客户端的来源位置标签（"hotbar" / "backpack"）。
+--- 面向客户端的来源位置标签（"item_bar" / "backpack"）。
 ---@param container_id any
 ---@return string|nil
 function InventoryStack.source_label(container_id)
   local ids = GameCfg.Items.ContainerId
-  if container_id == ids.ItemBar or container_id == "hotbar" then return "hotbar" end
+  if container_id == ids.ItemBar or container_id == "item_bar" then return "item_bar" end
   if container_id == ids.Backpack then return "backpack" end
   return nil
 end

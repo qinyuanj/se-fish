@@ -421,7 +421,7 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     assert.is_false(world:last_result("GMResult").ok)
   end)
 
-  it("GM 增删鱼币、发物品、ApplyState 与 ReadState 在 PlayerTree 存在时立即同步库存与 HUD", function()
+  it("GM 增删金币、发物品、ApplyState 与 ReadState 在 PlayerTree 存在时立即同步库存与 HUD", function()
     local tree = assert(world.runtime:get_player_tree(world.player.UserId))
     world:clear_events()
 

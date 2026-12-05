@@ -134,13 +134,13 @@ function ShopPurchaseTest.RunForTest(ctx, e2e_ctx)
             ok_settle and settled_server == true,
             not ok_settle and tostring(settled_server) or nil
         )
-        fx:AssertEqualForTest("server_coin_after", "服务端权威鱼币扣减 1", data.data.FishCoin, expected_coin)
+        fx:AssertEqualForTest("server_coin_after", "服务端权威金币扣减 1", data.data.FishCoin, expected_coin)
         fx:AssertEqualForTest("server_worm_after", "服务端权威蚯蚓增加 1", data.data.Bait[WORM_BAIT_ID] or 0, expected_worm)
 
         -- 步骤 4：交叉验证客户端上报的真实消费观测值。
         local buy_obs = buy_reply and buy_reply.data and buy_reply.data.observation or {}
         fx:AssertForTest("client_buy_settled", "客户端观测到商店同步完成", buy_obs.settled == true)
-        fx:AssertEqualForTest("client_coin_after", "客户端消费态鱼币扣减 1", buy_obs.coin_after, expected_coin)
+        fx:AssertEqualForTest("client_coin_after", "客户端消费态金币扣减 1", buy_obs.coin_after, expected_coin)
         fx:AssertEqualForTest("client_worm_after", "客户端消费态蚯蚓增加 1", buy_obs.worm_after, expected_worm)
     end, {
         scope = "formal_shop_e2e_with_explicit_staging",

@@ -1,4 +1,4 @@
--- 地面掉落物与玩家 Spoke 背包/快捷栏之间的格位读写与堆叠合并辅助（L2 server.gameplay）。
+-- 地面掉落物与玩家 Spoke 背包/道具栏之间的格位读写与堆叠合并辅助（L2 server.gameplay）。
 local InventoryStack = require("common.rules.inventory_stack")
 local Number = require("common.rules.number")
 

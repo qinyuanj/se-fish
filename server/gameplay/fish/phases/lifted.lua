@@ -36,7 +36,7 @@ local function lift_pending(self, fish)
     return self.Fish[fish.Id] == fish and fish.State == self.State.await_lift
 end
 
----在当前抓举者身上建顶鱼挂点；失败返回 nil 与错误
+---在当前抓举者身上建举鱼挂点；失败返回 nil 与错误
 local function create_mount(self, fish, character, holder_tree)
     local cfg, create_unit = self.lifted_env.cfg, self.lifted_env.createUnit
     local scale_factor = BodyRead.read_memo_or_character(holder_tree and holder_tree.memos, character)
@@ -73,7 +73,7 @@ function LiftedBehavior.on_lifted(self, fish, liftunit)
     local holder_tree = self.get_player_tree and self:get_player_tree(holder) or nil
     local mount, err = create_mount(self, fish, character, holder_tree)
     if not mount then
-        print('[FishTree] 顶鱼挂点创建失败', fish.Id, tostring(err))
+        print('[FishTree] 举鱼挂点创建失败', fish.Id, tostring(err))
         return
     end
     attach_lifted(self, fish, holder, mount, holder_tree)
@@ -173,7 +173,7 @@ local function on_holder_alive(es, host, fish)
     host:release_await_lift(fish, reason)
 end
 
----抓举者体型倍率变化时实时同步顶鱼挂点偏移（不修改活鱼物理与碰撞尺寸）
+---抓举者体型倍率变化时实时同步举鱼挂点偏移（不修改活鱼物理与碰撞尺寸）
 local function on_holder_body_scale(es, host, fish)
     if fish.state_signal then es:d(fish.state_signal) end
     local holder_tree = es:d(fish.holder_tree_state)

@@ -178,7 +178,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
    { action = "MoveSlot", from = "backpack", index = 2, target = "itemBar", slot = 2 },
    { action = "EquipWeapon", weapon = "item135" }, { action = "SortBackpack" },
    { action = "SplitStack", container = "backpack", slot = 2, count = 1 },
-   { action = "Drop", container = "hotbar", index = 2, count = 1 }, { action = "UndoDiscard", drop_id = drop_id },
+   { action = "Drop", container = "item_bar", index = 2, count = 1 }, { action = "UndoDiscard", drop_id = drop_id },
   }
   local function assert_guarded(lbl, check)
    for _, p in ipairs(guarded) do
@@ -225,12 +225,12 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   no(ok_d); eq("place-failed", err_d); eq("bass", tree.states.item_bar:now()[2].itemId)
   eq(2, tree.states.selected_slot:now()); eq("slot", tree.states.held:now().kind); eq(2, tree.states.held:now().slot)
 
-  world:clear_events(); world:request("ItemBarAction", { action = "Drop", container = "hotbar", index = 2, count = 1 })
+  world:clear_events(); world:request("ItemBarAction", { action = "Drop", container = "item_bar", index = 2, count = 1 })
   local rb = world:last_result("ItemBarResult")
   nn(rb); no(rb.ok); eq("Drop", rb.action); eq("drop-rejected", rb.reason); assert_k(bar()[2])
 
   zone.ground_loot = orig_dock
-  world:clear_events(); world:request("ItemBarAction", { action = "Drop", container = "hotbar", index = 2, count = 1 })
+  world:clear_events(); world:request("ItemBarAction", { action = "Drop", container = "item_bar", index = 2, count = 1 })
   local d1 = world:last_result("ItemBarResult"); ok(d1.ok)
   local gr; for _, r in ipairs(world:ground_items()) do if r.id == d1.drop_id then gr = r end end
   nn(gr); eq(1.5, gr.cooked)
@@ -238,7 +238,7 @@ describe("存档 v1->v2 迁移、LegacyIdMap 与高危 #7/#8/中低危 #9 守卫
   world:clear_events(); world:request("ItemBarAction", { action = "UndoDiscard", drop_id = d1.drop_id })
   ok(world:last_result("ItemBarResult").ok); assert_k(bar()[2])
 
-  world:clear_events(); world:request("ItemBarAction", { action = "Drop", container = "hotbar", index = 2, count = 1 })
+  world:clear_events(); world:request("ItemBarAction", { action = "Drop", container = "item_bar", index = 2, count = 1 })
   local d2 = world:last_result("ItemBarResult"); ok(d2.ok)
   world:request("ItemBarAction", { action = "Pickup", value = d2.drop_id })
   ok(world:last_result("LootResult").ok); assert_k(bar()[2])

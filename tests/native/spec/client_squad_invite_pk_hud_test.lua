@@ -316,7 +316,7 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
       assert.is_true(leave_btn.Visible)
       assert.is_true(leave_btn.TouchEnabled)
       assert.equals("", leave_btn.ButtonText)
-      assert.equals("退出队伍", leave_btn:FindFirstChild(Controls.BUTTON_LABEL_NAME, false).Text)
+      assert.equals("退出小队", leave_btn:FindFirstChild(Controls.BUTTON_LABEL_NAME, false).Text)
 
       local before = #sent
       assert.is_true(Eui.click(leave_btn))
