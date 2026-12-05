@@ -40,6 +40,6 @@
 
 ## 后果与门禁
 
-- 命名守卫与旧名字符串键守卫见 `tests/native/guards/naming_guard_test.lua` 与 `tools/naming_guard.lua`；批量改名与检查走 `lua tools/cli.lua naming [--recon|--apply|--check]`（数据在 `tools/naming/data/`）。
+- 命名守卫与旧名字符串键守卫见 `tests/native/guards/naming_guard_test.lua` 与 `tools/naming_guard.lua`；批量改名与检查走 `lua tools/cli.lua naming [--recon|--apply|--check]`（数据在 `tools/naming/data/`），三端去冗余改名与 Skynet 门面演进方案见 [三端目录与文件名改名方案](../research/naming-rename-plan.md)。
 - 凡从命名空间派生的 Lua 模式串（如 `tools/arch_policy.lua` 中的 `'^server%.world_host%.'`）与守卫正则，改名时必须同步核对，避免门禁静默放行。
 - 历史记录（旧 ADR、`evidence/`、`.metrics/` 历史快照）不追改旧名。
