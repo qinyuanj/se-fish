@@ -22,7 +22,7 @@ _Avoid_: 平台、地板（编辑器单位名除外）
 **Zone marker / 区域标记**：表达钓鱼区边界、水域或落点等几何位置的场景标记。
 
 **Safe spot / 安全落点**：钓鱼区内供玩家落脚的基准点，属于区域标记。
-_Avoid_: 出生点、复活点
+_Avoid_: 出生点、复活点、safe point
 
 **Bait spot / 鱼饵刷新点**：周期性刷出鱼饵的固定位置，属于区域标记。
 _Avoid_: 蚯蚓点、worm point
@@ -42,10 +42,12 @@ _Avoid_: 怪物、怪（指鱼时）、monster、mob
 _Avoid_: 食物、海鲜（代指鱼获时）、catch
 
 **Tier / 品级**：鱼在行为、掉落与奖励规则中使用的分类，包括普通、极品、精英、首领。
-_Avoid_: 类型、BOSS、精英怪、type、rarity
+_Avoid_: 类型、BOSS、精英怪、type、rarity、grade
 
 **Multiplier / 个体倍率**：每条鱼上钩时随机得到、共同决定重量与鱼获价格的系数。
 _Avoid_: 随机参数、随机倍率、random factor
+
+**Cast / 抛竿**：抛出鱼竿、等待鱼上钩的动作。
 
 **Bite / 上钩**：鱼咬线的时刻。
 _Avoid_: 咬钩
@@ -96,6 +98,8 @@ _Avoid_: 武器皮肤、纯外观奖励、weapon skin
 
 **Burnt fish / 烤糊**：烤制过头导致鱼获损毁并爆炸。
 
+**Inventory / 持有系统**：玩家持有的全部物品空间与状态总称，涵盖武器栏、鱼饵栏、道具栏、背包与手持。
+
 **Weapon slot / 武器栏**：装备一种武器的固定栏位。
 
 **Bait slot / 鱼饵栏**：装备一种鱼饵的固定栏位；武器与普通鱼饵有独立库存，首领饵占物品格。
@@ -103,7 +107,8 @@ _Avoid_: 武器皮肤、纯外观奖励、weapon skin
 **Item bar / 道具栏**：可选中使用物品的栏位。
 _Avoid_: 通用背包栏、快捷栏、hotbar
 
-**Inventory / 背包**：存放物品、须移至道具栏才能使用的空间。
+**Backpack / 背包**：存放物品、须移至道具栏才能使用的空间。
+_Avoid_: bag
 
 **Held / 手持**：当前实际拿在手中的物品。
 
@@ -139,12 +144,15 @@ _Avoid_: 蹭车
 **Lottery machine / 抽奖机**：以**极品食物**（极品鱼获与信物）为赌注，产出金币或大奖的设施。
 _Avoid_: 老虎机、拉霸、游戏机、slot machine
 
+**Jackpot / 抽奖大奖**：抽奖机三连命中的大奖挡位，产出武器大奖、药水或特殊道具。
+
 **Blindbox / 盲盒**：付费抽取极品鱼获的平台功能。
 _Avoid_: loot box
 
 ## 玩家状态与成长
 
 **Downed / 濒死**：血量耗尽后的锁血倒地状态。
+_Avoid_: dying
 
 **Rescue / 抢救**：其他玩家交互（或本人使用肾上腺素）解除濒死并恢复部分血量。
 _Avoid_: 复活（指他人交互解除濒死时）
@@ -158,7 +166,7 @@ _Avoid_: 复活（指他人交互解除濒死时）
 **Full revive / 满血复活**：经激励广告或金豆支付立即恢复满血重返正常行动，在濒死界面与死亡界面均提供入口。
 
 **Coin / 金币**：本地图内的游戏币。
-_Avoid_: 金、钱（代指金币时）、gold
+_Avoid_: 鱼币、金、钱（代指金币时）、gold、fish coin
 
 **Bean / 金豆**：平台充值货币。
 
@@ -167,7 +175,7 @@ _Avoid_: 金、钱（代指金币时）、gold
 **Platform shop / 地图商店**：以金豆或乐园币支付的平台商店。使用时写全称，以区别钓场商店。
 
 **Compendium / 图鉴**：鱼的收集册，包含个人最大钓取重量。
-_Avoid_: 图册、catalog
+_Avoid_: 图册、catalog、collection
 
 **Records / 纪录**：某种鱼在所有玩家中的最大重量及保持者。
 _Avoid_: 极限重量、排名（指纪录时）、ranking、leaderboard

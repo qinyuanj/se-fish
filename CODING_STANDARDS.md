@@ -14,6 +14,7 @@
 - **官方与整包契约原样（大写不管）**：五类——官方 API 成员与内置服务名（`OnServerEvent`、`World`、`*Service`）；EUI 节点与单位属性表键（`Name`、`Text`、`FontSize`、`Parent`、`Visible`）、Spoke 作用域名与运行期单位名字符串；`data/` 导出字段与 `EggyAPI.lua` 存根；对应策划表列的配置字段；**所有 `*/packages/` 整包**（`client/packages/`、`common/packages/`、`server/packages/`，含上游整包与本仓维护的自研包，如 `*_Script.lua` / `*_LocalScript.lua`）、`unit_scripts/`、编辑器生成物。
 - **接口跟随**：实现官方或包内声明的接口时，方法名跟随接口，不改成 snake（例：ability 锚点接口的 `M.Attach`，包内按名调用，改了断链）；同名的自研方法若语义不同（例：`CarryMount.attach`），照常按自研规则改 snake——两者同名不冲突。
 - **存量演进**：新增代码即时遵守上述规则；既有目录前缀/后缀冗余（如存量 `*_view.lua`、`player_*.lua`）不要求顺手混改，按独立改名 PR 分批拉平；存量 PascalCase 成员仅在对应层迁移时一次到位。
+- **领域术语对齐**：三端自写代码的文件名、标识符、协议频道、配置字段、存档字段、EUI 节点名及玩家可见中文文案，一律以 [GLOSSARY.md](GLOSSARY.md) 的中英文术语为准，不引入 `_Avoid_` 禁用词（如 `party` / 「队伍」、`hotbar` / 「快捷栏」、`grade`、`minShopLevel` / 「商店等级」、`FishCoin` / 「鱼币」、`dying`、`safePoint`）。**四类豁免**：① 具体地名专名配置 ID（`forestIsland`、`beachIsland`、`reefIsland`、`volcanoIsland`）；② 策划原始编号物品键（`itemNNN`）；③ 英文代码标识符中以小写 `boss` 表达首领（中文文案仍须写「首领」）；④ `*/packages/`、`_trigger/`、`data/` 与引擎/外部契约名。
 
 ## API 与运行端
 
