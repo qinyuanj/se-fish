@@ -101,8 +101,8 @@ local function run_cli(cli, instance, subargs, cwd)
 end
 
 local function read_qa_slot()
-  local f = io.open(REPO_ROOT .. "/common/game_cfg.lua", "rb")
-  if not f then return nil, "无法读取 common/game_cfg.lua" end
+  local f = io.open(REPO_ROOT .. "/common/rules/game_cfg.lua", "rb")
+  if not f then return nil, "无法读取 common/rules/game_cfg.lua" end
   local text = f:read("*a")
   f:close()
   local start = text:find("\nGameCfg.Save%s*=%s*{")

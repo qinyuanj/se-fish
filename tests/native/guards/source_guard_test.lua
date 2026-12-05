@@ -789,41 +789,56 @@ describe("三端源码守卫", function()
   end)
 
   it("test_skill_scripts_require_existing_business_modules", function()
-    local function find_realm_requires(src)
+    local function find_realm_refs(src)
       local hits, ln = {}, 0
       for line in (src .. "\n"):gmatch("([^\n]*)\n") do
         ln = ln + 1
         local no_comment = line:gsub("%-%-.*$", "")
-        for mod in no_comment:gmatch("require%s*%(?%s*['\"]([%w_.]+)['\"]") do
-          if mod:match("^client%.") or mod:match("^common%.") or mod:match("^server%.") then
-            hits[#hits + 1] = { line = ln, mod = mod }
+        for quote, raw in no_comment:gmatch("(['\"])/?([%a_][%w_]*[./][%w_./]+)%1") do
+          local _ = quote
+          if raw:match("^client[./]") or raw:match("^common[./]") or raw:match("^server[./]") then
+            if raw:find("/", 1, true) then
+              if raw:match("%.lua$") then
+                hits[#hits + 1] = { line = ln, ref = raw, want = raw }
+              end
+            elseif not raw:match("%.lua$") then
+              hits[#hits + 1] = { line = ln, ref = raw, want = raw:gsub("%.", "/") .. ".lua" }
+            end
           end
         end
       end
       return hits
     end
     assert.same({
-      { line = 2, mod = "server.runtime.server_runtime" },
-      { line = 2, mod = "client.host.game_ui" },
-    }, find_realm_requires("local code = [[\n  local A = require('server.runtime.server_runtime'); local B = require(\"client.host.game_ui\") -- require('server.missing')\n]]"))
+      { line = 2, ref = "server.runtime.server_runtime", want = "server/runtime/server_runtime.lua" },
+      { line = 2, ref = "client.host.game_ui", want = "client/host/game_ui.lua" },
+      { line = 3, ref = "common.rules.game_cfg", want = "common/rules/game_cfg.lua" },
+      { line = 4, ref = "common/rules/game_cfg.lua", want = "common/rules/game_cfg.lua" },
+    }, find_realm_refs(table.concat({
+      "local code = [[",
+      "  local A = require('server.runtime.server_runtime'); local B = peek_module(\"client.host.game_ui\") -- require('server.missing')",
+      "  local C = safe(require, 'common.rules.game_cfg')",
+      "  local f = io.open(ROOT .. '/common/rules/game_cfg.lua', 'rb')",
+      "]]",
+    }, "\n")))
 
     local exact = {}
     for _, path in ipairs(source_files()) do exact[path] = true end
     local scripts = walk(".agents/skills/verify-se-fish/scripts", {})
-    assert.is_true(#scripts > 0, "未扫到 verify-se-fish 控制脚本，扫描口径失效")
+    walk("tests/probes", scripts)
+    assert.is_true(#scripts > 0, "未扫到 verify-se-fish 控制脚本或运行时探针，扫描口径失效")
     local checked = 0
     scan(scripts, function(path, src)
       local bad = {}
-      for _, item in ipairs(find_realm_requires(src)) do
+      for _, item in ipairs(find_realm_refs(src)) do
         checked = checked + 1
-        local want = item.mod:gsub("%.", "/") .. ".lua"
-        if not exact[want] then
-          bad[#bad + 1] = path .. ":" .. item.line .. " → " .. item.mod .. "（没有这个文件）"
+        if not exact[item.want] then
+          bad[#bad + 1] = path .. ":" .. item.line .. " → " .. item.ref .. "（没有这个文件：" .. item.want .. "）"
         end
       end
       return bad
     end)
-    assert.is_true(checked > 0, "未从 verify-se-fish 控制脚本提取到三端 require，扫描口径失效")
+    assert.is_true(checked > 0, "未从控制脚本与探针提取到三端模块或路径引用，扫描口径失效")
   end)
 end)
 

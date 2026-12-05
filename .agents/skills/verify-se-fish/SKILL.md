@@ -160,7 +160,7 @@ lua .agents/skills/verify-se-fish/scripts/doctor.lua --instance 28500 --json
 
 - **移动模式实测避坑**：`editor-cli 0.20.20` 下不带 `--joystick` 的 `input move-to <x> <y> <z>` 走真实物理寻路（`mode: "path"`，`input state` 显示 `Moving` 并在到点后切回 `Idle`），角色朝向自然对准行进方向；带 `--joystick` 的模拟摇杆未补偿相机偏航角且不会自动停步，镜头转过角度后极易往错误方向跑偏。
 - **客户端 UI 树与点击硬边界**：
-  - `PlayerGui` 无 `:GetDescendants()` 方法；查询 2D EUI 树一律用 `local GameUI = require('client.game_ui'); local root = GameUI:get_ui_root()` 配合子节点 `:GetChildren()` 递归按 `Name` 查找。
+  - `PlayerGui` 无 `:GetDescendants()` 方法；查询 2D EUI 树一律用 `local GameUI = require('client.host.game_ui'); local root = GameUI:get_ui_root()` 配合子节点 `:GetChildren()` 递归按 `Name` 查找。
   - `CreateSceneNodeAtPosition` 创建的 3D 场景气泡（如 `BtnShopEnter_*`、`BtnFishermanFeed*`、`BtnGrill*`、`BtnPickup_*`、`BtnPartyInvite*`）不在 `get_ui_root()` 2D 树下；且 `data/UINodes.lua` 静态隐藏节点（如 `ScreenShop`）与运行时动态容器（如 `PanelShop`）存在同名子节点（`BtnShopPage1..4`、`BtnShopBuyDetail`），查找前必须先定位动态容器再搜子树。
   - 原生 C++ `EUIButton.OnClicked:Fire()` 在真实 SE 运行时是静默 no-op（仅离线 `eui_double` 测试替身有效）；真实 UI 点击须走 `"$CLI" input touch <x_画面> <y_画面> --json`（按当前窗口实际画面分辨率换算，切勿死套固定分辨率常数），且 `input touch` 点空也返回 `success: true`，**必须以点击后的 `ClientStore` 状态/日志/截图变化反证命中**。
 
@@ -278,7 +278,7 @@ lua tools/cli.lua screenshot --hwnd <hwnd> --out tmp/verify-se-fish/<run-id>/ste
    - 若本轮新启动了试玩：执行 `"$CLI" --editor-instance <id> play stop --json`，并有界轮询 `"$CLI" --editor-instance <id> status --json` 到 `edit_mode=true, in_game_runtime=false, editor_state="idle"`；
    - 若本轮额外拉起了编辑器进程：仅按本轮记录的 PID/端口执行 `lua tools/cli.lua editor stop <pid|port>`。**严禁**按 `client.exe` 进程名批量强杀，也禁止停掉用户原本正在使用的编辑器窗口。
 3. **还原 `qa-slot` 并同步宿主**：
-   - 若开跑前记录的槽名非空，用 `lua tools/cli.lua qa-slot set <原槽名>` 还原；若原本为空且仅本次开启了临时槽，用 `lua tools/cli.lua qa-slot off` 还原，再执行 `lua tools/cli.lua deploy` 使宿主目录同步恢复（切勿用 `git checkout` 误清用户对 `common/game_cfg.lua` 的其他未提交改动）。
+   - 若开跑前记录的槽名非空，用 `lua tools/cli.lua qa-slot set <原槽名>` 还原；若原本为空且仅本次开启了临时槽，用 `lua tools/cli.lua qa-slot off` 还原，再执行 `lua tools/cli.lua deploy` 使宿主目录同步恢复（切勿用 `git checkout` 误清用户对 `common/rules/game_cfg.lua` 的其他未提交改动）。
 4. **确认证据完好**：清理完成后显式检查 `tmp/verify-se-fish/<run-id>/`（或本地 `evidence/<session-name>/session.md`）依然存在且非空——**任何删除证据的清理都是失败的清理**。
 
 ---
