@@ -235,7 +235,7 @@ local function make_env(width, height)
     send_reel = function() end,
     send_close = function() end,
     send_grill = function() end,
-    send_party = function() end,
+    send_squad = function() end,
     send_interact = function() end,
     send_weapon = function() end,
     notify = function(text) writer:show_notice(text) end,

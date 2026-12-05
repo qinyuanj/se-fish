@@ -5,7 +5,7 @@
 -- 各自走通，并且连接进出不会让这些状态错位。真实多人环境（真机、真网络、真并发）不在断言范围。
 --
 -- 只走业务入口：本地连接夹具 tests/support/local_link.lua 复现 server/main.lua 的连接生命周期，
--- 小隊与抢救都经登记的 RemoteEvent（PartyAction / InteractAction），伤害走统一入口 MgrVitals:apply_hit，
+-- 小隊与抢救都经登记的 RemoteEvent（SquadAction / InteractAction），伤害走统一入口 MgrVitals:apply_hit，
 -- 共享世界状态读 MgrLoot 的快照。引擎边界用替身。
 -- 失败方式（先列后写）：
 --   1. 8 条连接下，同队免伤或野外 PK 只剩单对用例里的效果（过滤读的是连接时刻的快照）；
@@ -40,9 +40,9 @@ describe('条款 19-12 本地连接夹具下的多人代码路径', function()
   end
 
   local function squad(a, b)
-    link:Party(a, { action = 'Invite', targetUserId = b.UserId })
-    link:Party(b, { action = 'Accept' })
-    assert.is_true(link.managers.Party:same_party(a, b), '小队没有建立')
+    link:Squad(a, { action = 'Invite', targetUserId = b.UserId })
+    link:Squad(b, { action = 'Accept' })
+    assert.is_true(link.managers.Squad:same_squad(a, b), '小队没有建立')
   end
 
   local function down(player)

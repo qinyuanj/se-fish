@@ -74,9 +74,9 @@ local function collect_world_targets(shared, position)
   return list, has_downed
 end
 
-local function collect_squad_targets(shared, party, position)
+local function collect_squad_targets(shared, squad, position)
   local list, has_downed = {}, false
-  if type(party) ~= "table" or party.state ~= "party" then return list, false end
+  if type(squad) ~= "table" or squad.state ~= "squad" then return list, false end
   local by_id = {}
   for _, player in ipairs(type(shared.get_players) == "function" and shared.get_players() or {}) do
     local user_id = RescueView.read_player_user_id(player)
@@ -84,7 +84,7 @@ local function collect_squad_targets(shared, party, position)
   end
   local me = type(shared.get_local_player) == "function" and shared.get_local_player() or nil
   local range_sq = GameCfg.Rescue.Range * GameCfg.Rescue.Range
-  for _, row in ipairs(party.members or {}) do
+  for _, row in ipairs(squad.members or {}) do
     if not row.self and is_downed_or_rescuing(row.phase) then
       has_downed = true
       local target = by_id[row.userId]
@@ -107,7 +107,7 @@ function RescueView.driver_spec(shared, config)
         local position = ctx.store.position:now()
         local list, has_downed
         if mode == "squad" then
-          list, has_downed = collect_squad_targets(shared, ctx.store.party:now(), position)
+          list, has_downed = collect_squad_targets(shared, ctx.store.squad:now(), position)
         else
           list, has_downed = collect_world_targets(shared, position)
         end
@@ -126,7 +126,7 @@ function RescueView.driver_spec(shared, config)
       end
 
       scope:effect(driver_name .. "Sync", function(es)
-        if mode == "squad" then es:d(ctx.store.party) end
+        if mode == "squad" then es:d(ctx.store.squad) end
         es:d(ctx.store.position); es:d(ctx.clock.second)
         refresh()
       end)

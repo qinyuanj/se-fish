@@ -120,7 +120,7 @@ end
 function HostLifecycle.dispose_connections(self)
   self._core_re_bound = false
   self._ferry_bound = nil
-  self._party_bound = nil
+  self._squad_bound = nil
   self._player_actions_bound = nil
 end
 

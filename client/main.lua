@@ -129,9 +129,9 @@ local function get_local_player() return Players.LocalPlayer end
 local rescue_view_state = FishermanView.rescue_state({
     get_players = get_players, get_local_player = get_local_player,
     is_squad_member = function(user_id)
-        local party = client_store.party:now()
-        if party.state ~= "party" then return false end
-        for _, row in ipairs(party.members) do
+        local squad = client_store.squad:now()
+        if squad.state ~= "squad" then return false end
+        for _, row in ipairs(squad.members) do
             if not row.self and row.userId == user_id then return true end
         end
         return false

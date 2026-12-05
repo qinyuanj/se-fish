@@ -30,8 +30,8 @@ M.WIRING = {
     'player_data = PlayerDataHost',
     'save = SaveHost',
     'Vitals = runtime.life',
-    'bind_party_action = function(dispatch)',
-    'bind_party_state_request = function(dispatch)',
+    'bind_squad_action = function(dispatch)',
+    'bind_squad_state_request = function(dispatch)',
     'bind_interact_action = function(dispatch)',
     'env.fish_host.Vitals = runtime.life',
 }
@@ -177,7 +177,7 @@ function M.new(opts)
     env.managers = {
         Save = assert(loadfile('server/host/save_host.lua'))(),
         PlayerData = assert(loadfile('server/host/player_data_host.lua'))(),
-        Party = {},
+        Squad = {},
     }
     env.managers.PlayerData.remote = re
     env.managers.Save.zone_snapshot = zone_snapshot
@@ -185,18 +185,18 @@ function M.new(opts)
     local mgr = env.managers
     env.filter = function()
         return require('server.gameplay.shared.pk_damage_filter').make({
-            party = mgr.Party,
+            squad = mgr.Squad,
             zone_snapshot = zone_snapshot,
         })
     end
 
     mgr.Save.PlayerData = mgr.PlayerData
     mgr.PlayerData.Save = mgr.Save
-    function mgr.Party:same_party(a, b)
+    function mgr.Squad:same_squad(a, b)
         local squad = env.lifeHost and env.lifeHost.runtime.world.squad
-        return squad and squad:same_party(a, b) or false
+        return squad and squad:same_squad(a, b) or false
     end
-    function mgr.Party:count(player)
+    function mgr.Squad:count(player)
         local squad = env.lifeHost and env.lifeHost.runtime.world.squad
         return squad and squad:count(player) or 0
     end
@@ -213,7 +213,7 @@ function M.new(opts)
     mgr.Vitals = env.lifeHost.runtime.life
     mgr.Survival = mgr.Vitals
     mgr.PlayerData.Vitals = mgr.Vitals
-    mgr.Vitals.Party = mgr.Party
+    mgr.Vitals.Squad = mgr.Squad
     mgr.Vitals.ZoneMarkers = zone_snapshot
     mgr.Vitals:set_damage_filter(env.filter())
 
@@ -393,7 +393,7 @@ function M:request(name, player, payload)
     return self:tick()
 end
 
-function M:Party(player, payload) return self:request('PartyAction', player, payload) end
+function M:Squad(player, payload) return self:request('SquadAction', player, payload) end
 
 function M:Interact(player, payload) return self:request('InteractAction', player, payload) end
 

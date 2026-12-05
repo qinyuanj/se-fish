@@ -48,7 +48,7 @@ local function defaults(zone)
         collection = { weights = {}, unlocked = {} }, quest = { step = 1, count = 0 },
         story = { read = {} }, travel = { arrived = {}, zone = resolve_zone_id(zone), safePoint = {} },
         lottery = { pity = 0 }, achievements = {}, recovery = {}, cooldowns = {},
-        party = { id = 0 },
+        squad = { id = 0 },
     }
 end
 
@@ -149,12 +149,12 @@ local function migrate_v2(saved)
         or type(meta.operations) ~= 'table' or #meta.operations > 64 or type(extra) ~= 'table' then
         return false, '持久身份损坏'
     end
-    if extra.party == nil then extra.party = defaults(saved.zone).party end
+    if extra.squad == nil then extra.squad = defaults(saved.zone).squad end
     for name in pairs(defaults(saved.zone)) do
         if type(extra[name]) ~= 'table' then return false, '扩展字段缺失 ' .. name end
     end
-    if not integer(extra.party.id, 0) then return false, '队伍字段损坏' end
-    if extra.party.epoch ~= nil and type(extra.party.epoch) ~= 'string' then return false, '队伍纪元损坏' end
+    if not integer(extra.squad.id, 0) then return false, '队伍字段损坏' end
+    if extra.squad.epoch ~= nil and type(extra.squad.epoch) ~= 'string' then return false, '队伍纪元损坏' end
     if type(extra.inventory.selection) ~= 'table' or type(extra.travel.arrived) ~= 'table'
         or type(extra.travel.safePoint) ~= 'table' or type(extra.inventory.weapons) ~= 'table' then
         return false, '扩展字段损坏'

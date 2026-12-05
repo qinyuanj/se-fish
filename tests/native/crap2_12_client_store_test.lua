@@ -2,7 +2,7 @@
 -- 失败方式清单（每条都是拆分后仍必须成立的行为契约）：
 --   1. 场景边界缺角或某个角不是有限数仍被判命中 → 玩家进了没开钓的场景也显示可以抛竿；
 --   2. 队友字段（userId / name / health / phase / self）任一项非法仍放行 → 队伍面板出现空名字、
---      血量文字或未定义的阶段；成队却没有 partyId 或成员为空也放行 → 队伍面板空着但状态是 party；
+--      血量文字或未定义的阶段；成队却没有 squadId 或成员为空也放行 → 队伍面板空着但状态是 squad；
 --   3. 邀请缺 expiresInSec、时长为负、expiresAt 不是数仍保留 → 邀请倒计时显示成 0 或 NaN；
 --   4. 咬钩告警几何（落点 / 朝向 / 射程 / 时长）不全仍写入 → 场景里出现没有范围的幻影警戒圈；
 --      收到 clear 但本地根本没有同名告警仍写入 → 每次都覆盖出空表；
@@ -69,54 +69,54 @@ describe("client/store 拆分后的边界行为（切片 12）", function()
 
   it("队友与邀请逐项校验：任一项非法整条丢弃，缺省字段按默认值补齐", function()
     local store, writer = new_store()
-    assert.is_true(writer:ingest_event("PartyState", {
-      state = "party", partyId = 7, notice = 1,
+    assert.is_true(writer:ingest_event("SquadState", {
+      state = "squad", squadId = 7, notice = 1,
       members = { { userId = 11, name = "甲", health = 120, max_health = 300, self = true } },
     }))
-    local party = store.party:now()
-    assert.equals("party", party.state)
-    assert.equals(7, party.partyId)
-    assert.equals("alive", party.members[1].phase)
-    assert.is_true(party.members[1].self)
-    assert.is_nil(party.notice)
-    assert.is_nil(party.invite)
+    local squad = store.squad:now()
+    assert.equals("squad", squad.state)
+    assert.equals(7, squad.squadId)
+    assert.equals("alive", squad.members[1].phase)
+    assert.is_true(squad.members[1].self)
+    assert.is_nil(squad.notice)
+    assert.is_nil(squad.invite)
 
     local nan = 0 / 0
     local bad = {
-      { state = "party", partyId = 7, members = { { userId = "11", name = "甲" } } },
-      { state = "party", partyId = 7, members = { { userId = 11 } } },
-      { state = "party", partyId = 7, members = { { userId = 11, name = "甲", health = nan } } },
-      { state = "party", partyId = 7, members = { { userId = 11, name = "甲", max_health = math.huge } } },
-      { state = "party", partyId = 7, members = { { userId = 11, name = "甲", phase = "swimming" } } },
-      { state = "party", partyId = 7, members = {} },
-      { state = "party", members = { { userId = 11, name = "甲" } } },
-      { state = "solo", partyId = 7, members = {} },
+      { state = "squad", squadId = 7, members = { { userId = "11", name = "甲" } } },
+      { state = "squad", squadId = 7, members = { { userId = 11 } } },
+      { state = "squad", squadId = 7, members = { { userId = 11, name = "甲", health = nan } } },
+      { state = "squad", squadId = 7, members = { { userId = 11, name = "甲", max_health = math.huge } } },
+      { state = "squad", squadId = 7, members = { { userId = 11, name = "甲", phase = "swimming" } } },
+      { state = "squad", squadId = 7, members = {} },
+      { state = "squad", members = { { userId = 11, name = "甲" } } },
+      { state = "solo", squadId = 7, members = {} },
       { state = "none", members = "队员" },
-      { state = "party", partyId = 7, members = { { userId = 11, name = "甲" }, { userId = 12 } } },
+      { state = "squad", squadId = 7, members = { { userId = 11, name = "甲" }, { userId = 12 } } },
       "队伍",
     }
     for i, payload in ipairs(bad) do
-      assert.is_false(writer:ingest_event("PartyState", payload), "第 " .. i .. " 条非法队伍快照被放行")
+      assert.is_false(writer:ingest_event("SquadState", payload), "第 " .. i .. " 条非法队伍快照被放行")
       -- 非法载荷不能清掉上一份合法快照
-      assert.equals(11, store.party:now().members[1].userId)
+      assert.equals(11, store.squad:now().members[1].userId)
     end
 
     -- 邀请：缺时长、负时长、expiresAt 非数都判整条非法
-    assert.is_false(writer:ingest_event("PartyState", {
+    assert.is_false(writer:ingest_event("SquadState", {
       state = "none", members = {}, invite = { fromUserId = 9 },
     }))
-    assert.is_false(writer:ingest_event("PartyState", {
+    assert.is_false(writer:ingest_event("SquadState", {
       state = "none", members = {}, invite = { fromUserId = 9, expiresInSec = -1 },
     }))
-    assert.is_false(writer:ingest_event("PartyState", {
+    assert.is_false(writer:ingest_event("SquadState", {
       state = "none", members = {}, invite = { fromUserId = 9, expiresInSec = 30, expiresAt = "soon" },
     }))
 
     -- 合法邀请：fromName 不是字符串就丢掉，expiresAt 缺省为 nil
-    assert.is_true(writer:ingest_event("PartyState", {
+    assert.is_true(writer:ingest_event("SquadState", {
       state = "none", members = {}, invite = { fromUserId = 9, fromName = 1, expiresInSec = 30 },
     }))
-    local invited = store.party:now()
+    local invited = store.squad:now()
     assert.equals("none", invited.state)
     assert.equals(9, invited.invite.fromUserId)
     assert.equals(30, invited.invite.expiresInSec)

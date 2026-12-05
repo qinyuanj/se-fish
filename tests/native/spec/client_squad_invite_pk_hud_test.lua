@@ -1,7 +1,7 @@
 -- 验收条款 9-23、9-24、9-25 客户端玩家侧覆盖（#267）：
---   1. 2 米内邻近玩家场景气泡（SceneNodePartyInvite_<uid> / BtnPartyInvite<uid>）与点击上行 Invite；
+--   1. 2 米内邻近玩家场景气泡（SceneNodeSquadInvite_<uid> / BtnSquadInvite<uid>）与点击上行 Invite；
 --   2. 超距、入队、满员、濒死/死亡自动卸载，无候选时零 on_frame 扫描；
---   3. PartyHud 下方 BtnPartyLeave 离队按钮与多分辨率零重叠几何核验；
+--   3. SquadHud 下方 BtnSquadLeave 离队按钮与多分辨率零重叠几何核验；
 --   4. fishPond 安全免伤区与 Z2~Z7 可PK区 ZonePvpBadge 展示与非初始跨界通知。
 
 local GameCfg = require("common.rules.game_cfg")
@@ -45,7 +45,7 @@ local function make_zones()
 end
 
 local function snapshot(members, fields)
-  local value = { state = "party", partyId = 9, members = members or {} }
+  local value = { state = "squad", squadId = 9, members = members or {} }
   for key, item in pairs(fields or {}) do
     value[key] = item
   end
@@ -94,7 +94,7 @@ local function mount(options)
       close_modal = function(id) writer:close_modal(id) end,
       set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
       clear_red_dot = function(key) writer:clear_red_dot(key) end,
-      send_party = options.send_party,
+      send_squad = options.send_squad,
       notify = options.notify,
       get_device_resolution = options.get_device_resolution or function()
         return { x = 1920, y = 1080 }
@@ -158,12 +158,12 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
     local sent = {}
     local me = make_player(1, 0, 0, "alive")
     local near_p = make_player(2, 1.5, 0, "alive")
-    local far_p = make_player(3, GameCfg.Party.InviteRange + 0.5, 0, "alive")
+    local far_p = make_player(3, GameCfg.Squad.InviteRange + 0.5, 0, "alive")
     local downed_p = make_player(4, 1.0, 0, "downed")
     local ctx = mount({
       me = me,
       players = { me, near_p, far_p, downed_p },
-      send_party = function(payload)
+      send_squad = function(payload)
         sent[#sent + 1] = payload
       end,
     })
@@ -171,8 +171,8 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
     ctx.writer:update_spatial({ x = 0, y = 0, z = 0 }, make_zones())
     ctx.writer:advance_clock(0.05)
 
-    local scene_node = child(ctx.root, "SceneNodePartyInvite_2")
-    local invite_btn = child(ctx.root, "BtnPartyInvite2")
+    local scene_node = child(ctx.root, "SceneNodeSquadInvite_2")
+    local invite_btn = child(ctx.root, "BtnSquadInvite2")
     assert.is_not_nil(scene_node)
     assert.is_not_nil(invite_btn)
     assert.equals("", invite_btn.ButtonText)
@@ -181,47 +181,47 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
     assert.equals("邀请组队", btn_label.Text)
 
     -- 自身、超距、濒死玩家均不挂载邀请气泡
-    assert.is_nil(child(ctx.root, "BtnPartyInvite1"))
-    assert.is_nil(child(ctx.root, "BtnPartyInvite3"))
-    assert.is_nil(child(ctx.root, "BtnPartyInvite4"))
+    assert.is_nil(child(ctx.root, "BtnSquadInvite1"))
+    assert.is_nil(child(ctx.root, "BtnSquadInvite3"))
+    assert.is_nil(child(ctx.root, "BtnSquadInvite4"))
 
     assert.is_true(Eui.click(invite_btn))
     assert.same({ action = "Invite", targetUserId = 2 }, sent[1])
 
     -- 目标移出 2 米后自动销毁
-    near_p.Character.Position.x = GameCfg.Party.InviteRange + 0.2
+    near_p.Character.Position.x = GameCfg.Squad.InviteRange + 0.2
     ctx.writer:advance_clock(0.05)
-    assert.is_nil(child(ctx.root, "SceneNodePartyInvite_2"))
-    assert.is_nil(child(ctx.root, "BtnPartyInvite2"))
+    assert.is_nil(child(ctx.root, "SceneNodeSquadInvite_2"))
+    assert.is_nil(child(ctx.root, "BtnSquadInvite2"))
     assert.is_true(invite_btn.Destroyed)
     assert.equals(0, invite_btn.OnClicked:Count())
 
     -- 重新走近 2 米内恢复挂载
     near_p.Character.Position.x = 1.2
     ctx.writer:advance_clock(0.05)
-    local restored_btn = child(ctx.root, "BtnPartyInvite2")
+    local restored_btn = child(ctx.root, "BtnSquadInvite2")
     assert.is_not_nil(restored_btn)
 
     -- 目标加入同一小队后不再弹邀请气泡，但远处未入队玩家走近后可邀请
     far_p.Character.Position.x = 1.0
-    ctx.writer:ingest_event("PartyState", snapshot({
+    ctx.writer:ingest_event("SquadState", snapshot({
       member(1, "自己", 300, 300, "alive", true),
       member(2, "队友甲", 300, 300, "alive"),
     }))
     ctx.writer:advance_clock(0.05)
-    assert.is_nil(child(ctx.root, "BtnPartyInvite2"))
-    assert.is_not_nil(child(ctx.root, "BtnPartyInvite3"))
+    assert.is_nil(child(ctx.root, "BtnSquadInvite2"))
+    assert.is_not_nil(child(ctx.root, "BtnSquadInvite3"))
 
     -- 小队满 3 人时，即使仍有非同队邻近玩家也不再弹邀请气泡
     local extra_p = make_player(5, 0.8, 0, "alive")
     ctx.players[#ctx.players + 1] = extra_p
-    ctx.writer:ingest_event("PartyState", snapshot({
+    ctx.writer:ingest_event("SquadState", snapshot({
       member(1, "自己", 300, 300, "alive", true),
       member(2, "队友甲", 300, 300, "alive"),
       member(3, "队友乙", 300, 300, "alive"),
     }))
     ctx.writer:advance_clock(0.05)
-    assert.is_nil(child(ctx.root, "BtnPartyInvite5"))
+    assert.is_nil(child(ctx.root, "BtnSquadInvite5"))
 
     ctx.root:Destroy()
   end)
@@ -244,7 +244,7 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
     ctx.root:Destroy()
   end)
 
-  it("9-23 PartyHud 队友血条常驻右上零重叠，离队按钮迁入统一菜单组队页并发送 Leave", function()
+  it("9-23 SquadHud 队友血条常驻右上零重叠，离队按钮迁入统一菜单组队页并发送 Leave", function()
     local sent = {}
     local resolutions = {
       { 1920, 1080 },
@@ -254,7 +254,7 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
     for _, res in ipairs(resolutions) do
       local w, h = res[1], res[2]
       local ctx = mount({
-        send_party = function(payload)
+        send_squad = function(payload)
           sent[#sent + 1] = payload
         end,
         get_device_resolution = function()
@@ -262,28 +262,28 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
         end,
       })
 
-      -- HUD 上不再常驻 BtnPartyLeave
-      assert.is_nil(child(ctx.root, "BtnPartyLeave"))
+      -- HUD 上不再常驻 BtnSquadLeave
+      assert.is_nil(child(ctx.root, "BtnSquadLeave"))
 
       ctx.writer:update_spatial({ x = 0, y = 0, z = 0 }, make_zones())
-      ctx.writer:ingest_event("PartyState", snapshot({
+      ctx.writer:ingest_event("SquadState", snapshot({
         member(1, "自己", 300, 300, "alive", true),
         member(2, "队友甲", 180, 300, "alive"),
       }))
 
-      local party_hud = child(ctx.root, "PartyHud")
+      local squad_hud = child(ctx.root, "SquadHud")
       local zone_badge = child(ctx.root, "ZonePvpBadge")
-      assert.is_true(party_hud.Visible)
+      assert.is_true(squad_hud.Visible)
       assert.is_true(zone_badge.Visible)
 
-      local party_r = node_rect(party_hud)
+      local squad_r = node_rect(squad_hud)
       local badge_r = node_rect(zone_badge)
       local screen_r = Layout.rect(w / 2, h / 2, w, h)
       local main_layout = MainHudLayout.compute({ width = w, height = h, reeling = true })
 
-      assert.is_true(Layout.inside(party_r, screen_r))
+      assert.is_true(Layout.inside(squad_r, screen_r))
       assert.is_true(Layout.inside(badge_r, screen_r))
-      assert.is_false(Layout.overlaps(party_r, badge_r))
+      assert.is_false(Layout.overlaps(squad_r, badge_r))
 
       local forbidden = {
         { name = "HealthBar", rect = main_layout.rects.HealthBar },
@@ -301,7 +301,7 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
         end
       end
       for _, other in ipairs(forbidden) do
-        assert.is_false(Layout.overlaps(party_r, other.rect), w .. "x" .. h .. " PartyHud overlaps " .. other.name)
+        assert.is_false(Layout.overlaps(squad_r, other.rect), w .. "x" .. h .. " SquadHud overlaps " .. other.name)
         assert.is_false(Layout.overlaps(badge_r, other.rect), w .. "x" .. h .. " ZonePvpBadge overlaps " .. other.name)
       end
       assert.is_false(
@@ -309,9 +309,9 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
         w .. "x" .. h .. " ZonePvpBadge overlaps HintTop"
       )
 
-      -- 打开统一菜单组队页，BtnPartyLeave 可见并发送 Leave，退队后隐藏并禁用
+      -- 打开统一菜单组队页，BtnSquadLeave 可见并发送 Leave，退队后隐藏并禁用
       ctx.writer:open_modal("squad")
-      local leave_btn = child(ctx.root, "BtnPartyLeave")
+      local leave_btn = child(ctx.root, "BtnSquadLeave")
       assert.is_not_nil(leave_btn)
       assert.is_true(leave_btn.Visible)
       assert.is_true(leave_btn.TouchEnabled)
@@ -322,7 +322,7 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
       assert.is_true(Eui.click(leave_btn))
       assert.same({ action = "Leave" }, sent[before + 1])
 
-      ctx.writer:ingest_event("PartyState", { state = "none", members = {} })
+      ctx.writer:ingest_event("SquadState", { state = "none", members = {} })
       assert.is_false(leave_btn.Visible)
       assert.is_false(leave_btn.TouchEnabled)
 

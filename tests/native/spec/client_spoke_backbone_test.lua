@@ -110,9 +110,9 @@ describe("客户端 Spoke 主干契约（#296）", function()
       writer:update_spatial({ x = 10, y = 2, z = 5 }, {
         fishPond = { Boundary = { MinX = -50, MaxX = 50, MinZ = -50, MaxZ = 50 } },
       })
-      writer:ingest_event("PartyState", {
-        state = "party",
-        partyId = 3,
+      writer:ingest_event("SquadState", {
+        state = "squad",
+        squadId = 3,
         members = { { userId = 1, name = "甲", health = 300, max_health = 300 } },
       })
 
@@ -121,14 +121,14 @@ describe("客户端 Spoke 主干契约（#296）", function()
       assert.has_error(function() store.overlays:now().injected = true end)
       assert.has_error(function() store.position:now().x = 999 end)
       assert.has_error(function() store.modal_payload:now().stand = "hacked" end)
-      assert.has_error(function() store.party:now().members[1].health = 0 end)
+      assert.has_error(function() store.squad:now().members[1].health = 0 end)
 
       assert.equals("alive", store.survival:now().phase)
       assert.is_true(store.overlays:now().aim)
       assert.is_nil(store.overlays:now().injected)
       assert.equals(10, store.position:now().x)
       assert.equals("fishPond", store.modal_payload:now().stand)
-      assert.equals(300, store.party:now().members[1].health)
+      assert.equals(300, store.squad:now().members[1].health)
     end)
 
     it("宿主绑定一次性连接下行 RemoteEvent 与 Heartbeat，归一化写入并在单次 batch 内同步位置与钓鱼区", function()
@@ -196,20 +196,20 @@ describe("客户端 Spoke 主干契约（#296）", function()
       assert.equals("downed", store.survival:now().phase)
       assert.same({ "alive", "downed" }, survival_phases)
 
-      remote_events.PartyState.OnClientEvent:Fire({
-        state = "party",
-        partyId = 7,
+      remote_events.SquadState.OnClientEvent:Fire({
+        state = "squad",
+        squadId = 7,
         members = {
           { userId = 1, name = "甲", health = 300, max_health = 300, self = true },
           { userId = 2, name = "乙", health = 120, max_health = 300 },
         },
       })
-      assert.equals("party", store.party:now().state)
-      assert.equals(2, #store.party:now().members)
+      assert.equals("squad", store.squad:now().state)
+      assert.equals(2, #store.squad:now().members)
 
-      remote_events.PartyState.OnClientEvent:Fire({ state = "party", members = "invalid" })
-      assert.equals("party", store.party:now().state)
-      assert.equals(2, #store.party:now().members)
+      remote_events.SquadState.OnClientEvent:Fire({ state = "squad", members = "invalid" })
+      assert.equals("squad", store.squad:now().state)
+      assert.equals(2, #store.squad:now().members)
 
       remote_events.ItemBarState.OnClientEvent:Fire({ coins = 250, selectedSlot = 2 })
       assert.equals(250, store.item_bar:now().coins)
@@ -385,7 +385,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
         docks = {
           teammates = {
             items = function(ms, st)
-              return ms:d(st.party).members or {}
+              return ms:d(st.squad).members or {}
             end,
             key_of = function(member)
               return "u:" .. tostring(member.userId)
@@ -467,9 +467,9 @@ describe("客户端 Spoke 主干契约（#296）", function()
       assert.is_true(aim_node.Destroyed)
 
       -- 4) 动态集合 Dock：新增、同身份原地刷新（不重建节点）、移除自动销毁与断开连接
-      writer:ingest_event("PartyState", {
-        state = "party",
-        partyId = 1,
+      writer:ingest_event("SquadState", {
+        state = "squad",
+        squadId = 1,
         members = {
           { userId = 10, name = "乙", health = 300, max_health = 300 },
           { userId = 20, name = "丙", health = 150, max_health = 300 },
@@ -485,9 +485,9 @@ describe("客户端 Spoke 主干契约（#296）", function()
       assert.equals(1, dock_clicks["u:10"])
 
       -- 乙掉血、丙离队：乙复用原节点刷新，丙节点销毁且信号断开
-      writer:ingest_event("PartyState", {
-        state = "party",
-        partyId = 1,
+      writer:ingest_event("SquadState", {
+        state = "squad",
+        squadId = 1,
         members = {
           { userId = 10, name = "乙", health = 120, max_health = 300 },
         },

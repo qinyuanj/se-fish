@@ -168,7 +168,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
    bind_shop_action = function(d) bind_re("ShopAction", acd, d) end, bind_interact_action = function(d) bind_re("InteractAction", acd, d) end,
    bind_blindbox_action = function(d) bind_re("BlindboxAction", GameCfg.Blindbox.ActionCooldownSec, d); bind_re("BlindboxStateRequest", GameCfg.Blindbox.ActionCooldownSec, function(a) env.runtime:blindbox_state(a) end) end,
    bind_cast_action = function(d) bind_re("CastAction", nil, d, true); bind_re("RequestCastState", acd, function(a) d(a, { action = "Request" }) end) end,
-   bind_reel_action = function(d) bind_re("ReelInRE", acd, function(a, p) d(a, "click", p) end, true); bind_re("CloseReelIn", acd, function(a, p) d(a, "close", p) end, true) end,
+   bind_reel_action = function(d) bind_re("ReelAction", acd, function(a, p) d(a, "click", p) end, true); bind_re("CloseReel", acd, function(a, p) d(a, "close", p) end, true) end,
    bind_loot_request = function(d) bind_re("RequestLoot", acd, d) end,
   })
   ServerRuntime.set_current(env.runtime); env.runtime.fish_host.Vitals = env.runtime.life
