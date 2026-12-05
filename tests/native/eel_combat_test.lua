@@ -76,14 +76,16 @@ describe('TestEelCombat', function()
         assert.same({ normal }, env.mgr:escaping())
     end)
 
-    it('test_escape_goes_straight_and_vanishes_in_water', function()
+    it('test_escape_goes_straight_turns_at_wall_and_vanishes_in_water', function()
         local fish = droppedEel(env)
         at(env, 180)
         assert.are.equal('escaping', fish.State)
-        local heading = fish.heading
-        env.hits = { { Instance = { Name = 'Wall' }, Distance = 1 } }
+        local heading = { x = fish.heading.x, z = fish.heading.z }
         at(env, 184)
         assert.same(heading, fish.heading)
+        env.hits = { { Instance = { Name = 'Wall' }, Distance = 1 } }
+        at(env, 185)
+        assert.are_not.same(heading, fish.heading)
         fish.carrier.body.Position = Vector3.New(-11.75, 5, -12.25)
         env.mgr:update()
         assert.is_nil(env.mgr.Fish[fish.Id])
