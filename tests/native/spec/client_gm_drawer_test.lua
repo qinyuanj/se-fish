@@ -8,7 +8,7 @@ local MainHudLayout = require("client.rules.main_hud_layout")
 local Layout = require("client.ui.layout")
 local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root_view")
-local GMView = require("client.views.gm_view")
+local GMView = require("client.views.gm")
 
 local function btn_text(node)
   assert.is_not_nil(node)

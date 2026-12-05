@@ -5,7 +5,7 @@ local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local Modal = require("client.views.economy_modal")
 local ViewUtil = require("client.views.view_util")
-local GmDrawerView = require("client.views.gm_drawer_view")
+local GmDrawerView = require("client.views.gm.drawer")
 
 local GMView = {}
 

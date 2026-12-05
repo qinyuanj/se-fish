@@ -6,7 +6,7 @@ local UnifiedMenuView = require("client.views.unified_menu_view")
 local GuideView = require("client.views.guide_view")
 local MessageView = require("client.views.message_view")
 local StoryView = require("client.views.story_view")
-local GMView = require("client.views.gm_view")
+local GMView = require("client.views.gm")
 local Eui = require("tests.support.eui_double")
 
 local function child(root, name) return root:FindFirstChild(name, true) end

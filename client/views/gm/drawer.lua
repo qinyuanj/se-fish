@@ -10,7 +10,7 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
-local GmDrawerTabs = require("client.views.gm_drawer_tabs")
+local GmDrawerTabs = require("client.views.gm.drawer_tabs")
 
 local Effect = Spoke.Effect
 local State = Spoke.State

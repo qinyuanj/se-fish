@@ -18,7 +18,7 @@ local BlindboxView = require("client.views.blindbox_view"); local PlatformShopVi
 local FerryView = require("client.views.ferry_view")
 local ReelOverlayView = require("client.views.reel_overlay_view"); local CastSourceView = require("client.views.cast_source_view"); local ShopView = require("client.views.shop_view")
 local FishermanView = require("client.views.fisherman_view"); local CompendiumView = require("client.views.compendium_view"); local GuideView = require("client.views.guide_view")
-local MessageView = require("client.views.message_view"); local StoryView = require("client.views.story_view"); local GMView = require("client.views.gm_view")
+local MessageView = require("client.views.message_view"); local StoryView = require("client.views.story_view"); local GMView = require("client.views.gm")
 local HudMenuView = require("client.views.hud_menu_view")
 local UnifiedMenuView = require("client.views.unified_menu_view")
 local LootFeedView = require("client.views.loot_feed_view")
