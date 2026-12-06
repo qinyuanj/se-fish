@@ -82,7 +82,7 @@ local function strike_damage(mgr, fish, cp, params, move)
         move.Target.Character.Position = Vector3.New(cp.x + f.x * params.KnockHorizontal,
             cp.y + params.KnockUp, cp.z + f.z * params.KnockHorizontal)
     end)
-    if not ok then print('[FishTree] 尾刺击飞失败', fish.Id, tostring(err)) end
+    if not ok then print('[Fish] 尾刺击飞失败', fish.Id, tostring(err)) end
 end
 
 -- 近战招式：判定目标是否还在咬合范围，按出招时机结算；返回 true 表示本帧结束。
@@ -132,7 +132,7 @@ local function chase_target(mgr, fish, pos, params, dt, target, tp)
     local moved, err = pcall(function()
         body.Position = Vector3.New(pos.x + (fx or 0) * step_distance, pos.y, pos.z + (fz or 0) * step_distance)
     end)
-    if not moved then print('[FishTree] 虾池追击位移失败', fish.Id, tostring(err)) end
+    if not moved then print('[Fish] 虾池追击位移失败', fish.Id, tostring(err)) end
 end
 
 -- 没有招式时：无目标就停住，已贴脸就起新招，否则追过去。

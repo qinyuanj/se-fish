@@ -6,7 +6,7 @@
 -- 三件事各自走到业务入口，不声称编辑器里已经看到。试玩结论仍归 C 级会话记录。
 --
 -- 只走业务入口：common/game_cfg 的应用结果、地面掉落物实例入口、
--- FishCarrier 的生成与受击入口、FishTree 的抓举/放下状态机；
+-- FishCarrier 的生成与受击入口、Fish 的抓举/放下状态机；
 -- data/OfficialAsset.lua 是官方资产表的独立真源（编辑器导出、只读），用来判「资源 ID 真的存在」。
 -- 失败方式（先列后写）：
 --   1. 占位层顺手改了判定数值：血量、攻击、速度、逃跑秒、基础重量、基础价、饵、竿级、权重或掉落；
@@ -330,7 +330,7 @@ describe('条款 1-15 七区鱼与首领的代码路径（可见 / 可打 / 可�
     Carrier = assert(loadfile('server/host/fish_carrier.lua'))()
     package.loaded['server.host.fish_carrier'] = Carrier
     local Spoke = require('common.packages.spoke.api')
-    Unit = assert(loadfile('server/gameplay/fish/fish_tree.lua'))()
+    Unit = assert(loadfile('server/gameplay/fish/fish.lua'))()
     Unit.clock = {
       now = function() return env.world:GetServerTime() end,
       on_frame = Spoke.Trigger.new('TestPlaceholderFishFrame'),
@@ -345,7 +345,7 @@ describe('条款 1-15 七区鱼与首领的代码路径（可见 / 可打 / 可�
   after_each(function()
     restoreWorld(saved)
     package.loaded['server.host.fish_carrier'] = nil
-    package.loaded['server.gameplay.fish.fish_tree'] = nil
+    package.loaded['server.gameplay.fish.fish'] = nil
     Carrier.carriers = {}
   end)
 

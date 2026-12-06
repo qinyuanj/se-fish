@@ -163,7 +163,7 @@ describe('TestMgrFishUnitBlastFish', function()
             return nil
         end }
         local Spoke = require('common.packages.spoke.api')
-        ctx.mgr = assert(loadfile('server/gameplay/fish/fish_tree.lua'))()
+        ctx.mgr = assert(loadfile('server/gameplay/fish/fish.lua'))()
         ctx.mgr.clock = {
             now = function() return ctx.now end,
             on_frame = Spoke.Trigger.new('TestWeaponFishFrame'),

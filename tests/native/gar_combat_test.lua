@@ -1,5 +1,5 @@
 -- #84 迁移：鳄雀鳝首领战与头部攻击绕后（原 tests/gameplay/gar_combat_test.lua，13 例）。
--- 覆盖范围：FishTree 的战斗状态机——放下进入 combat、追最近的活人、咬合约（咬距/冷却/鱼种攻击）、
+-- 覆盖范围：Fish 的战斗状态机——放下进入 combat、追最近的活人、咬合约（咬距/冷却/鱼种攻击）、
 -- 预警锁定朝向、目标失效即取消、逃跑时限转直线逃脱、预警协议校验。
 -- 沿用 tests/support/fish_combat 共享夹具（含 Quaternion / math.random 的保存与还原）。
 -- describe/it 名称保留旧类名与方法名，并按方法名字典序注册以保持旧套件执行顺序。
@@ -83,7 +83,7 @@ describe('TestGarCombat', function()
         _G.print = savedPrint
         assert.is_true(ok, tostring(err))
         local text = table.concat(lines, '\n')
-        assert.matches('[FishTree]', text, nil, true)
+        assert.matches('[Fish]', text, nil, true)
         assert.matches('追击 LinearVelocity 失败', text, nil, true)
         assert.matches('fish=' .. tostring(fish.Id), text, nil, true)
         assert.matches('velocity-write-failed', text, nil, true)
@@ -183,8 +183,8 @@ describe('TestGarCombat', function()
         assert.are.equal(30, env.vitalsCalls[1][3])
         assert.are.equal('bite', lastNotice(env, 'clear').reason)
         local text = table.concat(lines, '\n')
-        assert.matches('[FishTree] 首领追咬 alligatorGar 30 fish=' .. tostring(fish.Id), text, nil, true)
-        assert.not_matches('[FishTree] 命中', text, nil, true)
+        assert.matches('[Fish] 首领追咬 alligatorGar 30 fish=' .. tostring(fish.Id), text, nil, true)
+        assert.not_matches('[Fish] 命中', text, nil, true)
         env.now = cd + 0.1
         env.mgr:update()
         assert.same({ 30 }, damages)

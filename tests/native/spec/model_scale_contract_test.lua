@@ -288,7 +288,7 @@ describe("SpecialItemPhase：BodyScale 实时联动与哥斯拉 Calibration 透�
 end)
 
 describe("LiftedPhase：头顶举鱼挂点随 BodyScale 缩放且不改活鱼本体尺寸", function()
-  local saved, Carrier, FishTree
+  local saved, Carrier, Fish
 
   before_each(function()
     saved = {
@@ -302,14 +302,14 @@ describe("LiftedPhase：头顶举鱼挂点随 BodyScale 缩放且不改活鱼本
     _G.Quaternion = { FromEulerAngles = function() return { x = 0, y = 0, z = 0 } end }
     Carrier = assert(loadfile("server/host/fish_carrier.lua"))()
     package.loaded["server.host.fish_carrier"] = Carrier
-    FishTree = assert(loadfile("server/gameplay/fish/fish_tree.lua"))()
+    Fish = assert(loadfile("server/gameplay/fish/fish.lua"))()
   end)
 
   after_each(function()
     _G.game, _G.Vector3 = saved.game, saved.Vector3
     _G.Color, _G.Quaternion = saved.Color, saved.Quaternion
     package.loaded["server.host.fish_carrier"] = nil
-    package.loaded["server.gameplay.fish.fish_tree"] = nil
+    package.loaded["server.gameplay.fish.fish"] = nil
     Carrier.carriers = {}
   end)
 
@@ -340,19 +340,19 @@ describe("LiftedPhase：头顶举鱼挂点随 BodyScale 缩放且不改活鱼本
       Controller = { Lift = function() end, LiftedEnabled = true },
     }
     local player = { UserId = 7701, Character = character, CharacterAdded = signal(), CharacterRemoving = signal() }
-    FishTree.clock = { now = function() return 100 end, on_frame = Spoke.Trigger.new("TestLiftScale") }
-    FishTree.World = { GetServerTime = function() return 100 end, CreateUnit = function(_, k, p) return create_unit(k, p) end }
-    FishTree.CreateUnit = create_unit
-    FishTree.cast = { PushState = function() end }
-    FishTree.get_player_tree = function() return holder_tree end
+    Fish.clock = { now = function() return 100 end, on_frame = Spoke.Trigger.new("TestLiftScale") }
+    Fish.World = { GetServerTime = function() return 100 end, CreateUnit = function(_, k, p) return create_unit(k, p) end }
+    Fish.CreateUnit = create_unit
+    Fish.cast = { PushState = function() end }
+    Fish.get_player_tree = function() return holder_tree end
     _G.game = {
       GetService = function(_, name)
-        if name == "World" then return FishTree.World end
+        if name == "World" then return Fish.World end
         if name == "Players" then return { GetPlayers = function() return { player } end } end
       end,
     }
 
-    local fish = assert(FishTree:spawn_landed(player, { fishId = "tilapia", mult = 1.0 }, vec(10, 2, 18)))
+    local fish = assert(Fish:spawn_landed(player, { fishId = "tilapia", mult = 1.0 }, vec(10, 2, 18)))
     local initial_body_scale = fish.carrier.body.Scale
     fish.carrier.body.OnLiftedBegin:Fire(character)
     assert.is_not_nil(fish.mount)
@@ -363,7 +363,7 @@ describe("LiftedPhase：头顶举鱼挂点随 BodyScale 缩放且不改活鱼本
     assert.near(GameCfg.FishUnit.LiftSocketOffset.y * 3, fish.mount.SocketOffset.y, 1e-5)
     assert.same(initial_body_scale, fish.carrier.body.Scale)
 
-    FishTree:remove(fish)
+    Fish:remove(fish)
   end)
 end)
 

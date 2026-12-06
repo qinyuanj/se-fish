@@ -59,13 +59,13 @@ local function findGoodsByNumber(number, level)
         if goods.Number == number and goods.MinStandLevel <= level then return goods end
     end
 end
-local FishTree = require('server.gameplay.fish.fish_tree')
+local Fish = require('server.gameplay.fish.fish')
 local function runtimeOf()
     return ServerRuntime.current and ServerRuntime.current()
 end
 local function fishHost()
     local runtime = runtimeOf()
-    return (runtime and runtime.fish_host) or FishTree
+    return (runtime and runtime.fish_host) or Fish
 end
 local MgrFishUnit = setmetatable({}, {
     __index = function(_, key) return fishHost()[key] end,

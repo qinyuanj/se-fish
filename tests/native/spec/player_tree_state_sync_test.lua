@@ -1,4 +1,4 @@
--- #297-A1b 契约测试：PlayerTree 第一/二因果段、单批 ItemBarState 合并推送、持竿叶子与离场终镜像。
+-- #297-A1b 契约测试：Player 第一/二因果段、单批 ItemBarState 合并推送、持竿叶子与离场终镜像。
 -- 失败方式先列：
 --   1. 单次 Spoke.batch 内多次修改库存/金币/药水/升级，触发多次 ItemBarState 推送或未同步 Coin/存档镜像；
 --   2. 首领饵存在道具栏时未按 PlayerData 口径合并进 ItemBarState.bait，或背包/道具栏扩容容量未随 upgrade_level 同步；
@@ -10,7 +10,7 @@ local GameCfg = require("common.rules.game_cfg")
 local BodyScale = require("common.rules.body_scale")
 local SpokeClock = require("common.rules.spoke_clock")
 local Spoke = require("common.packages.spoke.api")
-local PlayerTree = require("server.gameplay.player_tree.player_tree")
+local Player = require("server.gameplay.player.player")
 
 local CONTAINER = GameCfg.Items.ContainerId
 
@@ -92,7 +92,7 @@ local function make_ready_data(player, overrides)
   }
 end
 
-describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档镜像", function()
+describe("Player #297-A1b：单批合并推送、属性即时重算与存档镜像", function()
   local saved_vec3, saved_color
 
   before_each(function()
@@ -122,7 +122,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
     })
 
     local pushes = {}
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = data,
       clock = clock,
@@ -210,7 +210,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
     local player = make_player(9102, make_character(7))
     local data = make_ready_data(player)
 
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = data,
       clock = clock,
@@ -272,7 +272,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
       return unit
     end
 
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = data,
       clock = clock,
@@ -317,7 +317,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
 
     local push_count = 0
     local observed_in_finalize = nil
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = data,
       clock = clock,
@@ -377,7 +377,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
       end,
     }
     local data = make_ready_data(player, { coin = 50 })
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = data,
       clock = clock,
@@ -476,7 +476,7 @@ describe("PlayerTree #297-A1b：单批合并推送、属性即时重算与存档
 
     rt:on_player_added(player)
     assert.is_nil(rt:on_save_ready(player, data))
-    -- 模拟 SaveStore 早于 mark_started 调用 send_item_bar 失败（缺少 PlayerTree）
+    -- 模拟 SaveStore 早于 mark_started 调用 send_item_bar 失败（缺少 Player）
     assert.is_false(player_data:send_item_bar(player, true))
     assert.equals(0, #pushes)
 

@@ -4,7 +4,7 @@ local SpokeClock = require('common.rules.spoke_clock')
 local spoke = require('common.packages.spoke.api')
 local PlayerData = require('server.rules.player_data')
 local SwingRegistry = require('server.rules.swing_registry')
-local PlayerWeapon = require('server.gameplay.player_tree.weapon')
+local PlayerWeapon = require('server.gameplay.player.weapon')
 
 local M = {}
 M.__index = M
@@ -256,7 +256,7 @@ function M:guard(player, unit, index)
     return assert(self.sessions[player], '未注册的玩家').handle:guard(unit, index)
 end
 
---- 玩家离场：销毁其作用域（与 PlayerTree dispose 同一清理路径），并从 Players 服务列表移除。
+--- 玩家离场：销毁其作用域（与 Player dispose 同一清理路径），并从 Players 服务列表移除。
 function M:remove_player(player)
     local session = assert(self.sessions[player], '未注册的玩家')
     if session.spokeTree then session.spokeTree:dispose() end

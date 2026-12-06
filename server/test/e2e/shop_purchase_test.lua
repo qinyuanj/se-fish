@@ -1,5 +1,5 @@
 -- 首期跨端 E2E 服务端场景：钓场商店购买蚯蚓与金币/鱼饵跨端同步闭环（shop_purchase，ADR-0047）。
--- 走正式 ShopAction -> PlayerShop -> SaveHost -> PlayerTree -> ClientStore 链路；
+-- 走正式 ShopAction -> PlayerShop -> SaveHost -> Player -> ClientStore 链路；
 -- 若玩家初始不在 1 级商店范围或金币不足 1，做显式可审计的前置布景，并在清理阶段逆序还原双端基线。
 local RunService = game:GetService("RunService") ---@type any
 local ShopPurchaseTest = {}

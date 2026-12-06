@@ -19,7 +19,7 @@ function LiftedBehavior.request_lift(self, fish)
     fish.LiftAttempts = fish.LiftAttempts + 1
     -- SE 实测 Lift 的指定目标支持 WorldUnit；仍由原生 OnLiftedBegin 确认成功。
     local ok, err = WorldQuery.lift_unit(controller, fish.carrier.body)
-    if not ok then print('[FishTree] Lift 调用失败', owner.UserId, tostring(err)) end
+    if not ok then print('[Fish] Lift 调用失败', owner.UserId, tostring(err)) end
     return ok
 end
 
@@ -58,7 +58,7 @@ local function attach_lifted(self, fish, holder, mount, holder_tree)
     if fish.holder_tree_state then fish.holder_tree_state:set(fish.holder_tree) end
     self.held[holder.UserId] = fish
     WorldQuery.set_unit_parent(fish.carrier.body, mount)
-    print('[FishTree] 举起', holder.UserId, fish.fish_id, fish.mult, 'fish=' .. tostring(fish.Id))
+    print('[Fish] 举起', holder.UserId, fish.fish_id, fish.mult, 'fish=' .. tostring(fish.Id))
     if self.cast then self.cast:PushState(holder) end
 end
 
@@ -67,13 +67,13 @@ function LiftedBehavior.on_lifted(self, fish, liftunit)
     local holder = self:resolve_lifter(fish, liftunit)
     local character = holder and holder.Character
     if not character or self.held[holder.UserId] then
-        print('[FishTree] 抓举回调找不到空手的抓举者', fish.Id)
+        print('[Fish] 抓举回调找不到空手的抓举者', fish.Id)
         return
     end
     local holder_tree = self.get_player_tree and self:get_player_tree(holder) or nil
     local mount, err = create_mount(self, fish, character, holder_tree)
     if not mount then
-        print('[FishTree] 举鱼挂点创建失败', fish.Id, tostring(err))
+        print('[Fish] 举鱼挂点创建失败', fish.Id, tostring(err))
         return
     end
     attach_lifted(self, fish, holder, mount, holder_tree)
@@ -128,14 +128,14 @@ function LiftedPhase.update(host, fish, now)
     host:stabilize(fish)
     local cfg = GameCfg.FishUnit
     if fish.await_lift_at and now - fish.await_lift_at >= cfg.AwaitLiftTimeoutSec then
-        print('[FishTree] 上岸抓举超时，鱼自行逃走', fish.Owner.UserId, 'fish=' .. tostring(fish.Id))
+        print('[Fish] 上岸抓举超时，鱼自行逃走', fish.Owner.UserId, 'fish=' .. tostring(fish.Id))
         host:release_await_lift(fish, 'timeout')
         return
     end
     if fish.lift_gave_up or not fish.lift_at or now - fish.lift_at < cfg.LiftConfirmSec then return end
     if not host:request_lift(fish) and fish.LiftAttempts >= cfg.LiftAttempts then
         fish.lift_gave_up = true
-        print('[FishTree] 抓举未确认，放弃重试', fish.Owner.UserId, 'fish=' .. tostring(fish.Id))
+        print('[Fish] 抓举未确认，放弃重试', fish.Owner.UserId, 'fish=' .. tostring(fish.Id))
     end
 end
 

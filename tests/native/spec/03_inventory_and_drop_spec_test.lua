@@ -1,5 +1,5 @@
 local R,A=require,assert
-local C,PD,LH,IA=R'common.rules.game_cfg',R'server.rules.player_data',R'tests.support.life_host',R'server.gameplay.player_tree.inventory.actions'
+local C,PD,LH,IA=R'common.rules.game_cfg',R'server.rules.player_data',R'tests.support.life_host',R'server.gameplay.player.inventory.actions'
 local CID=C.Items.ContainerId;local B,G,BT,TL,BS,WM,DK,W1,OP,PK,DR,MT,SB=CID.ItemBar,CID.Backpack,CID.Bait,'tilapia','bass','worm','duck','item134','Operate','Pickup','Drop','MoveToItemBar','SelectBait'
 local I,P=function(i,c) return {itemId=i,count=1,containerId=c} end,LH.player
 local h,sv

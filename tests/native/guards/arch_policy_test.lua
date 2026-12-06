@@ -233,7 +233,7 @@ describe('架构分层门禁', function()
     local allowed = Arch.check(Arch.policy, {
       modules = {
         'server.host.fish_ai',
-        'server.host.modifier_leaf',
+        'server.host.modifier_sync',
         'server.host.attr_leaf',
         'server.host.ability_api',
         'client.main',
@@ -247,7 +247,7 @@ describe('架构分层门禁', function()
       },
       edges = {
         { from = 'server.host.fish_ai', to = 'server.packages.official_ai_feature.api' },
-        { from = 'server.host.modifier_leaf', to = 'server.packages.modifier_system.api' },
+        { from = 'server.host.modifier_sync', to = 'server.packages.modifier_system.api' },
         { from = 'server.host.attr_leaf', to = 'server.packages.attr_rule.api' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.api' },
         { from = 'client.main', to = 'client.packages.ability_system.api' },
@@ -262,7 +262,7 @@ describe('架构分层门禁', function()
         'server.gameplay.fish.phases.combat',
         'server.gameplay.shared.entity_effects',
         'server.host.fish_ai',
-        'server.host.modifier_leaf',
+        'server.host.modifier_sync',
         'server.host.attr_leaf',
         'server.host.ability_api',
         'client.main',
@@ -277,7 +277,7 @@ describe('架构分层门禁', function()
       edges = {
         { from = 'server.gameplay.fish.phases.combat', to = 'server.packages.official_ai_feature.behavior_runtime' },
         { from = 'server.host.fish_ai', to = 'server.packages.ability_system.sub_ability' },
-        { from = 'server.host.modifier_leaf', to = 'common.packages.modifier_system.config' },
+        { from = 'server.host.modifier_sync', to = 'common.packages.modifier_system.config' },
         { from = 'server.host.attr_leaf', to = 'server.packages.attr_rule.AttrUnit' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.sub_ability' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.anchor_logic' },
@@ -298,7 +298,7 @@ describe('架构分层门禁', function()
     end
     assert.is_true(by_edge['server.gameplay.fish.phases.combat -> server.packages.official_ai_feature.behavior_runtime'])
     assert.is_true(by_edge['server.host.fish_ai -> server.packages.ability_system.sub_ability'])
-    assert.is_true(by_edge['server.host.modifier_leaf -> common.packages.modifier_system.config'])
+    assert.is_true(by_edge['server.host.modifier_sync -> common.packages.modifier_system.config'])
     assert.is_true(by_edge['server.host.attr_leaf -> server.packages.attr_rule.AttrUnit'])
     assert.is_true(by_edge['server.host.ability_api -> server.packages.ability_system.sub_ability'])
     assert.is_true(by_edge['server.host.ability_api -> server.packages.ability_system.anchor_logic'])
@@ -312,7 +312,7 @@ describe('架构分层门禁', function()
       modules = {
         'common.rules.spoke_clock',
         'client.views.root',
-        'server.gameplay.player_tree.player_tree',
+        'server.gameplay.player.player',
         'common.packages.spoke.api',
         'common.packages.spoke.runtime.spoke_runtime',
         'common.packages.spoke_eggy.api',
@@ -321,7 +321,7 @@ describe('架构分层门禁', function()
         { from = 'common.rules.spoke_clock', to = 'common.packages.spoke.api' },
         { from = 'client.views.root', to = 'common.packages.spoke.api' },
         { from = 'client.views.root', to = 'common.packages.spoke_eggy.api' },
-        { from = 'server.gameplay.player_tree.player_tree', to = 'common.packages.spoke.api' },
+        { from = 'server.gameplay.player.player', to = 'common.packages.spoke.api' },
         { from = 'common.packages.spoke.api', to = 'common.packages.spoke.runtime.spoke_runtime' },
         { from = 'common.packages.spoke_eggy.api', to = 'common.packages.spoke.api' },
       },
@@ -332,7 +332,7 @@ describe('架构分层门禁', function()
       modules = {
         'common.rules.spoke_clock',
         'client.store.client_store',
-        'server.gameplay.player_tree.player_tree',
+        'server.gameplay.player.player',
         'common.packages.spoke.runtime.spoke_runtime',
         'common.packages.spoke.reactive.state',
         'common.packages.spoke_eggy.internal',
@@ -340,7 +340,7 @@ describe('架构分层门禁', function()
       edges = {
         { from = 'common.rules.spoke_clock', to = 'common.packages.spoke.runtime.spoke_runtime' },
         { from = 'client.store.client_store', to = 'common.packages.spoke.reactive.state' },
-        { from = 'server.gameplay.player_tree.player_tree', to = 'common.packages.spoke.runtime.spoke_runtime' },
+        { from = 'server.gameplay.player.player', to = 'common.packages.spoke.runtime.spoke_runtime' },
         { from = 'tools.cli', to = 'common.packages.spoke_eggy.internal' },
       },
     })
@@ -353,7 +353,7 @@ describe('架构分层门禁', function()
     end
     assert.is_true(by_edge['common.rules.spoke_clock -> common.packages.spoke.runtime.spoke_runtime'])
     assert.is_true(by_edge['client.store.client_store -> common.packages.spoke.reactive.state'])
-    assert.is_true(by_edge['server.gameplay.player_tree.player_tree -> common.packages.spoke.runtime.spoke_runtime'])
+    assert.is_true(by_edge['server.gameplay.player.player -> common.packages.spoke.runtime.spoke_runtime'])
     assert.is_true(by_edge['tools.cli -> common.packages.spoke_eggy.internal'])
   end)
 
@@ -383,13 +383,13 @@ describe('架构分层门禁', function()
         'client.views.root',
         'server.gameplay.fish.behaviors.gar',
         'server.gameplay.fish.phases.combat',
-        'server.gameplay.fish.fish_tree',
+        'server.gameplay.fish.fish',
       },
       edges = {
         { from = 'client.store.client_store', to = 'client.views.root' },
         { from = 'client.views.root', to = 'client.store.client_store' },
         { from = 'server.gameplay.fish.behaviors.gar', to = 'server.gameplay.fish.phases.combat' },
-        { from = 'server.gameplay.fish.behaviors.gar', to = 'server.gameplay.fish.fish_tree' },
+        { from = 'server.gameplay.fish.behaviors.gar', to = 'server.gameplay.fish.fish' },
       },
     })
     assert.is_false(rejected.ok)
@@ -402,40 +402,40 @@ describe('架构分层门禁', function()
     assert.is_true(by_rule['store_no_views:client.store.client_store->client.views.root'])
     assert.is_true(by_rule['views_no_direct_store:client.views.root->client.store.client_store'])
     assert.is_true(by_rule['fish_behaviors_no_other_gameplay:server.gameplay.fish.behaviors.gar->server.gameplay.fish.phases.combat'])
-    assert.is_true(by_rule['fish_behaviors_no_other_gameplay:server.gameplay.fish.behaviors.gar->server.gameplay.fish.fish_tree'])
+    assert.is_true(by_rule['fish_behaviors_no_other_gameplay:server.gameplay.fish.behaviors.gar->server.gameplay.fish.fish'])
   end)
 
-  it('L2 server.gameplay 三子树隔离：fish 与 shared 互不依赖且均不得反向依赖 player_tree', function()
+  it('L2 server.gameplay 三子树隔离：fish 与 shared 互不依赖且均不得反向依赖 player', function()
     local allowed = Arch.check(Arch.policy, {
       modules = {
-        'server.gameplay.player_tree.player_tree',
-        'server.gameplay.player_tree.life.combat',
+        'server.gameplay.player.player',
+        'server.gameplay.player.life.combat',
         'server.gameplay.shared.life_facade',
-        'server.gameplay.shared.world_tree',
-        'server.gameplay.fish.fish_tree',
+        'server.gameplay.shared.shared_world',
+        'server.gameplay.fish.fish',
         'server.gameplay.fish.phases.combat',
       },
       edges = {
-        { from = 'server.gameplay.player_tree.life.combat', to = 'server.gameplay.shared.life_facade' },
-        { from = 'server.gameplay.player_tree.player_tree', to = 'server.gameplay.shared.world_tree' },
-        { from = 'server.gameplay.fish.fish_tree', to = 'server.gameplay.fish.phases.combat' },
+        { from = 'server.gameplay.player.life.combat', to = 'server.gameplay.shared.life_facade' },
+        { from = 'server.gameplay.player.player', to = 'server.gameplay.shared.shared_world' },
+        { from = 'server.gameplay.fish.fish', to = 'server.gameplay.fish.phases.combat' },
       },
     })
     assert.is_true(allowed.ok, allowed.message)
 
     local rejected = Arch.check(Arch.policy, {
       modules = {
-        'server.gameplay.fish.fish_tree',
+        'server.gameplay.fish.fish',
         'server.gameplay.fish.phases.combat',
         'server.gameplay.shared.life_facade',
         'server.gameplay.shared.entity_effects',
-        'server.gameplay.player_tree.player_tree',
+        'server.gameplay.player.player',
       },
       edges = {
-        { from = 'server.gameplay.fish.phases.combat', to = 'server.gameplay.player_tree.player_tree' },
-        { from = 'server.gameplay.shared.life_facade', to = 'server.gameplay.player_tree.player_tree' },
-        { from = 'server.gameplay.fish.fish_tree', to = 'server.gameplay.shared.entity_effects' },
-        { from = 'server.gameplay.shared.entity_effects', to = 'server.gameplay.fish.fish_tree' },
+        { from = 'server.gameplay.fish.phases.combat', to = 'server.gameplay.player.player' },
+        { from = 'server.gameplay.shared.life_facade', to = 'server.gameplay.player.player' },
+        { from = 'server.gameplay.fish.fish', to = 'server.gameplay.shared.entity_effects' },
+        { from = 'server.gameplay.shared.entity_effects', to = 'server.gameplay.fish.fish' },
       },
     })
     assert.is_false(rejected.ok)
@@ -445,10 +445,10 @@ describe('架构分层门禁', function()
         by_rule[item.rule .. ':' .. item.from .. '->' .. item.to] = true
       end
     end
-    assert.is_true(by_rule['gameplay_subtrees_no_reverse_dep:server.gameplay.fish.phases.combat->server.gameplay.player_tree.player_tree'])
-    assert.is_true(by_rule['gameplay_subtrees_no_reverse_dep:server.gameplay.shared.life_facade->server.gameplay.player_tree.player_tree'])
-    assert.is_true(by_rule['gameplay_fish_no_shared:server.gameplay.fish.fish_tree->server.gameplay.shared.entity_effects'])
-    assert.is_true(by_rule['gameplay_shared_no_fish:server.gameplay.shared.entity_effects->server.gameplay.fish.fish_tree'])
+    assert.is_true(by_rule['gameplay_subtrees_no_reverse_dep:server.gameplay.fish.phases.combat->server.gameplay.player.player'])
+    assert.is_true(by_rule['gameplay_subtrees_no_reverse_dep:server.gameplay.shared.life_facade->server.gameplay.player.player'])
+    assert.is_true(by_rule['gameplay_fish_no_shared:server.gameplay.fish.fish->server.gameplay.shared.entity_effects'])
+    assert.is_true(by_rule['gameplay_shared_no_fish:server.gameplay.shared.entity_effects->server.gameplay.fish.fish'])
   end)
 
   it('源码图 levels 与门禁声明一致且 packages 最底', function()
@@ -475,15 +475,15 @@ describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
   it('正向放行：外部调门面、门面调内部、同包内部互调均允许', function()
     local result = Arch.check(Arch.policy, {
       modules = {
-        'server.gameplay.player_tree.fishing_phase',
-        'server.gameplay.player_tree.inventory',
-        'server.gameplay.player_tree.inventory.actions',
-        'server.gameplay.player_tree.inventory.ops',
+        'server.gameplay.player.fishing_phase',
+        'server.gameplay.player.inventory',
+        'server.gameplay.player.inventory.actions',
+        'server.gameplay.player.inventory.ops',
       },
       edges = {
-        { from = 'server.gameplay.player_tree.fishing_phase', to = 'server.gameplay.player_tree.inventory' },
-        { from = 'server.gameplay.player_tree.inventory', to = 'server.gameplay.player_tree.inventory.actions' },
-        { from = 'server.gameplay.player_tree.inventory.actions', to = 'server.gameplay.player_tree.inventory.ops' },
+        { from = 'server.gameplay.player.fishing_phase', to = 'server.gameplay.player.inventory' },
+        { from = 'server.gameplay.player.inventory', to = 'server.gameplay.player.inventory.actions' },
+        { from = 'server.gameplay.player.inventory.actions', to = 'server.gameplay.player.inventory.ops' },
       },
     })
     assert.is_true(result.ok, result.message)
@@ -496,28 +496,28 @@ describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
         'client.store.client_store',
         'client.store.client_store.inbound',
         'server.runtime.host_wiring',
-        'server.gameplay.player_tree.fishing_phase',
-        'server.gameplay.player_tree.inventory',
-        'server.gameplay.player_tree.inventory.actions',
-        'server.gameplay.player_tree.inventory.ops',
-        'server.gameplay.player_tree.inventory.sub.helper',
+        'server.gameplay.player.fishing_phase',
+        'server.gameplay.player.inventory',
+        'server.gameplay.player.inventory.actions',
+        'server.gameplay.player.inventory.ops',
+        'server.gameplay.player.inventory.sub.helper',
       },
       edges = {
-        { from = 'server.gameplay.player_tree.fishing_phase', to = 'server.gameplay.player_tree.inventory.actions' },
-        { from = 'server.runtime.host_wiring', to = 'server.gameplay.player_tree.inventory.ops' },
+        { from = 'server.gameplay.player.fishing_phase', to = 'server.gameplay.player.inventory.actions' },
+        { from = 'server.runtime.host_wiring', to = 'server.gameplay.player.inventory.ops' },
         { from = 'client.main', to = 'client.store.client_store.inbound' },
-        { from = 'tools.cli', to = 'server.gameplay.player_tree.inventory.ops' },
-        { from = 'server.gameplay.player_tree.fishing_phase', to = 'server.gameplay.player_tree.inventory.sub.helper' },
+        { from = 'tools.cli', to = 'server.gameplay.player.inventory.ops' },
+        { from = 'server.gameplay.player.fishing_phase', to = 'server.gameplay.player.inventory.sub.helper' },
       },
     })
     assert.is_false(result.ok)
     local hits = by_rule(result)
     local expected = {
-      ['server.gameplay.player_tree.fishing_phase -> server.gameplay.player_tree.inventory.actions'] = 'server.gameplay.player_tree.inventory',
-      ['server.runtime.host_wiring -> server.gameplay.player_tree.inventory.ops'] = 'server.gameplay.player_tree.inventory',
+      ['server.gameplay.player.fishing_phase -> server.gameplay.player.inventory.actions'] = 'server.gameplay.player.inventory',
+      ['server.runtime.host_wiring -> server.gameplay.player.inventory.ops'] = 'server.gameplay.player.inventory',
       ['client.main -> client.store.client_store.inbound'] = 'client.store.client_store',
-      ['tools.cli -> server.gameplay.player_tree.inventory.ops'] = 'server.gameplay.player_tree.inventory',
-      ['server.gameplay.player_tree.fishing_phase -> server.gameplay.player_tree.inventory.sub.helper'] = 'server.gameplay.player_tree.inventory',
+      ['tools.cli -> server.gameplay.player.inventory.ops'] = 'server.gameplay.player.inventory',
+      ['server.gameplay.player.fishing_phase -> server.gameplay.player.inventory.sub.helper'] = 'server.gameplay.player.inventory',
     }
     for edge_key, facade in pairs(expected) do
       local item = hits[edge_key]
@@ -532,19 +532,19 @@ describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
     local result = Arch.check(Arch.policy, {
       modules = {
         'server.runtime.host_wiring',
-        'server.gameplay.fish.fish_tree',
+        'server.gameplay.fish.fish',
         'server.gameplay.fish.phases.combat',
         'server.gameplay.fish.behaviors.gar',
         'common.cfg.fish',
         'common.cfg.fish_custom_assets',
       },
       edges = {
-        { from = 'server.runtime.host_wiring', to = 'server.gameplay.fish.fish_tree' },
-        { from = 'server.gameplay.fish.fish_tree', to = 'server.gameplay.fish.phases.combat' },
+        { from = 'server.runtime.host_wiring', to = 'server.gameplay.fish.fish' },
+        { from = 'server.gameplay.fish.fish', to = 'server.gameplay.fish.phases.combat' },
         { from = 'server.gameplay.fish.phases.combat', to = 'server.gameplay.fish.behaviors.gar' },
         { from = 'common.cfg.fish_custom_assets', to = 'common.cfg.fish' },
-        { from = 'server.gameplay.fish.fish_tree', to = 'common.cfg.fish' },
-        { from = 'server.gameplay.fish.fish_tree', to = 'common.cfg.fish_custom_assets' },
+        { from = 'server.gameplay.fish.fish', to = 'common.cfg.fish' },
+        { from = 'server.gameplay.fish.fish', to = 'common.cfg.fish_custom_assets' },
       },
     })
     assert.is_true(result.ok, result.message)
@@ -553,13 +553,13 @@ describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
   it('嵌套门面边界：外层门面调内层私有子模块被内层拦截，外层外部只报最外层一次', function()
     local allowed = Arch.check(Arch.policy, {
       modules = {
-        'server.gameplay.player_tree.foo',
-        'server.gameplay.player_tree.foo.sub',
-        'server.gameplay.player_tree.foo.sub.leaf',
+        'server.gameplay.player.foo',
+        'server.gameplay.player.foo.sub',
+        'server.gameplay.player.foo.sub.leaf',
       },
       edges = {
-        { from = 'server.gameplay.player_tree.foo', to = 'server.gameplay.player_tree.foo.sub' },
-        { from = 'server.gameplay.player_tree.foo.sub', to = 'server.gameplay.player_tree.foo.sub.leaf' },
+        { from = 'server.gameplay.player.foo', to = 'server.gameplay.player.foo.sub' },
+        { from = 'server.gameplay.player.foo.sub', to = 'server.gameplay.player.foo.sub.leaf' },
       },
     })
     assert.is_true(allowed.ok, allowed.message)
@@ -567,26 +567,26 @@ describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
     local rejected = Arch.check(Arch.policy, {
       modules = {
         'server.runtime.host_wiring',
-        'server.gameplay.player_tree.foo',
-        'server.gameplay.player_tree.foo.other',
-        'server.gameplay.player_tree.foo.sub',
-        'server.gameplay.player_tree.foo.sub.leaf',
+        'server.gameplay.player.foo',
+        'server.gameplay.player.foo.other',
+        'server.gameplay.player.foo.sub',
+        'server.gameplay.player.foo.sub.leaf',
       },
       edges = {
-        { from = 'server.gameplay.player_tree.foo', to = 'server.gameplay.player_tree.foo.sub.leaf' },
-        { from = 'server.gameplay.player_tree.foo.other', to = 'server.gameplay.player_tree.foo.sub.leaf' },
-        { from = 'server.runtime.host_wiring', to = 'server.gameplay.player_tree.foo.sub.leaf' },
+        { from = 'server.gameplay.player.foo', to = 'server.gameplay.player.foo.sub.leaf' },
+        { from = 'server.gameplay.player.foo.other', to = 'server.gameplay.player.foo.sub.leaf' },
+        { from = 'server.runtime.host_wiring', to = 'server.gameplay.player.foo.sub.leaf' },
       },
     })
     assert.is_false(rejected.ok)
     assert.equals(3, #rejected.violations)
     local hits = by_rule(rejected)
-    assert.equals('server.gameplay.player_tree.foo.sub',
-      hits['server.gameplay.player_tree.foo -> server.gameplay.player_tree.foo.sub.leaf'].facade)
-    assert.equals('server.gameplay.player_tree.foo.sub',
-      hits['server.gameplay.player_tree.foo.other -> server.gameplay.player_tree.foo.sub.leaf'].facade)
-    assert.equals('server.gameplay.player_tree.foo',
-      hits['server.runtime.host_wiring -> server.gameplay.player_tree.foo.sub.leaf'].facade)
+    assert.equals('server.gameplay.player.foo.sub',
+      hits['server.gameplay.player.foo -> server.gameplay.player.foo.sub.leaf'].facade)
+    assert.equals('server.gameplay.player.foo.sub',
+      hits['server.gameplay.player.foo.other -> server.gameplay.player.foo.sub.leaf'].facade)
+    assert.equals('server.gameplay.player.foo',
+      hits['server.runtime.host_wiring -> server.gameplay.player.foo.sub.leaf'].facade)
   end)
 
   describe('真实磁盘扫描验证', function()
@@ -619,21 +619,21 @@ describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
       assert.equals('server.gameplay.demo.impl', result.violations[1].to)
     end)
 
-    it('真实仓库 9 对门面簇（含 player_tree.gm）自动保护私有子模块', function()
+    it('真实仓库 9 对门面簇（含 player.gm）自动保护私有子模块', function()
       local real = scan_real()
       local edges = {}
       for i, e in ipairs(real.edges) do edges[i] = e end
       edges[#edges + 1] = {
         from = 'server.runtime.server_runtime',
-        to = 'server.gameplay.player_tree.gm.ops',
+        to = 'server.gameplay.player.gm.ops',
       }
       local result = Arch.check(Arch.policy, { modules = real.modules, edges = edges })
       assert.is_false(result.ok)
       local hits = by_rule(result)
-      local item = hits['server.runtime.server_runtime -> server.gameplay.player_tree.gm.ops']
+      local item = hits['server.runtime.server_runtime -> server.gameplay.player.gm.ops']
       assert.is_not_nil(item)
       assert.equals('facade_private_boundary', item.rule)
-      assert.equals('server.gameplay.player_tree.gm', item.facade)
+      assert.equals('server.gameplay.player.gm', item.facade)
     end)
   end)
 end)

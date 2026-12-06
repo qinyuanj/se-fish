@@ -1,7 +1,7 @@
 -- Issue #369 反向单测：清零业务静默失败，验证错误日志、失败回传与推送重试保护。
 -- 失败方式清单：
 --   1. ServerRuntime:_publish_fish 发送/取通道失败提前推进签名 → 后续帧不再重试，客户端永久丢状态；
---   2. FishTree:damage_fish 底层血量/状态写入失败仍返回 true → 上游误判扣血成功；
+--   2. Fish:damage_fish 底层血量/状态写入失败仍返回 true → 上游误判扣血成功；
 --   3. PlayerLife 移速写入、growth/speed writer、fire_client、publish_notice 静默吞错 → 故障不可观测；
 --   4. FerryRoute 的 event / online_players / data_of 把故障伪装成空结果 → 误判空船或静默吞退票；
 --   5. PlayerWeapon / PlayerGrill / PlayerBlindbox / PlayerLottery / PlayerPlatformShop 失败静默；
@@ -11,13 +11,13 @@ local GameCfg = require("common.rules.game_cfg")
 local ServerRuntime = require("server.runtime.server_runtime")
 local Spoke = require("common.packages.spoke.api")
 local SpokeClock = require("common.rules.spoke_clock")
-local SharedWorldTree = require("server.gameplay.shared.world_tree")
+local SharedWorld = require("server.gameplay.shared.shared_world")
 local FerryRoute = require("server.gameplay.shared.ferry_route")
-local PlayerWeapon = require("server.gameplay.player_tree.weapon")
-local PlayerGrill = require("server.gameplay.player_tree.grill")
-local PlayerBlindbox = require("server.gameplay.player_tree.blindbox")
-local PlayerLottery = require("server.gameplay.player_tree.lottery")
-local PlayerPlatformShop = require("server.gameplay.player_tree.platform_shop")
+local PlayerWeapon = require("server.gameplay.player.weapon")
+local PlayerGrill = require("server.gameplay.player.grill")
+local PlayerBlindbox = require("server.gameplay.player.blindbox")
+local PlayerLottery = require("server.gameplay.player.lottery")
+local PlayerPlatformShop = require("server.gameplay.player.platform_shop")
 
 local function signal()
   local handlers = {}
@@ -229,7 +229,7 @@ describe("业务静默失败清零与推送重试保护（#369）", function()
     runtime:shutdown()
   end)
 
-  it("FishTree:damage_fish 底层控制器血量或载体状态写入失败时返回 false, err 并产出日志", function()
+  it("Fish:damage_fish 底层控制器血量或载体状态写入失败时返回 false, err 并产出日志", function()
     local err_logs = {}
     local runtime = make_fish_runtime({
       logger = { error = function(_, msg) err_logs[#err_logs + 1] = tostring(msg) end },
@@ -255,7 +255,7 @@ describe("业务静默失败清零与推送重试保护（#369）", function()
     assert.is_not_nil(dmg_err)
     assert.equals(before_health, fish.carrier.Health, "底层控制器写入失败时不得修改载体血量")
     assert.is_not_nil(runtime.fish_host.Fish[fish_id], "写入失败不得误杀活鱼")
-    assert.is_true(has_log(err_logs, "[FishTree]", "damage_fish"))
+    assert.is_true(has_log(err_logs, "[Fish]", "damage_fish"))
 
     -- 场景 B：carrier.Health 写入抛错时回滚 Controller.Health 并返回 false, err
     local ctrl_backing = { Health = before_health }
@@ -269,7 +269,7 @@ describe("业务静默失败清零与推送重试保护（#369）", function()
     assert.is_false(ok_c)
     assert.is_not_nil(err_c)
     assert.equals(before_health, ctrl_backing.Health, "载体写入失败时须回滚已写入的控制器血量")
-    assert.is_true(has_log(err_logs, "[FishTree]", "damage_fish"))
+    assert.is_true(has_log(err_logs, "[Fish]", "damage_fish"))
 
     runtime:shutdown()
   end)
@@ -366,7 +366,7 @@ describe("业务静默失败清零与推送重试保护（#369）", function()
 
   it("FerryRoute 明确区分正常为空与服务/数据异常，故障时记日志并暴露失败状态", function()
     local clock = SpokeClock.new(100)
-    local world = SharedWorldTree.spawn({ clock = clock })
+    local world = SharedWorld.spawn({ clock = clock })
     local players_mode = "empty"
     local data_mode = "missing"
     local broadcasts = {}

@@ -98,7 +98,7 @@ function RuntimePortsStopTest.RunForTest(ctx, _runtime_ctx)
                 rt:on_save_ready(test_player, ready_data)
             end
             local tree_running = rt:get_player_tree(test_player.UserId)
-            fx:AssertForTest("round_running_tree_present_" .. round, "运行期生成无故障 PlayerTree", tree_running ~= nil and not tree_running:is_faulted())
+            fx:AssertForTest("round_running_tree_present_" .. round, "运行期生成无故障 Player", tree_running ~= nil and not tree_running:is_faulted())
             fx:AssertForTest("round_running_fish_unit_" .. round, "运行期挂载 FishAi.FishUnit", fish_ai.FishUnit == rt.fish_host)
             for _, ch in ipairs({
                 "ItemBarAction", "RequestItemBar", "SurvivalAction", "RequestLoot", "PlatformAction",
@@ -118,7 +118,7 @@ function RuntimePortsStopTest.RunForTest(ctx, _runtime_ctx)
                     fx:AssertForTest("round_re_disc_" .. round .. "_" .. ch .. "_" .. idx, "断开:" .. ch, conn.connected == false)
                 end
             end
-            fx:AssertForTest("round_shutdown_tree_nil_" .. round, "shutdown 后释放 PlayerTree", rt:get_player_tree(test_player.UserId) == nil)
+            fx:AssertForTest("round_shutdown_tree_nil_" .. round, "shutdown 后释放 Player", rt:get_player_tree(test_player.UserId) == nil)
             fx:AssertForTest("round_shutdown_current_nil_" .. round, "shutdown 后 ServerRuntime.current() 归零", ServerRuntime.current() == nil)
             fx:AssertForTest("round_shutdown_fish_unit_nil_" .. round, "shutdown 后 FishAi.FishUnit 清空", fish_ai.FishUnit == nil)
             fx:AssertForTest("round_shutdown_carrier_listener_nil_" .. round, "shutdown 后 damage_listener 清空", fish_carrier.damage_listener == nil)
@@ -172,10 +172,10 @@ function RuntimePortsStopTest.RunForTest(ctx, _runtime_ctx)
         fx:AssertForTest("router_shutdown", "shutdown断RE", conn ~= nil and conn.connected == false)
     end, { scope = "server_double_start_shutdown" })
 
-    Framework.CaseForTest(ctx, SUITE_ID, "ports_and_player_tree_fail_fast", "ServerRuntime.new 与 PlayerTree.spawn 缺失窄端口构造期 Fail-Fast", function()
+    Framework.CaseForTest(ctx, SUITE_ID, "ports_and_player_fail_fast", "ServerRuntime.new 与 Player.spawn 缺失窄端口构造期 Fail-Fast", function()
         local fx = Fixtures.NewForTest(ctx, { scope = "case" })
         local ServerRuntime = require("server.runtime.server_runtime")
-        local PlayerTree = require("server.gameplay.player_tree.player_tree")
+        local Player = require("server.gameplay.player.player")
         local base_ports = {
             net = { remote = PortsFixture.make_remote_stub() },
             storage = {},
@@ -202,19 +202,19 @@ function RuntimePortsStopTest.RunForTest(ctx, _runtime_ctx)
         local p = { UserId = 1 }
         local ready_data = { Player = p, inited = true, load_state = "ready" }
         expect_fail("pt_missing_data", function()
-            PlayerTree.spawn({
+            Player.spawn({
                 player = p, clock = SpokeClock.new(0),
                 ports = { net = {}, storage = {}, world_query = base_ports.world_query, combat = {} },
             })
         end, "缺少 data")
         expect_fail("pt_missing_combat", function()
-            PlayerTree.spawn({
+            Player.spawn({
                 player = p, clock = SpokeClock.new(0), data = ready_data,
                 ports = { net = {}, storage = {}, world_query = base_ports.world_query },
             })
         end, "ports.combat")
         expect_fail("pt_missing_zone_snapshot", function()
-            PlayerTree.spawn({
+            Player.spawn({
                 player = p, clock = SpokeClock.new(0), data = ready_data,
                 ports = { net = {}, storage = {}, world_query = {}, combat = {} },
             })

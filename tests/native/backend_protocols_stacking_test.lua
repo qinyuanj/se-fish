@@ -3,11 +3,11 @@ local GameCfg = require("common.rules.game_cfg")
 local InventoryStack = require("common.rules.inventory_stack")
 local SpokeClock = require("common.rules.spoke_clock")
 local PlayerData = require("server.rules.player_data")
-local PlayerTree = require("server.gameplay.player_tree.player_tree")
-local PlayerProjection = require("server.gameplay.player_tree.projection")
-local PlayerFisherman = require("server.gameplay.player_tree.fisherman")
-local SharedWorldTree = require("server.gameplay.shared.world_tree")
-local HeldRodLeaf = require("server.host.held_rod_leaf")
+local Player = require("server.gameplay.player.player")
+local PlayerProjection = require("server.gameplay.player.projection")
+local PlayerFisherman = require("server.gameplay.player.fisherman")
+local SharedWorld = require("server.gameplay.shared.shared_world")
+local HeldRodSync = require("server.host.held_rod_sync")
 local InteractionPoints = require("server.host.interaction_points")
 local PlayerDataHost = require("server.host.player_data_host")
 local TestHelper = require("tests.native.helper")
@@ -212,7 +212,7 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
     local clock = SpokeClock.new(100)
     local remote = make_remote()
     local trees = {}
-    local world = SharedWorldTree.spawn({
+    local world = SharedWorld.spawn({
       clock = clock,
       zones = { { Id = "fishPond" } },
       remote = remote,
@@ -223,7 +223,7 @@ describe("P2 丢弃到地上 + 5 秒撤销丢弃", function()
       local p = make_player(uid, { x = 1, y = 0, z = 1 })
       local d = PlayerData.new(p)
       d:init()
-      local t = PlayerTree.spawn({ player = p, data = d, clock = clock, world = world })
+      local t = Player.spawn({ player = p, data = d, clock = clock, world = world })
       trees[uid] = t
       return p, d, t
     end
@@ -367,13 +367,13 @@ describe("P2 满栏互换、武器卸下与一键整理背包", function()
     local snap = data:get_item_bar_snapshot()
     assert.equals("item135", snap.selectedWeapon)
     assert.equals("weapon", snap.held.kind)
-    assert.equals("item135", HeldRodLeaf.resolve_visual_item_id(snap.held, snap.selectedSlot, snap.slots, snap.selectedWeapon))
+    assert.equals("item135", HeldRodSync.resolve_visual_item_id(snap.held, snap.selectedSlot, snap.slots, snap.selectedWeapon))
 
     assert.is_true(data:unequip_weapon())
     snap = data:get_item_bar_snapshot()
     assert.is_nil(snap.selectedWeapon)
     assert.is_nil(snap.held.kind)
-    assert.is_nil(HeldRodLeaf.resolve_visual_item_id(snap.held, snap.selectedSlot, snap.slots, snap.selectedWeapon))
+    assert.is_nil(HeldRodSync.resolve_visual_item_id(snap.held, snap.selectedSlot, snap.slots, snap.selectedWeapon))
   end)
 
   it("SortBackpack 先合并同类消耗品，再按信物→极品鱼→普通鱼→消耗品→装备稳定排序", function()
@@ -403,13 +403,13 @@ describe("P2 满栏互换、武器卸下与一键整理背包", function()
     assert.equals("starterRod", snap.backpack[6].itemId)
   end)
 
-  it("PlayerTree 经 item_bar 动作正确派发 UnequipWeapon / SortBackpack / SplitStack", function()
+  it("Player 经 item_bar 动作正确派发 UnequipWeapon / SortBackpack / SplitStack", function()
     local remote = make_remote()
     local player = make_player(304)
     local clock = SpokeClock.new(10)
     local data = PlayerData.new(player)
     data:init()
-    local tree = PlayerTree.spawn({ player = player, data = data, clock = clock, remote = remote })
+    local tree = Player.spawn({ player = player, data = data, clock = clock, remote = remote })
 
     assert.is_true(data:grant_weapon("item135", 1))
     assert.is_true(data:equip_weapon("item135"))
@@ -459,7 +459,7 @@ describe("P3 钓鱼佬一键出售全部普通鱼（SellAllFish）与数量出�
     local player = make_player(401)
     local data = PlayerData.new(player)
     data:init()
-    local tree = PlayerTree.spawn({ player = player, data = data, clock = clock, remote = remote, save = save })
+    local tree = Player.spawn({ player = player, data = data, clock = clock, remote = remote, save = save })
     return player, data, tree, remote
   end
 

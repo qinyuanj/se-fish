@@ -111,7 +111,7 @@ describe("Spoke 架构边界与双包守卫", function()
           "common.packages.spoke.api",
           "server.rules.player_data",
           "server.rules.swing_registry",
-          "server.gameplay.player_tree.player_tree",
+          "server.gameplay.player.player",
           "server.host.ability_behaviors.melee_hit",
           "client.host.game_ui",
           "client.main",
@@ -121,8 +121,8 @@ describe("Spoke 架构边界与双包守卫", function()
         },
         edges = {
           { from = "common.rules.spoke_clock", to = "common.packages.spoke.api" },
-          { from = "server.gameplay.player_tree.player_tree", to = "common.rules.spoke_clock" },
-          { from = "server.gameplay.player_tree.player_tree", to = "server.rules.player_data" },
+          { from = "server.gameplay.player.player", to = "common.rules.spoke_clock" },
+          { from = "server.gameplay.player.player", to = "server.rules.player_data" },
           { from = "server.host.ability_behaviors.melee_hit", to = "server.rules.swing_registry" },
           { from = "client.store.client_store", to = "common.rules.spoke_clock" },
           { from = "client.main", to = "client.store.client_store" },
@@ -133,12 +133,12 @@ describe("Spoke 架构边界与双包守卫", function()
       assert.is_true(valid.ok, valid.message)
 
       local invalid_edges = {
-        { from = "server.gameplay.player_tree.player_tree", to = "server.host.ability_behaviors.melee_hit" },
-        { from = "server.gameplay.player_tree.player_tree", to = "server.host.ability_api" },
+        { from = "server.gameplay.player.player", to = "server.host.ability_behaviors.melee_hit" },
+        { from = "server.gameplay.player.player", to = "server.host.ability_api" },
         { from = "server.runtime.server_runtime", to = "server.host.ability_behaviors.melee_hit" },
         { from = "server.runtime.server_runtime", to = "server.host.ability_api" },
-        { from = "server.host.ability_behaviors.melee_hit", to = "server.gameplay.player_tree.player_tree" },
-        { from = "server.host.ability_api", to = "server.gameplay.player_tree.player_tree" },
+        { from = "server.host.ability_behaviors.melee_hit", to = "server.gameplay.player.player" },
+        { from = "server.host.ability_api", to = "server.gameplay.player.player" },
         { from = "client.store.client_store", to = "client.views.root" },
         { from = "client.views.root", to = "client.store.client_store" },
       }

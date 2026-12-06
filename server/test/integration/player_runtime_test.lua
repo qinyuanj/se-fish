@@ -1,5 +1,5 @@
 -- 首期服务端运行时集成试点套件（player_runtime，ADR-0047）。
--- 聚焦真实在线玩家会话：ServerRuntime、PlayerData、PlayerTree 同步与 SaveHost 自动存档暂停/基线逆序还原。
+-- 聚焦真实在线玩家会话：ServerRuntime、PlayerData、Player 同步与 SaveHost 自动存档暂停/基线逆序还原。
 local RunService = game:GetService("RunService") ---@type any
 if not RunService or type(RunService.IsStudio) ~= "function" or not RunService:IsStudio() then
     return {}
@@ -39,7 +39,7 @@ function PlayerRuntimeTest.RunForTest(ctx, runtime_ctx)
         if session.tree ~= nil then
             local coin_state = session.tree.states and session.tree.states.coin or nil
             local coin_val = coin_state and type(coin_state.now) == "function" and coin_state:now()
-            fx:AssertEqualForTest("tree_coin_matches_data", "PlayerTree 金币与 PlayerData 一致", coin_val, data.data.coin)
+            fx:AssertEqualForTest("tree_coin_matches_data", "Player 金币与 PlayerData 一致", coin_val, data.data.coin)
         end
     end, { scope = "server_runtime_read" })
 
@@ -79,11 +79,11 @@ function PlayerRuntimeTest.RunForTest(ctx, runtime_ctx)
         fx:AssertEqualForTest("coin_incremented", "金币实时递增", data.data.coin, base_coin + delta)
         local coin_state = session.tree and session.tree.states and session.tree.states.coin or nil
         if coin_state and type(coin_state.now) == "function" then
-            fx:AssertEqualForTest("tree_coin_synced", "PlayerTree 同步到递增金币", coin_state:now(), base_coin + delta)
+            fx:AssertEqualForTest("tree_coin_synced", "Player 同步到递增金币", coin_state:now(), base_coin + delta)
         end
     end, { scope = "server_coin_roundtrip" })
 
-    Framework.CaseForTest(ctx, SUITE_ID, "player_bait_mutation_and_tree_sync_restore", "鱼饵临时变更与 PlayerTree 同步恢复", function()
+    Framework.CaseForTest(ctx, SUITE_ID, "player_bait_mutation_and_tree_sync_restore", "鱼饵临时变更与 Player 同步恢复", function()
         local fx = Fixtures.NewForTest(ctx, { scope = "case" })
         local data = session.data
         local bait_id = "worm"

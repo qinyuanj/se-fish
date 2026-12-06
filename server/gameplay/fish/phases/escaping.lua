@@ -114,7 +114,7 @@ function EscapingBehavior.speed(self, fish)
     if self.Modifier and self.Modifier.get_move_multiplier then
         local ok, factor = pcall(self.Modifier.get_move_multiplier, self.Modifier, fish)
         if not ok then
-            print("[FishTree] 读取移动倍率失败", fish.Id, tostring(factor))
+            print("[Fish] 读取移动倍率失败", fish.Id, tostring(factor))
         elseif type(factor) == 'number' and factor >= 0 and factor <= 1 then
             speed = speed * factor
         end
@@ -135,7 +135,7 @@ function EscapingBehavior.set_heading(self, fish, x, z)
     end
     local ok, err = pcall(function() fish.carrier.body.LinearVelocity = Vector3.New(x * speed, 0, z * speed) end)
     if not ok then
-        print("[FishTree] 逃跑速度写入失败", fish.Id, tostring(err))
+        print("[Fish] 逃跑速度写入失败", fish.Id, tostring(err))
         return false, tostring(err)
     end
     fish.applied_speed = speed
@@ -234,7 +234,7 @@ local function release_flight(self, env, fish, species, pos, body, now)
     fish.flee_at = now + (species.EscapeSec or 180)
     env.world_query.set_velocity(body, Vector3.New(0, 0, 0))
     if not self:start_flight(fish, now) then
-        print('[FishTree] 飞行档案或边界缺失，回落普通逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
+        print('[Fish] 飞行档案或边界缺失，回落普通逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
         head_to_water(self, fish, pos)
     end
 end
@@ -335,7 +335,7 @@ function EscapingBehavior.release(self, fish, reason)
     if reason == 'leave' then
         release_leave(fish, species, now)
     end
-    print('[FishTree] 放下', holder and holder.UserId, reason, fish.fish_id, 'fish=' .. tostring(fish.Id))
+    print('[Fish] 放下', holder and holder.UserId, reason, fish.fish_id, 'fish=' .. tostring(fish.Id))
     notify_drop_shore(self, env, fish, holder, land_pos, reason)
     self:enforce_escape_cap(holder, fish)
     if self.cast and holder then self.cast:PushState(holder) end
@@ -424,7 +424,7 @@ end
 --- 坐标异常的在逃鱼移除并告警。
 local function drop_bad_position(self, fish, pos)
     if pos then return false end
-    print('[FishTree] 在逃的鱼坐标异常，移除', 'fish=' .. tostring(fish.Id))
+    print('[Fish] 在逃的鱼坐标异常，移除', 'fish=' .. tostring(fish.Id))
     self:remove(fish)
     return true
 end
@@ -432,7 +432,7 @@ end
 --- 已逃回水里的鱼移除并记日志。
 local function drop_in_water(self, fish, zone)
     if not zone then return false end
-    print('[FishTree] 逃回水里', zone.Id, fish.fish_id, 'fish=' .. tostring(fish.Id))
+    print('[Fish] 逃回水里', zone.Id, fish.fish_id, 'fish=' .. tostring(fish.Id))
     self:remove(fish)
     return true
 end

@@ -14,8 +14,8 @@ local LEDGER = {
     ['server/main.lua'] = { count = 1, reason = 'ServerRuntime 统一注入的服务端建点工厂（活鱼/鱼饵点/浮漂/武器）' },
     ['server/host/fish_carrier.lua'] = { count = 2, reason = '活鱼载体与受击体动态创建（共用回退默认工厂）及骨骼挂点 SkeletalSocketMount' },
     ['server/host/world_query.lua'] = { count = 1, reason = '活鱼行为树实体建点（下沉 L4 回退默认工厂）' },
-    ['server/gameplay/player_tree/fishing_phase.lua'] = { count = 1, reason = '抛竿浮漂与钓线视觉建点（回退默认工厂）' },
-    ['server/gameplay/player_tree/weapon.lua'] = { count = 1, reason = '武器投射物视觉触发载体' },
+    ['server/gameplay/player/fishing_phase.lua'] = { count = 1, reason = '抛竿浮漂与钓线视觉建点（回退默认工厂）' },
+    ['server/gameplay/player/weapon.lua'] = { count = 1, reason = '武器投射物视觉触发载体' },
 }
 
 local function read_source(path)

@@ -12,7 +12,7 @@ local ZoneFixtures = require('tests.support.zone_fixtures')
 
 local M = {}
 
-local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish.fish_tree',
+local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish.fish',
     'server.host.remote_send', 'common.host.re_util', 'client.views.GarBiteWarning' }
 local GLOBALS = { 'game', 'Vector3', 'Quaternion', 'Color', 'RemoteEvent' }
 
@@ -94,7 +94,7 @@ function M.new(zoneIndex)
     env.remote = { get_re = function(_, name) return _G.RemoteEvent.New(name) end }
     local Spoke = require('common.packages.spoke.api')
     env.carrier = require('server.host.fish_carrier')
-    env.mgr = require('server.gameplay.fish.fish_tree')
+    env.mgr = require('server.gameplay.fish.fish')
     env.zone_snapshot = ZoneFixtures.snapshot(Cfg)
     env.mgr.zone_snapshot = env.zone_snapshot
     env.carrier.remote, env.mgr.remote = env.remote, env.remote

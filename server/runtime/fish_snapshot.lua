@@ -4,14 +4,14 @@ local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
-local FishTree = require("server.gameplay.fish.fish_tree")
+local Fish = require("server.gameplay.fish.fish")
 local RemoteSend = require("server.host.remote_send")
 local HostWiring = require("server.runtime.host_wiring")
 
 local FishSnapshot = {}
 
 local WEAK_POSE_INTERVAL_SEC = 0.5
-local PHASE_BY_STATE = { [FishTree.State.escaping] = "escape", [FishTree.State.wild] = "wild" }
+local PHASE_BY_STATE = { [Fish.State.escaping] = "escape", [Fish.State.wild] = "wild" }
 local FLEE_TIERS = { elite = true, boss = true }
 local LABEL_BY_PHASE = { combat = "战斗", escape = "逃脱" }
 
@@ -111,7 +111,7 @@ end
 function FishSnapshot.fish_row(fish, logger)
   local species = GameCfg.Fish[fish.fish_id] or {}
   local state = fish.State
-  local lifted = state == FishTree.State.await_lift or state == FishTree.State.held
+  local lifted = state == Fish.State.await_lift or state == Fish.State.held
   local phase = PHASE_BY_STATE[state] or (lifted and "lifted" or "combat")
   local health = fish.carrier and fish.carrier.Health
   if health == nil then health = species.Health end
@@ -122,7 +122,7 @@ function FishSnapshot.fish_row(fish, logger)
     and Number.is_finite_number(fish.flee_at)) and fish.flee_at or nil
   local flee_sec = (flee_at ~= nil and Number.is_finite_number(species.EscapeSec)
     and species.EscapeSec > 0) and species.EscapeSec or nil
-  local sleeping = state == FishTree.State.sleeping
+  local sleeping = state == Fish.State.sleeping
   local stunned = state == "stunned"
   local wake_at = ((sleeping or stunned) and Number.is_finite_number(fish.wake_at))
     and fish.wake_at or nil

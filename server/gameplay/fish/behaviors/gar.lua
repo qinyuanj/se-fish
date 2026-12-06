@@ -10,7 +10,7 @@ end
 local function write_linear_velocity(fish, body, operation, x, y, z)
     local ok, err = pcall(function() body.LinearVelocity = Vector3.New(x, y, z) end)
     if not ok then
-        print('[FishTree] 鳄雀鳝' .. operation .. ' LinearVelocity 失败',
+        print('[Fish] 鳄雀鳝' .. operation .. ' LinearVelocity 失败',
             'fish=' .. tostring(fish.Id), tostring(err))
     end
     return ok
@@ -43,7 +43,7 @@ local function strike(mgr, fish, pos, params, species, aim, apos)
         return
     end
     mgr:end_bite(fish, 'miss')
-    print('[FishTree] 首领咬空（绕后）', fish.fish_id, 'target=' .. tostring(aim.Target.UserId),
+    print('[Fish] 首领咬空（绕后）', fish.fish_id, 'target=' .. tostring(aim.Target.UserId),
         'fish=' .. tostring(fish.Id))
 end
 

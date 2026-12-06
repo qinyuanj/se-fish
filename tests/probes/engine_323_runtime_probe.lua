@@ -449,7 +449,7 @@ local function probe_animated_unit()
     "is_playing=" .. tostring(is_playing)
   )
 
-  -- 挂点探测 A：在宿主下建 SkeletalSocketMount，把 AnimatedUnit 挂为子级（模拟 FishTree 举鱼挂载）。
+  -- 挂点探测 A：在宿主下建 SkeletalSocketMount，把 AnimatedUnit 挂为子级（模拟 Fish 举鱼挂载）。
   local host_unit = first_char or create_temp_unit("EggyUnit", {
     Name = "Probe323_MountHost",
     Position = anchor_pos,

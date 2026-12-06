@@ -1,5 +1,5 @@
 -- #84 迁移：空中鱼逃脱与入水回收（原 tests/gameplay/fish_air_escape_test.lua，4 例）。
--- 被测入口：真实 FishCarrier / FishTree，启用点为引擎全局与时钟替身——空中鱼 1 秒内不销毁、
+-- 被测入口：真实 FishCarrier / Fish，启用点为引擎全局与时钟替身——空中鱼 1 秒内不销毁、
 -- 朝最近水区直线逃脱、3 秒重定向、重复放下幂等、入水回收本体与受击体且不产鱼获、1 秒后可击杀且只掉一份。
 -- describe/it 名称保留旧类名与方法名，并按方法名字典序注册以保持旧套件执行顺序。
 local Cfg = require('common.rules.game_cfg')
@@ -7,7 +7,7 @@ local WaterJudge = require('common.rules.math_water_judge')
 
 local AIR_IDS = { 'item81', 'item83', 'item84', 'item85', 'item86',
     'item87', 'item89', 'item90', 'item91', 'item92' }
-local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish.fish_tree' }
+local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish.fish' }
 
 local function signal()
     local slots = {}
@@ -93,7 +93,7 @@ function FishAirEscape:set_up()
     self.carrier = require('server.host.fish_carrier')
     self.carrier.damage_publisher = function() end
     local Spoke = require('common.packages.spoke.api')
-    self.mgr = require('server.gameplay.fish.fish_tree')
+    self.mgr = require('server.gameplay.fish.fish')
     self.mgr.zone_snapshot = self.zone_snapshot
     self.mgr.clock = {
         now = function() return env.now end,

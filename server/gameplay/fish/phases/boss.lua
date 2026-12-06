@@ -27,7 +27,7 @@ local WorldQuery = require('server.host.world_query')
 ---@field Scene FishBossReadyScene
 
 ---@class FishBossReadyScene
----@field Boundary FishTreeBoundary
+---@field Boundary FishBoundary
 ---@field Waters table
 
 local BossPhase = {}
@@ -36,7 +36,7 @@ local BossBehavior = {}
 local function scene_at(pos, game_cfg, zone_snapshot)
     local scenes = type(zone_snapshot) == 'table' and (zone_snapshot.Zones or zone_snapshot) or nil
     for _, zone in ipairs((game_cfg or GameCfg).Zones) do
-        ---@cast zone FishTreeZone
+        ---@cast zone FishZone
         local scene = (scenes and scenes[zone.Id]) or zone.Scene
         local boundary = scene and scene.Boundary
         if boundary and pos.x >= boundary.MinX and pos.x <= boundary.MaxX
@@ -72,9 +72,9 @@ function BossBehavior.hit(self, fish, target, damage, kind, log_label)
     local applied = self.Vitals:apply_hit(self.Vitals:new_hit(fish, 'fishAttack'), target, damage)
     if applied then
         if log_label then
-            print('[FishTree] ' .. log_label, fish.fish_id, damage, 'fish=' .. tostring(fish.Id))
+            print('[Fish] ' .. log_label, fish.fish_id, damage, 'fish=' .. tostring(fish.Id))
         else
-            print('[FishTree] 命中', kind or 'attack', fish.fish_id, damage, 'fish=' .. tostring(fish.Id))
+            print('[Fish] 命中', kind or 'attack', fish.fish_id, damage, 'fish=' .. tostring(fish.Id))
         end
     end
     return applied == true
@@ -113,7 +113,7 @@ function BossBehavior.update_boss_phase(self, fish, now, pos)
             carrier_host:sync_position(fish.carrier, Vector3.New(p.x, p.y, p.z))
         end
         self:publish_combat(fish)
-        print('[FishTree] 首领阶段', fish.fish_id, events.to, events.Percent)
+        print('[Fish] 首领阶段', fish.fish_id, events.to, events.Percent)
         return
     end
     if state.Phase == 'water' then self:update_aquatic(fish, now); return end

@@ -56,7 +56,7 @@ local function advance_charge(mgr, fish, now, pos, params)
     end
     local moved, err = slide_along_charge(fish, pos, params, move, now)
     if not moved then
-        print('[FishTree] 海象突击位移失败', 'fish=' .. tostring(fish.Id), tostring(err))
+        print('[Fish] 海象突击位移失败', 'fish=' .. tostring(fish.Id), tostring(err))
         mgr:end_move(fish, 'cancel')
         return
     end

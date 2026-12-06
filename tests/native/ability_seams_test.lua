@@ -1,7 +1,7 @@
 -- #90 迁移：服务端技能接缝（原 tests/gameplay/ability_seams_test.lua，2 类 11 例）。
 -- describe / it 名沿用旧类名与方法名；注册顺序 = 旧套件实际执行顺序（LuaUnit 按 `类名.方法名` 字典序）。
 -- #132 T11：职责分两块——1) AbilityAPI 防腐层（ACL：非法倍率净化、异常转结构化结果、挂点净空）；
--- 2) FishTree / FishAbility 跨引擎接缝驱动（启用点：before_each 注入 _G 引擎替身与字段替身）。
+-- 2) Fish / FishAbility 跨引擎接缝驱动（启用点：before_each 注入 _G 引擎替身与字段替身）。
 --
 -- 失败方式（先列后写）：
 --   1. 体型防腐层把 NaN/非法倍率写进单位，或单位不支持 SetScale 时直接抛错把调用方打断；
@@ -77,7 +77,7 @@ describe('TestAbilitySeams', function()
     end)
 end)
 
--- FishAbility / FishTree 驱动：启用点为注入的引擎与依赖替身（World/Players/Vitals/AbilityAPI）
+-- FishAbility / Fish 驱动：启用点为注入的引擎与依赖替身（World/Players/Vitals/AbilityAPI）
 describe('TestFishAbilitySeams', function()
     local function newFish(id, fishId, position)
         local body = { UnitId = id, Position = vec(position.x, position.y, position.z), BodyType = 4,
@@ -99,7 +99,7 @@ describe('TestFishAbilitySeams', function()
             RaycastParams = rawget(_G, 'RaycastParams'), game = rawget(_G, 'game'),
             carrier = package.loaded['server.host.fish_carrier'],
             boss = package.loaded['server.gameplay.fish.phases.boss'],
-            ability = package.loaded['server.gameplay.fish.fish_tree'] }
+            ability = package.loaded['server.gameplay.fish.fish'] }
         ctx = { now = 100, players = {}, hits = {}, mounts = {}, detached = {} }
         _G.Vector3 = { New = vec }
         _G.Quaternion = { New = function() return {} end, FromEulerAngles = function() return {} end }
@@ -126,8 +126,8 @@ describe('TestFishAbilitySeams', function()
             end,
         }
         package.loaded['server.gameplay.fish.phases.boss'] = nil
-        package.loaded['server.gameplay.fish.fish_tree'] = nil
-        ctx.mgr = assert(loadfile('server/gameplay/fish/fish_tree.lua'))()
+        package.loaded['server.gameplay.fish.fish'] = nil
+        ctx.mgr = assert(loadfile('server/gameplay/fish/fish.lua'))()
         ctx.zone_snapshot = require('tests.support.zone_fixtures').snapshot(GameCfg)
         ctx.mgr.zone_snapshot = ctx.zone_snapshot
         ctx.mgr.World = _G.game:GetService('World')
@@ -147,7 +147,7 @@ describe('TestFishAbilitySeams', function()
         _G.game = saved.game
         package.loaded['server.host.fish_carrier'] = saved.carrier
         package.loaded['server.gameplay.fish.phases.boss'] = saved.boss
-        package.loaded['server.gameplay.fish.fish_tree'] = saved.ability
+        package.loaded['server.gameplay.fish.fish'] = saved.ability
     end)
 
     -- 失败方式 4：空中受击改变索敌（威胁优先），攻击者死亡后仇恨失效回落最近

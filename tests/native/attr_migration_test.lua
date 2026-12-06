@@ -192,7 +192,7 @@ describe('TestAttrMigration', function()
     end)
 end)
 
-describe('BodyLeaf 与单一 Controller 写入防回归', function()
+describe('BodySync 与单一 Controller 写入防回归', function()
     local saved_vec3
 
     before_each(function()
@@ -205,7 +205,7 @@ describe('BodyLeaf 与单一 Controller 写入防回归', function()
         saved_vec3 = nil
     end)
 
-    it('hunger 变化不触发 BodyLeaf 重投影，喝药仅经 PlayerLifeController 写控制器且不重复多轮写入', function()
+    it('hunger 变化不触发 BodySync 重投影，喝药仅经 PlayerLifeController 写控制器且不重复多轮写入', function()
         local ServerRuntime = require('server.runtime.server_runtime')
         local PlayerData = require('server.rules.player_data')
         local Spoke = require('common.packages.spoke.api')
@@ -254,7 +254,7 @@ describe('BodyLeaf 与单一 Controller 写入防回归', function()
         assert.is_not_nil(pt)
         assert.equals(1, body_projections)
 
-        -- 连续变更 hunger 10 次，BodyLeaf 不得重投影，也不得触碰 Controller
+        -- 连续变更 hunger 10 次，BodySync 不得重投影，也不得触碰 Controller
         ctrl_writes.MaxHealth, ctrl_writes.WalkSpeed = 0, 0
         for h = 290, 200, -10 do
             pt.states.hunger:set(h)

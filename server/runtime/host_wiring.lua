@@ -6,11 +6,11 @@ local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local SpokeClock = require("common.rules.spoke_clock")
 local EntityEffects = require("server.gameplay.shared.entity_effects")
-local Inventory = require("server.gameplay.player_tree.inventory")
-local SharedWorldTree = require("server.gameplay.shared.world_tree")
+local Inventory = require("server.gameplay.player.inventory")
+local SharedWorld = require("server.gameplay.shared.shared_world")
 local WorldRecords = require("server.gameplay.shared.world_records")
 local InteractionPoints = require("server.host.interaction_points")
-local ModifierLeaf = require("server.host.modifier_leaf")
+local ModifierSync = require("server.host.modifier_sync")
 local WorldSignalRouter = require("server.host.world_signal_router")
 local RuntimePorts = require("server.runtime.ports")
 
@@ -167,8 +167,8 @@ function HostWiring.build_entity_store(combat, clock)
     end,
     on_dot_tick = em_opts.on_dot_tick,
     on_error = em_opts.on_error,
-    push_modifier = em_opts.push_modifier or ModifierLeaf.push_modifier,
-    remove_modifier = em_opts.remove_modifier or ModifierLeaf.remove_modifier,
+    push_modifier = em_opts.push_modifier or ModifierSync.push_modifier,
+    remove_modifier = em_opts.remove_modifier or ModifierSync.remove_modifier,
   })
 end
 
@@ -226,14 +226,14 @@ function HostWiring.build_env(opts)
   return env
 end
 
---- 拉起全局唯一的 SharedWorldTree 并返回（拆分前 new 体内 start 的 spawn 段）。
+--- 拉起全局唯一的 SharedWorld 并返回（拆分前 new 体内 start 的 spawn 段）。
 ---@param self table
 ---@return table
 function HostWiring.spawn_world(self)
   local env = self.runtime_env
   local opts = env.opts
   local net, storage, wq = env.ports.net, env.ports.storage, env.ports.world_query
-  return SharedWorldTree.spawn({
+  return SharedWorld.spawn({
     clock = env.clock,
     zones = wq.zones,
     zone_snapshot = env.zone_snapshot,

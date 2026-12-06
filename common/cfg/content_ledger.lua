@@ -38,16 +38,16 @@ for i = 1, 28 do ITEM_IMPL[ITEM_ORDER[i]] = 'server/host/player_data_host.lua' e
 for i = 81, 96 do ITEM_IMPL[ITEM_ORDER[i]] = 'server/host/player_data_host.lua' end
 for _, key in ipairs({ 'worm', 'sausage', 'duck', 'item125' }) do ITEM_IMPL[key] = 'server/host/player_data_host.lua' end
 for _, key in ipairs({ 'starterRod', 'shrimpRod', 'crabRod', 'normalRod', 'proRod', 'airforceRod', 'unscientificRod' }) do
-    ITEM_IMPL[key] = 'server/gameplay/player_tree/fishing_phase.lua'
+    ITEM_IMPL[key] = 'server/gameplay/player/fishing_phase.lua'
 end
 ITEM_IMPL.shrimpTicket = 'server/gameplay/shared/ferry_route.lua'
 ITEM_IMPL.item151 = 'server/gameplay/shared/ferry_route.lua'
-ITEM_IMPL.item169 = 'server/gameplay/player_tree/special_item.lua'
-ITEM_IMPL.item170 = 'server/gameplay/player_tree/special_item.lua'
+ITEM_IMPL.item169 = 'server/gameplay/player/special_item.lua'
+ITEM_IMPL.item170 = 'server/gameplay/player/special_item.lua'
 
 local Fish, Items, Shop, Lottery, Blindbox = {}, {}, {}, {}, {}
 for index, key in ipairs(FISH_ORDER) do
-    Fish[key] = { source = '钓鱼表!R' .. (index + 1), implemented = true, path = 'server/gameplay/fish/fish_tree.lua' }
+    Fish[key] = { source = '钓鱼表!R' .. (index + 1), implemented = true, path = 'server/gameplay/fish/fish.lua' }
 end
 for index, key in ipairs(ITEM_ORDER) do
     local path = ITEM_IMPL[key]
@@ -55,13 +55,13 @@ for index, key in ipairs(ITEM_ORDER) do
         or { source = '物品表!R' .. (index + 1), implemented = false }
 end
 for n = 1, 51 do
-    if n ~= 27 then Shop[n] = { source = '商店表!R' .. (n + 1), implemented = true, path = 'server/gameplay/player_tree/shop.lua' } end
+    if n ~= 27 then Shop[n] = { source = '商店表!R' .. (n + 1), implemented = true, path = 'server/gameplay/player/shop.lua' } end
 end
 for n = 1, 7 do
-    Lottery[n] = { source = '抽奖表!R' .. (n + 2), implemented = true, path = 'server/gameplay/player_tree/lottery.lua' }
+    Lottery[n] = { source = '抽奖表!R' .. (n + 2), implemented = true, path = 'server/gameplay/player/lottery.lua' }
 end
 for n = 1, 42 do
-    Blindbox[n] = { source = '地图盲盒表!R' .. (n + 2), implemented = true, path = 'server/gameplay/player_tree/blindbox.lua' }
+    Blindbox[n] = { source = '地图盲盒表!R' .. (n + 2), implemented = true, path = 'server/gameplay/player/blindbox.lua' }
 end
 
 return { Fish = Fish, Items = Items, Shop = Shop, Lottery = Lottery, Blindbox = Blindbox }

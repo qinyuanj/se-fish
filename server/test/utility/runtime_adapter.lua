@@ -235,7 +235,7 @@ function RuntimeAdapter.restore_baseline(session, baseline, opts)
     local applied = session.data:apply_save(restored)
     if not applied then return false, "APPLY_SAVE_FAILED" end
 
-    -- 3) 强推 PlayerTree 同步给客户端
+    -- 3) 强推 Player 同步给客户端
     if session.tree and type(session.tree.apply_save_snapshot) == "function" then
         session.tree:apply_save_snapshot(session.data, { force_push = true })
     elseif session.data_host and type(session.data_host.send_item_bar) == "function" then

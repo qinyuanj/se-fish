@@ -355,7 +355,7 @@ end
 
 function GroundLoot.mount(world, opts)
   opts = type(opts) == "table" and opts or {}
-  local scope = assert(opts.scope, "GroundLoot 必须由 SharedWorldTree 根作用域持有")
+  local scope = assert(opts.scope, "GroundLoot 必须由 SharedWorld 根作用域持有")
   local spots_cfg = opts.bait_spots or GameCfg.BaitSpots
   local env = {
     world = world, opts = opts, scope = scope, clock = world.clock, create_unit = opts.create_unit,

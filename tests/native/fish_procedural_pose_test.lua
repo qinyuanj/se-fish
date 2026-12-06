@@ -5,7 +5,7 @@ local SpokeClock = require('common.rules.spoke_clock')
 local MgrFishCarrier = require('server.host.fish_carrier')
 local FishAnimation = require('server.host.fish_animation')
 local FishProceduralPose = require('server.host.fish_procedural_pose')
-local FishTree = require('server.gameplay.fish.fish_tree')
+local Fish = require('server.gameplay.fish.fish')
 local CrabBehaviors = require('server.gameplay.fish.behaviors.crab')
 
 local function new_signal()
@@ -309,10 +309,10 @@ describe('FishProceduralPose (#442)', function()
 			end)
 		end)
 
-		it('FishTree 集成：待举(await_lift)静止、举起(held)挣扎摇摆、放下(escaping)移动摇摆、移除后停止更新', function()
+		it('Fish 集成：待举(await_lift)静止、举起(held)挣扎摇摆、放下(escaping)移动摇摆、移除后停止更新', function()
 			local world = new_fake_world()
 			local clock = SpokeClock.new(10.0)
-			local tree = FishTree.new({ clock = clock })
+			local tree = Fish.new({ clock = clock })
 			tree.World = world
 			tree.CreateUnit = function(kind, props) return world:CreateUnit(kind, props) end
 

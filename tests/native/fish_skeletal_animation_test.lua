@@ -4,7 +4,7 @@ local FishCustomAssets = require('common.cfg.fish_custom_assets')
 local SpokeClock = require('common.rules.spoke_clock')
 local MgrFishCarrier = require('server.host.fish_carrier')
 local FishAnimation = require('server.host.fish_animation')
-local FishTree = require('server.gameplay.fish.fish_tree')
+local Fish = require('server.gameplay.fish.fish')
 
 local function new_signal()
     local slots = {}
@@ -444,12 +444,12 @@ describe('FishSkeletalAnimation (#439)', function()
         end)
     end)
 
-    describe('玩法阶段流转驱动语义态（FishTree 集成）', function()
+    describe('玩法阶段流转驱动语义态（Fish 集成）', function()
         it('钓起待举 -> 举起 -> 放下逃脱 -> 移除 全链路按语义态驱动动画', function()
             fresh_carrier_host()
             local world = new_fake_world()
             local clock = SpokeClock.new(10.0)
-            local tree = FishTree.new({ clock = clock })
+            local tree = Fish.new({ clock = clock })
             tree.World = world
             tree.CreateUnit = function(kind, props) return world:CreateUnit(kind, props) end
 
@@ -503,7 +503,7 @@ describe('FishSkeletalAnimation (#439)', function()
             fresh_carrier_host()
             local world = new_fake_world()
             local clock = SpokeClock.new(20.0)
-            local tree = FishTree.new({ clock = clock })
+            local tree = Fish.new({ clock = clock })
             tree.World = world
             tree.CreateUnit = function(kind, props) return world:CreateUnit(kind, props) end
             tree.publish_bite = function() end

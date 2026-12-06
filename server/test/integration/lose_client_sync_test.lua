@@ -10,7 +10,7 @@ local GameCfg = require("common.rules.game_cfg")
 local SpokeClock = require("common.rules.spoke_clock")
 local ZoneMarkers = require("common.rules.zone_markers")
 local PlayerData = require("server.rules.player_data")
-local PlayerTree = require("server.gameplay.player_tree.player_tree")
+local Player = require("server.gameplay.player.player")
 local InteractionPoints = require("server.host.interaction_points")
 local PortsFixture = require("server.test.utility.runtime_ports_fixture")
 
@@ -72,7 +72,7 @@ function LoseClientSyncTest.RunForTest(ctx, runtime_ctx)
     Framework.CaseForTest(ctx, SUITE_ID, "item_bar_snapshot_contains_shop_and_monotonic_seq", "ItemBarState 快照携带商店权威字段与单调递增 seq", function()
         local fx = Fixtures.NewForTest(ctx, { scope = "case" })
         local tree = session.tree
-        fx:AssertForTest("tree_present", "PlayerTree 就绪", tree ~= nil)
+        fx:AssertForTest("tree_present", "Player 就绪", tree ~= nil)
         if not tree then return end
 
         local snap = tree:get_item_bar_snapshot()
@@ -87,7 +87,7 @@ function LoseClientSyncTest.RunForTest(ctx, runtime_ctx)
         fx:AssertForTest("seq_strictly_increasing", "item_bar_seq 严格单调递增", seq_mid > seq_before and seq_after > seq_mid)
     end, { scope = "server_shop_snapshot_and_seq" })
 
-    Framework.CaseForTest(ctx, SUITE_ID, "shop_dispatch_item_bar_seq_strictly_aligned", "PlayerTree:dispatch_action 连续购物的 ShopResult.itemBarSeq 与 ItemBarState.seq 严格对齐", function()
+    Framework.CaseForTest(ctx, SUITE_ID, "shop_dispatch_item_bar_seq_strictly_aligned", "Player:dispatch_action 连续购物的 ShopResult.itemBarSeq 与 ItemBarState.seq 严格对齐", function()
         local fx = Fixtures.NewForTest(ctx, { scope = "case" })
         local zone_snap = ZoneMarkers.resolve_baked(GameCfg)
         local stand = GameCfg.Shop and GameCfg.Shop.Stands and GameCfg.Shop.Stands[1]
@@ -137,7 +137,7 @@ function LoseClientSyncTest.RunForTest(ctx, runtime_ctx)
 
         local remote = PortsFixture.make_remote_stub()
         local pushed_bars = {}
-        local tree = PlayerTree.spawn({
+        local tree = Player.spawn({
             player = test_player,
             data = data,
             clock = SpokeClock.new(100),

@@ -93,7 +93,7 @@ local function apply_body_step(body, fish, pos, fx, fz, step, label, plain_id)
         body.Position = step_position(pos, fx, fz, step)
     end)
     if not moved then
-        print('[FishTree] ' .. label .. '追击位移失败',
+        print('[Fish] ' .. label .. '追击位移失败',
             plain_id and fish.Id or ('fish=' .. tostring(fish.Id)), tostring(err))
     end
     return moved

@@ -352,7 +352,7 @@ describe('接线验收：霜之新星命中经武器入口挂霜冻（6-26）', 
             end, magazine_size = function(_, base) return base end }
         local SpokeClock = require('common.rules.spoke_clock')
         local spoke = require('common.packages.spoke.api')
-        local PlayerWeapon = require('server.gameplay.player_tree.weapon')
+        local PlayerWeapon = require('server.gameplay.player.weapon')
         env.clock = SpokeClock.new(env.now)
         local heldState = spoke.State.new('AiTarget626.held', { kind = 'weapon', id = 'item163' })
         local selectedState = spoke.State.new('AiTarget626.selected', nil)
