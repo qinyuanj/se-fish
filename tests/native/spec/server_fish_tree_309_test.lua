@@ -349,7 +349,7 @@ describe("活鱼树宿主入口（#309）", function()
     assert.equals(rows[2].id, left[1].id)
   end)
 
-  it("经 FishTree 直接上岸的活鱼同步发布且空闲帧不重复发空表，同时驱动 FishCarrier:Update", function()
+  it("经 Fish 直接上岸的活鱼同步发布且空闲帧不重复发空表，同时驱动 FishCarrier:Update", function()
     local broadcasts, carrier_updates = {}, 0
     local runtime = boot({
       remote = {

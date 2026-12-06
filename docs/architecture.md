@@ -10,7 +10,7 @@
 |---|---|---|
 | L0 Studio 运行时测试层 | `client.test`、`common.test`、`server.test` | 物理同树、门禁隔离的 SE Studio 运行时测试框架（仅 `INTEGRATION` 与 `E2E`，单向依赖正式层；[ADR-0047](adr/0047-adopt-studio-runtime-test-framework.md)） |
 | L1 组合根与运行时编排 | `client.main`、`server.main`、`server.runtime`（含 `server.runtime.server_runtime`） | 唯一组合根与服务端运行时编排器：启动、宿主适配器与玩法树装配、离场三步协议、引擎事件翻译与依赖注入 |
-| L2 状态 / 视图 / 玩法层 | `client.store`、`client.views`、`server.gameplay`（按 `fish/`、`shared/`、`player_tree/` 三子树隔离） | 客户端只读响应式状态仓库与 Spoke 视图树（同秩隔离、经 `client.main` 注入）；服务端 Spoke 活鱼树/行为/相位（`fish/`）、世界与跨实体共享（`shared/`）及玩家树（`player_tree/`） |
+| L2 状态 / 视图 / 玩法层 | `client.store`、`client.views`、`server.gameplay`（按 `fish/`、`shared/`、`player/` 三子树隔离） | 客户端只读响应式状态仓库与 Spoke 视图树（同秩隔离、经 `client.main` 注入）；服务端 Spoke 活鱼树/行为/相位（`fish/`）、世界与跨实体共享（`shared/`）及玩家树（`player/`） |
 | L3 宿主适配与 UI 底座 | `server.host`（含 `host_signal`、`store_handle`、`records_adapter`、`ability_api`、`fish_ability`、`ability_behaviors`、`anchor_scheduler`、`remote_send`、`world_query`、`zone_scanner`、`body_read` 等）、`client.host`（`game_ui`、`host_adapter`、`weapon_aim`）、`client.ui`、`common.host`（`engine_read_core`、`engine_read`、`re_util`） | 独立宿主适配器、UI 原语与官方包叶子投影层（存档、平台、玩家数据、能力/属性/效果/手持鱼竿叶子、AI/载体/信号路由/交互点、客户端出站协议与 EUI 原语、引擎/协议适配） |
 | L4 纯领域规则与状态模型 | `client.rules`（`main_hud_layout`、`press_gesture`）、`common.rules`（`spoke_clock`、`game_cfg`、`damage_notice`、`gar_bite_notice`、`protocol`、`attr_model`、`fish_catch`、`vitals` 等 31 模块）、`server.rules`（`player_data*` 4 模块、`swing_registry`） | 零引擎 I/O 的纯领域规则、存档数据模型、一次性挥砍登记、主界面布局/手势计算、消费方确定性时钟、配置解析、通知协议与共享玩法计算 |
 | L5 配置内容 | `common.cfg` | 鱼、物品、商店、抽奖、盲盒与占位资产数据 |
@@ -26,14 +26,14 @@
 - `common.rules.game_cfg` 含配置解析与玩法计算，归 L4；纯配置内容归 L5 的 `common.cfg`。
 - `server.host.ability_api`、`server.host.ability_behaviors`、`server.host.fish_ability` 同属 L3 宿主适配层。行为需要的宿主能力经 `AbilityAPI.behavior_services` 注入（由 `ServerRuntime` 经 `FishAbility` 装配），行为不得反向加载上层 Spoke 树或组合根。
 - `server.gameplay`（L2）与 `client.store` / `client.views`（L2）按三子树、16 条静态 `forbidden` 规则及通用门面私有边界守卫（`facade_private_boundary`）严格隔离：
-  - `server.gameplay.fish/`（`fish_tree`、`tree_lifecycle`、`phases/*`、`behaviors/*`）：`behaviors/registry` 在加载时拒绝已配置未注册、配置未知和重复的 `Combat` 键；`FishTree` 与 `CombatPhase` 不持有物种键字面量，`behaviors` 不得反向依赖其他 `gameplay` 模块（`fish_behaviors_no_other_gameplay`）。
-  - `server.gameplay.shared/`（`world_tree`、`entity_effects`、`ferry_route*`、`ground_loot*`、`life_facade`、`pk_damage_filter`、`squad_dock`、`world_records`）与 `fish/` 互不直接依赖（`gameplay_fish_no_shared`、`gameplay_shared_no_fish`），跨实体协作经 `life_facade` 注入或由 `server.runtime` 编排。
-  - `server.gameplay.player_tree/`（`player_tree`、`tree_stages`、`tree_sync`、`fishing_phase*`、`life`、`inventory`、`weapon`、`special_item`、`gm` 及各功能叶子 `shop`/`lottery`/`blindbox`/`effects` 等）允许单向依赖 `shared/`，而 `fish/` 与 `shared/` 均严禁反向依赖 `player_tree/`（`gameplay_subtrees_no_reverse_dep`）。
+  - `server.gameplay.fish/`（`fish`、`lifecycle`、`phases/*`、`behaviors/*`）：`behaviors/registry` 在加载时拒绝已配置未注册、配置未知和重复的 `Combat` 键；`Fish` 与 `CombatPhase` 不持有物种键字面量，`behaviors` 不得反向依赖其他 `gameplay` 模块（`fish_behaviors_no_other_gameplay`）。
+  - `server.gameplay.shared/`（`shared_world`、`entity_effects`、`ferry_route*`、`ground_loot*`、`life_facade`、`pk_damage_filter`、`squad`、`world_records`）与 `fish/` 互不直接依赖（`gameplay_fish_no_shared`、`gameplay_shared_no_fish`），跨实体协作经 `life_facade` 注入或由 `server.runtime` 编排。
+  - `server.gameplay.player/`（`player`、`stages`、`state_sync`、`fishing_phase*`、`life`、`inventory`、`weapon`、`special_item`、`gm` 及各功能模块 `shop`/`lottery`/`blindbox`/`effects` 等）允许单向依赖 `shared/`，而 `fish/` 与 `shared/` 均严禁反向依赖 `player/`（`gameplay_subtrees_no_reverse_dep`）。
   - `client.store` 与 `client.views` 同属 Rank 4 且互不直接依赖（`store_no_views`、`views_no_direct_store`），统一由 `client.main` 组合根装配与注入。
   - 同级 `foo.lua` + `foo/*.lua`（排除 `*/packages/`）自动构成 Skynet 门面簇（当前全仓共 9 对）：`facade_private_boundary` 禁止包外生产代码直连 `foo/*.lua` 私有实现（`tests/` 允许白盒访问）。
-- `server.rules.swing_registry`（L4）独立持有带 TTL、一次性消费的挥砍登记，`server.gameplay.player_tree.weapon`（L2）与 `server.host.ability_behaviors.melee_hit`（L3）共同依赖它。时钟异常时拒绝登记与消费；失效读取、施法失败及玩家退出时清除登记，施法失败回复失败。
+- `server.rules.swing_registry`（L4）独立持有带 TTL、一次性消费的挥砍登记，`server.gameplay.player.weapon`（L2）与 `server.host.ability_behaviors.melee_hit`（L3）共同依赖它。时钟异常时拒绝登记与消费；失效读取、施法失败及玩家退出时清除登记，施法失败回复失败。
 - 官方包调用边界：遵循「L2 状态与规则（`server.gameplay`）→ L3 无状态投影（`server.host` 等宿主适配器）→ L6 官方 `api.lua`」单向链路；禁止业务代码 `require` 官方包非 `api` 的内部实现模块（`no_official_package_internals` 零豁免）。
-- 武器与生物持续效果由 L2 `server/gameplay/player_tree/effects.lua`（`PlayerEffects`）与 `server/gameplay/shared/entity_effects.lua`（`EntityEffects`）统一持有状态、叠层、计时与 DoT 主权，经 L3 无状态叶子 `server/host/modifier_leaf.lua`（`ModifierLeaf`）单向投影到 L6 `server.packages.modifier_system.api`（默认 `duration = 0`、`removeMode = 0`，暂停/恢复走 `Pause`/`Resume`），近战行为与枪击不经过 `FishAbility` 转发。
+- 武器与生物持续效果由 L2 `server/gameplay/player/effects.lua`（`PlayerEffects`）与 `server/gameplay/shared/entity_effects.lua`（`EntityEffects`）统一持有状态、叠层、计时与 DoT 主权，经 L3 无状态投影 `server/host/modifier_sync.lua`（`ModifierSync`）单向投影到 L6 `server.packages.modifier_system.api`（默认 `duration = 0`、`removeMode = 0`，暂停/恢复走 `Pause`/`Resume`），近战行为与枪击不经过 `FishAbility` 转发。
 - 三端脚本目录与文件名不得与 SE 内置服务名同名（`World`、`MapData`、`Game`、`Camps`、`*Service` 一类）：编辑器按服务名索引脚本树，同名目录在同步时被整棵跳过并报 warn「不会生效」（2026-11-24 实测 `server/World/`）。原避让目录 `server/world_host` 已按真实职责拆解正名为 `server/gameplay/`（L2 领域 Spoke 树与相位）、`server/host/`（L3 宿主适配器与叶子投影）与 `server/runtime/`（L1 运行时编排器）（[ADR-0033](adr/0033-script-names-must-not-shadow-se-services.md)）；新增顶层目录或脚本文件前仍须按保留名核对。
 - Spoke 原生架构边界（[ADR-0032](adr/0032-spoke-native-lifecycle-architecture.md)）：`common.rules.spoke_clock` 归 L4、`client.store` / `client.views` / `server.gameplay` 归 L2、`server.runtime` 归 L1；`server.gameplay` 与 `server.runtime` 严禁直接 `require` `server.host.ability_api` / `server.host.ability_behaviors`（经 `FishAbility` 单向装配）。`OwnedUnits`、`MgrMap`、旧客户端双轨 UI 已在 #316 删除，由命名、入口与无句柄 `:Connect(` 守卫阻止恢复。
 - L0 Studio 运行时测试层隔离（[ADR-0047](adr/0047-adopt-studio-runtime-test-framework.md)）：`client.test`、`common.test`、`server.test` 位于最外层（`rank 6`），允许单向依赖同端或 `common` 正式层；`tools/arch_policy.lua` 的 `no_studio_test_imports` 规则严禁任何正式业务模块（`client.*`、`common.*`、`server.*` 除各自 `*.test` 外）与 `tools.*` 反向 `require` 测试层。测试层同样遵守跨运行端禁令（`common_independent`、`client_not_server`、`server_not_client`）。
@@ -50,7 +50,7 @@
 
 官方包内部的既有循环依赖按包前缀豁免，因为包以官方整包升级为准。任何包含包外业务模块的循环都不豁免。门禁只分析静态 `require`；入口注入、`_G` 与 RemoteEvent 协作不伪装成静态依赖，仍由对应行为测试和入口接线测试约束。
 
-`tests/native/guards/fish_behavior_registry_guard_test.lua` 在去除注释后扫描 `server/gameplay/fish/fish_tree.lua` 与 `server/gameplay/fish/phases/`，拒绝十个 `FishCombat` 键的字符串字面量；同时验证十键（含 `gar` 与 `eel`）均显式注册，以及缺失、未知和重复注册立即失败。
+`tests/native/guards/fish_behavior_registry_guard_test.lua` 在去除注释后扫描 `server/gameplay/fish/fish.lua` 与 `server/gameplay/fish/phases/`，拒绝十个 `FishCombat` 键的字符串字面量；同时验证十键（含 `gar` 与 `eel`）均显式注册，以及缺失、未知和重复注册立即失败。
 
 定向检查与完整收尾：
 

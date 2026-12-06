@@ -1,10 +1,10 @@
 -- 服务端玩家会话与离场三步协议编排：负责玩家入场登记、存档就绪建树、玩家态动作绑定与离场排空重进放行（L1 server.runtime.player_session）。
 
 local EngineRead = require("common.host.engine_read")
-local PlayerTree = require("server.gameplay.player_tree.player_tree")
-local BodyLeaf = require("server.host.body_leaf")
-local ModifierLeaf = require("server.host.modifier_leaf")
-local AbilityLeaf = require("server.host.ability_leaf")
+local Player = require("server.gameplay.player.player")
+local BodySync = require("server.host.body_sync")
+local ModifierSync = require("server.host.modifier_sync")
+local AbilitySync = require("server.host.ability_sync")
 local SwingRegistry = require("server.rules.swing_registry")
 local HostWiring = require("server.runtime.host_wiring")
 
@@ -52,7 +52,7 @@ function PlayerSession.build_effects_opts(combat)
   end
   if combat.modifier_leaf and effects_opts.on_mount_modifier_leaf == nil then
     local ml_opts = type(combat.modifier_leaf) == "table" and combat.modifier_leaf or nil
-    effects_opts.on_mount_modifier_leaf = ModifierLeaf.make_slot_mounter(ml_opts)
+    effects_opts.on_mount_modifier_leaf = ModifierSync.make_slot_mounter(ml_opts)
   end
   return effects_opts
 end
@@ -68,8 +68,8 @@ function PlayerSession.build_mounts(opts, combat)
   end
   local base_leaves = base and base.leaves
   mounts.leaves = function(s, pt)
-    BodyLeaf.mount(s, pt, type(combat.body_leaf) == "table" and combat.body_leaf or nil)
-    if combat.ability_leaf then AbilityLeaf.mount(s, pt, type(combat.ability_leaf) == "table" and combat.ability_leaf or nil) end
+    BodySync.mount(s, pt, type(combat.body_leaf) == "table" and combat.body_leaf or nil)
+    if combat.ability_leaf then AbilitySync.mount(s, pt, type(combat.ability_leaf) == "table" and combat.ability_leaf or nil) end
     if type(base_leaves) == "function" then base_leaves(s, pt) end
   end
   return mounts
@@ -129,7 +129,7 @@ function PlayerSession.bind_player_actions(self)
   end
 end
 
---- 为就绪玩家建 PlayerTree，登记在场表并挂全部玩家态动作绑定。
+--- 为就绪玩家建 Player，登记在场表并挂全部玩家态动作绑定。
 ---@param self table
 ---@param player any
 ---@param data any
@@ -146,7 +146,7 @@ function PlayerSession.spawn_player_tree(self, player, data, world, effects_opts
   if growth_writer == nil then
     growth_writer = function(target_player) return self:apply_player_growth(target_player) end
   end
-  local player_tree = PlayerTree.spawn({
+  local player_tree = Player.spawn({
     player = player,
     data = PlayerSession.resolve_tree_data(storage, player, data, opts.logger),
     clock = env.clock,

@@ -38,9 +38,9 @@ local FORBIDDEN_GLOBAL_PATTERNS = {
 -- L2/L4/L5 引擎全局符号只减不增基线（已全量清零；新模块默认 0）
 local ENGINE_GLOBAL_BASELINE = {}
 local RAW_WRITE_BASELINE = {
-  ["gameplay/player_tree/grill_rules"] = 2, ["gameplay/player_tree/achievements"] = 2, ["gameplay/player_tree/fisherman"] = 3,
-  ["gameplay/player_tree/inventory/operate"] = 5, ["gameplay/player_tree/life"] = 1, ["gameplay/player_tree/life/vitals"] = 1,
-  ["gameplay/player_tree/tree_sync"] = 1, ["gameplay/player_tree/special_item"] = 3, ["gameplay/shared/squad_dock"] = 3,
+  ["gameplay/player/grill_rules"] = 2, ["gameplay/player/achievements"] = 2, ["gameplay/player/fisherman"] = 3,
+  ["gameplay/player/inventory/operate"] = 5, ["gameplay/player/life"] = 1, ["gameplay/player/life/vitals"] = 1,
+  ["gameplay/player/state_sync"] = 1, ["gameplay/player/special_item"] = 3, ["gameplay/shared/squad"] = 3,
   ["host/save_host"] = 2, ["host/save_store"] = 3,
 }
 local REENTRANT_ENTRIES = {

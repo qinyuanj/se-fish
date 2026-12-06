@@ -139,7 +139,7 @@ describe('scene_static_baseline (#411)', function()
     it('test_runtime_anchor_consumers_do_not_search_scene_units', function()
         for _, path in ipairs({
             'server/host/interaction_points.lua',
-            'server/gameplay/player_tree/grill_rules.lua',
+            'server/gameplay/player/grill_rules.lua',
         }) do
             local code = LuaSourceStrip.strip_comments_and_strings(read_source(path))
             assert.is_nil(code:match('FindFirstChild%s*%('),

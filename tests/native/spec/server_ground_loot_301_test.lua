@@ -396,7 +396,7 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
     assert.is_nil(row and row._unused)
   end)
 
-  it("SharedWorldTree 销毁后 RequestLoot 与 ItemBarAction 连接全部断开", function()
+  it("SharedWorld 销毁后 RequestLoot 与 ItemBarAction 连接全部断开", function()
     local env = host()
     local player = make_player(10, 0, 0)
     env:add(player)

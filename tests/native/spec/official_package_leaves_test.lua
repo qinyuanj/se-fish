@@ -1,21 +1,21 @@
--- #297-A2 契约测试：服务端单向输出叶子投影层（BodyLeaf / ModifierLeaf / AbilityLeaf）。
+-- #297-A2 契约测试：服务端单向输出叶子投影层（BodySync / ModifierSync / AbilitySync）。
 -- 失败方式先列：
---   1. BodyLeaf 未投影 SetScale / CameraDistance / InteractRange / BodyScaleCapped，或误订阅 hunger 造成无效重投影；
---   2. BodyLeaf 无法兼容运行时自定义 EggyUnit 或未拒绝普通标量；
---   3. ModifierLeaf 未强制传 removeMode = 0，或依赖包内事件驱动业务计时，或槽位退出/角色重建/树销毁未对称 RemoveModifier；
---   4. ModifierLeaf 活鱼辅助接口在目标死亡/来源离场/到期后未清理官方包实体或未正确返回减速/麻痹状态；
---   5. AbilityLeaf 在角色更换/树销毁时未停止技能并销毁管理器，或延迟就绪重试在角色销毁后仍泄漏执行；
---   6. AbilityLeaf 未按 PlayerTree.memos.can_act 拦截施法，或无法兼容真机 userdata（newproxy）对象。
+--   1. BodySync 未投影 SetScale / CameraDistance / InteractRange / BodyScaleCapped，或误订阅 hunger 造成无效重投影；
+--   2. BodySync 无法兼容运行时自定义 EggyUnit 或未拒绝普通标量；
+--   3. ModifierSync 未强制传 removeMode = 0，或依赖包内事件驱动业务计时，或槽位退出/角色重建/树销毁未对称 RemoveModifier；
+--   4. ModifierSync 活鱼辅助接口在目标死亡/来源离场/到期后未清理官方包实体或未正确返回减速/麻痹状态；
+--   5. AbilitySync 在角色更换/树销毁时未停止技能并销毁管理器，或延迟就绪重试在角色销毁后仍泄漏执行；
+--   6. AbilitySync 未按 Player.memos.can_act 拦截施法，或无法兼容真机 userdata（newproxy）对象。
 
 local GameCfg = require("common.rules.game_cfg")
 local BodyScale = require("common.rules.body_scale")
 local SpokeClock = require("common.rules.spoke_clock")
-local PlayerTree = require("server.gameplay.player_tree.player_tree")
-local PlayerEffects = require("server.gameplay.player_tree.effects")
+local Player = require("server.gameplay.player.player")
+local PlayerEffects = require("server.gameplay.player.effects")
 local EntityEffects = require("server.gameplay.shared.entity_effects")
-local BodyLeaf = require("server.host.body_leaf")
-local ModifierLeaf = require("server.host.modifier_leaf")
-local AbilityLeaf = require("server.host.ability_leaf")
+local BodySync = require("server.host.body_sync")
+local ModifierSync = require("server.host.modifier_sync")
+local AbilitySync = require("server.host.ability_sync")
 
 local function make_ready_data(player, overrides)
   overrides = overrides or {}
@@ -239,7 +239,7 @@ local function make_userdata_proxy(backing)
   })
 end
 
-describe("BodyLeaf：角色体型表现单向叶子投影", function()
+describe("BodySync：角色体型表现单向叶子投影", function()
   local saved_vec3
 
   before_each(function()
@@ -259,7 +259,7 @@ describe("BodyLeaf：角色体型表现单向叶子投影", function()
     local player = { UserId = 9101, Character = char1 }
     local errors = {}
 
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = make_ready_data(player, {
         body_potions = 2,
@@ -268,7 +268,7 @@ describe("BodyLeaf：角色体型表现单向叶子投影", function()
       clock = clock,
       mounts = {
         leaves = function(s, tree)
-          BodyLeaf.mount(s, tree, {
+          BodySync.mount(s, tree, {
             on_error = function(msg) errors[#errors + 1] = msg end,
           })
         end,
@@ -282,7 +282,7 @@ describe("BodyLeaf：角色体型表现单向叶子投影", function()
     assert.near(BodyScale.derive(1.4).InteractRange, char1.attrs.InteractRange, 1e-9)
     assert.is_false(char1.attrs.BodyScaleCapped)
 
-    -- hunger 与速度药水变化不触发 BodyLeaf 重投影
+    -- hunger 与速度药水变化不触发 BodySync 重投影
     pt.states.hunger:set(180)
     pt.states.hunger:set(120)
     pt.states.potion_speed_count:set(5)
@@ -316,8 +316,8 @@ describe("BodyLeaf：角色体型表现单向叶子投影", function()
       return native_type(value)
     end
     local ok, applied, derived, scalar_ok, scalar_err = pcall(function()
-      local applied_value, derived_value = BodyLeaf.apply_body_presentation(character, 1.6, false)
-      local rejected_value, rejected_err = BodyLeaf.apply_body_presentation(42, 1.6, false)
+      local applied_value, derived_value = BodySync.apply_body_presentation(character, 1.6, false)
+      local rejected_value, rejected_err = BodySync.apply_body_presentation(42, 1.6, false)
       return applied_value, derived_value, rejected_value, rejected_err
     end)
     _G.type = native_type
@@ -331,7 +331,7 @@ describe("BodyLeaf：角色体型表现单向叶子投影", function()
   end)
 end)
 
-describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口", function()
+describe("ModifierSync：modifier_system 单向叶子投影与活鱼辅助接口", function()
   it("运行时自定义 Player/EggyUnit 类型仍解析效果来源且普通标量仍被拒绝（#392）", function()
     local native_type = _G.type
     local character = { UnitId = 392 }
@@ -342,8 +342,8 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
       return native_type(value)
     end
     local ok, cfg, scalar_cfg = pcall(function()
-      return ModifierLeaf.build_add_config("poison", 2, player),
-        ModifierLeaf.build_add_config("poison", 2, 42)
+      return ModifierSync.build_add_config("poison", 2, player),
+        ModifierSync.build_add_config("poison", 2, 42)
     end)
     _G.type = native_type
 
@@ -372,14 +372,14 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
       weak = "test:weak",
     }
 
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = make_ready_data(player, { weak_remaining = 20 }),
       clock = clock,
       mounts = {
         attributes = function(s2, tree)
           PlayerEffects.mount(s2, tree, {
-            on_mount_modifier_leaf = ModifierLeaf.make_slot_mounter({
+            on_mount_modifier_leaf = ModifierSync.make_slot_mounter({
               modifier_api = mod_api,
               presets = presets,
             }),
@@ -436,9 +436,9 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
   end)
 
   it("无状态化、小写 CreateResult 兜底、duration=0 支持、实例列表优先选取有效最新实例", function()
-    assert.is_nil(ModifierLeaf.create_entity_store)
+    assert.is_nil(ModifierSync.create_entity_store)
 
-    local default_cfg = ModifierLeaf.build_add_config("poison")
+    local default_cfg = ModifierSync.build_add_config("poison")
     assert.equals(0, default_cfg.duration)
     assert.equals(0, default_cfg.removeMode)
     assert.is_nil(default_cfg.attrConfigs)
@@ -465,26 +465,26 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
     local presets = { poison = "p:poison" }
 
     -- duration 缺省为 0 且有效，跳过已销毁末尾实例，优先返回最新有效实例 latest_inst
-    local ent, err = ModifierLeaf.push_modifier(mock_api, owner, "poison", nil, nil, { presets = presets })
+    local ent, err = ModifierSync.push_modifier(mock_api, owner, "poison", nil, nil, { presets = presets })
     assert.is_nil(err)
     assert.equals(latest_inst, ent)
     assert.equals(0, captured_cfg.duration)
 
     -- 指定 preferred_entity 时优先返回匹配实例
     next_result = "reobtain"
-    local preferred, err2 = ModifierLeaf.push_modifier(
+    local preferred, err2 = ModifierSync.push_modifier(
       mock_api, owner, "poison", 0, nil, { presets = presets, preferred_entity = old_inst })
     assert.is_nil(err2)
     assert.equals(old_inst, preferred)
 
     -- 旧的大写兜底字符串不再被误接受，负数 duration 被拒绝
     next_result = "Added"
-    local rejected, err3 = ModifierLeaf.push_modifier(mock_api, owner, "poison", 0, nil, { presets = presets })
+    local rejected, err3 = ModifierSync.push_modifier(mock_api, owner, "poison", 0, nil, { presets = presets })
     assert.is_nil(rejected)
     assert.equals("Added", err3)
 
     next_result = "added"
-    local neg_ent, neg_err = ModifierLeaf.push_modifier(mock_api, owner, "poison", -1, nil, { presets = presets })
+    local neg_ent, neg_err = ModifierSync.push_modifier(mock_api, owner, "poison", -1, nil, { presets = presets })
     assert.is_nil(neg_ent)
     assert.equals("invalid-duration", neg_err)
   end)
@@ -508,7 +508,7 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
       modifier_signals = { weak = weak_sig },
     }
     local tree = spoke.SpokeTree.spawn("PauseLeafTest", spoke.Effect.new("Root", function(s)
-      ModifierLeaf.mount_slot(s, fake_tree, "weak", nil, {
+      ModifierSync.mount_slot(s, fake_tree, "weak", nil, {
         modifier_api = mod_api,
         presets = presets,
       })
@@ -643,14 +643,14 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
       paralyze = "test:paralyze",
       weak = "test:weak",
     }
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = make_ready_data(player),
       clock = clock,
       mounts = {
         attributes = function(s2, tree)
           PlayerEffects.mount(s2, tree, {
-            on_mount_modifier_leaf = ModifierLeaf.make_slot_mounter({
+            on_mount_modifier_leaf = ModifierSync.make_slot_mounter({
               modifier_api = mod_api,
               presets = presets,
             }),
@@ -670,7 +670,7 @@ describe("ModifierLeaf：modifier_system 单向叶子投影与活鱼辅助接口
   end)
 end)
 
-describe("AbilityLeaf：ability_system 单向叶子投影、can_act 门控与 userdata 兼容", function()
+describe("AbilitySync：ability_system 单向叶子投影、can_act 门控与 userdata 兼容", function()
   local saved_vec3
 
   before_each(function()
@@ -702,10 +702,10 @@ describe("AbilityLeaf：ability_system 单向叶子投影、can_act 门控与 us
           return value == character and index == 2
         end,
       }
-      local cast_value, cast_error = AbilityLeaf.cast_ability(
+      local cast_value, cast_error = AbilitySync.cast_ability(
         player_tree, 2, nil, nil, nil, { ability_api = ability_api })
       player_tree.states.character.now = function() return 42 end
-      local rejected_value, rejected_error = AbilityLeaf.cast_ability(
+      local rejected_value, rejected_error = AbilitySync.cast_ability(
         player_tree, 2, nil, nil, nil, { ability_api = ability_api })
       return cast_value, cast_error, rejected_value, rejected_error, target
     end)
@@ -780,7 +780,7 @@ describe("AbilityLeaf：ability_system 单向叶子投影、can_act 门控与 us
     local player = make_userdata_proxy(player_backing)
     local ability_api = make_ability_api()
 
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = make_ready_data(player),
       clock = clock,
@@ -789,7 +789,7 @@ describe("AbilityLeaf：ability_system 单向叶子投影、can_act 门控与 us
           PlayerEffects.mount(s2, tree)
         end,
         actions = function(s4, tree)
-          AbilityLeaf.mount(s4, tree, {
+          AbilitySync.mount(s4, tree, {
             ability_api = ability_api,
             create_asset = create_asset,
             attach_anchor = function(anchor, behavior)
@@ -822,13 +822,13 @@ describe("AbilityLeaf：ability_system 单向叶子投影、can_act 门控与 us
 
     -- can_act 门控：正常可施法，麻痹与濒死时均被拦截
     assert.is_true(active_guard(char1, 0))
-    assert.is_true(AbilityLeaf.cast_ability(pt, 0, nil, nil, nil, { ability_api = ability_api }))
+    assert.is_true(AbilitySync.cast_ability(pt, 0, nil, nil, nil, { ability_api = ability_api }))
     assert.equals(1, #cast_calls)
 
     pt:apply_modifier("paralyze")
     assert.is_false(active_guard(char1, 0))
     assert.is_false(active_guard(player, 0))
-    local cast_ok, cast_err = AbilityLeaf.cast_ability(pt, 0, nil, nil, nil, { ability_api = ability_api })
+    local cast_ok, cast_err = AbilitySync.cast_ability(pt, 0, nil, nil, nil, { ability_api = ability_api })
     assert.is_false(cast_ok)
     assert.equals("cannot-act", cast_err)
     assert.equals(1, #cast_calls)
@@ -852,6 +852,6 @@ describe("AbilityLeaf：ability_system 单向叶子投影、can_act 门控与 us
     assert.equals(char2, stopped_calls[2].character)
     assert.is_true(created_managers[2].destroyed)
     assert.is_nil(active_guard)
-    assert.is_false(AbilityLeaf.can_act_for(pt))
+    assert.is_false(AbilitySync.can_act_for(pt))
   end)
 end)

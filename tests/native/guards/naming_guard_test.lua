@@ -197,7 +197,7 @@ describe("方法与配置段命名", function()
     assert.is_true(is_studio_test_method_exempt("server/test/integration_test.lua", "RunForTest"))
     assert.is_true(is_studio_test_method_exempt("client/test/e2e_client.lua", "StartForTest"))
     assert.is_false(is_studio_test_method_exempt("server/test/integration_test.lua", "BadHelper"))
-    assert.is_false(is_studio_test_method_exempt("server/gameplay/player_tree/shop.lua", "RunForTest"))
+    assert.is_false(is_studio_test_method_exempt("server/gameplay/player/shop.lua", "RunForTest"))
   end)
 
   it("test_no_new_pascal_method_or_cfg_section", function()
@@ -233,6 +233,70 @@ describe("方法与配置段命名", function()
     if #stale > 0 then
       table.sort(stale)
       assert.same({}, stale, "基线中残留源码已清零的死条目，请从 " .. BASELINE .. " 删除：\n" .. table.concat(stale, "\n"))
+    end
+  end)
+end)
+
+-- 第四层：禁止 Spoke 内部原语词（tree / leaf / dock）作为三端业务文件或目录名的 `_` 分词段回潮。
+-- 豁免口径沿用 SKIP_DIR_NAMES（packages/、_trigger/ 不进扫描）。
+local FORBIDDEN_SPOKE_SEGMENTS = { tree = true, leaf = true, dock = true }
+
+local function find_forbidden_spoke_segment(name, is_dir)
+  local stem = is_dir and name or name:gsub("%.lua$", "")
+  for seg in stem:gmatch("[^_]+") do
+    if FORBIDDEN_SPOKE_SEGMENTS[seg] then
+      return seg
+    end
+  end
+  return nil
+end
+
+local function scan_forbidden_spoke_names(path, rel, bad)
+  for entry in lfs.dir(path) do
+    if entry ~= "." and entry ~= ".." then
+      local full = path .. "/" .. entry
+      local sub = rel == "" and entry or rel .. "/" .. entry
+      local mode = lfs.attributes(full, "mode")
+      if mode == "directory" then
+        if not SKIP_DIR_NAMES[entry] then
+          local seg = find_forbidden_spoke_segment(entry, true)
+          if seg then
+            bad[#bad + 1] = "目录含禁止原语词(" .. seg .. ")：" .. sub
+          end
+          scan_forbidden_spoke_names(full, sub, bad)
+        end
+      elseif mode == "file" and entry:match("%.lua$") then
+        local seg = find_forbidden_spoke_segment(entry, false)
+        if seg then
+          bad[#bad + 1] = "文件含禁止原语词(" .. seg .. ")：" .. sub
+        end
+      end
+    end
+  end
+end
+
+describe("Spoke 原语词命名防回潮", function()
+  it("test_judge_rejects_spoke_primitive_segments_and_keeps_domain_names", function()
+    assert.equals("tree", find_forbidden_spoke_segment("player_tree", true))
+    assert.equals("leaf", find_forbidden_spoke_segment("body_leaf.lua", false))
+    assert.equals("dock", find_forbidden_spoke_segment("squad_dock.lua", false))
+    assert.equals("tree", find_forbidden_spoke_segment("tree_stages.lua", false))
+    assert.is_nil(find_forbidden_spoke_segment("shop_panel_nodes.lua", false))
+    assert.is_nil(find_forbidden_spoke_segment("host_signal.lua", false))
+    assert.is_nil(find_forbidden_spoke_segment("spoke_clock.lua", false))
+    assert.is_nil(find_forbidden_spoke_segment("player.lua", false))
+    assert.is_nil(find_forbidden_spoke_segment("body_sync.lua", false))
+  end)
+
+  it("test_three_ends_no_spoke_primitive_file_or_dir_names", function()
+    local bad = {}
+    for _, root in ipairs(ROOTS) do
+      assert.is_truthy(lfs.attributes(root, "mode"), root .. " 不存在")
+      scan_forbidden_spoke_names(root, root, bad)
+    end
+    if #bad > 0 then
+      table.sort(bad)
+      assert.equals(0, #bad, "三端业务路径禁止包含 tree/leaf/dock 分词段：\n" .. table.concat(bad, "\n"))
     end
   end)
 end)

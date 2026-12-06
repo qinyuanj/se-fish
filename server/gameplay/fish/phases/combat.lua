@@ -101,7 +101,7 @@ function CombatBehavior.face(_, fish, fx, fz, params)
     if not Quaternion then return end
     local yaw = math.atan(fx, fz) + ((params and params.ModelYawOffset) or 0)
     local ok, err = pcall(function() fish.carrier.body.Rotation = Quaternion.FromEulerAngles(0, yaw, 0) end)
-    if not ok then print('[FishTree] 首领转向失败', 'fish=' .. tostring(fish.Id), tostring(err)) end
+    if not ok then print('[Fish] 首领转向失败', 'fish=' .. tostring(fish.Id), tostring(err)) end
 end
 
 function CombatBehavior.end_bite(self, fish, reason)
@@ -131,7 +131,7 @@ function CombatBehavior.lock_bite(self, fish, target, pos, tpos, now, params)
     end
     publishBite(self, notice)
     if self.trigger_attack_anim then self:trigger_attack_anim(fish, now) end
-    print('[FishTree] 首领起咬', fish.fish_id, 'target=' .. tostring(target.UserId),
+    print('[Fish] 首领起咬', fish.fish_id, 'target=' .. tostring(target.UserId),
         string.format('facing=%.2f,%.2f', facing.x, facing.z), 'fish=' .. tostring(fish.Id))
 end
 
@@ -160,7 +160,7 @@ function CombatBehavior.start_move(self, fish, name, pos, target, tpos, now, dur
     fish.MoveName = name
     if self.trigger_attack_anim then self:trigger_attack_anim(fish, now) end
     self:publish_combat(fish)
-    print('[FishTree] 招式预警', fish.fish_id, name, 'fish=' .. tostring(fish.Id))
+    print('[Fish] 招式预警', fish.fish_id, name, 'fish=' .. tostring(fish.Id))
     return true
 end
 
@@ -171,7 +171,7 @@ function CombatBehavior.stun_fish(self, fish, now, params)
     fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0)
     if self.set_anim_state then self:set_anim_state(fish, 'stun', now) end
     self:publish_combat(fish)
-    print('[FishTree] 眩晕', fish.fish_id, 'wakeAt=' .. tostring(fish.wake_at))
+    print('[Fish] 眩晕', fish.fish_id, 'wakeAt=' .. tostring(fish.wake_at))
 end
 
 function CombatBehavior.start_jump(self, fish, now, pos, params)
@@ -195,7 +195,7 @@ function CombatBehavior.advance_jump(self, fish, now, _pos, params)
             move.Center.z + (dest.z - move.Center.z) * progress)
     end)
     if not ok then
-        print('[FishTree] 高跃位移失败', 'fish=' .. tostring(fish.Id), tostring(err))
+        print('[Fish] 高跃位移失败', 'fish=' .. tostring(fish.Id), tostring(err))
         self:end_move(fish, 'cancel')
         return
     end
@@ -215,7 +215,7 @@ local function ground_escape_body(fish, body, pos, readPosition)
     if moveName ~= 'dive' and moveName ~= 'jump' then return pos end
     local ground = fish.Move.Center.y
     local ok, err = pcall(function() body.Position = Vector3.New(pos.x, ground, pos.z) end)
-    if not ok then print('[FishTree] 腾空逃脱落地失败', fish.Id, tostring(err)) end
+    if not ok then print('[Fish] 腾空逃脱落地失败', fish.Id, tostring(err)) end
     return readPosition(body) or pos
 end
 
@@ -244,7 +244,7 @@ local function begin_escape(self, fish, body, pos, now, readPosition)
     fish.straight_escape = true
     if fish.combat_rotation then body.Rotation = fish.combat_rotation end
     self:set_heading(fish, env.towardWater(pos, self.zone_snapshot))
-    print('[FishTree] 精英开始逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
+    print('[Fish] 精英开始逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
     self:publish_combat(fish)
     self:update_escaping(fish, now)
 end
@@ -254,7 +254,7 @@ local function controlled_now(self, fish)
     if not (self.Modifier and self.Modifier.is_controlled) then return false end
     local ok, controlled = pcall(self.Modifier.is_controlled, self.Modifier, fish)
     if not ok then
-        print('[FishTree] 控制状态读取失败', fish.Id, tostring(controlled))
+        print('[Fish] 控制状态读取失败', fish.Id, tostring(controlled))
         return false
     end
     return controlled == true
@@ -266,7 +266,7 @@ function CombatBehavior.update_combat(self, fish, now)
     local body = fish.carrier.body
     local pos = readPosition(body)
     if not pos then
-        print('[FishTree] 战斗鱼坐标异常，移除', fish.Id)
+        print('[Fish] 战斗鱼坐标异常，移除', fish.Id)
         self:remove(fish)
         return
     end
@@ -329,7 +329,7 @@ function CombatBehavior.publish_combat(self, fish, gone)
     local publish = combat_publisher_of(self)
     if not publish then return end
     local ok, err = pcall(publish, self:combat_payload(fish, gone))
-    if not ok then print('[FishTree] 战斗状态广播失败', 'fish=' .. tostring(fish.Id), tostring(err)) end
+    if not ok then print('[Fish] 战斗状态广播失败', 'fish=' .. tostring(fish.Id), tostring(err)) end
 end
 
 function CombatBehavior.handle_combat_request(self, player)
@@ -337,7 +337,7 @@ function CombatBehavior.handle_combat_request(self, player)
     for _, fish in pairs(self.Fish) do
         if fish.combat_published then
             local ok, err = pcall(function() self.combat_re:FireClient(player, self:combat_payload(fish)) end)
-            if not ok then print('[FishTree] 战斗快照发送失败', player.UserId, tostring(err)) end
+            if not ok then print('[Fish] 战斗快照发送失败', player.UserId, tostring(err)) end
         end
     end
     return true

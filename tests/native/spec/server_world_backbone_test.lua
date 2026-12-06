@@ -1,12 +1,12 @@
 -- 服务端 Spoke 运行时主干契约测试（#295 / ADR-0032 §1、§2、§4）：
 -- 失败方式先列：
---   1. SharedWorldTree 未包含全部 7 个钓鱼区子域骨架与小队 Dock，或 dispose 后未逆序清理且仍响应时钟；
---   2. 存档未就绪就提前生成 PlayerTree，或 GameStart 前就绪的玩家被遗漏；
---   3. PlayerTree 内四段因果顺序未按源码顺序排布，同一 batch 内下游先于上游运行或读取旧派生值；
+--   1. SharedWorld 未包含全部 7 个钓鱼区子域骨架与小队 Dock，或 dispose 后未逆序清理且仍响应时钟；
+--   2. 存档未就绪就提前生成 Player，或 GameStart 前就绪的玩家被遗漏；
+--   3. Player 内四段因果顺序未按源码顺序排布，同一 batch 内下游先于上游运行或读取旧派生值；
 --   4. 麻痹误退外层生命相位，或 platform_pending 未暂停濒死/死亡倒计时相位；
 --   5. 离场三步协议顺序错乱（未等前置脏写、终镜像晚于 dispose/save_leaving），或 dispose 后残留资源/局部信号；
 --   6. 同账号重进期间排空栅栏未阻塞，导致提前读旧档或覆盖正在落盘的数据；
---   7. 单棵 PlayerTree 抛未捕获异常波及其他 PlayerTree 或 SharedWorldTree，或已 dispose 树仍响应事件。
+--   7. 单棵 Player 抛未捕获异常波及其他 Player 或 SharedWorld，或已 dispose 树仍响应事件。
 
 local GameCfg = require("common.rules.game_cfg")
 local SpokeClock = require("common.rules.spoke_clock")
@@ -86,14 +86,14 @@ local function silent_logger()
   }
 end
 
-describe("服务端 Spoke 主干：SharedWorldTree", function()
+describe("服务端 Spoke 主干：SharedWorld", function()
   it("以 Auto SpokeTree 挂载 7 个钓鱼区子域骨架与全局小队 Dock，并在 dispose 时逆序清理且不再响应时钟", function()
-    local SharedWorldTree = require("server.gameplay.shared.world_tree")
+    local SharedWorld = require("server.gameplay.shared.shared_world")
     local clock = SpokeClock.new(10)
     local logger = silent_logger()
     local log = {}
 
-    local world = SharedWorldTree.spawn({
+    local world = SharedWorld.spawn({
       clock = clock,
       logger = logger,
       on_mount_zone = function(s, zone)
@@ -174,32 +174,32 @@ describe("服务端 Spoke 主干：SharedWorldTree", function()
   end)
 end)
 
-describe("服务端 Spoke 主干：PlayerTree 因果顺序、双层相位与逆序清理", function()
-  it("存档未就绪或归属不匹配时拒绝生成 PlayerTree", function()
-    local PlayerTree = require("server.gameplay.player_tree.player_tree")
+describe("服务端 Spoke 主干：Player 因果顺序、双层相位与逆序清理", function()
+  it("存档未就绪或归属不匹配时拒绝生成 Player", function()
+    local Player = require("server.gameplay.player.player")
     local clock = SpokeClock.new(0)
     local player = { UserId = 1001 }
     local other = { UserId = 1002 }
 
     assert.has_error(function()
-      PlayerTree.spawn({ player = player, data = nil, clock = clock })
+      Player.spawn({ player = player, data = nil, clock = clock })
     end)
     assert.has_error(function()
-      PlayerTree.spawn({
+      Player.spawn({
         player = player,
         data = make_ready_data(player, { inited = false, load_state = "pending" }),
         clock = clock,
       })
     end)
     assert.has_error(function()
-      PlayerTree.spawn({
+      Player.spawn({
         player = player,
         data = make_ready_data(player, { load_state = "failed" }),
         clock = clock,
       })
     end)
     assert.has_error(function()
-      PlayerTree.spawn({
+      Player.spawn({
         player = player,
         data = make_ready_data(other),
         clock = clock,
@@ -208,7 +208,7 @@ describe("服务端 Spoke 主干：PlayerTree 因果顺序、双层相位与逆�
   end)
 
   it("严格按四段因果顺序排布：同一 batch 内上游先算、下游后跑并看到最新派生值", function()
-    local PlayerTree = require("server.gameplay.player_tree.player_tree")
+    local Player = require("server.gameplay.player.player")
     local clock = SpokeClock.new(0)
     local logger = silent_logger()
     local player = { UserId = 2001 }
@@ -216,7 +216,7 @@ describe("服务端 Spoke 主干：PlayerTree 因果顺序、双层相位与逆�
 
     local order = {}
     local observed = {}
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = data,
       clock = clock,
@@ -295,7 +295,7 @@ describe("服务端 Spoke 主干：PlayerTree 因果顺序、双层相位与逆�
   end)
 
   it("双层相位隔离：麻痹仅关闭 can_act 不退出外层存活相位，platform_pending 暂停濒死与死亡倒计时", function()
-    local PlayerTree = require("server.gameplay.player_tree.player_tree")
+    local Player = require("server.gameplay.player.player")
     local clock = SpokeClock.new(0)
     local player = { UserId = 2002 }
     local data = make_ready_data(player)
@@ -303,7 +303,7 @@ describe("服务端 Spoke 主干：PlayerTree 因果顺序、双层相位与逆�
     local alive_mounts, alive_cleanups = 0, 0
     local downed_ticks, dead_ticks = 0, 0
 
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = data,
       clock = clock,
@@ -376,7 +376,7 @@ describe("服务端 Spoke 主干：PlayerTree 因果顺序、双层相位与逆�
   end)
 
   it("离场 Step 1 触发终镜像时在场资源仍可读，Step 2 同步 dispose 按逆序拆除资源与局部信号连接零残留", function()
-    local PlayerTree = require("server.gameplay.player_tree.player_tree")
+    local Player = require("server.gameplay.player.player")
     local clock = SpokeClock.new(0)
     local player = { UserId = 2003 }
     local data = make_ready_data(player)
@@ -385,7 +385,7 @@ describe("服务端 Spoke 主干：PlayerTree 因果顺序、双层相位与逆�
     local destroyed_units = {}
     local signal_hits = 0
 
-    local pt = PlayerTree.spawn({
+    local pt = Player.spawn({
       player = player,
       data = data,
       clock = clock,
@@ -473,7 +473,7 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
     }
   end
 
-  it("SharedWorldTree 全局唯一启动，且玩家仅在存档就绪与服务启动后才生成专属 PlayerTree", function()
+  it("SharedWorld 全局唯一启动，且玩家仅在存档就绪与服务启动后才生成专属 Player", function()
     local ServerRuntime = require("server.runtime.server_runtime")
     local logger = silent_logger()
     local ready_callbacks = {}
@@ -495,7 +495,7 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
     assert.are.equal(w1, w2)
     assert.equals(7, #w1.zone_list)
 
-    -- 玩家在 mark_started 前入场并完成存档就绪：先入 ReadyQueue，不提前生成 PlayerTree
+    -- 玩家在 mark_started 前入场并完成存档就绪：先入 ReadyQueue，不提前生成 Player
     local p1 = make_player(3001)
     rt:on_player_added(p1)
     assert.same({ p1 }, join_starts)
@@ -505,13 +505,13 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
     rt:on_save_ready(p1, d1)
     assert.is_nil(rt:get_player_tree(3001))
 
-    -- 未就绪存档被直接拒绝，不生成 PlayerTree
+    -- 未就绪存档被直接拒绝，不生成 Player
     local p2 = make_player(3002)
     rt:on_player_added(p2)
     rt:on_save_ready(p2, make_ready_data(p2, { inited = false, load_state = "pending" }))
     assert.is_nil(rt:get_player_tree(3002))
 
-    -- mark_started 排空 ReadyQueue，仅已就绪的 p1 生成 PlayerTree
+    -- mark_started 排空 ReadyQueue，仅已就绪的 p1 生成 Player
     rt:mark_started()
     local pt1 = rt:get_player_tree(3001)
     assert.is_not_nil(pt1)
@@ -520,7 +520,7 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
     assert.are.equal(pt1, ready_callbacks[1].tree)
     assert.is_nil(rt:get_player_tree(3002))
 
-    -- 启动后 p2 存档就绪，立即生成专属 PlayerTree
+    -- 启动后 p2 存档就绪，立即生成专属 Player
     local d2 = make_ready_data(p2, { coin = 15 })
     rt:on_save_ready(p2, d2)
     local pt2 = rt:get_player_tree(3002)
@@ -728,7 +728,7 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
     rt:shutdown()
   end)
 
-  it("树级故障隔离：单棵 PlayerTree 抛未捕获异常时其余 PlayerTree 与 SharedWorldTree 正常推进，且已 dispose 树不再响应", function()
+  it("树级故障隔离：单棵 Player 抛未捕获异常时其余 Player 与 SharedWorld 正常推进，且已 dispose 树不再响应", function()
     local ServerRuntime = require("server.runtime.server_runtime")
     local logger = silent_logger()
     local world_ticks, b_ticks, a_ticks = 0, 0, 0
@@ -783,7 +783,7 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
     assert.equals(2, b_ticks)
     assert.is_false(pta:is_faulted())
 
-    -- 第 2 秒：玩家 A 抛错并被隔离，不向宿主抛出异常；SharedWorldTree 与玩家 B 继续推进
+    -- 第 2 秒：玩家 A 抛错并被隔离，不向宿主抛出异常；SharedWorld 与玩家 B 继续推进
     assert.has_no.errors(function()
       rt:step(1, 2)
     end)
@@ -793,7 +793,7 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
     assert.equals(2, world_ticks)
     assert.equals(3, b_ticks)
 
-    -- 第 3、4 秒：玩家 A 停止 flush，玩家 B 与 SharedWorldTree 照常推进
+    -- 第 3、4 秒：玩家 A 停止 flush，玩家 B 与 SharedWorld 照常推进
     rt:step(1, 3)
     rt:step(1, 4)
     assert.equals(4, world_ticks)
@@ -861,7 +861,7 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
     runtime = nil
   end)
 
-  it("真实 server/main.lua 启动唯一 SharedWorldTree、Heartbeat 驱动 SpokeClock、存档就绪生成 PlayerTree 并执行离场三步协议与重进排空", function()
+  it("真实 server/main.lua 启动唯一 SharedWorld、Heartbeat 驱动 SpokeClock、存档就绪生成 Player 并执行离场三步协议与重进排空", function()
     local now = 100
     local tasks, values, errors, mgrs = {}, {}, {}, {}
     local remote_events = {}
@@ -982,7 +982,7 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
     assert.equals(1, #remote_events.FerryAction.OnServerEvent.handlers)
     assert.equals(100, runtime.clock.now())
 
-    -- Heartbeat 每帧驱动 SpokeClock，SharedWorldTree 正常接收 1 Hz 推进
+    -- Heartbeat 每帧驱动 SpokeClock，SharedWorld 正常接收 1 Hz 推进
     local world_sec_ticks = 0
     world:get_zone("fishPond").bait_spots:effect("HeartbeatProbe", function(es)
       es:subscribe(runtime.clock.on_second, function()
@@ -1012,13 +1012,13 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
       assert.same({}, errors)
     end
 
-    -- 玩家入场：存档尚未读完前不得生成 PlayerTree
+    -- 玩家入场：存档尚未读完前不得生成 Player
     local p1 = make_host_player(6001)
     players_service.PlayerAdded:Fire(p1)
     assert.equals("pending", p1.attrs.SaveState)
     assert.is_nil(runtime:get_player_tree(6001))
 
-    -- 异步读档完成后生成专属 PlayerTree
+    -- 异步读档完成后生成专属 Player
     drain()
     assert.equals("ready", p1.attrs.SaveState)
     local pt1 = runtime:get_player_tree(6001)
@@ -1041,7 +1041,7 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
     local p2 = make_host_player(6001)
     players_service.PlayerAdded:Fire(p2)
 
-    -- 离场异步写档未排空前，p2 必须保持 pending 且无新 PlayerTree
+    -- 离场异步写档未排空前，p2 必须保持 pending 且无新 Player
     assert.equals("pending", p2.attrs.SaveState)
     assert.is_nil(runtime:get_player_tree(6001))
     assert.is_true(pt1:is_disposed())
@@ -1052,7 +1052,7 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
     for i, item in ipairs(order) do idx[item] = i end
     assert.is_true(idx["dispose_cleanup:6001"] ~= nil)
 
-    -- 排空异步落盘后，p2 自动恢复并生成全新 PlayerTree，金币无丢失无脏读
+    -- 排空异步落盘后，p2 自动恢复并生成全新 Player，金币无丢失无脏读
     drain()
     assert.equals("ready", p2.attrs.SaveState)
     local pt2 = runtime:get_player_tree(6001)
@@ -1063,16 +1063,16 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
   end)
 end)
 
-describe("服务端 Spoke 主干：PlayerTree 相位块增删与钓竿阶段入口", function()
+describe("服务端 Spoke 主干：Player 相位块增删与钓竿阶段入口", function()
   local function spawn_tree(player_id, extra)
-    local PlayerTree = require("server.gameplay.player_tree.player_tree")
+    local Player = require("server.gameplay.player.player")
     local player = { UserId = player_id }
     local opts = { player = player, data = make_ready_data(player), clock = SpokeClock.new(0), logger = silent_logger() }
     for key, value in pairs(extra or {}) do opts[key] = value end
-    return PlayerTree.spawn(opts), player
+    return Player.spawn(opts), player
   end
 
-  -- 相位块是外部功能叶挂进 PlayerTree 的唯一入口（mount_phase / unmount_phase）。
+  -- 相位块是外部功能叶挂进 Player 的唯一入口（mount_phase / unmount_phase）。
   -- 失败方式：卸载后块还在跑（关掉的界面/订阅继续生效）；重挂不生效（功能叶回不来）；
   -- 未知相位静默通过（拼错的相位名永远不生效也不报错）。
   it("mount_phase 挂上的相位块随所属相位运行，unmount_phase 后停跑，未知相位报错", function()

@@ -10,13 +10,13 @@
 -- Cleanup(id) 仅清本探针创建的鱼；测试过程中原有主循环持续运行。
 local Probe={owned={}}
 local ServerRuntime=require('server.runtime.server_runtime')
-local FishTree=require('server.gameplay.fish.fish_tree')
+local FishModule=require('server.gameplay.fish.fish')
 local Data=require('server.host.player_data_host')
 local Cfg=require('common.rules.game_cfg')
 local ZoneMarkers=require('common.rules.zone_markers')
 local function fishHost()
     local runtime=ServerRuntime.current and ServerRuntime.current()
-    return (runtime and runtime.fish_host) or FishTree
+    return (runtime and runtime.fish_host) or FishModule
 end
 local function point(unit)
     if not unit then return nil end

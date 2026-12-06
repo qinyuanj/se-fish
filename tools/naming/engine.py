@@ -48,7 +48,7 @@ ATTACH_ALLOW_FILES = {
     "server/main.lua",
     "server/host/fish_ai.lua",
     "server/host/fish_carrier.lua",
-    "server/gameplay/fish/fish_tree.lua",
+    "server/gameplay/fish/fish.lua",
     "tests/native/ability_proto_test.lua",
     "tests/native/ability_seams_test.lua",
     "tests/native/fish_carrier_test.lua",

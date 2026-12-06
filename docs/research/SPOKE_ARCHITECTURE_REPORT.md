@@ -34,13 +34,13 @@ python -c "import os, glob; [print(d, len(fs), sum(len(open(p, encoding='utf-8',
 
 | 运行单元 | 当前结构与证据 |
 |---|---|
-| `ServerRuntime` | [server_runtime.lua](../../server/runtime/server_runtime.lua) 持有 `SpokeClock`，启动 `SharedWorldTree`，管理玩家树与活鱼宿主，并编排离场三步协议；`step` 驱动时钟和宿主更新 |
-| `SharedWorldTree` | [shared_world_tree.lua](../../server/gameplay/shared/world_tree.lua) 对应全局单棵树；ADR-0032 记录 7 个钓鱼区、地面物品、摆渡与全局 `SquadDock` |
-| `PlayerTree` | [player_tree.lua](../../server/gameplay/player_tree/player_tree.lua) 对应每名在场玩家一棵树；存档与库存 State、属性 Memo、生命 Phase、动作与设施会话按声明顺序协作，`dispatch_action` 把命令送入树内 Trigger |
-| `FishTree` | [fish_tree.lua](../../server/gameplay/fish/fish_tree.lua) 对应每条活鱼一棵树；当前直接装配 [lifted.lua](../../server/gameplay/fish/phases/lifted.lua)、[combat.lua](../../server/gameplay/fish/phases/combat.lua)、[escaping.lua](../../server/gameplay/fish/phases/escaping.lua)、[wild.lua](../../server/gameplay/fish/phases/wild.lua) 与 [boss.lua](../../server/gameplay/fish/phases/boss.lua) |
+| `ServerRuntime` | [server_runtime.lua](../../server/runtime/server_runtime.lua) 持有 `SpokeClock`，启动 `SharedWorld`，管理玩家树与活鱼宿主，并编排离场三步协议；`step` 驱动时钟和宿主更新 |
+| `SharedWorld` | [shared_world.lua](../../server/gameplay/shared/shared_world.lua) 对应全局单棵树；ADR-0032 记录 7 个钓鱼区、地面物品、摆渡与全局 `Squad` |
+| `Player` | [player.lua](../../server/gameplay/player/player.lua) 对应每名在场玩家一棵树；存档与库存 State、属性 Memo、生命 Phase、动作与设施会话按声明顺序协作，`dispatch_action` 把命令送入树内 Trigger |
+| `Fish` | [fish.lua](../../server/gameplay/fish/fish.lua) 对应每条活鱼一棵树；当前直接装配 [lifted.lua](../../server/gameplay/fish/phases/lifted.lua)、[combat.lua](../../server/gameplay/fish/phases/combat.lua)、[escaping.lua](../../server/gameplay/fish/phases/escaping.lua)、[wild.lua](../../server/gameplay/fish/phases/wild.lua) 与 [boss.lua](../../server/gameplay/fish/phases/boss.lua) |
 | `ClientStore` | [client_store.lua](../../client/store/client_store.lua) 收敛 RemoteEvent 快照和本地传感器，对视图暴露 Spoke `State` / `Trigger` |
 | `RootView` | [root_view.lua](../../client/views/root.lua) 与 [client/main.lua](../../client/main.lua) 装配单棵客户端视图树；HUD、Modal、Overlay 和动态 Dock 均由该树管理 |
-| 跨树与网络边界 | 跨树只读观测使用 `s:d(signal)`，原子状态写入使用 `SpokeRuntime.batch`，依据 ADR-0032 与 [special_item_phase.lua](../../server/gameplay/player_tree/special_item.lua)；服务端 RemoteEvent 连接位于 [server_runtime.lua](../../server/runtime/server_runtime.lua) |
+| 跨树与网络边界 | 跨树只读观测使用 `s:d(signal)`，原子状态写入使用 `SpokeRuntime.batch`，依据 ADR-0032 与 [special_item.lua](../../server/gameplay/player/special_item.lua)；服务端 RemoteEvent 连接位于 [server_runtime.lua](../../server/runtime/server_runtime.lua) |
 
 模块静态依赖以三端源码 `require` 与 `tools/arch_policy.lua` 扫描为准；[docs/uml/se-fish.edn](../../docs/uml/se-fish.edn) 仅是 [policy.edn](../../policy.edn) 经 `uml_ir` 生成的可重算视图投影（非权威真源）。生成图不表示 RemoteEvent、`s:d` 或运行时快照流；这些运行时关系以 ADR-0032 和上表代码路径为证据。
 
@@ -88,9 +88,9 @@ done
 | 检索式 | 当前结果 |
 |---|---|
 | `update_fish`、`weapon_sessions`、`MgrMap`、`OwnedUnits` | 均为 0 命中 |
-| `mount_phase(` | 2 处，均为 [player_tree.lua](../../server/gameplay/player_tree/player_tree.lua) 中的方法定义 |
+| `mount_phase(` | 2 处，均为 [player.lua](../../server/gameplay/player/player.lua) 中的方法定义 |
 | `hud_backpack_open` | 5 处，均位于 [client/main.lua](../../client/main.lua) 的 HUD 装配及其视图参数中 |
-| 裸 `:Connect(` | 仍存在，例见 [server/main.lua](../../server/main.lua)、[fish_tree.lua](../../server/gameplay/fish/fish_tree.lua)、[client_store.lua](../../client/store/client_store.lua) |
+| 裸 `:Connect(` | 仍存在，例见 [server/main.lua](../../server/main.lua)、[fish.lua](../../server/gameplay/fish/fish.lua)、[client_store.lua](../../client/store/client_store.lua) |
 
 ### 生成图复核
 

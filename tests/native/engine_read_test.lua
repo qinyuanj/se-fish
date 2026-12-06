@@ -4,7 +4,7 @@
 --   2. read_error / write_error 静默吞错不产生带上下文的日志；
 --   3. 已销毁单位在 GroundLoot / CastSourceView 清理阶段因 pcall 外裸读 Destroyed/Destroy 抛未捕获异常；
 --   4. PlayerLife 在控制器/健康值/回调状态未确认时静默继续结算扣血、切濒死或写入权威状态；
---   5. PlayerTree.refresh_character 读 Character 失败时清除旧引用；
+--   5. Player.refresh_character 读 Character 失败时清除旧引用；
 --   6. PlayerWeapon 在 Vector3 缺失时退回普通 Lua table 冒充引擎向量。
 
 local EngineRead = require("common.host.engine_read")
@@ -17,9 +17,9 @@ local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root")
 local CastSourceView = require("client.views.cast_source")
 local GroundLoot = require("server.gameplay.shared.ground_loot")
-local PlayerTree = require("server.gameplay.player_tree.player_tree")
+local Player = require("server.gameplay.player.player")
 local ServerRuntime = require("server.runtime.server_runtime")
-local PlayerWeapon = require("server.gameplay.player_tree.weapon")
+local PlayerWeapon = require("server.gameplay.player.weapon")
 
 local function capture_prints(fn)
   local logs = {}
@@ -541,7 +541,7 @@ describe("业务侧反向回归测试（#366）", function()
     runtime:shutdown()
   end)
 
-  it("PlayerTree.refresh_character 缺失销毁或抛错时清除旧引用", function()
+  it("Player.refresh_character 缺失销毁或抛错时清除旧引用", function()
     local clock = SpokeClock.new(100)
     local char1 = { Position = { x = 1, y = 2, z = 3 } }
     local read_fail = false
@@ -566,7 +566,7 @@ describe("业务侧反向回归测试（#366）", function()
       data = { coin = 0, Zone = "fishPond", containers = { {}, {} } },
       extra = { growth = { potions = {}, upgrades = {} }, survival = {} },
     }
-    local pt = PlayerTree.spawn({ player = player, data = data, clock = clock })
+    local pt = Player.spawn({ player = player, data = data, clock = clock })
     assert.equals(char1, pt.states.character:now())
 
     -- 情况 1：读取 Character 抛错时必须清除陈旧引用，不能保留 char1
@@ -574,7 +574,7 @@ describe("业务侧反向回归测试（#366）", function()
     local logs = capture_prints(function()
       assert.is_true(pt:refresh_character())
     end)
-    assert.is_true(has_log(logs, "PlayerTree.refresh_character"))
+    assert.is_true(has_log(logs, "Player.refresh_character"))
     assert.is_nil(pt.states.character:now())
 
     -- 恢复后同步回新角色，再测试 Destroyed = true 时同样不保留陈旧引用

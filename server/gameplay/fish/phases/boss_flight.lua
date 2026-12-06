@@ -54,7 +54,7 @@ function BossFlight.start_flight(self, fish, now)
         self:publish_combat(fish)
     end
     WorldQuery.set_body_type(fish.carrier.body, 2)
-    print('[FishTree] 起飞', fish.fish_id, 'fish=' .. tostring(fish.Id))
+    print('[Fish] 起飞', fish.fish_id, 'fish=' .. tostring(fish.Id))
     return true
 end
 
@@ -71,7 +71,7 @@ function BossFlight.exit_flight(self, fish, now, reason)
     fish.turn_at, fish.ray_at = now + env.cfg().TurnSec, now
     if fish.combat_rotation then WorldQuery.set_rotation(fish.carrier.body, fish.combat_rotation) end
     self:set_heading(fish, env.towardWater(env.readPosition(fish.carrier.body) or fish.Anchor, self.zone_snapshot))
-    print('[FishTree] 结束飞行', reason or '', fish.fish_id, 'fish=' .. tostring(fish.Id))
+    print('[Fish] 结束飞行', reason or '', fish.fish_id, 'fish=' .. tostring(fish.Id))
 end
 
 function BossFlight.start_air_attack(self, fish, kind, pos, now)
@@ -105,7 +105,7 @@ function BossFlight.start_air_attack(self, fish, kind, pos, now)
     end
     env.publishBite(self, payload)
     if self.trigger_attack_anim then self:trigger_attack_anim(fish, now) end
-    print('[FishTree] 空战预警', fish.fish_id, kind, attack.Id, attack.Damage)
+    print('[Fish] 空战预警', fish.fish_id, kind, attack.Id, attack.Damage)
     return attack
 end
 
@@ -165,7 +165,7 @@ function BossFlight.update_flying(self, fish, now)
     if not state then self:remove(fish); return end
     local pos = env.readPosition(body)
     if not pos then
-        print('[FishTree] 飞行鱼坐标异常，移除', fish.Id)
+        print('[Fish] 飞行鱼坐标异常，移除', fish.Id)
         self:remove(fish)
         return
     end
@@ -204,7 +204,7 @@ function BossFlight.update_flying(self, fish, now)
         body.Position = Vector3.New(state.pos.x, state.pos.y, state.pos.z)
     end)
     if not moved then
-        print('[FishTree] 飞行位置写回失败', fish.fish_id, tostring(moveErr))
+        print('[Fish] 飞行位置写回失败', fish.fish_id, tostring(moveErr))
         if self.ai then self:remove(fish); return end
     end
     env.carrier_host:sync_position(fish.carrier, Vector3.New(state.pos.x, state.pos.y, state.pos.z))

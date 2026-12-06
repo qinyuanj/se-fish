@@ -334,7 +334,7 @@ describe("全局小队服务端宿主入口（#314）", function()
     assert.is_nil(squad_id(ctx, 2))
     assert.equals(0, ctx.data[1].extra.squad.id)
     local logged = table.concat(ctx.printed, "\n")
-    assert.is_truthy(logged:find("SquadDock", 1, true))
+    assert.is_truthy(logged:find("Squad", 1, true))
     assert.is_truthy(logged:find("squad%-save%-unavailable"))
     ctx:action(1, "Invite", { targetUserId = 2 })
     ctx:make_squad(1, 2)
@@ -366,7 +366,7 @@ describe("全局小队服务端宿主入口（#314）", function()
   end)
 
   it("运行时 Player/EggyUnit 与 userdata Position 可完成入队、邀请、建队与离场（#392）", function()
-    local SharedWorldTree = require("server.gameplay.shared.world_tree")
+    local SharedWorld = require("server.gameplay.shared.shared_world")
     local SpokeClock = require("common.rules.spoke_clock")
     local clock = SpokeClock.new(100)
     local events = {}
@@ -385,7 +385,7 @@ describe("全局小队服务端宿主入口（#314）", function()
       [701] = make_data(p1),
       [702] = make_data(p2),
     }
-    local world = SharedWorldTree.spawn({
+    local world = SharedWorld.spawn({
       clock = clock,
       remote = { get_re = function(_, name) return channel(name) end },
       player_data = { get_data_inst = function(_, player) return datas[player.UserId] end },

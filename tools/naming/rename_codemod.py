@@ -105,7 +105,7 @@ def pick_stem(f, policy, dir_stems, all_stems=None, reserved_lower=None, uniquen
     if not raw:
         return None, "no-token"
 
-    # 整名都被父目录表达 = 目录索引模块（player_tree/player_tree.lua）：改名只会更差，进例外名单。
+    # 整名都被父目录表达 = 目录索引模块（player/player.lua）：改名只会更差，进例外名单。
     if all(n in ancestor_norm for n in norm):
         return None, "index-module"
 

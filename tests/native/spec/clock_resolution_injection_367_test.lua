@@ -1,6 +1,6 @@
 -- Issue #367 反向单测：时钟与分辨率显式注入契约，清零回退 0、隐式 Trigger 与 1920x1080 硬编码。
 -- 失败方式先列：
---   1. FishTree 缺注入时钟时仍隐式创建 Spoke.Trigger 而不拒绝构造；
+--   1. Fish 缺注入时钟时仍隐式创建 Spoke.Trigger 而不拒绝构造；
 --   2. WorldRecords / 客户端视图 / server/main.lua 在时钟异常时静默回退 0 污染缓存年龄、倒计时、进度或入口时钟；
 --   3. ViewUtil.get_resolution 或 client/main.lua 在无注入且宿主不可用时仍硬编码返回 1920x1080，或客户端视图在分辨率为 nil 时崩溃；
 --   4. ViewUtil.get_resolution 不按 options → services（get_device_resolution / resolution）→ 宿主 EUI 的顺序回退，或把 0/负数分辨率当有效值返回。
@@ -24,7 +24,7 @@ local UnifiedMenuView = require("client.views.unified_menu")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
 local MainHudItemBarView = require("client.views.main_hud_item_bar")
 local EntityEffects = require("server.gameplay.shared.entity_effects")
-local FishTree = require("server.gameplay.fish.fish_tree")
+local Fish = require("server.gameplay.fish.fish")
 local WorldRecords = require("server.gameplay.shared.world_records")
 local Eui = require("tests.support.eui_double")
 
@@ -88,12 +88,12 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     _G.RemoteEvent = saved_globals.RemoteEvent
   end)
 
-  it("FishTree 缺注入时钟时拒绝构造并报错，不再隐式创建 Trigger", function()
-    assert.has_error(function() FishTree.new() end)
-    assert.has_error(function() FishTree.new({}) end)
-    assert.has_error(function() FishTree.new({ clock = { now = function() return 1 end } }) end)
+  it("Fish 缺注入时钟时拒绝构造并报错，不再隐式创建 Trigger", function()
+    assert.has_error(function() Fish.new() end)
+    assert.has_error(function() Fish.new({}) end)
+    assert.has_error(function() Fish.new({ clock = { now = function() return 1 end } }) end)
 
-    local host = setmetatable({ Fish = {}, next_id = 0, held = {}, links = {} }, { __index = FishTree })
+    local host = setmetatable({ Fish = {}, next_id = 0, held = {}, links = {} }, { __index = Fish })
     assert.has_error(function() host:frame_clock() end)
     assert.is_nil(host.clock)
   end)

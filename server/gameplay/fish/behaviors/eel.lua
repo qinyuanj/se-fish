@@ -47,7 +47,7 @@ local function wake_up(mgr, fish, body, now)
     fish.wake_at = nil
     fish.discharges = 0
     fish.warn_at, fish.discharge_at = nil, nil
-    print('[FishTree] 电鳗醒来', 'fish=' .. tostring(fish.Id))
+    print('[Fish] 电鳗醒来', 'fish=' .. tostring(fish.Id))
     mgr:publish_combat(fish)
     return false
 end
@@ -65,7 +65,7 @@ local function try_sleep(mgr, fish, body, now, params, attacking, done)
     fish.wake_at = now + params.SleepSec
     fish.warn_at = nil
     publish_bite(mgr, GarBiteNotice.clear(fish.Id, 'sleep'))
-    print('[FishTree] 电鳗睡眠', 'fish=' .. tostring(fish.Id), 'wakeAt=' .. tostring(fish.wake_at))
+    print('[Fish] 电鳗睡眠', 'fish=' .. tostring(fish.Id), 'wakeAt=' .. tostring(fish.wake_at))
     mgr:publish_combat(fish)
     return true
 end
@@ -104,19 +104,19 @@ local function cast_discharge(mgr, fish, now, params, done)
     local cast_ok, casted = true, false
     if mgr.Ability then cast_ok, casted = pcall(mgr.Ability.cast_fish, mgr.Ability, fish) end
     if not cast_ok then
-        print('[FishTree] 电鳗施法异常', 'fish=' .. tostring(fish.Id), tostring(casted))
+        print('[Fish] 电鳗施法异常', 'fish=' .. tostring(fish.Id), tostring(casted))
     end
     if not cast_ok or not casted then
         fish.discharge_at = now
         if not fish.cast_rejected then
             fish.cast_rejected = true
-            print('[FishTree] 电鳗施法未成功，下帧重试', 'fish=' .. tostring(fish.Id), 'done=' .. tostring(done))
+            print('[Fish] 电鳗施法未成功，下帧重试', 'fish=' .. tostring(fish.Id), 'done=' .. tostring(done))
         end
         return
     end
     fish.cast_rejected, fish.discharge_at = nil, nil
     fish.discharges = done + 1
-    print('[FishTree] 电鳗放电', 'fish=' .. tostring(fish.Id), fish.discharges .. '/' .. params.DischargeCount)
+    print('[Fish] 电鳗放电', 'fish=' .. tostring(fish.Id), fish.discharges .. '/' .. params.DischargeCount)
     mgr:publish_combat(fish)
 end
 

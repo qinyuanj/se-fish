@@ -129,7 +129,7 @@ function BossAquatic.grab_player(self, fish, target, now, damage)
     local at = target.Character and env.readPosition(target.Character) or pos
     local grabbed = CarryMount.attach(state, at, now)
     if not grabbed.Ok then
-        print('[FishTree] 叼人失败', tostring(grabbed.Reason), 'fish=' .. tostring(fish.Id))
+        print('[Fish] 叼人失败', tostring(grabbed.Reason), 'fish=' .. tostring(fish.Id))
         return false
     end
     fish.Carry = state
@@ -143,8 +143,8 @@ function BossAquatic.grab_player(self, fish, target, now, damage)
         return env.carrier_host.attach_to_socket(self.World, nil, fish.carrier.body, carryCfg.Socket, state.Offset)
     end)
     if ok and attached and attached.Ok then fish.carry_mount = attached.mount
-    else print('[FishTree] 叼人挂点创建失败', 'fish=' .. tostring(fish.Id), tostring(attached)) end
-    print('[FishTree] 叼起玩家', target.UserId, 'fish=' .. tostring(fish.Id))
+    else print('[Fish] 叼人挂点创建失败', 'fish=' .. tostring(fish.Id), tostring(attached)) end
+    print('[Fish] 叼起玩家', target.UserId, 'fish=' .. tostring(fish.Id))
     return true
 end
 
@@ -189,14 +189,14 @@ function BossAquatic.release_carried(self, fish, dropPoint, reason)
     fish.Carry, fish.contact_at = nil, nil
     if fish.carry_mount then
         local ok_detach, err_detach = pcall(env.carrier_host.detach_from_socket, fish.carry_mount)
-        if not ok_detach then print('[FishTree] 卸载玩家挂点失败', fish.Id, tostring(err_detach)) end
+        if not ok_detach then print('[Fish] 卸载玩家挂点失败', fish.Id, tostring(err_detach)) end
         fish.carry_mount = nil
     end
     if target and target.Character and drop then
         WorldQuery.set_position(target.Character, Vector3.New(drop.x, drop.y, drop.z))
         self:hit(fish, target, carryCfg.FallDamage or 0, 'fall')
     end
-    print('[FishTree] 放开玩家', target and target.UserId, reason or '', 'fish=' .. tostring(fish.Id))
+    print('[Fish] 放开玩家', target and target.UserId, reason or '', 'fish=' .. tostring(fish.Id))
     return true
 end
 

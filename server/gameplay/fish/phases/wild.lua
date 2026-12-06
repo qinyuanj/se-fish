@@ -2,7 +2,7 @@ local WildPhase = {}
 
 function WildPhase.update(host, fish, now)
     if fish.wild_until and now >= fish.wild_until then
-        print('[FishTree] 爆炸保底鱼到期消失', fish.fish_id, 'fish=' .. tostring(fish.Id))
+        print('[Fish] 爆炸保底鱼到期消失', fish.fish_id, 'fish=' .. tostring(fish.Id))
         host:remove(fish)
     end
 end

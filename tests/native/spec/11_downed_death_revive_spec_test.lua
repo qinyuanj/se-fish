@@ -20,7 +20,7 @@ U(0);D(t,p,ot);F(5);A(L(t)==DN and G(t)==0 and K(t,{action=UA,seq=2}) and E(SR).
 F(10);A(L(t)==DE and ct.reborns==0);F(DD)
 A(L(t)==AL and ct.reborns==1 and H(t)==eh and G(t)==math.floor(V.MaxHunger/10) and math.ceil(W(t))==60 and ct.WalkSpeed==spd*S.WeakSpeedScale)
 U(V.MaxHunger);F(60);A(W(t)==0 and ct.WalkSpeed==spd);U(70);D(t,p,ot);F(DS+DD);A(L(t)==AL and G(t)==70)
-t.states.potion_big_count:set(2);A(R'server.gameplay.player_tree.life'.max_health(t)>MH)
+t.states.potion_big_count:set(2);A(R'server.gameplay.player.life'.max_health(t)>MH)
 local C0=function(u,dead) local q=P(u);local d=h:add(q);D(h:tree(q),q,nil,MH+20);if dead then F(DS) end h:remove(q);A(d.extra.survival[dead and DE or DN]);local r=P(u);h:add(r,d);A(L(h:tree(r))==AL and W(h:tree(r))>0);return r,d end
 local p1,d1=C0(1125);F(25);h:remove(p1);A(d1.extra.survival.weakRemaining==35)
 local q2=P(1125);h:add(q2,d1);A(math.ceil(W(h:tree(q2)))==35);F(35);A(W(h:tree(q2))==0);C0(1126,true)

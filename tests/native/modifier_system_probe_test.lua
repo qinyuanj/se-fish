@@ -77,7 +77,7 @@ local function engine()
     return e
 end
 
--- #52：业务入口使用真实 Spoke PlayerEffects + ModifierLeaf + 真实官方包；替身只提供单位、时钟与伤害边界。
+-- #52：业务入口使用真实 Spoke PlayerEffects + ModifierSync + 真实官方包；替身只提供单位、时钟与伤害边界。
 local function business(run)
     local runtime = require('tests.support.modifier_runtime').new(100)
     local modifier = runtime.load_modifier()

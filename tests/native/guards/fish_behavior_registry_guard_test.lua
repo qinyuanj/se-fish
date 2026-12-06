@@ -1,4 +1,4 @@
--- #385：FishTree/FishPhase 不持有十键物种字面量，FishBehaviors 注册表与配置保持一致。
+-- #385：Fish/FishPhase 不持有十键物种字面量，FishBehaviors 注册表与配置保持一致。
 local lfs = require('lfs')
 local GameCfg = require('common.rules.game_cfg')
 local FishBehaviors = require('server.gameplay.fish.behaviors.registry')
@@ -104,7 +104,7 @@ end
 
 describe('FishBehaviorRegistryGuard', function()
     it('宿主生命周期与相位源码不含十键字面量（注释除外）', function()
-        local failures = combat_literals('server/gameplay/fish/fish_tree.lua')
+        local failures = combat_literals('server/gameplay/fish/fish.lua')
         for name in lfs.dir('server/gameplay/fish/phases') do
             if name:match('%.lua$') then
                 local found = combat_literals('server/gameplay/fish/phases/' .. name)

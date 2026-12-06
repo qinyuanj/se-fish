@@ -118,7 +118,7 @@ describe('Issue #443 极品自定义鱼金色特效配置与判定', function()
 end)
 
 describe('Issue #443 活体极品自定义鱼金色特效生命周期', function()
-  local saved, Carrier, FishTree
+  local saved, Carrier, Fish
 
   before_each(function()
     saved = {
@@ -132,27 +132,27 @@ describe('Issue #443 活体极品自定义鱼金色特效生命周期', function
     _G.Quaternion = { FromEulerAngles = function() return { x = 0, y = 0, z = 0 } end }
     Carrier = assert(loadfile('server/host/fish_carrier.lua'))()
     package.loaded['server.host.fish_carrier'] = Carrier
-    FishTree = assert(loadfile('server/gameplay/fish/fish_tree.lua'))()
+    Fish = assert(loadfile('server/gameplay/fish/fish.lua'))()
   end)
 
   after_each(function()
     _G.game, _G.Vector3 = saved.game, saved.Vector3
     _G.Color, _G.Quaternion = saved.Color, saved.Quaternion
     package.loaded['server.host.fish_carrier'] = nil
-    package.loaded['server.gameplay.fish.fish_tree'] = nil
+    package.loaded['server.gameplay.fish.fish'] = nil
     Carrier.carriers = {}
   end)
 
   it('活体极品自定义鱼创建 EffectUnit，移动/举鱼/逃脱/AI 同步坐标，销毁显式释放且幂等', function()
     local create_unit, created = new_unit_factory()
     local now = 100
-    FishTree.clock = {
+    Fish.clock = {
       now = function() return now end,
       on_frame = Spoke.Trigger.new('TestPrimeLiveFrame'),
     }
-    FishTree.World = { GetServerTime = function() return now end, CreateUnit = function(_, k, p) return create_unit(k, p) end }
-    FishTree.CreateUnit = create_unit
-    FishTree.cast = { PushState = function() end }
+    Fish.World = { GetServerTime = function() return now end, CreateUnit = function(_, k, p) return create_unit(k, p) end }
+    Fish.CreateUnit = create_unit
+    Fish.cast = { PushState = function() end }
 
     local character = {
       Position = vec(10, 2, 20),
@@ -162,12 +162,12 @@ describe('Issue #443 活体极品自定义鱼金色特效生命周期', function
     local player = { UserId = 443, Character = character, CharacterAdded = signal(), CharacterRemoving = signal() }
     _G.game = {
       GetService = function(_, name)
-        if name == 'World' then return FishTree.World end
+        if name == 'World' then return Fish.World end
         if name == 'Players' then return { GetPlayers = function() return { player } end } end
       end,
     }
 
-    local fish = assert(FishTree:spawn_landed(player, { fishId = 'item7', mult = 1.2 }, vec(10, 2, 18)))
+    local fish = assert(Fish:spawn_landed(player, { fishId = 'item7', mult = 1.2 }, vec(10, 2, 18)))
     local carrier = fish.carrier
     local vfx = carrier.prime_vfx
     assert.is_not_nil(vfx, '活体极品罗非鱼应创建 prime_vfx')
@@ -180,7 +180,7 @@ describe('Issue #443 活体极品自定义鱼金色特效生命周期', function
 
     -- 举鱼阶段移动鱼体位置，Carrier:update 应同步 prime_vfx
     carrier.body.OnLiftedBegin:Fire(character)
-    assert.are.equal(FishTree.State.held, fish.State)
+    assert.are.equal(Fish.State.held, fish.State)
     carrier.body.Position = vec(14, 4, 22)
     Carrier:update(0.033)
     assert.are.equal(14, vfx.Position.x)
@@ -188,8 +188,8 @@ describe('Issue #443 活体极品自定义鱼金色特效生命周期', function
     assert.are.equal(22, vfx.Position.z)
 
     -- 放下进入逃脱阶段，逃脱移动后 Carrier:update 继续同步
-    assert.is_true(FishTree:drop(player))
-    assert.are.equal(FishTree.State.escaping, fish.State)
+    assert.is_true(Fish:drop(player))
+    assert.are.equal(Fish.State.escaping, fish.State)
     carrier.body.Position = vec(18, 2, 25)
     Carrier:update(0.033)
     assert.are.equal(18, vfx.Position.x)
@@ -206,7 +206,7 @@ describe('Issue #443 活体极品自定义鱼金色特效生命周期', function
     carrier.ai_owns_movement = false
 
     -- 移除/销毁鱼时显式销毁 EffectUnit，二次 despawn 安全无报错
-    FishTree:remove(fish)
+    Fish:remove(fish)
     assert.is_true(vfx.Destroyed)
     assert.are.equal(1, vfx.destroy_count)
     assert.is_nil(carrier.prime_vfx)
@@ -399,7 +399,7 @@ describe('Issue #443 地面极品整鱼特效与清理及边界隔离', function
     view:dispose()
 
     -- 烧烤点烤鱼：使用 GrillRules.visual_props 校验极品鱼（item7）生成静态 WorldUnit 属性且不附带特效字段
-    local GrillRules = require('server.gameplay.player_tree.grill_rules')
+    local GrillRules = require('server.gameplay.player.grill_rules')
     local grill_props = GrillRules.visual_props(443, 'item7', 1.0, vec(0, 1, 0))
     assert.are.equal(FishCustomAssets.get_species_asset('item7').Mesh, grill_props.RenderMeshId)
     assert.is_nil(grill_props.ModelColor1)

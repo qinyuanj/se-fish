@@ -1,7 +1,7 @@
--- #86 持有操作的服务端分发（L2 PlayerTree/PlayerInventoryActions）。
+-- #86 持有操作的服务端分发（L2 Player/PlayerInventoryActions）。
 local GameCfg = require('common.rules.game_cfg')
 local SpokeClock = require('common.rules.spoke_clock')
-local PlayerTree = require('server.gameplay.player_tree.player_tree')
+local Player = require('server.gameplay.player.player')
 local Mgr = require('server.host.player_data_host')
 
 local function signal()
@@ -46,7 +46,7 @@ describe("持有操作的服务端分发", function()
         Mgr:on_player_added(ctx.player)
         ctx.data = Mgr:get_data_inst(ctx.player)
         local save_proxy = setmetatable({}, { __index = function(_, k) return Mgr.Save and Mgr.Save[k] end })
-        ctx.tree = PlayerTree.spawn({ player = ctx.player, data = ctx.data, clock = SpokeClock.new(0),
+        ctx.tree = Player.spawn({ player = ctx.player, data = ctx.data, clock = SpokeClock.new(0),
             remote = ctx.remote, save = save_proxy, vitals = Mgr.Vitals })
         ctx.remote:get_re('ItemBarAction').OnServerEvent:Connect(function(p, payload)
             if p == ctx.player then

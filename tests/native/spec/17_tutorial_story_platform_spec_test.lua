@@ -31,7 +31,7 @@ w:request('StoryRead',{action='read',read_key=OP});A(L('StoryState').read and D.
 local snap=ZF.snapshot(C);A(#C.Zones==7)
 for _,z in ipairs(C.Zones) do local t=ND.describe(z.Id,snap);A(t:find(z.Name,1,true) and t:find('烧烤点',1,true) and t:find('抽奖',1,true)) end
 local p={UserId=1};C.Story.StoryId='s'
-local s=setmetatable({States={[1]={player=p,read_key=OP,storyId='s',phase='started'}},remote={get_re=function() return {FireClient=np} end}},{__index=R'server.gameplay.player_tree.story'})
+local s=setmetatable({States={[1]={player=p,read_key=OP,storyId='s',phase='started'}},remote={get_re=function() return {FireClient=np} end}},{__index=R'server.gameplay.player.story'})
 s:on_signal('OnStorySkip',p,'s');A(s.States[1].phase=='read')
 local iid,NO,NR=C.Survival.AdrenalineItemId,'not_open','不发放真实付费权益'
 C.Debug.Enabled,ph.Enabled=true,true;local o=cp.Offers[1];A(M('OpenCoinShop') and L().offers[1].coin==o.price*sv[6])

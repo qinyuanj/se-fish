@@ -43,7 +43,7 @@ describe('TestFishStatusGate', function()
         if ctx then ctx:tear_down() end
     end)
 
-    -- 麻痹的鱼不追咬、不施法、就地停住；解除后从真实 FishTree 帧流程恢复追击
+    -- 麻痹的鱼不追咬、不施法、就地停住；解除后从真实 Fish 帧流程恢复追击
     it('test_paralyzed_fish_skips_combat_actions', function()
         ctx:prepare()
         ctx.player.Character.Controller.Health = 300
@@ -126,8 +126,8 @@ describe('TestPrizeGrowthPotion', function()
         ctx.mgr:on_player_added(player)
         ctx.data = ctx.mgr:get_data_inst(player)
         local SpokeClock = require('common.rules.spoke_clock')
-        local PlayerTree = require('server.gameplay.player_tree.player_tree')
-        ctx.tree = PlayerTree.spawn({
+        local Player = require('server.gameplay.player.player')
+        ctx.tree = Player.spawn({
             player = player, data = ctx.data, clock = SpokeClock.new(0),
             remote = ctx.remote, vitals = ctx.mgr.Vitals,
             growth_writer = function(p) state.growth[#state.growth + 1] = p; return { Ok = true } end,

@@ -1,13 +1,13 @@
 -- 服务端 Spoke 运行时总控与离场三步协议编排器（ADR-0032 / L1 server.server_runtime）：
--- 持有唯一 SpokeClock、SharedWorldTree 与在线 PlayerTree，编排离场三步协议与重进排空栅栏。
+-- 持有唯一 SpokeClock、SharedWorld 与在线 Player，编排离场三步协议与重进排空栅栏。
 -- new 只做归一化与装配；具体细节由 HostWiring / PlayerSession / FishSnapshot 承担，共享依赖存于 runtime_env。
 
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
-local PlayerGrowth = require("server.gameplay.player_tree.growth")
-local FishTree = require("server.gameplay.fish.fish_tree")
+local PlayerGrowth = require("server.gameplay.player.growth")
+local Fish = require("server.gameplay.fish.fish")
 local PkDamageFilter = require("server.gameplay.shared.pk_damage_filter")
-local PlayerGM = require("server.gameplay.player_tree.gm")
+local PlayerGM = require("server.gameplay.player.gm")
 local LifeFacade = require("server.gameplay.shared.life_facade")
 local HostLifecycle = require("server.runtime.host_lifecycle")
 local HostWiring = require("server.runtime.host_wiring")
@@ -33,7 +33,7 @@ local function build_fish_host(env)
   local opts = env.opts
   local net, wq, combat = env.ports.net, env.ports.world_query, env.ports.combat
   ---@type table<string, any>
-  local fish_host = FishTree.new({ clock = env.clock, zone_snapshot = env.zone_snapshot })
+  local fish_host = Fish.new({ clock = env.clock, zone_snapshot = env.zone_snapshot })
   -- clock 已在构造期显式注入
   fish_host.ai_projection = combat.ai
   fish_host.logger = opts.logger
@@ -116,7 +116,7 @@ function RuntimeBehavior.get_player_tree(self, user_id)
   return self.runtime_env.player_trees[user_id]
 end
 
---- 读取 PlayerTree 并单向投影体型、血量上限与移速。
+--- 读取 Player 并单向投影体型、血量上限与移速。
 ---@param self table
 ---@param player any
 ---@return table
@@ -296,7 +296,7 @@ function RuntimeBehavior.on_player_added(self, player)
   PlayerSession.on_player_added(self, player)
 end
 
---- 存档就绪：前置校验 → 积压或就绪队列 → 建 PlayerTree 并挂玩家态绑定。
+--- 存档就绪：前置校验 → 积压或就绪队列 → 建 Player 并挂玩家态绑定。
 ---@param self table
 ---@param player any
 ---@param data any

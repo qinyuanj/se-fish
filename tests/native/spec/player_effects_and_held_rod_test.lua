@@ -1,19 +1,19 @@
--- #297-A1a 契约测试：PlayerEffects（属性派生与持续效果计时/层数主权）与 HeldRodLeaf（左手持竿投影）。
+-- #297-A1a 契约测试：PlayerEffects（属性派生与持续效果计时/层数主权）与 HeldRodSync（左手持竿投影）。
 -- 失败方式先列：
 --   1. AttrModel/BodyScale 派生公式漂移，或药水/武器升级超限时未封顶，或角色重建未重新捕获基准移速；
 --   2. poison/burn 叠层超 5 层、刷新清零层数或丢失 DoT 跳伤相位/末次来源、来源离场后仍继续扣血；
 --   3. frost 叠加衰减超过 30%，或 weak + frost 未正确叠乘（0.5 * 0.7 = 0.35）；
 --   4. paralyze 0.5s 亚秒到期失灵，或麻痹错误退出外层 alive 相位；
 --   5. weak 在角色空窗期继续流失或角色重建后丢失剩余秒数；
---   6. HeldRodLeaf 在切槽/角色重建/树 dispose 后未逆序销毁模型与挂点，或模型创建失败时泄漏挂点。
+--   6. HeldRodSync 在切槽/角色重建/树 dispose 后未逆序销毁模型与挂点，或模型创建失败时泄漏挂点。
 
 local GameCfg = require("common.rules.game_cfg")
 local BodyScale = require("common.rules.body_scale")
 local SpokeClock = require("common.rules.spoke_clock")
 local spoke = require("common.packages.spoke.api")
-local PlayerTree = require("server.gameplay.player_tree.player_tree")
-local PlayerEffects = require("server.gameplay.player_tree.effects")
-local HeldRodLeaf = require("server.host.held_rod_leaf")
+local Player = require("server.gameplay.player.player")
+local PlayerEffects = require("server.gameplay.player.effects")
+local HeldRodSync = require("server.host.held_rod_sync")
 
 local State = spoke.State
 local Effect = spoke.Effect
@@ -64,7 +64,7 @@ local function spawn_with_effects(opts)
   local dot_ticks = {}
   local leaf_events = {}
 
-  local pt = PlayerTree.spawn({
+  local pt = Player.spawn({
     player = player,
     data = data,
     clock = clock,
@@ -278,7 +278,7 @@ describe("PlayerEffects：持续效果计时与层数主权", function()
   end)
 end)
 
-describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁", function()
+describe("HeldRodSync：左手持竿外观纯输出与 on_cleanup 对称销毁", function()
   local saved_vec3, saved_color
 
   before_each(function()
@@ -328,7 +328,7 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
 
     local errors = {}
     local root = Effect.new("HeldRodTestRoot", function(s)
-      HeldRodLeaf.mount(s, fake_tree, {
+      HeldRodSync.mount(s, fake_tree, {
         create_unit = create_unit,
         on_error = function(msg) errors[#errors + 1] = msg end,
       })
@@ -398,27 +398,27 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
       [5] = { itemId = "item170", count = 1 },
     }
     -- 既有契约：held.kind == "slot" 指向空槽时不回退到 selected_slot 或 selected_weapon
-    assert.equals(rod_id, HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 1, bar))
-    assert.equals(rod_id, HeldRodLeaf.resolve_visual_item_id({ kind = "slot", slot = 1 }, nil, bar))
-    assert.is_nil(HeldRodLeaf.resolve_visual_item_id({ kind = "slot", slot = 6 }, 1, bar, "item134"))
+    assert.equals(rod_id, HeldRodSync.resolve_visual_item_id({ kind = nil }, 1, bar))
+    assert.equals(rod_id, HeldRodSync.resolve_visual_item_id({ kind = "slot", slot = 1 }, nil, bar))
+    assert.is_nil(HeldRodSync.resolve_visual_item_id({ kind = "slot", slot = 6 }, 1, bar, "item134"))
 
     -- 鱼获（自定义鱼与占位极品鱼）均开放手部挂点解析
-    assert.equals("tilapia", HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 2, bar))
-    assert.equals("eelHead", HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 3, bar))
-    assert.equals("tilapia", HeldRodLeaf.resolve_visual_item_id({ kind = "slot", slot = 2 }, 1, bar))
+    assert.equals("tilapia", HeldRodSync.resolve_visual_item_id({ kind = nil }, 2, bar))
+    assert.equals("eelHead", HeldRodSync.resolve_visual_item_id({ kind = nil }, 3, bar))
+    assert.equals("tilapia", HeldRodSync.resolve_visual_item_id({ kind = "slot", slot = 2 }, 1, bar))
 
     -- held.kind == "weapon" 优先于 selected_slot 与 selected_weapon
-    assert.equals("item134", HeldRodLeaf.resolve_visual_item_id({ kind = "weapon", id = "item134" }, 1, bar, "item137"))
-    assert.equals("item137", HeldRodLeaf.resolve_visual_item_id({ kind = "weapon", id = "item137" }, 2, bar))
+    assert.equals("item134", HeldRodSync.resolve_visual_item_id({ kind = "weapon", id = "item134" }, 1, bar, "item137"))
+    assert.equals("item137", HeldRodSync.resolve_visual_item_id({ kind = "weapon", id = "item137" }, 2, bar))
 
     -- 未选中有效槽位时回退到 selected_weapon
-    assert.equals("item134", HeldRodLeaf.resolve_visual_item_id({ kind = nil }, nil, bar, "item134"))
-    assert.equals("item137", HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 6, bar, "item137"))
+    assert.equals("item134", HeldRodSync.resolve_visual_item_id({ kind = nil }, nil, bar, "item134"))
+    assert.equals("item137", HeldRodSync.resolve_visual_item_id({ kind = nil }, 6, bar, "item137"))
 
     -- 特殊道具（风神之翼/哥斯拉）不配 Socket，且选中时不回退到 selected_weapon
-    assert.is_nil(HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 4, bar, "item134"))
-    assert.is_nil(HeldRodLeaf.resolve_visual_item_id({ kind = nil }, 5, bar, "item137"))
-    assert.is_nil(HeldRodLeaf.resolve_visual_item_id({ kind = "slot", slot = 4 }, 1, bar, "item134"))
+    assert.is_nil(HeldRodSync.resolve_visual_item_id({ kind = nil }, 4, bar, "item134"))
+    assert.is_nil(HeldRodSync.resolve_visual_item_id({ kind = nil }, 5, bar, "item137"))
+    assert.is_nil(HeldRodSync.resolve_visual_item_id({ kind = "slot", slot = 4 }, 1, bar, "item134"))
   end)
 
   it("鱼竿/武器/自定义鱼/占位鱼切换正确选择挂点、网格与着色，且仅鱼竿写 held_rod_model", function()
@@ -448,7 +448,7 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
     }
 
     local root = Effect.new("HeldSwitchRoot", function(s)
-      HeldRodLeaf.mount(s, fake_tree, { create_unit = create_unit })
+      HeldRodSync.mount(s, fake_tree, { create_unit = create_unit })
     end)
     local tree = SpokeTree.spawn("HeldSwitchTree", root)
 
@@ -503,7 +503,7 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
     assert.is_nil(fake_tree.held_rod_model)
 
     -- 6. 特殊道具直接调 create_visual 返回 no-visual 且不建点
-    local m, u, err = HeldRodLeaf.create_visual(create_unit, 8802, char, "item169")
+    local m, u, err = HeldRodSync.create_visual(create_unit, 8802, char, "item169")
     assert.is_nil(m)
     assert.is_nil(u)
     assert.equals("no-visual", err)
@@ -558,7 +558,7 @@ describe("HeldRodLeaf：左手持竿外观纯输出与 on_cleanup 对称销毁",
       }
 
       local root = Effect.new("HeldBodyScaleRoot", function(s)
-        HeldRodLeaf.mount(s, fake_tree, { create_unit = create_unit })
+        HeldRodSync.mount(s, fake_tree, { create_unit = create_unit })
       end)
       local tree = SpokeTree.spawn("HeldBodyScaleTree", root)
 
