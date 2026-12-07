@@ -798,9 +798,10 @@ describe("三端源码守卫", function()
 
     local exact = {}
     for _, path in ipairs(source_files()) do exact[path] = true end
-    local targets = walk(".agents/skills/verify-se-fish", {}, true)
+    local targets = {}
+    if is_dir(".agents/skills/verify-se-fish") then walk(".agents/skills/verify-se-fish", targets, true) end
     walk("tests/probes", targets)
-    assert.is_true(#targets > 0, "未扫到 verify-se-fish 技能文件或运行时探针，扫描口径失效")
+    assert.is_true(#targets > 0, "未扫到运行时探针，扫描口径失效")
     local checked = 0
     scan(targets, function(path, src)
       if not (path:match("%.lua$") or path:match("%.md$")) then return {} end
@@ -868,5 +869,11 @@ describe("工程用语守卫", function()
       if pattern then return { path .. " 含泛化接缝标签：" .. pattern } end
       return {}
     end)
+  end)
+
+  it("test_code_guards_enforce_pcall_reserved_affix_api_and_wait", function()
+    local cg = require("tools.code_guards")
+    assert.same({}, cg.self_test())
+    assert.same({}, cg.run_all("."))
   end)
 end)

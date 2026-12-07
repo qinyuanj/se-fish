@@ -154,7 +154,6 @@ function ShopBehavior.upgrade_storage(self, operation)
   if not stand then return self:fail(nil, "range") end
   local row, reason = backpack_row(data, stand.Level)
   if not row then return self:fail(nil, reason) end
-  local result_value = nil
   local accepted = commit_tx(env, operation, function(draft)
     local draft_row, failure = backpack_row(draft, stand.Level)
     if not draft_row then return nil, failure end
@@ -170,11 +169,9 @@ function ShopBehavior.upgrade_storage(self, operation)
   end, function(written, result)
     if env.cleaned then return end
     if not written then self:fail(nil, result); return end
-    result_value = result
     self:reply(reply_payload(result, operation, env.tree))
   end)
-  if accepted ~= true then return false end
-  return result_value ~= nil or true
+  return accepted == true
 end
 
 local function valid_int_seq(n)
@@ -225,7 +222,7 @@ function ShopBehavior.handle(self, actor, payload)
   if goods.Upgrade and buy_count ~= 1 then return self:fail(payload.itemId, "count", payload.number) end
   if purchase_limited(env.data, goods, buy_count) then return self:fail(payload.itemId, "limit", payload.number) end
 
-  local opts, player, data, result_value = env.opts, env.player, env.data, nil
+  local opts, player, data = env.opts, env.player, env.data
   local accepted = commit_tx(env, operation, function(draft)
     local result, failure = settle_purchase(draft, goods, buy_count)
     if not result then return nil, failure end
@@ -236,7 +233,6 @@ function ShopBehavior.handle(self, actor, payload)
   end, function(written, result)
     if env.cleaned then return end
     if not written then self:fail(payload.itemId, result, payload.number); return end
-    result_value = result
     self:reply(reply_payload(result, operation, env.tree))
     if opts.quest and opts.quest.record_fact then
       if opts.quest.refresh_committed then opts.quest:refresh_committed(player, data) end
@@ -244,8 +240,7 @@ function ShopBehavior.handle(self, actor, payload)
       opts.quest:notify("Buy", player, { itemId = result.itemId, number = result.number, count = result.count, eventId = operation.id })
     end
   end)
-  if accepted ~= true then return false end
-  return result_value ~= nil or true
+  return accepted == true
 end
 
 PlayerShop.mount = PlayerBehaviorKit.mounter({

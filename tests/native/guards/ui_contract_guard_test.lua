@@ -407,6 +407,13 @@ local function audit_state(env, label)
           label, tostring(n.Name), top, bottom, left, right, it.w, it.h))
     end
 
+    -- 11089 实木物品格仅限 1:1 正方形格位
+    if (n.Kind == "EUIImage" or n.Kind == "EUIButton")
+        and (n.Image == Tokens.ASSET.SLOT_WOOD_BG or n.NormalImage == Tokens.ASSET.SLOT_WOOD_BG) then
+      assert.is_true(math.max(it.w / it.h, it.h / it.w) <= 1.15,
+        string.format("[%s] 11089 仅限正方形格位: %s (%.0fx%.0f)", label, tostring(n.Name), it.w, it.h))
+    end
+
     -- 长宽比防拉伸变形守卫（非 free_aspect 且无九宫格的贴图，渲染比例不得偏离原图超 1.65x）
     if (n.Kind == "EUIImage" or n.Kind == "EUIButton") and n.StretchArea == nil then
       local img_uri = n.Kind == "EUIButton" and n.NormalImage or n.Image
@@ -517,6 +524,9 @@ describe("UI 契约与全态几何守卫", function()
       { "client/host/host_adapter.lua", "common/rules/game_cfg.lua" }
     )
     assert.same({}, violations)
+    for k, v in pairs(Tokens.ANIM) do
+      assert.is_true(type(v) == "number" and v >= 0.15 and v <= 0.25, "Tokens.ANIM." .. k .. " 越界")
+    end
   end)
 
   it("预置旧画布在 RootView 启动时必须隐藏且不销毁", function()
@@ -677,6 +687,13 @@ describe("UI 契约与全态几何守卫", function()
       w:set_overlay("aim_pickup", true)
       audit_state(env, tag .. ":AimPickup")
       w:set_overlay("aim_pickup", false)
+
+      w:show_notice("guard_toast")
+      local toast = env.root:FindFirstChild("MessageToast", true)
+      assert.is_not_nil(toast)
+      assert.is_true(toast.Visible)
+      w:reset_session("guard")
+      assert.is_false(toast.Visible)
 
       env.view:dispose()
     end)

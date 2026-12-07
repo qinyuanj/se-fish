@@ -241,7 +241,7 @@ function M.check(rows, baseline)
   return over, new
 end
 
-local REPO_BUDGET_HINT = "  处置指引：运行 lua tools/cli.lua size --report 查看各桶明细，详见 docs/agents/dev-zone.md\n"
+local REPO_BUDGET_HINT = "  处置指引：运行 lua tools/cli.lua size --report 查看各桶明细，基线真源在 tools/repo_budget_baseline.txt\n"
 
 function M.usage()
   return table.concat({

@@ -223,6 +223,7 @@ function MessageView.mount(scope, ctx, options)
     MessageView.clear(queue_state)
     last_seen_msg = nil
     last_rendered_seq = nil
+    render()
   end)
 end
 
