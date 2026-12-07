@@ -1,4 +1,4 @@
--- 离线属性边界：驱动真实 BodySync + AttrModel + BodyScale + 官方包 attr_rule.api（仅测试夹具），引擎单位与 World 为替身。
+-- 离线属性边界：驱动真实 BodyProjection + AttrModel + BodyScale + 官方包 attr_rule.api（仅测试夹具），引擎单位与 World 为替身。
 local Model = require('common.rules.attr_model')
 local BodyScale = require('common.rules.body_scale')
 local GameCfg = require('common.rules.game_cfg')
@@ -93,7 +93,7 @@ function M.new(playerData, multiplier, opts)
     end
 
     local attrAPI = env.require('server.packages.attr_rule.api')
-    local BodySync = env.require('server.host.body_sync')
+    local BodyProjection = env.require('server.host.body_projection')
     local logFn = opts.log or print
 
     local mgr = {
@@ -182,7 +182,7 @@ function M.new(playerData, multiplier, opts)
         local okWrite, err = write_walk_speed(player.Character, speed)
         if not okWrite then
             self:state(player).pending_speed = true
-            logFn('[BodySync] 移速写入失败', player.UserId, tostring(err))
+            logFn('[BodyProjection] 移速写入失败', player.UserId, tostring(err))
             return false, tostring(err)
         end
         self:state(player).pending_speed = nil
@@ -192,8 +192,8 @@ function M.new(playerData, multiplier, opts)
     function mgr:apply_body_scale(player)
         local plan, err = self:body_plan(player)
         if not plan then return { Ok = false, Error = err } end
-        local ok, derivedOrErr = BodySync.apply_body_presentation(player.Character, plan.Scale, plan.capped)
-        if not ok then logFn('[BodySync] 体型写入失败', player.UserId, tostring(derivedOrErr)) end
+        local ok, derivedOrErr = BodyProjection.apply_body_presentation(player.Character, plan.Scale, plan.capped)
+        if not ok then logFn('[BodyProjection] 体型写入失败', player.UserId, tostring(derivedOrErr)) end
         return {
             Ok = ok,
             Error = not ok and tostring(derivedOrErr) or nil,

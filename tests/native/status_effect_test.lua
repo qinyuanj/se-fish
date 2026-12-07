@@ -338,7 +338,7 @@ describe('TestStatusEffect', function()
     it('test_straight_escape_uses_real_status_expiration', function()
         local oldVector = _G.Vector3
         _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
-        local unit = assert(loadfile('server/gameplay/fish/fish.lua'))()
+        local unit = assert(loadfile('server/gameplay/fish.lua'))()
         unit.Modifier = ctx.mgr.Modifier
         local fish, carrier = installFish()
         fish.fish_id, fish.straight_escape, fish.heading = 'alligatorGar', true, { x = 1, z = 0 }

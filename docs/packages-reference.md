@@ -28,9 +28,9 @@
 - 包内没有版本号、变更记录或来源 URL，升级以整包导入为准，替换后 diff 三端子树确认改动面。
 - 升级来源用官方资源包空图（新建空图导入四个包后的宿主目录）：三端 `packages/<包>/` 按原始字节整包覆盖并删除旧包多余文件。2026-11-05 的全量升级与逐包差异摘要见 [GitHub #177](https://github.com/qinyuanj/se-fish/issues/177)。
 - 业务层直接 require 对应端的包内 `api.lua`；不在上一层复制导出名单、拍平 `Funcs` 或逐函数转发，且禁止业务代码 `require` 官方包非 `api` 内部模块。AI 包使用原生 `Funcs` 函数表，`Enums` / `Configs` / `Prefabs` 保持包内结构。升级后通过真实包回归核对调用契约（属性历史探针：`attr_migration_test.lua`、`attr_rule_probe_test.lua`；效果：`modifier_system_probe_test.lua`、`official_package_leaves_test.lua`；AI：`ai_migration_test.lua`；启动钩子：`official_package_bootstrap_test.lua`）。
-- 四包职责边界：Spoke（L2 `server/gameplay/`）是玩法状态、计时、属性与效果的唯一真源；L3 宿主叶子层（`server/host/`，含 `server/host/ability_api.lua`、`server/host/ability_behaviors/`、`server/host/fish_ability.lua`）只做无状态单向投影，官方包仅作为表现与引擎能力执行器：
-  - `modifier_system`：由 `server/gameplay/player/effects.lua`（`PlayerEffects`）与 `server/gameplay/shared/entity_effects.lua`（`EntityEffects`）独占计时、层数与 DoT 主权，经 L3 无状态投影 `server/host/modifier_sync.lua`（`ModifierSync`）单向投影；施加时默认传 `duration = 0` 与 `removeMode = 0`（消除双计时器与引擎死亡误清），暂停/恢复走 `Pause` / `Resume`。
-  - `ability_system`：`server/host/ability_api.lua` 仅保留本图业务（施法守卫、官方包 RE 入口包装与 `eel_discharge` / `melee_hit` 锚点补挂）；公共装配逻辑收口在 `server/host/ability_assembler.lua`，由 `server/host/ability_sync.lua` 与 `server/host/fish_ability.lua` 共用。锚点行为所需的管理器由 `server/runtime/server_runtime.lua` 经 `behavior_services` 注入，行为不反向加载宿主组合根。挥砍登记由 `server/rules/swing_registry.lua` 独立持有，武器入口与近战行为共同依赖它。
+- 四包职责边界：Spoke（L2 `server/gameplay/`）是玩法状态、计时、属性与效果的唯一真源；L3 宿主适配与投影层（`server/host/`，含 `server/host/ability_api.lua`、`server/host/ability_behaviors/`、`server/host/fish_ability.lua`）只做驱动适配与无状态单向投影，官方包仅作为表现与引擎能力执行器：
+  - `modifier_system`：由 `server/gameplay/player/effects.lua`（`PlayerEffects`）与 `server/gameplay/shared/entity_effects.lua`（`EntityEffects`）独占计时、层数与 DoT 主权，经 L3 无状态投影 `server/host/modifier_projection.lua`（`ModifierProjection`）单向投影；施加时默认传 `duration = 0` 与 `removeMode = 0`（消除双计时器与引擎死亡误清），暂停/恢复走 `Pause` / `Resume`。
+  - `ability_system`：`server/host/ability_api.lua` 仅保留本图业务（施法守卫、官方包 RE 入口包装与 `eel_discharge` / `melee_hit` 锚点补挂）；公共装配逻辑收口在 `server/host/ability_assembler.lua`，由 `server/host/ability_adapter.lua` 与 `server/host/fish_ability.lua` 共用。锚点行为所需的管理器由 `server/runtime/server_runtime.lua` 经 `behavior_services` 注入，行为不反向加载宿主组合根。挥砍登记由 `server/rules/swing_registry.lua` 独立持有，武器入口与近战行为共同依赖它。
   - `official_ai_feature`：AI 位移生命周期查询由 `server/host/fish_ai.lua`（`FishAi`）持有，不另建 AI 转发入口。
   - `attr_rule`：主线属性计算与同步已由 L4 `common/rules/attr_model.lua` + L2 `PlayerEffects` 接管，`attr_rule` 已下线（包目录因[导入不可逆](#导入不可逆)仍保留在仓库以维持官方包镜像一致）。
 
@@ -38,8 +38,8 @@
 
 以下行为随 #177 升级进来，业务依赖它们时以此为准：
 
-- **效果清除规则**：效果预设壳新增「清除规则」`RemoveMode`，默认 `1`（击败后清除），拥有者触发引擎死亡信号时移除效果。本图生死由 `server/gameplay/player/life.lua`（`Life`）管理，`server/host/modifier_sync.lua`（`ModifierSync`）获得效果时显式传 `removeMode = 0` 与 `duration = 0`，保持「死亡不清效果」与 Spoke 单计时器主权。
-- **效果阻断与打断**：预设的 `ForbidTags` 命中已有效果时获得结果为 `Blocked`，`RemoveTags` 会移除带对应标签的已有效果；本图预设未配置这两项。`ModifierSync` 把 `Added`（`"added"`） / `Reobtained`（`"reobtain"`）以外的结果都当失败处理。
+- **效果清除规则**：效果预设壳新增「清除规则」`RemoveMode`，默认 `1`（击败后清除），拥有者触发引擎死亡信号时移除效果。本图生死由 `server/gameplay/player/life.lua`（`Life`）管理，`server/host/modifier_projection.lua`（`ModifierProjection`）获得效果时显式传 `removeMode = 0` 与 `duration = 0`，保持「死亡不清效果」与 Spoke 单计时器主权。
+- **效果阻断与打断**：预设的 `ForbidTags` 命中已有效果时获得结果为 `Blocked`，`RemoveTags` 会移除带对应标签的已有效果；本图预设未配置这两项。`ModifierProjection` 把 `Added`（`"added"`） / `Reobtained`（`"reobtain"`）以外的结果都当失败处理。
 - **效果状态栏 UI**：客户端效果管理器启动后自动拉起 `ui/EffectStatusBarUI`，按 `UIType=EffectStatusBar` 或节点名「效果状态栏」找界面节点。本图没有这个节点，界面不显示；循环每 0.5 秒重查一次，约 30 秒后打一条「未找到可用的效果状态栏」提示，属预期。
 - **技能覆盖装配**：`add_ability` 指定的槽位被另一预设占用时，旧包返回失败，新包先移除旧技能再装配。本图初始技能与鱼技能各占一个槽位，不触发覆盖。
 - **客户端施法竞态守卫**：包内 `CastAbility` 新增末参数 `fromClient`，只有包自带的客户端施法 RE 请求传 `true`；`server/host/ability_api.lua` 在加载期包装 `AbilityPackageAPI.CastAbility`（仅 `from_client == true` 时拦截）以及同通道的 `AccumulateAbility` / `SwitchNextAbility`，强制客户端直连请求同样走 `can_act` 等业务守卫，同时不在客户端调用 `StartClientLifecycle()` 空转。

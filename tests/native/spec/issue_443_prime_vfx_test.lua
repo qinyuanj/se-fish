@@ -132,14 +132,14 @@ describe('Issue #443 活体极品自定义鱼金色特效生命周期', function
     _G.Quaternion = { FromEulerAngles = function() return { x = 0, y = 0, z = 0 } end }
     Carrier = assert(loadfile('server/host/fish_carrier.lua'))()
     package.loaded['server.host.fish_carrier'] = Carrier
-    Fish = assert(loadfile('server/gameplay/fish/fish.lua'))()
+    Fish = assert(loadfile('server/gameplay/fish.lua'))()
   end)
 
   after_each(function()
     _G.game, _G.Vector3 = saved.game, saved.Vector3
     _G.Color, _G.Quaternion = saved.Color, saved.Quaternion
     package.loaded['server.host.fish_carrier'] = nil
-    package.loaded['server.gameplay.fish.fish'] = nil
+    package.loaded['server.gameplay.fish'] = nil
     Carrier.carriers = {}
   end)
 

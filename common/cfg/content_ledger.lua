@@ -47,7 +47,7 @@ ITEM_IMPL.item170 = 'server/gameplay/player/special_item.lua'
 
 local Fish, Items, Shop, Lottery, Blindbox = {}, {}, {}, {}, {}
 for index, key in ipairs(FISH_ORDER) do
-    Fish[key] = { source = '钓鱼表!R' .. (index + 1), implemented = true, path = 'server/gameplay/fish/fish.lua' }
+    Fish[key] = { source = '钓鱼表!R' .. (index + 1), implemented = true, path = 'server/gameplay/fish.lua' }
 end
 for index, key in ipairs(ITEM_ORDER) do
     local path = ITEM_IMPL[key]

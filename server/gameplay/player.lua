@@ -10,18 +10,46 @@ local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local Spoke = require("common.packages.spoke.api")
 local ZoneMarkers = require("common.rules.zone_markers")
-local PlayerStateSync = require("server.gameplay.player.state_sync")
-local PlayerStages = require("server.gameplay.player.stages")
+local PlayerPersistence = require("server.gameplay.player.persistence")
+local PlayerAssembly = require("server.gameplay.player.assembly")
+local PlayerGrowth = require("server.gameplay.player.growth")
+local PlayerGM = require("server.gameplay.player.gm")
+local Inventory = require("server.gameplay.player.inventory")
 
 local SpokeTree = Spoke.SpokeTree
 local Effect = Spoke.Effect
 local State = Spoke.State
 local Trigger = Spoke.Trigger
 
-local is_non_negative_int = PlayerStateSync.is_non_negative_int
-local normalize_held = PlayerStateSync.normalize_held
+local is_non_negative_int = PlayerPersistence.is_non_negative_int
+local normalize_held = PlayerPersistence.normalize_held
 
 local Player = {}
+Player.apply_growth = PlayerGrowth.apply_growth
+Player.handle_unready_item_bar = Inventory.handle_unready_payload
+Player.configure_gm = PlayerGM.configure
+
+function Player.reset_gm_if_owner(get_tree)
+  if get_tree ~= nil and PlayerGM.get_tree == get_tree then
+    PlayerGM.configure({})
+  end
+end
+
+function Player.get_melee_damage(player, base_damage)
+  return PlayerGM:get_melee_damage(player, base_damage)
+end
+
+function Player.snapshot_gm_config()
+  return {
+    player_data = PlayerGM.player_data,
+    save = PlayerGM.Save,
+    cast = PlayerGM.cast,
+    vitals = PlayerGM.Vitals,
+    get_tree = PlayerGM.get_tree,
+    remote = PlayerGM.remote,
+    players_service = PlayerGM.players_service,
+  }
+end
 
 local function fail_port(msg)
   error("Player.spawn: " .. msg, 3)
@@ -152,7 +180,7 @@ end
 ---@field last_pushed_snapshot any
 ---@field item_bar_seq integer
 ---@field reserved_item_bar_seq integer|nil
----@field stage1_dirty boolean
+---@field save_mirror_dirty boolean
 ---@field committing_tx boolean
 ---@field weak_touched boolean
 ---@field survival_dirty boolean
@@ -298,18 +326,18 @@ function TreeBehavior.push_item_bar_state(self)
   end
   local snapshot = memos.item_bar_snapshot:now()
   env.last_pushed_snapshot = snapshot
-  PlayerStateSync.emit_item_bar_state(env, snapshot)
+  PlayerPersistence.emit_item_bar_state(env, snapshot)
   return true
 end
 
 function TreeBehavior.flush_to_data(self, force_all)
   local env = self.tree_env
-  PlayerStateSync.project_to_data(env, force_all ~= false)
+  PlayerPersistence.project_to_data(env, force_all ~= false)
 end
 
 function TreeBehavior.refresh_character(self)
   if self:is_disposed() then return false end
-  return PlayerStateSync.refresh_character(self)
+  return PlayerPersistence.refresh_character(self)
 end
 
 function TreeBehavior.dispatch_action(self, action, payload)
@@ -390,7 +418,7 @@ function TreeBehavior.begin_leave(self)
   session_alive:set(false)
   -- 树此前异常进入 faulted 致 Reaction 未 flush 时，仍兜底执行离场终镜像（幂等）。
   if not env.finalized then
-    PlayerStateSync.run_finalizers(env)
+    PlayerPersistence.run_finalizers(env)
   end
 end
 
@@ -419,7 +447,7 @@ end
 function TreeBehavior.apply_save_snapshot(self, source_data, sync_opts)
   local env = self.tree_env
   if self:is_disposed() then return false end
-  local updates, from_own_data, has_item_bar_update = PlayerStateSync.collect_save_updates(self, source_data)
+  local updates, from_own_data, has_item_bar_update = PlayerPersistence.collect_save_updates(self, source_data)
   if updates == nil then return false end
   local prev_seq = env.item_bar_seq or 0
   local prev_pushed_snapshot = env.last_pushed_snapshot
@@ -436,7 +464,7 @@ function TreeBehavior.apply_save_snapshot(self, source_data, sync_opts)
   env.committing_tx = prev_committing
   if not ok then error(err, 0) end
   if has_item_bar_update and (env.item_bar_seq or 0) == prev_seq
-      and self.session_alive:now() ~= false and PlayerStateSync.has_item_bar_sink(env) then
+      and self.session_alive:now() ~= false and PlayerPersistence.has_item_bar_sink(env) then
     env.reserved_item_bar_seq = math.max(env.reserved_item_bar_seq or 0, prev_seq) + 1
   end
   local force_push = type(sync_opts) == "table" and sync_opts.force_push == true
@@ -480,17 +508,17 @@ function Player.spawn(opts)
   end
 
   local ports = normalize_ports(opts)
-  local mounts = PlayerStateSync.tbl_or_empty(opts.mounts)
-  local raw = PlayerStateSync.read_raw_sections(data)
+  local mounts = PlayerPersistence.tbl_or_empty(opts.mounts)
+  local raw = PlayerPersistence.read_raw_sections(data)
   local ok_char, initial_character = EngineRead.read_character(player, { context = "Player.spawn", logger = opts.logger })
 
   local session_alive = State.new("Player.session_alive", true)
   local states = {}
-  PlayerStateSync.init_all_states(states, raw, ok_char and initial_character or nil)
+  PlayerPersistence.init_all_states(states, raw, ok_char and initial_character or nil)
 
   local memos = {}
   local docks = {}
-  local phase_slots = PlayerStages.make_phase_slots()
+  local phase_slots = PlayerAssembly.make_phase_slots()
 
   ---@type table<string, any>
   local handle = {
@@ -539,7 +567,7 @@ function Player.spawn(opts)
     last_pushed_snapshot = nil,
     item_bar_seq = 0,
     reserved_item_bar_seq = nil,
-    stage1_dirty = false,
+    save_mirror_dirty = false,
     committing_tx = false,
     weak_touched = (raw.survival.weakRemaining or 0) > 0,
     survival_dirty = false,
@@ -548,7 +576,7 @@ function Player.spawn(opts)
 
   local services = opts.logger and { logger = opts.logger } or nil
   local root = Effect.new("PlayerRoot:" .. tostring(player.UserId), function(s)
-    PlayerStages.root(env, s)
+    PlayerAssembly.mount_root(env, s)
   end)
   handle.tree = SpokeTree.spawn("Player:" .. tostring(player.UserId), root, services)
 

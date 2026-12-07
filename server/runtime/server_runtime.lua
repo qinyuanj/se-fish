@@ -4,10 +4,9 @@
 
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
-local PlayerGrowth = require("server.gameplay.player.growth")
-local Fish = require("server.gameplay.fish.fish")
+local Player = require("server.gameplay.player")
+local Fish = require("server.gameplay.fish")
 local PkDamageFilter = require("server.gameplay.shared.pk_damage_filter")
-local PlayerGM = require("server.gameplay.player.gm")
 local LifeFacade = require("server.gameplay.shared.life_facade")
 local HostLifecycle = require("server.runtime.host_lifecycle")
 local HostWiring = require("server.runtime.host_wiring")
@@ -123,7 +122,7 @@ end
 function RuntimeBehavior.apply_player_growth(self, player)
   local env = self.runtime_env
   local tree = HostWiring.is_valid_player(player) and env.player_trees[player.UserId]
-  return PlayerGrowth.apply_growth(tree, self.life, player)
+  return Player.apply_growth(tree, self.life, player)
 end
 
 --- 记录一次上鱼事件，交图鉴结算。
@@ -390,9 +389,7 @@ function RuntimeBehavior.shutdown(self)
     router:shutdown()
   end
   HostLifecycle.stop_host_services(self)
-  if env.bound_gm_get_tree ~= nil and PlayerGM.get_tree == env.bound_gm_get_tree then
-    PlayerGM.configure({})
-  end
+  Player.reset_gm_if_owner(env.bound_gm_get_tree)
   env.bound_gm_get_tree = nil
   HostLifecycle.reset_state(self)
   if current_runtime == self then
@@ -411,7 +408,7 @@ local function wire_hooks(runtime, env)
     notify = function(_, kind, owner, fact) return runtime:notify_quest(kind, owner, fact) end,
   }
   env.bound_gm_get_tree = function(user_id) return runtime:get_player_tree(user_id) end
-  PlayerGM.configure({
+  Player.configure_gm({
     player_data = storage.player_data,
     save = storage.save,
     remote = net.remote,
@@ -442,7 +439,7 @@ local function wire_fish_ability(runtime, env)
   local services = {
     Vitals = runtime.life,
     Modifier = env.modifier_service,
-    GM = PlayerGM,
+    GM = { get_melee_damage = function(_, target, damage) return Player.get_melee_damage(target, damage) end },
     FishCarrier = combat.fish_carrier,
   }
   if combat.ability_api then

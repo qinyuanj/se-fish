@@ -1,17 +1,16 @@
--- 服务端 modifier_system 官方包无状态单向叶子投影层（ADR-0032 §3 / #297-A2）：
+-- 服务端 modifier_system 官方包无状态单向投影层（ADR-0032 §3 / #297-A2，L3 server.host）：
 --   1. 订阅 PlayerEffects 暴露的槽位/效果信号单向调用 AddModifier（强制 removeMode = 0、默认 duration = 0），
 --      由 Spoke 独占计时与层数主权，官方包仅作纯表现执行器（消除双计时器）；
 --   2. 暂停/恢复走官方包 Pause / Resume 原语，不在暂停态调用 RemoveModifier；
---   3. 仅在效果真正结束、角色切换或树销毁时由 on_cleanup 对称调用 remove_modifier，零残留；
+--   3. 仅在效果真正结束、角色切换或作用域销毁时由 on_cleanup 对称调用 remove_modifier，零残留；
 --   4. 提供无状态投影原语（push_modifier / remove_modifier / pause_modifier / resume_modifier），
 --      供 L2 PlayerEffects 与 EntityEffects 单向驱动官方包。
--- 本模块归属 L4（server.host），零状态、零反向依赖上层业务模块。
 
 local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 
-local ModifierSync = {}
+local ModifierProjection = {}
 
 local ALL_KINDS = { "poison", "burn", "frost", "paralyze", "weak" }
 local VALID_KINDS = { poison = true, burn = true, frost = true, paralyze = true, weak = true }
@@ -23,7 +22,7 @@ local function report_error(opts, tag, msg)
   if type(opts.on_error) == "function" then
     opts.on_error(tag .. ": " .. tostring(msg))
   else
-    print("[ModifierSync]", tag, tostring(msg))
+    print("[ModifierProjection]", tag, tostring(msg))
   end
 end
 
@@ -100,7 +99,7 @@ end
 ---@param duration? number
 ---@param source? any
 ---@return table
-function ModifierSync.build_add_config(kind, duration, source)
+function ModifierProjection.build_add_config(kind, duration, source)
   local max_stacks = max_stacks_for(kind)
   local resolved_duration = duration == nil and 0 or duration
   return {
@@ -136,7 +135,7 @@ end
 ---@param modifier_api? table
 ---@param entity any
 ---@return boolean
-function ModifierSync.remove_modifier(modifier_api, entity)
+function ModifierProjection.remove_modifier(modifier_api, entity)
   if entity == nil then return false end
   local api = resolve_modifier_api(modifier_api)
   if type(api) ~= "table" or type(api.RemoveModifier) ~= "function" then
@@ -171,7 +170,7 @@ end
 ---@param entity? any
 ---@param opts? table
 ---@return boolean, string?
-function ModifierSync.pause_modifier(modifier_api, owner, kind, entity, opts)
+function ModifierProjection.pause_modifier(modifier_api, owner, kind, entity, opts)
   local api = resolve_modifier_api(modifier_api)
   return toggle_pause(type(api) == "table" and api.Pause or nil, "pause-api-missing", owner, kind, entity, opts)
 end
@@ -183,7 +182,7 @@ end
 ---@param entity? any
 ---@param opts? table
 ---@return boolean, string?
-function ModifierSync.resume_modifier(modifier_api, owner, kind, entity, opts)
+function ModifierProjection.resume_modifier(modifier_api, owner, kind, entity, opts)
   local api = resolve_modifier_api(modifier_api)
   return toggle_pause(type(api) == "table" and api.Resume or nil, "resume-api-missing", owner, kind, entity, opts)
 end
@@ -197,7 +196,7 @@ end
 ---@param source? any
 ---@param opts? table
 ---@return any, string?
-function ModifierSync.push_modifier(modifier_api, owner, kind, duration, source, opts)
+function ModifierProjection.push_modifier(modifier_api, owner, kind, duration, source, opts)
   if not EngineRead.is_object(owner) then return nil, "no-owner" end
   local api = resolve_modifier_api(modifier_api)
   local preset, preset_err = resolve_preset(kind, opts)
@@ -206,7 +205,7 @@ function ModifierSync.push_modifier(modifier_api, owner, kind, duration, source,
   if not Number.is_finite_number(resolved_duration) or resolved_duration < 0 then
     return nil, "invalid-duration"
   end
-  local add_cfg = ModifierSync.build_add_config(kind, resolved_duration, source)
+  local add_cfg = ModifierProjection.build_add_config(kind, resolved_duration, source)
   local ok_add, result = pcall(api.AddModifier, owner, preset, add_cfg)
   if not ok_add or not is_add_ok(api, result) then
     report_error(type(opts) == "table" and opts or {}, "AddModifier(" .. tostring(kind) .. ")", result)
@@ -235,7 +234,7 @@ local function push_snapshot(modifier_api, character, kind, snap, opts, tag, pre
   local push_opts = preferred_entity ~= nil
     and { presets = opts.presets, on_error = opts.on_error, preferred_entity = preferred_entity }
     or opts
-  local entity, err = ModifierSync.push_modifier(modifier_api, character, kind, 0, snap.source, push_opts)
+  local entity, err = ModifierProjection.push_modifier(modifier_api, character, kind, 0, snap.source, push_opts)
   if not entity then
     report_error(opts, tag .. "(" .. kind .. ")", err)
     return nil
@@ -250,7 +249,7 @@ end
 ---@param _entry? table
 ---@param opts? table
 ---@return any
-function ModifierSync.mount_slot(es, player_ctx, kind, _entry, opts)
+function ModifierProjection.mount_slot(es, player_ctx, kind, _entry, opts)
   if not VALID_KINDS[kind] then return end
   local char_sig = player_ctx.states and player_ctx.states.character
   local mod_sig = player_ctx.modifier_signals and player_ctx.modifier_signals[kind]
@@ -281,12 +280,12 @@ function ModifierSync.mount_slot(es, player_ctx, kind, _entry, opts)
     }
     local function sync_pause(want_paused)
       if want_paused then
-        local ok_pause, pause_err = ModifierSync.pause_modifier(modifier_api, character, kind, state.entity, norm)
+        local ok_pause, pause_err = ModifierProjection.pause_modifier(modifier_api, character, kind, state.entity, norm)
         if not ok_pause then
           report_error(norm, "PauseModifier(user=" .. tostring(user_id) .. "," .. kind .. ")", pause_err)
         end
       else
-        local ok_resume, resume_err = ModifierSync.resume_modifier(modifier_api, character, kind, state.entity, norm)
+        local ok_resume, resume_err = ModifierProjection.resume_modifier(modifier_api, character, kind, state.entity, norm)
         if not ok_resume then
           report_error(norm, "ResumeModifier(user=" .. tostring(user_id) .. "," .. kind .. ")", resume_err)
         end
@@ -296,7 +295,7 @@ function ModifierSync.mount_slot(es, player_ctx, kind, _entry, opts)
     if snap.paused == true then sync_pause(true) end
 
     ls:on_cleanup(function()
-      ModifierSync.remove_modifier(modifier_api, state.entity)
+      ModifierProjection.remove_modifier(modifier_api, state.entity)
       state.entity = nil
     end)
 
@@ -321,20 +320,20 @@ end
 --- 返回可注入 PlayerEffects.mount({ on_mount_modifier_leaf = ... }) 的挂点回调。
 ---@param opts? table
 ---@return fun(es: table, player_ctx: table, kind: string, entry?: table): any
-function ModifierSync.make_slot_mounter(opts)
+function ModifierProjection.make_slot_mounter(opts)
   return function(es, player_ctx, kind, entry)
-    return ModifierSync.mount_slot(es, player_ctx, kind, entry, opts)
+    return ModifierProjection.mount_slot(es, player_ctx, kind, entry, opts)
   end
 end
 
---- 一次性为全部 5 类效果挂载叶子投影。
+--- 一次性为全部 5 类效果挂载单向投影。
 ---@param s table
 ---@param player_ctx table
 ---@param opts? table
-function ModifierSync.mount(s, player_ctx, opts)
+function ModifierProjection.mount(s, player_ctx, opts)
   for _, kind in ipairs(ALL_KINDS) do
-    ModifierSync.mount_slot(s, player_ctx, kind, nil, opts)
+    ModifierProjection.mount_slot(s, player_ctx, kind, nil, opts)
   end
 end
 
-return ModifierSync
+return ModifierProjection

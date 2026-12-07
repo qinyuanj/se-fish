@@ -126,7 +126,7 @@ describe('TestPrizeGrowthPotion', function()
         ctx.mgr:on_player_added(player)
         ctx.data = ctx.mgr:get_data_inst(player)
         local SpokeClock = require('common.rules.spoke_clock')
-        local Player = require('server.gameplay.player.player')
+        local Player = require('server.gameplay.player')
         ctx.tree = Player.spawn({
             player = player, data = ctx.data, clock = SpokeClock.new(0),
             remote = ctx.remote, vitals = ctx.mgr.Vitals,

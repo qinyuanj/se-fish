@@ -17,7 +17,7 @@ local ClientStore = require("client.store.client_store")
 local RootView = require("client.views.root")
 local CastSourceView = require("client.views.cast_source")
 local GroundLoot = require("server.gameplay.shared.ground_loot")
-local Player = require("server.gameplay.player.player")
+local Player = require("server.gameplay.player")
 local ServerRuntime = require("server.runtime.server_runtime")
 local PlayerWeapon = require("server.gameplay.player.weapon")
 

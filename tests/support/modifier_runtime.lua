@@ -1,10 +1,10 @@
--- modifier_system 离线边界：驱动真实 SpokeClock + Player + PlayerEffects + ModifierSync
+-- modifier_system 离线边界：驱动真实 SpokeClock + Player + PlayerEffects + ModifierProjection
 -- （含活鱼 entity_store）与真实官方包 modifier_system.api；仅引擎单位、事件与 Timer 为替身。
 local GameCfg = require('common.rules.game_cfg')
 local SpokeClock = require('common.rules.spoke_clock')
-local Player = require('server.gameplay.player.player')
+local Player = require('server.gameplay.player')
 local EntityEffects = require('server.gameplay.shared.entity_effects')
-local ModifierSync = require('server.host.modifier_sync')
+local ModifierProjection = require('server.host.modifier_projection')
 
 local Runtime = {}
 
@@ -220,7 +220,7 @@ function Runtime.new(clock)
                     on_dot_tick = function(tree, _kind, damage, source)
                         apply_dot(tree.player, damage, source)
                     end,
-                    on_mount_modifier_leaf = ModifierSync.make_slot_mounter({
+                    on_mount_modifier_leaf = ModifierProjection.make_slot_mounter({
                         modifier_api = modifierAPI,
                         presets = preset_proxy,
                     }),
@@ -377,7 +377,7 @@ function Runtime.new(clock)
     return e
 end
 
--- 旧生存测试接入真实 SpokeClock + PlayerEffects + ModifierSync；速度投影是可观测边界，不复制效果计时。
+-- 旧生存测试接入真实 SpokeClock + PlayerEffects + ModifierProjection；速度投影是可观测边界，不复制效果计时。
 function Runtime.attach_survival(survival, now)
     local e = Runtime.new(now())
     local modifier = e.load_modifier()

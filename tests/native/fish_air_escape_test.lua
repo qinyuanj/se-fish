@@ -7,7 +7,7 @@ local WaterJudge = require('common.rules.math_water_judge')
 
 local AIR_IDS = { 'item81', 'item83', 'item84', 'item85', 'item86',
     'item87', 'item89', 'item90', 'item91', 'item92' }
-local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish.fish' }
+local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish' }
 
 local function signal()
     local slots = {}
@@ -93,7 +93,7 @@ function FishAirEscape:set_up()
     self.carrier = require('server.host.fish_carrier')
     self.carrier.damage_publisher = function() end
     local Spoke = require('common.packages.spoke.api')
-    self.mgr = require('server.gameplay.fish.fish')
+    self.mgr = require('server.gameplay.fish')
     self.mgr.zone_snapshot = self.zone_snapshot
     self.mgr.clock = {
         now = function() return env.now end,

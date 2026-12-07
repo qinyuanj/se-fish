@@ -148,21 +148,13 @@ function Fixture.prepare_hosts(live_active, archive_store)
     local AbilityAPI = require("server.host.ability_api") ---@type any
     local FishAbility = require("server.host.fish_ability") ---@type any
     local PlayerData = require("server.rules.player_data") ---@type any
-    local PlayerGM = require("server.gameplay.player.gm") ---@type any
+    local Player = require("server.gameplay.player") ---@type any
     local SwingRegistry = require("server.rules.swing_registry") ---@type any
 
     local prev_current = ServerRuntime.current()
     local prev_fish_unit = FishAi.FishUnit
     local prev_behavior_services = AbilityAPI.behavior_services
-    local prev_gm = {
-        player_data = PlayerGM.player_data,
-        save = PlayerGM.Save,
-        cast = PlayerGM.cast,
-        vitals = PlayerGM.Vitals,
-        get_tree = PlayerGM.get_tree,
-        remote = PlayerGM.remote,
-        players_service = PlayerGM.players_service,
-    }
+    local prev_gm = Player.snapshot_gm_config()
 
     local pd_map = {}
     local player_data = live_active and Fixture.make_isolated_host(PlayerDataHost, {
@@ -225,7 +217,7 @@ function Fixture.prepare_hosts(live_active, archive_store)
         FishAi.FishUnit = prev_fish_unit
         FishCarrier.damage_listener = prev_damage_listener
         FishCarrier.remote = prev_carrier_remote
-        PlayerGM.configure(prev_gm)
+        Player.configure_gm(prev_gm)
         AbilityAPI.behavior_services = prev_behavior_services
         if live_active and prev_current and prev_current.life then
             AbilityAPI.set_cast_guard(function(unit, _index) return prev_current.life:can_cast(unit) end, "life")

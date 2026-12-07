@@ -1,7 +1,7 @@
 -- #86 持有操作的服务端分发（L2 Player/PlayerInventoryActions）。
 local GameCfg = require('common.rules.game_cfg')
 local SpokeClock = require('common.rules.spoke_clock')
-local Player = require('server.gameplay.player.player')
+local Player = require('server.gameplay.player')
 local Mgr = require('server.host.player_data_host')
 
 local function signal()

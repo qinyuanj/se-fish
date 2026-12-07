@@ -1,4 +1,5 @@
--- Player 状态初始化、数据镜像、差量同步与离场终镜像（从 player.lua 拆出，L2）。
+-- Player 聚合根私有持久化模块（门面 server/gameplay/player.lua 专用，L2）：
+-- 负责状态初始化、存档镜像回写、道具栏快照推送与离场终镜像。
 local DeepCopy = require("common.rules.deep_copy")
 local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
@@ -9,15 +10,15 @@ local PlayerProjection = require("server.gameplay.player.projection")
 
 local State = Spoke.State
 
-local PlayerStateSync = {}
+local PlayerPersistence = {}
 
-function PlayerStateSync.tbl_or_empty(value)
+function PlayerPersistence.tbl_or_empty(value)
   return type(value) == "table" and value or {}
 end
 
-local tbl_or_empty = PlayerStateSync.tbl_or_empty
+local tbl_or_empty = PlayerPersistence.tbl_or_empty
 
-function PlayerStateSync.deep_equal(a, b)
+function PlayerPersistence.deep_equal(a, b)
   if a == b then
     return true
   end
@@ -25,7 +26,7 @@ function PlayerStateSync.deep_equal(a, b)
     return false
   end
   for k, v in pairs(a) do
-    if not PlayerStateSync.deep_equal(v, b[k]) then
+    if not PlayerPersistence.deep_equal(v, b[k]) then
       return false
     end
   end
@@ -37,15 +38,15 @@ function PlayerStateSync.deep_equal(a, b)
   return true
 end
 
-function PlayerStateSync.is_non_negative_int(value)
+function PlayerPersistence.is_non_negative_int(value)
   return Number.is_finite_number(value) and value >= 0 and value == math.floor(value)
 end
 
 -- 手持物归一化与镜像同形，直接用投影层实现，避免两份定义漂移。
-PlayerStateSync.normalize_held = PlayerProjection.normalize_held
-local normalize_held = PlayerStateSync.normalize_held
+PlayerPersistence.normalize_held = PlayerProjection.normalize_held
+local normalize_held = PlayerPersistence.normalize_held
 
-function PlayerStateSync.read_raw_sections(source)
+function PlayerPersistence.read_raw_sections(source)
   local raw_data = tbl_or_empty(source.data)
   local raw_extra = tbl_or_empty(source.extra)
   local raw_inventory = tbl_or_empty(raw_extra.inventory)
@@ -63,7 +64,7 @@ function PlayerStateSync.read_raw_sections(source)
   }
 end
 
-function PlayerStateSync.init_all_states(states, raw, character)
+function PlayerPersistence.init_all_states(states, raw, character)
   local container_ids = GameCfg.Items.ContainerId
   states.coin = State.new("Player.coin", raw.data.coin or 0)
   states.item_bar = State.new("Player.item_bar", DeepCopy.copy(raw.containers[container_ids.ItemBar] or {}))
@@ -100,7 +101,7 @@ function PlayerStateSync.init_all_states(states, raw, character)
   states.gm_locks = State.new("Player.gm_locks", GmFramework.default_locks())
 end
 
-function PlayerStateSync.log_error(env, tag, err)
+function PlayerPersistence.log_error(env, tag, err)
   local opts, player = env.opts, env.player
   if opts.logger and type(opts.logger.error) == "function" then
     pcall(opts.logger.error, opts.logger, tag .. " (uid=" .. tostring(player.UserId) .. "): " .. tostring(err)) -- logger 异常不得中断业务清理与终镜像
@@ -109,7 +110,7 @@ function PlayerStateSync.log_error(env, tag, err)
   end
 end
 
-function PlayerStateSync.sync_coin_attribute(env, coin)
+function PlayerPersistence.sync_coin_attribute(env, coin)
   local player, opts = env.player, env.opts
   if coin == env.last_synced_coin then
     return
@@ -124,12 +125,12 @@ function PlayerStateSync.sync_coin_attribute(env, coin)
   env.last_synced_coin = coin
 end
 
-function PlayerStateSync.project_stage1_to_data(env)
+function PlayerPersistence.project_save_mirror(env)
   local data, states, container_ids = env.data, env.states, env.container_ids
   if type(data) ~= "table" then
     return
   end
-  local patch = PlayerProjection.build_stage1_mirror({
+  local patch = PlayerProjection.build_save_mirror({
     coin = states.coin:now(),
     zone_id = states.zone_id:now(),
     upgrade_level = states.upgrade_level:now(),
@@ -161,11 +162,11 @@ function PlayerStateSync.project_stage1_to_data(env)
   end
 end
 
-function PlayerStateSync.project_to_data(env, force_all)
+function PlayerPersistence.project_to_data(env, force_all)
   local data, states = env.data, env.states
   if type(data) ~= "table" then return end
-  if force_all or env.stage1_dirty then
-    PlayerStateSync.project_stage1_to_data(env)
+  if force_all or env.save_mirror_dirty then
+    PlayerPersistence.project_save_mirror(env)
   end
   if type(data.extra) ~= "table" then data.extra = {} end
   if type(data.extra.survival) ~= "table" then data.extra.survival = {} end
@@ -186,13 +187,13 @@ function PlayerStateSync.project_to_data(env, force_all)
   end
 end
 
-function PlayerStateSync.has_item_bar_sink(env)
+function PlayerPersistence.has_item_bar_sink(env)
   local opts = env.opts
   local on_item_bar_state = (env.ports and env.ports.net and env.ports.net.on_item_bar_state) or (opts and opts.on_item_bar_state)
   return type(on_item_bar_state) == "function"
 end
 
-function PlayerStateSync.emit_item_bar_state(env, snapshot)
+function PlayerPersistence.emit_item_bar_state(env, snapshot)
   local opts, player, handle = env.opts, env.player, env.handle
   local on_item_bar_state = (env.ports and env.ports.net and env.ports.net.on_item_bar_state) or opts.on_item_bar_state
   if type(on_item_bar_state) ~= "function" then
@@ -209,11 +210,11 @@ function PlayerStateSync.emit_item_bar_state(env, snapshot)
   end
   local ok, err = pcall(on_item_bar_state, player, out, handle) -- 隔离外围推送回调异常，防止打断树状态同步
   if not ok then
-    PlayerStateSync.log_error(env, "[Player] on_item_bar_state 回调失败", err)
+    PlayerPersistence.log_error(env, "[Player] on_item_bar_state 回调失败", err)
   end
 end
 
-function PlayerStateSync.run_finalizers(env)
+function PlayerPersistence.run_finalizers(env)
   local finalizers, handle, player, data, opts = env.finalizers, env.handle, env.player, env.data, env.opts
   if env.finalized then return end
   env.finalized = true
@@ -221,20 +222,20 @@ function PlayerStateSync.run_finalizers(env)
     if entry.active then
       local ok, err = pcall(entry.fn, handle, player, data) -- 隔离单个离场回调异常，保证其余终镜像与收尾继续执行
       if not ok then
-        PlayerStateSync.log_error(env, "[Player] 离场终镜像回调失败", err)
+        PlayerPersistence.log_error(env, "[Player] 离场终镜像回调失败", err)
       end
     end
   end
-  PlayerStateSync.project_to_data(env)
+  PlayerPersistence.project_to_data(env)
   if type(opts.on_leave_finalize) == "function" then
     local ok, err = pcall(opts.on_leave_finalize, handle, player, data) -- 隔离宿主离场回调异常，避免阻断后续 dispose 协议
     if not ok then
-      PlayerStateSync.log_error(env, "[Player] on_leave_finalize 失败", err)
+      PlayerPersistence.log_error(env, "[Player] on_leave_finalize 失败", err)
     end
   end
 end
 
-function PlayerStateSync.refresh_character(self)
+function PlayerPersistence.refresh_character(self)
   if self:is_disposed() then return false end
   local ok_ch, ch = EngineRead.read_character(self.player, {
     context = "Player.refresh_character",
@@ -247,11 +248,11 @@ function PlayerStateSync.refresh_character(self)
   return true
 end
 
-function PlayerStateSync.collect_save_updates(self, source_data)
+function PlayerPersistence.collect_save_updates(self, source_data)
   local states = self.states
   local src = type(source_data) == "table" and source_data or self.data
   if type(src) ~= "table" then return nil end
-  local raw = PlayerStateSync.read_raw_sections(src)
+  local raw = PlayerPersistence.read_raw_sections(src)
   local cid = self.tree_env.container_ids
   local updates, has_item_bar_update = {}, false
   local scalars = {
@@ -283,7 +284,7 @@ function PlayerStateSync.collect_save_updates(self, source_data)
   }
   for _, item in ipairs(tables) do
     local sig = states[item[1]]
-    if not PlayerStateSync.deep_equal(sig:now(), item[2]) then
+    if not PlayerPersistence.deep_equal(sig:now(), item[2]) then
       updates[#updates + 1] = { sig, item[3] and DeepCopy.copy(item[2]) or item[2] }
       if item[4] then has_item_bar_update = true end
     end
@@ -291,4 +292,4 @@ function PlayerStateSync.collect_save_updates(self, source_data)
   return updates, src == self.data, has_item_bar_update
 end
 
-return PlayerStateSync
+return PlayerPersistence

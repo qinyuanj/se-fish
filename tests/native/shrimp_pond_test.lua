@@ -74,7 +74,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
       GameCfg = package.loaded['common.rules.game_cfg'],
       REUtil = package.loaded['common.host.re_util'],
       MgrPlayerData = package.loaded['server.host.player_data_host'],
-      MgrFishUnit = package.loaded['server.gameplay.fish.fish'],
+      MgrFishUnit = package.loaded['server.gameplay.fish'],
     }
     env = { replies = {}, sent = {}, seq = 0, now = 0 }
     env.cfg, env.snap = require('tests.support.zone_fixtures').load()
@@ -91,7 +91,7 @@ describe('虾池最小内容（水区 / 鱼表 / 商店 / 钓鱼佬 / 抛竿）'
     package.loaded['common.rules.game_cfg'] = restore and restore.GameCfg
     package.loaded['common.host.re_util'] = restore and restore.REUtil
     package.loaded['server.host.player_data_host'] = restore and restore.MgrPlayerData
-    package.loaded['server.gameplay.fish.fish'] = restore and restore.MgrFishUnit
+    package.loaded['server.gameplay.fish'] = restore and restore.MgrFishUnit
     _G.game = restore and restore.game
     env = nil
     restore = nil

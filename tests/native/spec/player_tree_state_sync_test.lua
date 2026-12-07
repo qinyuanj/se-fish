@@ -10,7 +10,7 @@ local GameCfg = require("common.rules.game_cfg")
 local BodyScale = require("common.rules.body_scale")
 local SpokeClock = require("common.rules.spoke_clock")
 local Spoke = require("common.packages.spoke.api")
-local Player = require("server.gameplay.player.player")
+local Player = require("server.gameplay.player")
 
 local CONTAINER = GameCfg.Items.ContainerId
 

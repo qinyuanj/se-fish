@@ -330,7 +330,7 @@ describe('条款 1-15 七区鱼与首领的代码路径（可见 / 可打 / 可�
     Carrier = assert(loadfile('server/host/fish_carrier.lua'))()
     package.loaded['server.host.fish_carrier'] = Carrier
     local Spoke = require('common.packages.spoke.api')
-    Unit = assert(loadfile('server/gameplay/fish/fish.lua'))()
+    Unit = assert(loadfile('server/gameplay/fish.lua'))()
     Unit.clock = {
       now = function() return env.world:GetServerTime() end,
       on_frame = Spoke.Trigger.new('TestPlaceholderFishFrame'),
@@ -345,7 +345,7 @@ describe('条款 1-15 七区鱼与首领的代码路径（可见 / 可打 / 可�
   after_each(function()
     restoreWorld(saved)
     package.loaded['server.host.fish_carrier'] = nil
-    package.loaded['server.gameplay.fish.fish'] = nil
+    package.loaded['server.gameplay.fish'] = nil
     Carrier.carriers = {}
   end)
 

@@ -2,7 +2,7 @@
 -- 明确不作为自然抽鱼/从零经济证明；不修改血量、时间、玩家库存或奖励裁决。
 local ServerRuntime = require('server.runtime.server_runtime')
 local runtime = ServerRuntime.current()
-local units = (runtime and runtime.fish_host) or require('server.gameplay.fish.fish')
+local units = (runtime and runtime.fish_host) or require('server.gameplay.fish')
 local life = runtime and runtime.life
 local player = game:GetService('Players'):GetPlayers()[1]
 if not player or not player.Character then return end
