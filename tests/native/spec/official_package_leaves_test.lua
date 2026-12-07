@@ -902,6 +902,7 @@ describe("AbilityAdapter：ability_system 单向叶子投影、can_act 门控与
       mounts = {
         actions = function(s4, tree)
           AbilityAdapter.mount(s4, tree, {
+            ability_api = {},
             create_asset = function() return nil end,
             on_error = function(msg) captured[#captured + 1] = msg end,
           })
@@ -922,7 +923,7 @@ describe("AbilityAdapter：ability_system 单向叶子投影、can_act 门控与
         clock = clock,
         mounts = {
           actions = function(s4, tree)
-            AbilityAdapter.mount(s4, tree, { create_asset = function() return nil end })
+            AbilityAdapter.mount(s4, tree, { ability_api = {}, create_asset = function() return nil end })
           end,
         },
       })
