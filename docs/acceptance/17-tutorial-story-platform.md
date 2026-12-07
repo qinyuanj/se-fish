@@ -1,6 +1,6 @@
 # 17. 新手任务、剧情与平台边界
 
-> 本文件是《渔力全开》规格第 17 节的条款清单。格式与必填项见 [TEMPLATE.md](TEMPLATE.md)，小节索引见 [README.md](README.md)。
+> 本文件是《渔力全开》规格第 17 节的条款清单。格式与必填项见 TEMPLATE.md，小节索引见 [README.md](README.md)。
 
 | ID | 条款 |
 | --- | --- |

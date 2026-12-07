@@ -274,6 +274,72 @@ function M.check_signal_wait(root)
   return bad
 end
 
+-- G8：禁止 `~= nil or true` / `== nil or true` 恒真短路死逻辑（消融评测高频复现失败模式）。
+function M.check_tautology_or_true_source(rel, src)
+  local code = Arch.code_only(tostring(src or ""))
+  local bad = {}
+  local line_no = 0
+  for line in (code .. "\n"):gmatch("([^\n]*)\n") do
+    line_no = line_no + 1
+    if line:find("[~=]=%s*nil%s+or%s+true%f[^%w_]") then
+      bad[#bad + 1] = string.format("%s:%d 禁止恒真短路表达式（~= nil or true / == nil or true）", rel, line_no)
+    end
+  end
+  return bad
+end
+
+function M.check_tautology_or_true(root)
+  root = normalize(root)
+  local bad = {}
+  for _, item in ipairs(walk_business_lua(root, true)) do
+    local src = read_file(item.full)
+    if src and src:find("or true", 1, true) then
+      for _, hit in ipairs(M.check_tautology_or_true_source(item.rel, src)) do
+        bad[#bad + 1] = hit
+      end
+    end
+  end
+  table.sort(bad)
+  return bad
+end
+
+-- G9：禁止 client/views/ 将描边令牌 OUTLINE_* 错当面板背景色赋给 Color / ImageColor / bg。
+function M.check_outline_token_as_bg_source(rel, src)
+  if not rel:match("^client/views/") then return {} end
+  local code = Arch.code_only(tostring(src or ""))
+  local bad = {}
+  local line_no = 0
+  for line in (code .. "\n"):gmatch("([^\n]*)\n") do
+    line_no = line_no + 1
+    if line:find("OUTLINE_[%u_]+") then
+      local is_bg_assign = line:find("%f[%w_]bg%s*=%s*[^,\n;]*OUTLINE_")
+        or line:find("%f[%w_]ImageColor%s*=%s*[^,\n;]*OUTLINE_")
+        or line:find("%.Color%s*=%s*[^,\n;]*OUTLINE_")
+      if is_bg_assign then
+        bad[#bad + 1] = string.format("%s:%d 禁止将描边色令牌 OUTLINE_* 用作背景色", rel, line_no)
+      end
+    end
+  end
+  return bad
+end
+
+function M.check_outline_token_as_bg(root)
+  root = normalize(root)
+  local bad = {}
+  for _, item in ipairs(walk_business_lua(root, true)) do
+    if item.rel:match("^client/views/") then
+      local src = read_file(item.full)
+      if src and src:find("OUTLINE_", 1, true) then
+        for _, hit in ipairs(M.check_outline_token_as_bg_source(item.rel, src)) do
+          bad[#bad + 1] = hit
+        end
+      end
+    end
+  end
+  table.sort(bad)
+  return bad
+end
+
 function M.self_test()
   local bad = {}
   local function expect(ok, msg)
@@ -284,6 +350,10 @@ function M.self_test()
   expect(#M.check_unavailable_platform_apis_source("server/a.lua", 'game:GetService("MemoryStoreService")') == 1, "应拦截 MemoryStoreService")
   expect(#M.check_unavailable_platform_apis_source("server/a.lua", "TeleportAsync(1)") == 1, "应拦截 TeleportAsync")
   expect(#M.check_unavailable_platform_apis_source("server/a.lua", "-- MemoryStoreService\nlocal ok = 1") == 0, "应忽略注释")
+  expect(#M.check_tautology_or_true_source("server/a.lua", "return x ~= nil or true") == 1, "应拦截恒真 or true")
+  expect(#M.check_tautology_or_true_source("server/a.lua", "return ok == true") == 0, "应放行正常布尔返回")
+  expect(#M.check_outline_token_as_bg_source("client/views/a.lua", "local s = { bg = Tokens.COLOR.OUTLINE_GOLD }") == 1, "应拦截 OUTLINE_* 作背景")
+  expect(#M.check_outline_token_as_bg_source("client/views/a.lua", "local s = { outline_color = Tokens.COLOR.OUTLINE_GOLD }") == 0, "应放行 outline_color")
   local reserved = M.reserved_top_names(".")
   expect(reserved["world"] == true and reserved["datastoreservice"] == true, "应包含 SE 顶层保留名")
   return bad
@@ -297,6 +367,8 @@ function M.run_all(root)
     M.check_redundant_affixes,
     M.check_unavailable_platform_apis,
     M.check_signal_wait,
+    M.check_tautology_or_true,
+    M.check_outline_token_as_bg,
   }
   for _, fn in ipairs(checks) do
     for _, hit in ipairs(fn(root)) do

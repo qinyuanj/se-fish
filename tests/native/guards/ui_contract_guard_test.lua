@@ -688,6 +688,13 @@ describe("UI 契约与全态几何守卫", function()
       audit_state(env, tag .. ":AimPickup")
       w:set_overlay("aim_pickup", false)
 
+      w:show_notice("guard_toast")
+      local toast = env.root:FindFirstChild("MessageToast", true)
+      assert.is_not_nil(toast)
+      assert.is_true(toast.Visible)
+      w:reset_session("guard")
+      assert.is_false(toast.Visible)
+
       env.view:dispose()
     end)
   end
