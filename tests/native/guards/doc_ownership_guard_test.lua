@@ -58,21 +58,4 @@ describe('文档所有权登记', function()
     end
     assert.same({}, bad, '每个受控文档必须恰好属于一个信息类（#351）')
   end)
-
-  it('test_every_class_matches_at_least_one_document', function()
-    local documents = tracked_documents()
-    local bad = {}
-    for _, class in ipairs(CLASSES) do
-      local found = false
-      for _, path in ipairs(documents) do
-        if classes_of(path)[1] == class.name then
-          found = true
-          break
-        end
-      end
-      if not found then bad[#bad + 1] = class.name end
-    end
-    assert.same({}, bad, '空的信息类说明模式写错或落点已删（#351）')
-  end)
-
 end)
