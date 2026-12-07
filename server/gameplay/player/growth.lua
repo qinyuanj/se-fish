@@ -1,9 +1,9 @@
 -- 玩家药水成长同步（归属 L2 server.gameplay）：
--- 读取 Player 当前体型、血量上限与移速快照，体型表现交 L4 BodySync 投影，
+-- 读取 Player 当前体型、血量上限与移速快照，体型表现交 L3 BodyProjection 投影，
 -- 血量上限与移速统一经 PlayerLifeController 暴露在 Player 上的入口写入，并在血量超上限时经 life 钳制。
 
 local Number = require("common.rules.number")
-local BodySync = require("server.host.body_sync")
+local BodyProjection = require("server.host.body_projection")
 
 local PlayerGrowth = {}
 
@@ -14,7 +14,7 @@ local PlayerGrowth = {}
 local function body_applied(character, tree)
   local scale = tree.memos.body_scale:now()
   local capped = tree.memos.body_scale_capped:now()
-  local ok, derived_or_err = BodySync.apply_body_presentation(character, scale, capped)
+  local ok, derived_or_err = BodyProjection.apply_body_presentation(character, scale, capped)
   local derived = derived_or_err
   if not ok then
     derived = tree.memos.body_derived:now()

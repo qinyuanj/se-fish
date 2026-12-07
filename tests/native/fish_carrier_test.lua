@@ -642,8 +642,8 @@ describe('TestFishCarrierSeam', function()
   it('test_manager_is_registered_in_the_mgr_map', function()
     -- 不进 MgrMap 就没有 Start/update，受击体也不会跟着鱼走
     local runtime = readSource('server/runtime/server_runtime.lua')
-    local host = readSource('server/gameplay/fish/fish.lua')
-    assert.is_true(contains(runtime, 'require("server.gameplay.fish.fish")'),
+    local host = readSource('server/gameplay/fish.lua')
+    assert.is_true(contains(runtime, 'require("server.gameplay.fish")'),
       'ServerRuntime 必须持有 Fish 公开宿主')
     assert.is_true(contains(host, "require('server.host.fish_carrier')"),
       'Fish 必须挂接 FishCarrier 受击体')

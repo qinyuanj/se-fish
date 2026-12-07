@@ -1,10 +1,10 @@
 -- 服务端玩家会话与离场三步协议编排：负责玩家入场登记、存档就绪建树、玩家态动作绑定与离场排空重进放行（L1 server.runtime.player_session）。
 
 local EngineRead = require("common.host.engine_read")
-local Player = require("server.gameplay.player.player")
-local BodySync = require("server.host.body_sync")
-local ModifierSync = require("server.host.modifier_sync")
-local AbilitySync = require("server.host.ability_sync")
+local Player = require("server.gameplay.player")
+local BodyProjection = require("server.host.body_projection")
+local ModifierProjection = require("server.host.modifier_projection")
+local AbilityAdapter = require("server.host.ability_adapter")
 local SwingRegistry = require("server.rules.swing_registry")
 local HostWiring = require("server.runtime.host_wiring")
 
@@ -52,7 +52,7 @@ function PlayerSession.build_effects_opts(combat)
   end
   if combat.modifier_leaf and effects_opts.on_mount_modifier_leaf == nil then
     local ml_opts = type(combat.modifier_leaf) == "table" and combat.modifier_leaf or nil
-    effects_opts.on_mount_modifier_leaf = ModifierSync.make_slot_mounter(ml_opts)
+    effects_opts.on_mount_modifier_leaf = ModifierProjection.make_slot_mounter(ml_opts)
   end
   return effects_opts
 end
@@ -68,8 +68,8 @@ function PlayerSession.build_mounts(opts, combat)
   end
   local base_leaves = base and base.leaves
   mounts.leaves = function(s, pt)
-    BodySync.mount(s, pt, type(combat.body_leaf) == "table" and combat.body_leaf or nil)
-    if combat.ability_leaf then AbilitySync.mount(s, pt, type(combat.ability_leaf) == "table" and combat.ability_leaf or nil) end
+    BodyProjection.mount(s, pt, type(combat.body_leaf) == "table" and combat.body_leaf or nil)
+    if combat.ability_leaf then AbilityAdapter.mount(s, pt, type(combat.ability_leaf) == "table" and combat.ability_leaf or nil) end
     if type(base_leaves) == "function" then base_leaves(s, pt) end
   end
   return mounts
@@ -416,7 +416,7 @@ function PlayerSession.on_player_added(self, player)
   end
 end
 
---- 存档就绪：前置校验 → 积压或就绪队列 → 建 PlayerTree 并挂玩家态绑定。
+--- 存档就绪：前置校验 → 积压或就绪队列 → 建 Player 并挂玩家态绑定。
 ---@param self table
 ---@param player any
 ---@param data any

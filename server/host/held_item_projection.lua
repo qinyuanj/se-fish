@@ -1,10 +1,12 @@
+-- 服务端手持物品视觉无状态单向投影（L3 server.host）：
+-- 将玩家当前手持物品（鱼竿、鱼获/食物、近战/远程武器等带 Visual.Socket 的物品）单向投影至手部挂点与模型。
 local BodyRead = require("server.host.body_read")
 local BodyScale = require("common.rules.body_scale")
 local EngineRead = require("common.host.engine_read")
 local FishCustomAssets = require("common.cfg.fish_custom_assets")
 local GameCfg = require("common.rules.game_cfg")
 
-local HeldRodSync = {}
+local HeldItemProjection = {}
 
 ---@param item table|nil
 ---@return boolean
@@ -24,13 +26,13 @@ end
 local function apply_held_body_scale(mount, model, cfg, visual, scale_factor, user_id)
   if type(cfg.SocketOffset) == "table" and mount ~= nil then
     local off = BodyScale.scale_offset(cfg.SocketOffset, scale_factor)
-    EngineRead.write_field(mount, "SocketOffset", Vector3.New(off.x, off.y, off.z), "HeldRodSync.body_scale:" .. tostring(user_id))
+    EngineRead.write_field(mount, "SocketOffset", Vector3.New(off.x, off.y, off.z), "HeldItemProjection.body_scale:" .. tostring(user_id))
   end
   if model ~= nil then
     local sc = BodyScale.scale_vec({ x = visual.sx, y = visual.sy, z = visual.sz }, scale_factor)
     local ok, err = pcall(function() model.Scale = Vector3.New(sc.x, sc.y, sc.z) end) -- 销毁态安全写入
     if not ok then
-      print("[HeldRodSync] operation=sync_scale user_id=" .. tostring(user_id) .. " error=" .. tostring(err))
+      print("[HeldItemProjection] operation=sync_scale user_id=" .. tostring(user_id) .. " error=" .. tostring(err))
     end
   end
 end
@@ -58,7 +60,7 @@ end
 ---@param item_bar table|nil
 ---@param selected_weapon string|nil
 ---@return string|nil
-function HeldRodSync.resolve_visual_item_id(held, selected_slot, item_bar, selected_weapon)
+function HeldItemProjection.resolve_visual_item_id(held, selected_slot, item_bar, selected_weapon)
   if type(held) == "table" and held.kind ~= nil then
     if held.kind == "weapon" then
       return socketed_item_id(held.id)
@@ -77,7 +79,7 @@ function HeldRodSync.resolve_visual_item_id(held, selected_slot, item_bar, selec
 end
 
 local function destroy_quietly(unit)
-  if unit then EngineRead.destroy_unit(unit, "HeldRodSync.destroy_quietly") end
+  if unit then EngineRead.destroy_unit(unit, "HeldItemProjection.destroy_quietly") end
 end
 
 local function create_visual_with_spec(create_unit, user_id, character, cfg, visual, scale_factor)
@@ -99,7 +101,7 @@ local function create_visual_with_spec(create_unit, user_id, character, cfg, vis
   local ok_m, mount = pcall(create_unit, "SkeletalSocketMount", mount_props)
   if not ok_m or not mount then
     local reason = "mount-failed:" .. tostring(mount)
-    print("[HeldRodSync]", user_id, reason)
+    print("[HeldItemProjection]", user_id, reason)
     return nil, nil, reason
   end
 
@@ -126,7 +128,7 @@ local function create_visual_with_spec(create_unit, user_id, character, cfg, vis
 
   destroy_quietly(mount)
   local reason = "model-failed:" .. tostring(model)
-  print("[HeldRodSync]", user_id, reason)
+  print("[HeldItemProjection]", user_id, reason)
   return nil, nil, reason
 end
 
@@ -137,7 +139,7 @@ end
 ---@param item_id string
 ---@param body_scale? number
 ---@return any mount, any model, string|nil err
-function HeldRodSync.create_visual(create_unit, user_id, character, item_id, body_scale)
+function HeldItemProjection.create_visual(create_unit, user_id, character, item_id, body_scale)
   if type(create_unit) ~= "function" or character == nil or type(item_id) ~= "string" then
     return nil, nil, "invalid-args"
   end
@@ -153,7 +155,7 @@ end
 ---@param s table EffectBuilder
 ---@param player_ctx table
 ---@param opts? table { create_unit?: function, on_error?: function }
-function HeldRodSync.mount(s, player_ctx, opts)
+function HeldItemProjection.mount(s, player_ctx, opts)
   opts = type(opts) == "table" and opts or {}
   return s:effect("Leaf:HeldRodProjection", function(es)
     local character_sig = type(player_ctx.states) == "table" and player_ctx.states.character or nil
@@ -185,9 +187,9 @@ function HeldRodSync.mount(s, player_ctx, opts)
       if err ~= nil and err ~= "no-visual" and err ~= "invalid-args" then
         player_ctx._held_rod_failed = true
         if type(opts.on_error) == "function" then
-          opts.on_error("[HeldRodSync] 手持道具投影失败: " .. tostring(err))
+          opts.on_error("[HeldItemProjection] 手持物品投影失败: " .. tostring(err))
         else
-          print("[HeldRodSync] 手持道具投影失败", player_ctx.user_id, tostring(err))
+          print("[HeldItemProjection] 手持物品投影失败", player_ctx.user_id, tostring(err))
         end
       end
       return
@@ -220,4 +222,4 @@ function HeldRodSync.mount(s, player_ctx, opts)
   end)
 end
 
-return HeldRodSync
+return HeldItemProjection

@@ -10,7 +10,7 @@
 -- Cleanup(id) 仅清本探针创建的鱼；测试过程中原有主循环持续运行。
 local Probe={owned={}}
 local ServerRuntime=require('server.runtime.server_runtime')
-local FishModule=require('server.gameplay.fish.fish')
+local FishModule=require('server.gameplay.fish')
 local Data=require('server.host.player_data_host')
 local Cfg=require('common.rules.game_cfg')
 local ZoneMarkers=require('common.rules.zone_markers')

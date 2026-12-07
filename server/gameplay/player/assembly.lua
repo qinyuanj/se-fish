@@ -1,4 +1,5 @@
--- Player Spoke 构建段：严格按 ADR-0032 §1 声明顺序装配四段因果流、相位与树底叶子（从 player.lua 拆出，L2）。
+-- Player 聚合根私有装配模块（门面 server/gameplay/player.lua 专用，L2）：
+-- 严格按 ADR-0032 §1 声明顺序装配库存与进度、属性与效果、生存相位、设施会话与持久化同步。
 local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
 local Spoke = require("common.packages.spoke.api")
@@ -7,7 +8,7 @@ local Life = require("server.gameplay.player.life")
 local PlayerProjection = require("server.gameplay.player.projection")
 local SpecialItemPhase = require("server.gameplay.player.special_item")
 local FishingPhase = require("server.gameplay.player.fishing_phase")
-local HeldRodSync = require("server.host.held_rod_sync")
+local HeldItemProjection = require("server.host.held_item_projection")
 local PlayerCompendium = require("server.gameplay.player.compendium")
 local PlayerQuest = require("server.gameplay.player.quest")
 local PlayerStory = require("server.gameplay.player.story")
@@ -21,11 +22,11 @@ local Inventory = require("server.gameplay.player.inventory")
 local PlayerLottery = require("server.gameplay.player.lottery")
 local PlayerBlindbox = require("server.gameplay.player.blindbox")
 local PlayerPlatformShop = require("server.gameplay.player.platform_shop")
-local PlayerStateSync = require("server.gameplay.player.state_sync")
+local PlayerPersistence = require("server.gameplay.player.persistence")
 
 local State = Spoke.State
 
-local PlayerStages = {}
+local PlayerAssembly = {}
 
 local PHASE_NAMES = {
   alive = true,
@@ -35,7 +36,7 @@ local PHASE_NAMES = {
   dead_countdown = true,
 }
 
-function PlayerStages.make_phase_slots()
+function PlayerAssembly.make_phase_slots()
   local slots = {}
   for name in pairs(PHASE_NAMES) do
     slots[name] = { order = {}, blocks = {}, active_dock = nil }
@@ -87,7 +88,7 @@ local function bind_character_signal(env, s, signal_name, on_fire)
   end
 end
 
-function PlayerStages.alive_phase(env, ps)
+function PlayerAssembly.mount_alive_phase(env, ps)
   local handle, phase_slots = env.handle, env.phase_slots
   local net, storage, wq, combat = env.ports.net, env.ports.storage, env.ports.world_query, env.ports.combat
   mount_phase_dock(ps, phase_slots.alive, "alive")
@@ -159,27 +160,27 @@ function PlayerStages.alive_phase(env, ps)
   })
 end
 
-PlayerStages.downed_phase = countdown_phase("downed", "DownedCountdown")
-PlayerStages.dead_phase = countdown_phase("dead", "DeadCountdown")
+PlayerAssembly.mount_downed_phase = countdown_phase("downed", "DownedCountdown")
+PlayerAssembly.mount_dead_phase = countdown_phase("dead", "DeadCountdown")
 
-function PlayerStages.stage1(env, s1)
+function PlayerAssembly.mount_inventory_and_progress(env, s1)
   local mounts, handle = env.mounts, env.handle
   local states, memos, docks = env.states, env.memos, env.docks
   local player, clock = env.player, env.clock
   memos.item_bar_capacity = s1:memo("ItemBarCapacity", function(ms)
     local raw_lvl = ms:d(states.upgrade_level)
-    return GameCfg.Items.InitialItemBarSlots + (PlayerStateSync.is_non_negative_int(raw_lvl) and raw_lvl or 0)
+    return GameCfg.Items.InitialItemBarSlots + (PlayerPersistence.is_non_negative_int(raw_lvl) and raw_lvl or 0)
   end)
 
   memos.backpack_capacity = s1:memo("BackpackCapacity", function(ms)
     local raw_lvl = ms:d(states.upgrade_level)
-    local level = PlayerStateSync.is_non_negative_int(raw_lvl) and raw_lvl or 0
+    local level = PlayerPersistence.is_non_negative_int(raw_lvl) and raw_lvl or 0
     if level >= #GameCfg.Items.UpgradePrices then return GameCfg.Items.MaxBackpackSlots end
     return GameCfg.Items.InitialBackpackSlots + level * GameCfg.Items.BackpackSlotsPerUpgrade
   end)
 
   memos.held_visual_item_id = s1:memo("HeldVisualItemId", function(ms)
-    return HeldRodSync.resolve_visual_item_id(
+    return HeldItemProjection.resolve_visual_item_id(
       ms:d(states.held),
       ms:d(states.selected_slot),
       ms:d(states.item_bar),
@@ -226,7 +227,7 @@ function PlayerStages.stage1(env, s1)
   end
 end
 
-function PlayerStages.stage2(env, s2)
+function PlayerAssembly.mount_attributes_and_effects(env, s2)
   local opts, mounts, handle, states, docks = env.opts, env.mounts, env.handle, env.states, env.docks
   docks.modifiers = s2:dock("ModifierDock")
 
@@ -251,7 +252,7 @@ function PlayerStages.stage2(env, s2)
   end
 end
 
-function PlayerStages.stage3(env, s3)
+function PlayerAssembly.mount_survival(env, s3)
   local mounts, handle = env.mounts, env.handle
   local memos, docks, states = env.memos, env.docks, env.states
   memos.is_alive = s3:memo("IsAlive", function(ms)
@@ -273,17 +274,17 @@ function PlayerStages.stage3(env, s3)
 
   -- 外层存活相位：仅跟随 is_alive，麻痹不退出此相位。
   s3:phase("AlivePhase", memos.is_alive, function(ps)
-    PlayerStages.alive_phase(env, ps)
+    PlayerAssembly.mount_alive_phase(env, ps)
   end)
 
   -- 濒死相位：内嵌 platform_pending 门控的倒计时子相位。
   s3:phase("DownedPhase", memos.is_downed, function(ps)
-    PlayerStages.downed_phase(env, ps)
+    PlayerAssembly.mount_downed_phase(env, ps)
   end)
 
   -- 死亡相位：内嵌 platform_pending 门控的倒计时子相位。
   s3:phase("DeadPhase", memos.is_dead, function(ps)
-    PlayerStages.dead_phase(env, ps)
+    PlayerAssembly.mount_dead_phase(env, ps)
   end)
 
   local net, storage, wq, combat = env.ports.net, env.ports.storage, env.ports.world_query, env.ports.combat
@@ -309,7 +310,7 @@ function PlayerStages.stage3(env, s3)
   end
 end
 
-function PlayerStages.stage4(env, s4)
+function PlayerAssembly.mount_actions_and_facilities(env, s4)
   local opts, mounts, handle, docks = env.opts, env.mounts, env.handle, env.docks
   docks.actions = s4:dock("ActionsDock")
   docks.special_items = s4:dock("SpecialItemsDock")
@@ -344,26 +345,26 @@ function PlayerStages.stage4(env, s4)
   })
 end
 
-function PlayerStages.stage5(env, sb)
+function PlayerAssembly.mount_persistence(env, sb)
   local states, memos, session_alive = env.states, env.memos, env.session_alive
-  PlayerStateSync.sync_coin_attribute(env, states.coin:now())
+  PlayerPersistence.sync_coin_attribute(env, states.coin:now())
   env.last_pushed_snapshot = memos.item_bar_snapshot:now()
 
   sb:reaction("StatePersistAndPush", function()
     if session_alive:now() == false then
       return
     end
-    PlayerStateSync.sync_coin_attribute(env, states.coin:now())
+    PlayerPersistence.sync_coin_attribute(env, states.coin:now())
     if not env.committing_tx then
-      env.stage1_dirty = true
-      PlayerStateSync.project_stage1_to_data(env)
+      env.save_mirror_dirty = true
+      PlayerPersistence.project_save_mirror(env)
     end
     states.save_version:set(states.save_version:now() + 1)
 
     local snapshot = memos.item_bar_snapshot:now()
     if snapshot ~= env.last_pushed_snapshot then
       env.last_pushed_snapshot = snapshot
-      PlayerStateSync.emit_item_bar_state(env, snapshot)
+      PlayerPersistence.emit_item_bar_state(env, snapshot)
     end
   end, {
     memos.item_bar_snapshot,
@@ -386,7 +387,7 @@ function PlayerStages.stage5(env, sb)
   end, { states.health, states.hunger, states.life_phase })
 end
 
-function PlayerStages.root(env, s)
+function PlayerAssembly.mount_root(env, s)
   local opts, player, data, clock = env.opts, env.player, env.data, env.clock
   local session_alive, handle, states, mounts = env.session_alive, env.handle, env.states, env.mounts
   s:export("clock", clock)
@@ -414,48 +415,48 @@ function PlayerStages.root(env, s)
 
   -- 1. 存档与库存（SaveInventory）
   s:effect("Stage1:SaveInventory", function(s1)
-    PlayerStages.stage1(env, s1)
+    PlayerAssembly.mount_inventory_and_progress(env, s1)
   end)
 
   -- 2. 属性与持续效果派生（Attributes）
   s:effect("Stage2:Attributes", function(s2)
-    PlayerStages.stage2(env, s2)
+    PlayerAssembly.mount_attributes_and_effects(env, s2)
   end)
 
   -- 3. 生命与生存相位（Survival）
   s:effect("Stage3:Survival", function(s3)
-    PlayerStages.stage3(env, s3)
+    PlayerAssembly.mount_survival(env, s3)
   end)
 
   -- 4. 动作、特殊道具与设施会话相位（Actions）
   s:effect("Stage4:Actions", function(s4)
-    PlayerStages.stage4(env, s4)
+    PlayerAssembly.mount_actions_and_facilities(env, s4)
   end)
 
-  -- 树底纯输出叶子：左手持竿 / 手持外观投影（create_unit 保持建点台账）。
-  HeldRodSync.mount(s, handle, {
+  -- 手持物品视觉单向投影（create_unit 保持建点台账）。
+  HeldItemProjection.mount(s, handle, {
     create_unit = env.ports.world_query.create_unit,
     on_error = function(msg)
-      PlayerStateSync.log_error(env, "[Player]", msg)
+      PlayerPersistence.log_error(env, "[Player]", msg)
     end,
   })
 
-  -- 树底扩展叶子挂点（ServerRuntime 挂 AttrLeaf / AbilitySync 等纯输出叶子）。
+  -- 宿主投影扩展挂点（ServerRuntime 挂 BodyProjection / AbilityAdapter 等）。
   if type(mounts.leaves) == "function" then
     mounts.leaves(s, handle)
   end
 
-  -- 树底单批合并同步节点（Stage1..4 就绪后绑定快照与 Reaction）。
+  -- 单批合并持久化与快照同步节点。
   s:effect("Stage5:StateSync", function(sb)
-    PlayerStages.stage5(env, sb)
+    PlayerAssembly.mount_persistence(env, sb)
   end)
 
-  -- 树底：离场终镜像 Reaction（session_alive 翻转时同步运行，位于 dispose 之前）。
+  -- 离场终镜像 Reaction（session_alive 翻转时同步运行，位于 dispose 之前）。
   s:reaction("LeaveFinalize", function()
     if session_alive:now() == false then
-      PlayerStateSync.run_finalizers(env)
+      PlayerPersistence.run_finalizers(env)
     end
   end, { session_alive })
 end
 
-return PlayerStages
+return PlayerAssembly

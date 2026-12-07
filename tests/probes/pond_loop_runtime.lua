@@ -59,7 +59,7 @@ local function findGoodsByNumber(number, level)
         if goods.Number == number and goods.MinStandLevel <= level then return goods end
     end
 end
-local Fish = require('server.gameplay.fish.fish')
+local Fish = require('server.gameplay.fish')
 local function runtimeOf()
     return ServerRuntime.current and ServerRuntime.current()
 end

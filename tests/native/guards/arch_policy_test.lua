@@ -233,7 +233,7 @@ describe('架构分层门禁', function()
     local allowed = Arch.check(Arch.policy, {
       modules = {
         'server.host.fish_ai',
-        'server.host.modifier_sync',
+        'server.host.modifier_projection',
         'server.host.attr_leaf',
         'server.host.ability_api',
         'client.main',
@@ -247,7 +247,7 @@ describe('架构分层门禁', function()
       },
       edges = {
         { from = 'server.host.fish_ai', to = 'server.packages.official_ai_feature.api' },
-        { from = 'server.host.modifier_sync', to = 'server.packages.modifier_system.api' },
+        { from = 'server.host.modifier_projection', to = 'server.packages.modifier_system.api' },
         { from = 'server.host.attr_leaf', to = 'server.packages.attr_rule.api' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.api' },
         { from = 'client.main', to = 'client.packages.ability_system.api' },
@@ -262,7 +262,7 @@ describe('架构分层门禁', function()
         'server.gameplay.fish.phases.combat',
         'server.gameplay.shared.entity_effects',
         'server.host.fish_ai',
-        'server.host.modifier_sync',
+        'server.host.modifier_projection',
         'server.host.attr_leaf',
         'server.host.ability_api',
         'client.main',
@@ -277,7 +277,7 @@ describe('架构分层门禁', function()
       edges = {
         { from = 'server.gameplay.fish.phases.combat', to = 'server.packages.official_ai_feature.behavior_runtime' },
         { from = 'server.host.fish_ai', to = 'server.packages.ability_system.sub_ability' },
-        { from = 'server.host.modifier_sync', to = 'common.packages.modifier_system.config' },
+        { from = 'server.host.modifier_projection', to = 'common.packages.modifier_system.config' },
         { from = 'server.host.attr_leaf', to = 'server.packages.attr_rule.AttrUnit' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.sub_ability' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.anchor_logic' },
@@ -298,7 +298,7 @@ describe('架构分层门禁', function()
     end
     assert.is_true(by_edge['server.gameplay.fish.phases.combat -> server.packages.official_ai_feature.behavior_runtime'])
     assert.is_true(by_edge['server.host.fish_ai -> server.packages.ability_system.sub_ability'])
-    assert.is_true(by_edge['server.host.modifier_sync -> common.packages.modifier_system.config'])
+    assert.is_true(by_edge['server.host.modifier_projection -> common.packages.modifier_system.config'])
     assert.is_true(by_edge['server.host.attr_leaf -> server.packages.attr_rule.AttrUnit'])
     assert.is_true(by_edge['server.host.ability_api -> server.packages.ability_system.sub_ability'])
     assert.is_true(by_edge['server.host.ability_api -> server.packages.ability_system.anchor_logic'])
@@ -312,7 +312,7 @@ describe('架构分层门禁', function()
       modules = {
         'common.rules.spoke_clock',
         'client.views.root',
-        'server.gameplay.player.player',
+        'server.gameplay.player',
         'common.packages.spoke.api',
         'common.packages.spoke.runtime.spoke_runtime',
         'common.packages.spoke_eggy.api',
@@ -321,7 +321,7 @@ describe('架构分层门禁', function()
         { from = 'common.rules.spoke_clock', to = 'common.packages.spoke.api' },
         { from = 'client.views.root', to = 'common.packages.spoke.api' },
         { from = 'client.views.root', to = 'common.packages.spoke_eggy.api' },
-        { from = 'server.gameplay.player.player', to = 'common.packages.spoke.api' },
+        { from = 'server.gameplay.player', to = 'common.packages.spoke.api' },
         { from = 'common.packages.spoke.api', to = 'common.packages.spoke.runtime.spoke_runtime' },
         { from = 'common.packages.spoke_eggy.api', to = 'common.packages.spoke.api' },
       },
@@ -332,7 +332,7 @@ describe('架构分层门禁', function()
       modules = {
         'common.rules.spoke_clock',
         'client.store.client_store',
-        'server.gameplay.player.player',
+        'server.gameplay.player',
         'common.packages.spoke.runtime.spoke_runtime',
         'common.packages.spoke.reactive.state',
         'common.packages.spoke_eggy.internal',
@@ -340,7 +340,7 @@ describe('架构分层门禁', function()
       edges = {
         { from = 'common.rules.spoke_clock', to = 'common.packages.spoke.runtime.spoke_runtime' },
         { from = 'client.store.client_store', to = 'common.packages.spoke.reactive.state' },
-        { from = 'server.gameplay.player.player', to = 'common.packages.spoke.runtime.spoke_runtime' },
+        { from = 'server.gameplay.player', to = 'common.packages.spoke.runtime.spoke_runtime' },
         { from = 'tools.cli', to = 'common.packages.spoke_eggy.internal' },
       },
     })
@@ -353,7 +353,7 @@ describe('架构分层门禁', function()
     end
     assert.is_true(by_edge['common.rules.spoke_clock -> common.packages.spoke.runtime.spoke_runtime'])
     assert.is_true(by_edge['client.store.client_store -> common.packages.spoke.reactive.state'])
-    assert.is_true(by_edge['server.gameplay.player.player -> common.packages.spoke.runtime.spoke_runtime'])
+    assert.is_true(by_edge['server.gameplay.player -> common.packages.spoke.runtime.spoke_runtime'])
     assert.is_true(by_edge['tools.cli -> common.packages.spoke_eggy.internal'])
   end)
 
@@ -383,13 +383,13 @@ describe('架构分层门禁', function()
         'client.views.root',
         'server.gameplay.fish.behaviors.gar',
         'server.gameplay.fish.phases.combat',
-        'server.gameplay.fish.fish',
+        'server.gameplay.fish',
       },
       edges = {
         { from = 'client.store.client_store', to = 'client.views.root' },
         { from = 'client.views.root', to = 'client.store.client_store' },
         { from = 'server.gameplay.fish.behaviors.gar', to = 'server.gameplay.fish.phases.combat' },
-        { from = 'server.gameplay.fish.behaviors.gar', to = 'server.gameplay.fish.fish' },
+        { from = 'server.gameplay.fish.behaviors.gar', to = 'server.gameplay.fish' },
       },
     })
     assert.is_false(rejected.ok)
@@ -402,40 +402,41 @@ describe('架构分层门禁', function()
     assert.is_true(by_rule['store_no_views:client.store.client_store->client.views.root'])
     assert.is_true(by_rule['views_no_direct_store:client.views.root->client.store.client_store'])
     assert.is_true(by_rule['fish_behaviors_no_other_gameplay:server.gameplay.fish.behaviors.gar->server.gameplay.fish.phases.combat'])
-    assert.is_true(by_rule['fish_behaviors_no_other_gameplay:server.gameplay.fish.behaviors.gar->server.gameplay.fish.fish'])
+    assert.is_true(by_rule['fish_behaviors_no_other_gameplay:server.gameplay.fish.behaviors.gar->server.gameplay.fish'])
   end)
 
   it('L2 server.gameplay 三子树隔离：fish 与 shared 互不依赖且均不得反向依赖 player', function()
     local allowed = Arch.check(Arch.policy, {
       modules = {
-        'server.gameplay.player.player',
+        'server.gameplay.player',
         'server.gameplay.player.life.combat',
         'server.gameplay.shared.life_facade',
         'server.gameplay.shared.shared_world',
-        'server.gameplay.fish.fish',
+        'server.gameplay.fish',
         'server.gameplay.fish.phases.combat',
       },
       edges = {
         { from = 'server.gameplay.player.life.combat', to = 'server.gameplay.shared.life_facade' },
-        { from = 'server.gameplay.player.player', to = 'server.gameplay.shared.shared_world' },
-        { from = 'server.gameplay.fish.fish', to = 'server.gameplay.fish.phases.combat' },
+        { from = 'server.gameplay.player', to = 'server.gameplay.shared.shared_world' },
+        { from = 'server.gameplay.fish', to = 'server.gameplay.fish.phases.combat' },
       },
     })
     assert.is_true(allowed.ok, allowed.message)
 
     local rejected = Arch.check(Arch.policy, {
       modules = {
-        'server.gameplay.fish.fish',
+        'server.gameplay.fish',
         'server.gameplay.fish.phases.combat',
         'server.gameplay.shared.life_facade',
         'server.gameplay.shared.entity_effects',
-        'server.gameplay.player.player',
+        'server.gameplay.player',
       },
       edges = {
-        { from = 'server.gameplay.fish.phases.combat', to = 'server.gameplay.player.player' },
-        { from = 'server.gameplay.shared.life_facade', to = 'server.gameplay.player.player' },
-        { from = 'server.gameplay.fish.fish', to = 'server.gameplay.shared.entity_effects' },
-        { from = 'server.gameplay.shared.entity_effects', to = 'server.gameplay.fish.fish' },
+        { from = 'server.gameplay.fish.phases.combat', to = 'server.gameplay.player' },
+        { from = 'server.gameplay.fish', to = 'server.gameplay.player' },
+        { from = 'server.gameplay.shared.life_facade', to = 'server.gameplay.player' },
+        { from = 'server.gameplay.fish', to = 'server.gameplay.shared.entity_effects' },
+        { from = 'server.gameplay.shared.entity_effects', to = 'server.gameplay.fish' },
       },
     })
     assert.is_false(rejected.ok)
@@ -445,10 +446,11 @@ describe('架构分层门禁', function()
         by_rule[item.rule .. ':' .. item.from .. '->' .. item.to] = true
       end
     end
-    assert.is_true(by_rule['gameplay_subtrees_no_reverse_dep:server.gameplay.fish.phases.combat->server.gameplay.player.player'])
-    assert.is_true(by_rule['gameplay_subtrees_no_reverse_dep:server.gameplay.shared.life_facade->server.gameplay.player.player'])
-    assert.is_true(by_rule['gameplay_fish_no_shared:server.gameplay.fish.fish->server.gameplay.shared.entity_effects'])
-    assert.is_true(by_rule['gameplay_shared_no_fish:server.gameplay.shared.entity_effects->server.gameplay.fish.fish'])
+    assert.is_true(by_rule['gameplay_subtrees_no_reverse_dep:server.gameplay.fish.phases.combat->server.gameplay.player'])
+    assert.is_true(by_rule['gameplay_subtrees_no_reverse_dep:server.gameplay.fish->server.gameplay.player'])
+    assert.is_true(by_rule['gameplay_subtrees_no_reverse_dep:server.gameplay.shared.life_facade->server.gameplay.player'])
+    assert.is_true(by_rule['gameplay_fish_no_shared:server.gameplay.fish->server.gameplay.shared.entity_effects'])
+    assert.is_true(by_rule['gameplay_shared_no_fish:server.gameplay.shared.entity_effects->server.gameplay.fish'])
   end)
 
   it('源码图 levels 与门禁声明一致且 packages 最底', function()
@@ -528,23 +530,21 @@ describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
     end
   end)
 
-  it('无门面目录与同名单词前缀不误伤（fish/ 回归保护）', function()
+  it('无门面目录与同名单词前缀不误伤（shared/ 回归保护）', function()
     local result = Arch.check(Arch.policy, {
       modules = {
         'server.runtime.host_wiring',
-        'server.gameplay.fish.fish',
-        'server.gameplay.fish.phases.combat',
-        'server.gameplay.fish.behaviors.gar',
+        'server.gameplay.shared.shared_world',
+        'server.gameplay.shared.squad',
         'common.cfg.fish',
         'common.cfg.fish_custom_assets',
       },
       edges = {
-        { from = 'server.runtime.host_wiring', to = 'server.gameplay.fish.fish' },
-        { from = 'server.gameplay.fish.fish', to = 'server.gameplay.fish.phases.combat' },
-        { from = 'server.gameplay.fish.phases.combat', to = 'server.gameplay.fish.behaviors.gar' },
+        { from = 'server.runtime.host_wiring', to = 'server.gameplay.shared.shared_world' },
+        { from = 'server.gameplay.shared.shared_world', to = 'server.gameplay.shared.squad' },
         { from = 'common.cfg.fish_custom_assets', to = 'common.cfg.fish' },
-        { from = 'server.gameplay.fish.fish', to = 'common.cfg.fish' },
-        { from = 'server.gameplay.fish.fish', to = 'common.cfg.fish_custom_assets' },
+        { from = 'server.gameplay.shared.shared_world', to = 'common.cfg.fish' },
+        { from = 'server.gameplay.shared.shared_world', to = 'common.cfg.fish_custom_assets' },
       },
     })
     assert.is_true(result.ok, result.message)
@@ -619,7 +619,7 @@ describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
       assert.equals('server.gameplay.demo.impl', result.violations[1].to)
     end)
 
-    it('真实仓库 9 对门面簇（含 player.gm）自动保护私有子模块', function()
+    it('真实仓库门面簇（含 player / player.gm / fish）自动保护私有子模块与嵌套边界', function()
       local real = scan_real()
       local edges = {}
       for i, e in ipairs(real.edges) do edges[i] = e end
@@ -627,13 +627,43 @@ describe('通用门面私有边界守卫 (Skynet foo.lua + foo/)', function()
         from = 'server.runtime.server_runtime',
         to = 'server.gameplay.player.gm.ops',
       }
+      edges[#edges + 1] = {
+        from = 'server.gameplay.player.shop',
+        to = 'server.gameplay.player.gm.ops',
+      }
+      edges[#edges + 1] = {
+        from = 'server.runtime.server_runtime',
+        to = 'server.gameplay.player.assembly',
+      }
+      edges[#edges + 1] = {
+        from = 'server.runtime.server_runtime',
+        to = 'server.gameplay.player.persistence',
+      }
+      edges[#edges + 1] = {
+        from = 'server.runtime.server_runtime',
+        to = 'server.gameplay.player.growth',
+      }
+      edges[#edges + 1] = {
+        from = 'server.runtime.server_runtime',
+        to = 'server.gameplay.fish.lifecycle',
+      }
       local result = Arch.check(Arch.policy, { modules = real.modules, edges = edges })
       assert.is_false(result.ok)
       local hits = by_rule(result)
-      local item = hits['server.runtime.server_runtime -> server.gameplay.player.gm.ops']
-      assert.is_not_nil(item)
-      assert.equals('facade_private_boundary', item.rule)
-      assert.equals('server.gameplay.player.gm', item.facade)
+      local expected = {
+        ['server.runtime.server_runtime -> server.gameplay.player.gm.ops'] = 'server.gameplay.player',
+        ['server.gameplay.player.shop -> server.gameplay.player.gm.ops'] = 'server.gameplay.player.gm',
+        ['server.runtime.server_runtime -> server.gameplay.player.assembly'] = 'server.gameplay.player',
+        ['server.runtime.server_runtime -> server.gameplay.player.persistence'] = 'server.gameplay.player',
+        ['server.runtime.server_runtime -> server.gameplay.player.growth'] = 'server.gameplay.player',
+        ['server.runtime.server_runtime -> server.gameplay.fish.lifecycle'] = 'server.gameplay.fish',
+      }
+      for edge_key, facade in pairs(expected) do
+        local item = hits[edge_key]
+        assert.is_not_nil(item, '缺少门面拦截记录: ' .. edge_key)
+        assert.equals('facade_private_boundary', item.rule)
+        assert.equals(facade, item.facade)
+      end
     end)
   end)
 end)

@@ -4,7 +4,7 @@ local FishCustomAssets = require('common.cfg.fish_custom_assets')
 local SpokeClock = require('common.rules.spoke_clock')
 local MgrFishCarrier = require('server.host.fish_carrier')
 local FishAnimation = require('server.host.fish_animation')
-local Fish = require('server.gameplay.fish.fish')
+local Fish = require('server.gameplay.fish')
 
 local function new_signal()
     local slots = {}

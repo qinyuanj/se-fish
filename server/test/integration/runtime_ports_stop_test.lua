@@ -175,7 +175,7 @@ function RuntimePortsStopTest.RunForTest(ctx, _runtime_ctx)
     Framework.CaseForTest(ctx, SUITE_ID, "ports_and_player_fail_fast", "ServerRuntime.new 与 Player.spawn 缺失窄端口构造期 Fail-Fast", function()
         local fx = Fixtures.NewForTest(ctx, { scope = "case" })
         local ServerRuntime = require("server.runtime.server_runtime")
-        local Player = require("server.gameplay.player.player")
+        local Player = require("server.gameplay.player")
         local base_ports = {
             net = { remote = PortsFixture.make_remote_stub() },
             storage = {},

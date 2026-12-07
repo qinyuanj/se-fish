@@ -24,7 +24,7 @@ local UnifiedMenuView = require("client.views.unified_menu")
 local MainHudEquipPopups = require("client.views.main_hud_equip_popups")
 local MainHudItemBarView = require("client.views.main_hud_item_bar")
 local EntityEffects = require("server.gameplay.shared.entity_effects")
-local Fish = require("server.gameplay.fish.fish")
+local Fish = require("server.gameplay.fish")
 local WorldRecords = require("server.gameplay.shared.world_records")
 local Eui = require("tests.support.eui_double")
 

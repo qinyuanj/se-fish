@@ -135,18 +135,18 @@ M.policy = {
     -- 2. fish 与 shared 互不直接依赖（跨实体协作经由 shared.life_facade 注入或上层编排）。
     {
       name = 'gameplay_subtrees_no_reverse_dep',
-      from = { '^server%.gameplay%.fish%.', '^server%.gameplay%.shared%.' },
-      to = { '^server%.gameplay%.player%.' },
+      from = { '^server%.gameplay%.fish$', '^server%.gameplay%.fish%.', '^server%.gameplay%.shared$', '^server%.gameplay%.shared%.' },
+      to = { '^server%.gameplay%.player$', '^server%.gameplay%.player%.' },
     },
     {
       name = 'gameplay_fish_no_shared',
-      from = { '^server%.gameplay%.fish%.' },
-      to = { '^server%.gameplay%.shared%.' },
+      from = { '^server%.gameplay%.fish$', '^server%.gameplay%.fish%.' },
+      to = { '^server%.gameplay%.shared$', '^server%.gameplay%.shared%.' },
     },
     {
       name = 'gameplay_shared_no_fish',
-      from = { '^server%.gameplay%.shared%.' },
-      to = { '^server%.gameplay%.fish%.' },
+      from = { '^server%.gameplay%.shared$', '^server%.gameplay%.shared%.' },
+      to = { '^server%.gameplay%.fish$', '^server%.gameplay%.fish%.' },
     },
   },
 }

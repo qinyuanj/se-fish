@@ -6,7 +6,7 @@ local cfg = require('common.rules.game_cfg')
 local pd = require('server.host.player_data_host')
 local ServerRuntime = require('server.runtime.server_runtime')
 local runtime = ServerRuntime.current()
-local units = (runtime and runtime.fish_host) or require('server.gameplay.fish.fish')
+local units = (runtime and runtime.fish_host) or require('server.gameplay.fish')
 local life = runtime and runtime.life
 local ferry = runtime and runtime:get_world() and runtime:get_world().ferry
 local function equippedWeapon(d)

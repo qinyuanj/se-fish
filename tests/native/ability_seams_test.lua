@@ -99,7 +99,7 @@ describe('TestFishAbilitySeams', function()
             RaycastParams = rawget(_G, 'RaycastParams'), game = rawget(_G, 'game'),
             carrier = package.loaded['server.host.fish_carrier'],
             boss = package.loaded['server.gameplay.fish.phases.boss'],
-            ability = package.loaded['server.gameplay.fish.fish'] }
+            ability = package.loaded['server.gameplay.fish'] }
         ctx = { now = 100, players = {}, hits = {}, mounts = {}, detached = {} }
         _G.Vector3 = { New = vec }
         _G.Quaternion = { New = function() return {} end, FromEulerAngles = function() return {} end }
@@ -126,8 +126,8 @@ describe('TestFishAbilitySeams', function()
             end,
         }
         package.loaded['server.gameplay.fish.phases.boss'] = nil
-        package.loaded['server.gameplay.fish.fish'] = nil
-        ctx.mgr = assert(loadfile('server/gameplay/fish/fish.lua'))()
+        package.loaded['server.gameplay.fish'] = nil
+        ctx.mgr = assert(loadfile('server/gameplay/fish.lua'))()
         ctx.zone_snapshot = require('tests.support.zone_fixtures').snapshot(GameCfg)
         ctx.mgr.zone_snapshot = ctx.zone_snapshot
         ctx.mgr.World = _G.game:GetService('World')
@@ -147,7 +147,7 @@ describe('TestFishAbilitySeams', function()
         _G.game = saved.game
         package.loaded['server.host.fish_carrier'] = saved.carrier
         package.loaded['server.gameplay.fish.phases.boss'] = saved.boss
-        package.loaded['server.gameplay.fish.fish'] = saved.ability
+        package.loaded['server.gameplay.fish'] = saved.ability
     end)
 
     -- 失败方式 4：空中受击改变索敌（威胁优先），攻击者死亡后仇恨失效回落最近

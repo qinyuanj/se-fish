@@ -5,7 +5,7 @@ local SpokeClock = require('common.rules.spoke_clock')
 local MgrFishCarrier = require('server.host.fish_carrier')
 local FishAnimation = require('server.host.fish_animation')
 local FishProceduralPose = require('server.host.fish_procedural_pose')
-local Fish = require('server.gameplay.fish.fish')
+local Fish = require('server.gameplay.fish')
 local CrabBehaviors = require('server.gameplay.fish.behaviors.crab')
 
 local function new_signal()

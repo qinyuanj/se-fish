@@ -164,9 +164,9 @@ describe('TestMainCombatWiring', function()
             'function RuntimeBehavior.damage_fish',
             'Vitals = runtime.life',
             'env.fish_host.Vitals = runtime.life',
-            'local Fish = require("server.gameplay.fish.fish")',
+            'local Fish = require("server.gameplay.fish")',
             'Modifier = env.modifier_service',
-            'GM = PlayerGM',
+            'Player.get_melee_damage',
             'function RuntimeBehavior.receive_landed',
         }) do
             assert.message('server/main.lua 缺接线：' .. needle).matches(needle, src, nil, true)

@@ -176,7 +176,7 @@ end)
 
 describe("服务端 Spoke 主干：Player 因果顺序、双层相位与逆序清理", function()
   it("存档未就绪或归属不匹配时拒绝生成 Player", function()
-    local Player = require("server.gameplay.player.player")
+    local Player = require("server.gameplay.player")
     local clock = SpokeClock.new(0)
     local player = { UserId = 1001 }
     local other = { UserId = 1002 }
@@ -208,7 +208,7 @@ describe("服务端 Spoke 主干：Player 因果顺序、双层相位与逆序�
   end)
 
   it("严格按四段因果顺序排布：同一 batch 内上游先算、下游后跑并看到最新派生值", function()
-    local Player = require("server.gameplay.player.player")
+    local Player = require("server.gameplay.player")
     local clock = SpokeClock.new(0)
     local logger = silent_logger()
     local player = { UserId = 2001 }
@@ -295,7 +295,7 @@ describe("服务端 Spoke 主干：Player 因果顺序、双层相位与逆序�
   end)
 
   it("双层相位隔离：麻痹仅关闭 can_act 不退出外层存活相位，platform_pending 暂停濒死与死亡倒计时", function()
-    local Player = require("server.gameplay.player.player")
+    local Player = require("server.gameplay.player")
     local clock = SpokeClock.new(0)
     local player = { UserId = 2002 }
     local data = make_ready_data(player)
@@ -376,7 +376,7 @@ describe("服务端 Spoke 主干：Player 因果顺序、双层相位与逆序�
   end)
 
   it("离场 Step 1 触发终镜像时在场资源仍可读，Step 2 同步 dispose 按逆序拆除资源与局部信号连接零残留", function()
-    local Player = require("server.gameplay.player.player")
+    local Player = require("server.gameplay.player")
     local clock = SpokeClock.new(0)
     local player = { UserId = 2003 }
     local data = make_ready_data(player)
@@ -1065,7 +1065,7 @@ end)
 
 describe("服务端 Spoke 主干：Player 相位块增删与钓竿阶段入口", function()
   local function spawn_tree(player_id, extra)
-    local Player = require("server.gameplay.player.player")
+    local Player = require("server.gameplay.player")
     local player = { UserId = player_id }
     local opts = { player = player, data = make_ready_data(player), clock = SpokeClock.new(0), logger = silent_logger() }
     for key, value in pairs(extra or {}) do opts[key] = value end

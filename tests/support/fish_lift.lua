@@ -33,7 +33,7 @@ function M:set_up()
     self.saved = { game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'),
         RaycastParams = rawget(_G, 'RaycastParams') }
     self.modules = {}
-    for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.fish.fish' }) do
+    for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.fish' }) do
         self.modules[name] = package.loaded[name]
     end
     self.now = 0
@@ -131,10 +131,10 @@ function M:set_up()
             return true
         end,
     }
-    package.loaded['server.gameplay.fish.fish'] = nil
+    package.loaded['server.gameplay.fish'] = nil
     local Spoke = require('common.packages.spoke.api')
     local env = self
-    self.mgr = assert(loadfile('server/gameplay/fish/fish.lua'))()
+    self.mgr = assert(loadfile('server/gameplay/fish.lua'))()
     self.mgr.zone_snapshot = require('tests.support.zone_fixtures').snapshot()
     self.mgr.clock = {
         now = function() return env.now end,
@@ -185,7 +185,7 @@ function M:tear_down()
     -- 即使 set_up 只走到一半也恢复已保存的进程状态；Stop 失败最后传播。
     local ok, err = pcall(function() if self.mgr then self.mgr:stop() end end)
     if self.modules then
-        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.fish.fish' }) do
+        for _, name in ipairs({ 'server.host.fish_carrier', 'server.gameplay.fish' }) do
             package.loaded[name] = self.modules[name]
         end
     end

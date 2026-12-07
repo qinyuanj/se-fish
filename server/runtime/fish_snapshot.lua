@@ -4,7 +4,7 @@ local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
-local Fish = require("server.gameplay.fish.fish")
+local Fish = require("server.gameplay.fish")
 local RemoteSend = require("server.host.remote_send")
 local HostWiring = require("server.runtime.host_wiring")
 

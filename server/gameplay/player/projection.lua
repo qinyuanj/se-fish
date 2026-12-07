@@ -4,7 +4,7 @@ local GameCfg = require("common.rules.game_cfg")
 
 local PlayerProjection = {}
 
---- 归一化手持物（kind / id / slot）：存档镜像（player_tree）与运行时快照共用同一形状。
+--- 归一化手持物（kind / id / slot）：存档镜像（Player）与运行时快照共用同一形状。
 ---@param raw any
 ---@return table
 function PlayerProjection.normalize_held(raw)
@@ -125,7 +125,7 @@ local function put(patch, path, value)
 end
 
 -- 返回有序赋值补丁。嵌套路径保留存档其他字段，叶子 table 整体替换以避免残留旧键。
-function PlayerProjection.build_stage1_mirror(values, container_ids)
+function PlayerProjection.build_save_mirror(values, container_ids)
   local patch = {}
   put(patch, { "data", "coin" }, values.coin)
   put(patch, { "data", "Zone" }, values.zone_id)

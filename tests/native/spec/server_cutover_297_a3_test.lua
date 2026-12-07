@@ -1,6 +1,6 @@
 -- #297-A3 服务端主入口切换、官方包叶子装配与旧壳淘汰收口契约测试（ADR-0032）：
 -- 失败方式先列：
---   1. ServerRuntime 未正确透传并装配 AttrLeaf / ModifierSync / AbilitySync / HeldRodSync / entity_modifiers；
+--   1. ServerRuntime 未正确透传并装配 AttrLeaf / ModifierProjection / AbilityAdapter / HeldItemProjection / entity_modifiers；
 --   2. 玩家角色切换或离场后，CharacterAdded/CharacterRemoving 连接、AttrUnit、Modifier 实体、能力管理器或左手持竿残留；
 --   3. 离场玩家对活鱼或其他玩家施加的 DoT 未在离场时清理，导致离线来源继续扣血；
 --   4. server/main.lua 未移除旧 MgrAttr / MgrModifier 或未将 MgrPlayerData 同步接线至 Player。
@@ -113,7 +113,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     saved_vec3, saved_color = nil, nil
   end)
 
-  it("统一装配 BodySync / ModifierSync / AbilitySync / HeldRodSync 与 entity_modifiers，离场后全量零残留", function()
+  it("统一装配 BodyProjection / ModifierProjection / AbilityAdapter / HeldItemProjection 与 entity_modifiers，离场后全量零残留", function()
     local active_mods = {}
     local modifier_api = {
       Enums = { CreateResult = { Added = "Added", Reobtained = "Reobtained" } },
@@ -201,23 +201,23 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     assert.equals(1, #p1.CharacterAdded.handlers)
     assert.equals(1, #p1.CharacterRemoving.handlers)
 
-    -- BodySync + PlayerLifeController 投影：体型 1.4、血量上限 420、移速 8 * 1.5 = 12
+    -- BodyProjection + PlayerLifeController 投影：体型 1.4、血量上限 420、移速 8 * 1.5 = 12
     assert.near(1.4, ch1.scale, 1e-9)
     assert.equals(420, ch1.Controller.MaxHealth)
     assert.near(12, ch1.Controller.WalkSpeed, 1e-9)
 
-    -- HeldRodSync 投影：选中鱼竿格创建挂点 + 模型
+    -- HeldItemProjection 投影：选中鱼竿格创建挂点 + 模型
     assert.equals(2, #created_units)
     assert.is_false(created_units[1].Destroyed)
     assert.is_false(created_units[2].Destroyed)
 
-    -- AbilitySync 投影：挂载管理器并注册 can_act 施法守卫
+    -- AbilityAdapter 投影：挂载管理器并注册 can_act 施法守卫
     assert.equals(1, #created_managers)
     local guard_fn = next(registered_guards)
     assert.is_not_nil(guard_fn)
     assert.is_true(guard_fn(ch1))
 
-    -- ModifierSync 投影：施加麻痹阻塞施法与移速，0.5s 后恢复
+    -- ModifierProjection 投影：施加麻痹阻塞施法与移速，0.5s 后恢复
     assert.is_true(pt1:apply_modifier("paralyze"))
     assert.is_false(guard_fn(ch1))
     assert.equals(0, ch1.Controller.WalkSpeed)

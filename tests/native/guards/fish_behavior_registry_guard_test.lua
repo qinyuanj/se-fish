@@ -104,7 +104,7 @@ end
 
 describe('FishBehaviorRegistryGuard', function()
     it('宿主生命周期与相位源码不含十键字面量（注释除外）', function()
-        local failures = combat_literals('server/gameplay/fish/fish.lua')
+        local failures = combat_literals('server/gameplay/fish.lua')
         for name in lfs.dir('server/gameplay/fish/phases') do
             if name:match('%.lua$') then
                 local found = combat_literals('server/gameplay/fish/phases/' .. name)

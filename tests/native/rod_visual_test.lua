@@ -326,7 +326,7 @@ describe('鱼竿外观挂载（PlayerDataHost）', function()
     assert.same(12, #units)
     assert.are.equal(units[12], tree.held_rod_model)
 
-    -- 6. 切到特殊道具（槽 4 风神之翼、槽 5 哥斯拉）：销毁旧鱼竿，仅由 SpecialItemPhase 独占渲染，HeldRodSync 不重复建点
+    -- 6. 切到特殊道具（槽 4 风神之翼、槽 5 哥斯拉）：销毁旧鱼竿，仅由 SpecialItemPhase 独占渲染，HeldItemProjection 不重复建点
     select(4)
     assert.is_true(units[12].Destroyed)
     assert.is_true(units[11].Destroyed)

@@ -1,5 +1,5 @@
--- 服务端 ability_system 公共 L4 技能装配器（server.host）：
--- 统一承载 AbilitySync（玩家）与 FishAbility（电鳗等 NPC）共用的技能装配流程：
+-- 服务端 ability_system 公共 L3 技能装配器（server.host）：
+-- 统一承载 AbilityAdapter（玩家）与 FishAbility（电鳗等 NPC）共用的技能装配流程：
 --   1. 技能管理器预设创建与挂载（mount_manager）；
 --   2. 锚点预设创建、属性覆盖（支持 {x, y, z} 表转 Vector3）与行为挂接（create_anchor）；
 --   3. 单条目 AddAbility + CdTime / CastTime 写入与失败回收（equip_entry）。

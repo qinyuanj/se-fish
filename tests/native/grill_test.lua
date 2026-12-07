@@ -101,7 +101,7 @@ describe("吃通道传递烤制倍率", function()
         ctx.mgr:on_player_added(ctx.player)
         ctx.data = ctx.mgr:get_data_inst(ctx.player)
         local SpokeClock = require('common.rules.spoke_clock')
-        local Player = require('server.gameplay.player.player')
+        local Player = require('server.gameplay.player')
         ctx.tree = Player.spawn({ player = ctx.player, data = ctx.data, clock = SpokeClock.new(0),
             remote = ctx.remote, vitals = ctx.mgr.Vitals })
         ctx.events.ItemBarAction = ctx.remote:get_re('ItemBarAction')
