@@ -21,33 +21,30 @@ local function halt(tree, fault, message)
 end
 
 ---@param tree Spoke.SpokeTreeInternal
----@param context Spoke.TickContext
----@return boolean
-local function tick_once(tree, context)
-  local ok, error_value = xpcall(context.tick_next, identity, context)
-  if ok then
-    return true
-  end
-  local fault = SpokeException.is(error_value)
-    and (error_value --[[@as Spoke.SpokeException]])
-    or EpochFrame.wrap_fault(tree, "Tick", error_value)
-  halt(tree, fault, "[SpokeTree] flush error")
-  return false
+local function flush_all(tree)
+  tree:_flush_all_pending()
+end
+
+---@param tree Spoke.SpokeTreeInternal
+local function tick_single(tree)
+  tree:tick_next()
 end
 
 ---@param tree Spoke.SpokeTreeInternal
 ---@param context Spoke.TickContext
 function TreeFlush.drive(tree, context)
-  if not tree._command then
+  local _ = context
+  local cmd = tree._command
+  if not cmd or not tree:has_pending() then
     return
   end
-  while tree:has_pending() do
-    if not tick_once(tree, context) then
-      return
-    end
-    if tree._command == "tick" then
-      return
-    end
+  local runner = cmd == "tick" and tick_single or flush_all
+  local ok, error_value = xpcall(runner, identity, tree)
+  if not ok then
+    local fault = SpokeException.is(error_value)
+      and (error_value --[[@as Spoke.SpokeException]])
+      or EpochFrame.wrap_fault(tree, "Tick", error_value)
+    halt(tree, fault, "[SpokeTree] flush error")
   end
 end
 

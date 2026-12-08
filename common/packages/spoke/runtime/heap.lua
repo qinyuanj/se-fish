@@ -10,7 +10,8 @@
 local Heap = {}
 
 ---@class Spoke.HeapImpl: Spoke.Heap<any>
----@field private _values any[]
+---@field package _values any[]
+---@field package _count integer
 ---@field private _compare fun(a: any, b: any): integer
 local methods = Heap --[[@as table]]
 methods.__index = methods
@@ -24,86 +25,140 @@ function Heap.new(compare)
   end
   return setmetatable({
     _values = {},
+    _count = 0,
     _compare = compare,
   }, methods)
 end
 
 function methods:count()
-  return #self._values
+  return self._count
 end
 
 ---@param index integer
 function methods:_heapify_up(index)
-  local value = self._values[index]
+  local values = self._values
+  local compare = self._compare
+  local value = values[index]
   while index > 1 do
-    local parent = index // 2
-    if self._compare(value, self._values[parent]) >= 0 then
+    local parent = index >> 1
+    local parent_val = values[parent]
+    if compare(value, parent_val) >= 0 then
       break
     end
-    self._values[index] = self._values[parent]
+    values[index] = parent_val
     index = parent
   end
-  self._values[index] = value
+  values[index] = value
 end
 
 ---@param index integer
 function methods:_heapify_down(index)
   local values = self._values
-  local count = #values
+  local count = self._count
+  local compare = self._compare
+  local value = values[index]
   while true do
-    local left = index * 2
+    local left = index + index
     if left > count then
-      return
+      break
     end
-    local right = left + 1
     local smallest = left
-    if right <= count and self._compare(values[right], values[left]) < 0 then
-      smallest = right
+    local smallest_val = values[left]
+    local right = left + 1
+    if right <= count then
+      local right_val = values[right]
+      if compare(right_val, smallest_val) < 0 then
+        smallest = right
+        smallest_val = right_val
+      end
     end
-    if self._compare(values[smallest], values[index]) >= 0 then
-      return
+    if compare(smallest_val, value) >= 0 then
+      break
     end
-    values[index], values[smallest] = values[smallest], values[index]
+    values[index] = smallest_val
     index = smallest
   end
+  values[index] = value
 end
 
 function methods:insert(value)
+  local count = self._count + 1
+  self._count = count
   local values = self._values
-  values[#values + 1] = value
-  self:_heapify_up(#values)
+  values[count] = value
+  if count > 1 then
+    local compare = self._compare
+    local index = count
+    while index > 1 do
+      local parent = index >> 1
+      local parent_val = values[parent]
+      if compare(value, parent_val) >= 0 then
+        break
+      end
+      values[index] = parent_val
+      index = parent
+    end
+    values[index] = value
+  end
 end
 
 function methods:peek_min()
-  if #self._values == 0 then
+  if self._count == 0 then
     error("Heap is empty", 2)
   end
   return self._values[1]
 end
 
 function methods:remove_min()
-  local values = self._values
-  local count = #values
+  local count = self._count
   if count == 0 then
     error("Heap is empty", 2)
   end
+  local values = self._values
   local minimum = values[1]
   if count == 1 then
     values[1] = nil
+    self._count = 0
     return minimum
   end
-  values[1] = values[count]
+  local last = values[count]
   values[count] = nil
-  self:_heapify_down(1)
+  count = count - 1
+  self._count = count
+  local compare = self._compare
+  local index = 1
+  while true do
+    local left = index + index
+    if left > count then
+      break
+    end
+    local smallest = left
+    local smallest_val = values[left]
+    local right = left + 1
+    if right <= count then
+      local right_val = values[right]
+      if compare(right_val, smallest_val) < 0 then
+        smallest = right
+        smallest_val = right_val
+      end
+    end
+    if compare(smallest_val, last) >= 0 then
+      break
+    end
+    values[index] = smallest_val
+    index = smallest
+  end
+  values[index] = last
   return minimum
 end
 
 function methods:clear()
   self._values = {}
+  self._count = 0
 end
 
 function methods:rebuild()
-  for index = #self._values // 2, 1, -1 do
+  for index = self._count >> 1, 1, -1 do
     self:_heapify_down(index)
   end
 end

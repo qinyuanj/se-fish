@@ -45,35 +45,31 @@ function Trigger.new(name)
     _subs = {},
     _dead_count = 0,
     _id_count = 0,
-    _events = {},
     _event_head = 1,
     _event_tail = 0,
     _is_flushing = false,
-    _dispatch_list = nil,
-    _unsub_fn = nil,
   }, methods)
 end
 
----@generic T
----@param subs Spoke.TriggerSubscription<T>[]
+---@param subs Spoke.TriggerSubscription<any>[]
 ---@param dead_count integer
----@return Spoke.TriggerSubscription<T>[]
 ---@return integer
-local function compact(subs, dead_count)
-  if dead_count * 2 <= #subs then
-    return subs, dead_count
+local function compact_in_place(subs, dead_count)
+  local n = #subs
+  if dead_count * 2 <= n then
+    return dead_count
   end
   local write = 0
-  for read = 1, #subs do
+  for read = 1, n do
     if subs[read].fn ~= nil then
       write = write + 1
       subs[write] = subs[read]
     end
   end
-  for index = write + 1, #subs do
+  for index = write + 1, n do
     subs[index] = nil
   end
-  return subs, 0
+  return 0
 end
 
 ---@param fn fun(value: any)
@@ -82,12 +78,14 @@ function methods:_subscribe(fn)
   if type(fn) ~= "function" then
     error("Trigger.subscribe expects a function", 2)
   end
-  self._subs, self._dead_count = compact(self._subs, self._dead_count)
+  local subs = self._subs
+  local dead = self._dead_count
+  if dead > 0 then
+    self._dead_count = compact_in_place(subs, dead)
+  end
   local id = self._id_count
   self._id_count = id + 1
-  local sub = { id = id, fn = fn }
-  local subs = self._subs
-  subs[#subs + 1] = sub
+  subs[#subs + 1] = { id = id, fn = fn }
   local unsub_fn = self._unsub_fn
   if unsub_fn == nil then
     local trigger = self
@@ -147,25 +145,35 @@ function methods:unsubscribe(fn)
   self:_unsub_by_fn(fn)
 end
 
----@param fn fun(value: any)
----@param payload any
-local function invoke_subscriber(fn, payload)
-  local ok, err = pcall(fn, payload)
-  if not ok then
-    SpokeError.log("Trigger subscriber error", err)
-  end
-end
-
 ---@param payload any
 function methods:_dispatch(payload)
+  local subs = self._subs
+  local sub_count = #subs
+  if sub_count == 0 then
+    return
+  end
+  if sub_count == 1 then
+    local fn = subs[1].fn
+    if fn ~= nil then
+      local ok, err = pcall(fn, payload)
+      if not ok then
+        local log_ok, log_err = pcall(SpokeError.log, "Trigger subscriber error", err)
+        if not log_ok then
+          self._is_flushing = false
+          SpokeRuntime._hold_count = SpokeRuntime._hold_count - 1
+          error(log_err, 0)
+        end
+      end
+    end
+    return
+  end
   local dispatch_list = self._dispatch_list
   if dispatch_list == nil then
     dispatch_list = {}
     self._dispatch_list = dispatch_list
   end
-  local subs = self._subs
   local count = 0
-  for index = 1, #subs do
+  for index = 1, sub_count do
     local fn = subs[index].fn
     if fn ~= nil then
       count = count + 1
@@ -175,8 +183,17 @@ function methods:_dispatch(payload)
   for index = 1, count do
     local fn = dispatch_list[index]
     dispatch_list[index] = nil
-    if fn ~= nil then
-      invoke_subscriber(fn, payload)
+    local ok, err = pcall(fn, payload)
+    if not ok then
+      local log_ok, log_err = pcall(SpokeError.log, "Trigger subscriber error", err)
+      if not log_ok then
+        for clear = index + 1, count do
+          dispatch_list[clear] = nil
+        end
+        self._is_flushing = false
+        SpokeRuntime._hold_count = SpokeRuntime._hold_count - 1
+        error(log_err, 0)
+      end
     end
   end
 end
@@ -194,24 +211,34 @@ function methods:_drain()
   self._event_tail = 0
 end
 
-function methods:_flush()
+function methods:invoke(payload)
   if self._is_flushing then
+    local events = self._events
+    if events == nil then
+      events = {}
+      self._events = events
+    end
+    local tail = self._event_tail + 1
+    self._event_tail = tail
+    events[tail] = payload
     return
   end
+  SpokeRuntime._hold_count = SpokeRuntime._hold_count + 1
   self._is_flushing = true
-  local ok, err = pcall(methods._drain, self)
-  self._is_flushing = false
-  self._subs, self._dead_count = compact(self._subs, self._dead_count)
-  if not ok then
-    error(err, 0)
+  self:_dispatch(payload)
+  if self._event_head <= self._event_tail then
+    self:_drain()
   end
-end
-
-function methods:invoke(payload)
-  local tail = self._event_tail + 1
-  self._event_tail = tail
-  self._events[tail] = payload
-  SpokeRuntime.batch(methods._flush, self)
+  self._is_flushing = false
+  local dead = self._dead_count
+  if dead > 0 then
+    self._dead_count = compact_in_place(self._subs, dead)
+  end
+  local hold = SpokeRuntime._hold_count - 1
+  SpokeRuntime._hold_count = hold
+  if hold == 0 and SpokeRuntime._scheduled_trees._count > 0 then
+    SpokeRuntime.try_flush()
+  end
 end
 
 return Trigger

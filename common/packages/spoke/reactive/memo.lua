@@ -1,5 +1,5 @@
 local Computation = require("common.packages.spoke.reactive.computation")
-local State = require("common.packages.spoke.reactive.state")
+local Trigger = require("common.packages.spoke.reactive.trigger")
 local EffectBuilder = require("common.packages.spoke.reactive.effect_builder")
 
 local MemoBuilder = EffectBuilder.MemoBuilder
@@ -25,17 +25,23 @@ local Memo = Computation.extend("Memo", {
     local triggers = collect_triggers(...)
     Computation.constructor(self, triggers)
     self._selector = selector
-    self._state = State.new()
   end,
 
   ---@param self Spoke.MemoImpl
-  ---@param s Spoke.EpochBuilder
+  ---@param s Spoke.MemoBuilder
   on_run = function(self, s)
-    if self._selector == nil then
+    local selector = self._selector
+    if selector == nil then
       return
     end
-    local builder = MemoBuilder.new(self._add_dynamic_fn, s)
-    self._state:set(self._selector(builder))
+    local next_value = selector(s)
+    if self._value ~= next_value then
+      self._value = next_value
+      local trigger = self._trigger
+      if trigger ~= nil then
+        trigger:invoke(next_value)
+      end
+    end
   end,
 })
 
@@ -54,19 +60,38 @@ end
 
 ---@class Spoke.MemoImpl: Spoke.Memo<any>
 ---@field package _selector Spoke.MemoSelector<any>?
----@field package _state Spoke.State<any>
+---@field package _value any
+---@field package _trigger Spoke.Trigger<any>?
 local methods = Memo --[[@as table]]
 
+function methods._make_tick_builder(epoch, frame)
+  return MemoBuilder.for_tick(epoch, frame, epoch._tracker)
+end
+
 function methods:now()
-  return self._state:now()
+  return self._value
 end
 
 function methods:subscribe(fn)
-  return self._state:subscribe(fn)
+  if type(fn) ~= "function" then
+    error("Trigger.subscribe expects a function", 2)
+  end
+  local trigger = self._trigger
+  if trigger == nil then
+    trigger = Trigger.new()
+    self._trigger = trigger
+  end
+  return trigger:subscribe(fn)
 end
 
 function methods:unsubscribe(fn)
-  self._state:unsubscribe(fn)
+  if type(fn) ~= "function" then
+    error("Trigger.unsubscribe expects a function", 2)
+  end
+  local trigger = self._trigger
+  if trigger ~= nil then
+    trigger:unsubscribe(fn)
+  end
 end
 
 return Memo

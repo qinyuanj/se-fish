@@ -1,5 +1,6 @@
 local PackedTreeCoords = require("common.packages.spoke.runtime.packed_tree_coords")
 local EpochBuilder = require("common.packages.spoke.runtime.epoch_builder")
+local MIN_INT = math.mininteger
 
 ---@class Spoke.EpochAttach
 local EpochAttach = {}
@@ -56,8 +57,12 @@ function EpochAttach.link_into_tree(epoch, parent, index, ticker, tree)
   epoch._coord_index = index
   epoch._import_index = import_index_of(parent)
   epoch._depth = depth_of(parent)
-  epoch._coords = coords_of(parent, index)
-  epoch._tick_cursor = epoch._coords
+  local coords = coords_of(parent, index)
+  epoch._coords = coords
+  epoch._tick_cursor = coords
+  epoch._cursor_hi_key = coords.hi ~ MIN_INT
+  epoch._cursor_lo_key = coords.lo ~ MIN_INT
+  epoch._cursor_depth = coords.depth
   epoch._ticker = ticker
   epoch._tree = tree_of(epoch, parent, tree)
   epoch._attached = true
@@ -100,7 +105,11 @@ end
 ---@param epoch Spoke.EpochInternal
 function EpochAttach.open_tick_window(epoch)
   epoch._tick_index = #epoch._attachments
-  epoch._tick_cursor = epoch._coords:extend(epoch._tick_index)
+  local cursor = epoch._coords:extend(epoch._tick_index)
+  epoch._tick_cursor = cursor
+  epoch._cursor_hi_key = cursor.hi ~ MIN_INT
+  epoch._cursor_lo_key = cursor.lo ~ MIN_INT
+  epoch._cursor_depth = cursor.depth
 end
 
 return EpochAttach

@@ -1,4 +1,5 @@
 local Epoch = require("common.packages.spoke.runtime.epoch")
+local EpochScheduling = require("common.packages.spoke.runtime.epoch_scheduling")
 
 ---@class Spoke.DependencyTracker: Spoke.DisposableTable
 ---@field private _schedule fun()
@@ -11,12 +12,13 @@ local Epoch = require("common.packages.spoke.runtime.epoch")
 local DependencyTracker = {}
 DependencyTracker.__index = DependencyTracker
 
----@param schedule fun()
+---@param schedule fun() | nil
+---@param epoch? Spoke.EpochInternal
 ---@return Spoke.DependencyTracker
-function DependencyTracker.new(schedule)
+function DependencyTracker.new(schedule, epoch)
   return setmetatable({
     _schedule = schedule,
-    _static_handles = {},
+    _epoch = epoch,
     _dyn_triggers = {},
     _dyn_handles = {},
     _dyn_count = 0,
@@ -27,7 +29,20 @@ end
 
 ---@param trigger Spoke.Subscribable<any>
 function DependencyTracker:add_static(trigger)
-  self._static_handles[#self._static_handles + 1] = trigger:subscribe(self._schedule)
+  local handles = self._static_handles
+  if handles == nil then
+    handles = {}
+    self._static_handles = handles
+  end
+  local cb = self._schedule
+  if cb == nil then
+    local epoch = self._epoch
+    cb = function()
+      EpochScheduling.request_tick_deferred(epoch)
+    end
+    self._schedule = cb
+  end
+  handles[#handles + 1] = trigger:subscribe(cb)
 end
 
 function DependencyTracker:begin_dynamic()
@@ -71,11 +86,13 @@ end
 
 function DependencyTracker:dispose()
   local static_handles = self._static_handles
-  for index = 1, #static_handles do
-    local handle = static_handles[index]
-    static_handles[index] = nil
-    if handle ~= nil then
-      handle:dispose()
+  if static_handles ~= nil then
+    for index = 1, #static_handles do
+      local handle = static_handles[index]
+      static_handles[index] = nil
+      if handle ~= nil then
+        handle:dispose()
+      end
     end
   end
   for index = 1, self._dyn_count do
@@ -93,16 +110,27 @@ end
 ---@param index integer
 ---@return fun()
 function DependencyTracker:_schedule_from_index(index)
-  while #self._slot_callbacks <= index do
-    local captured = #self._slot_callbacks
+  local callbacks = self._slot_callbacks
+  while #callbacks <= index do
+    local captured = #callbacks
     local tracker = self
-    self._slot_callbacks[#self._slot_callbacks + 1] = function()
-      if captured < tracker._dep_index then
-        tracker._schedule()
+    local epoch = self._epoch
+    if epoch ~= nil then
+      callbacks[captured + 1] = function()
+        if captured < tracker._dep_index then
+          EpochScheduling.request_tick_deferred(epoch)
+        end
+      end
+    else
+      local sched = self._schedule
+      callbacks[captured + 1] = function()
+        if captured < tracker._dep_index then
+          sched()
+        end
       end
     end
   end
-  return self._slot_callbacks[index + 1] --[[@as fun()]]
+  return callbacks[index + 1] --[[@as fun()]]
 end
 
 ---@param ... any
@@ -138,7 +166,7 @@ end
 ---@return Spoke.Subscribable<any>[]
 local function normalize_triggers(triggers)
   if triggers == nil then
-    return {}
+    return nil
   end
   if type(triggers) == "table" then
     if type(triggers.subscribe) == "function" then
@@ -149,10 +177,20 @@ local function normalize_triggers(triggers)
   error("Computation triggers must be a trigger or an array of triggers", 3)
 end
 
+---@param tick_s Spoke.EpochBuilderInternal
+local function run_computation_tick(tick_s)
+  local self = tick_s._owner --[[@as Spoke.Computation]]
+  local tracker = self._tracker
+  tracker._dep_index = 0
+  self:on_run(tick_s)
+  if tracker._dep_index < tracker._dyn_count then
+    tracker:end_dynamic()
+  end
+end
+
 ---@class Spoke.Computation: Spoke.Epoch
 ---@field package _triggers Spoke.Subscribable<any>[]
 ---@field package _tracker Spoke.DependencyTracker
----@field protected _add_dynamic_fn fun(signal: Spoke.Subscribable<any>)
 ---@field constructor fun(self: Spoke.Computation, triggers?: Spoke.TriggerList)
 ---@field on_run fun(self: Spoke.Computation, s: Spoke.EpochBuilder)
 ---@field protected _add_static_trigger fun(self: Spoke.Computation, trigger: Spoke.Subscribable<any>)
@@ -171,26 +209,16 @@ local Computation = Epoch.extend("Computation", {
   ---@param s Spoke.EpochBuilder
   ---@return Spoke.EpochTickFn
   init = function(self, s)
-    local ports = s:ports()
-    local tracker = DependencyTracker.new(function()
-      ports:request_tick()
-    end)
+    local tracker = DependencyTracker.new(nil, self --[[@as Spoke.EpochInternal]])
     s:use(tracker)
     self._tracker = tracker
-    self._add_dynamic_fn = function(signal)
-      tracker:add_dynamic(signal)
-    end
-    for _, trigger in ipairs(self._triggers) do
-      tracker:add_static(trigger)
-    end
-    return function(tick_s)
-      tracker:begin_dynamic()
-      local ok, err = pcall(self.on_run, self, tick_s)
-      tracker:end_dynamic()
-      if not ok then
-        error(err, 0)
+    local triggers = self._triggers
+    if triggers ~= nil then
+      for i = 1, #triggers do
+        tracker:add_static(triggers[i])
       end
     end
+    return run_computation_tick
   end,
 
   ---@param self Spoke.Computation
