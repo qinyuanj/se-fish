@@ -120,7 +120,7 @@ local function drive_step(state, carrier, unit)
     return false
 end
 
-function Mgr:custom(fish)
+function Mgr.custom(_, fish)
     local state = leaf(fish)
     local carrier = fish.carrier
     if state.Mode or not state.initialized then

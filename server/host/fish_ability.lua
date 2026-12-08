@@ -23,7 +23,7 @@ function FishAbility:remove_fish(fish)
 	fish.ability_record = nil
 end
 
-function FishAbility:equip_fish(fish)
+function FishAbility.equip_fish(_, fish)
 	if not fish then return false end
 	if fish.ability_record then return true end
 	local species = GameCfg.Fish[fish.fish_id]
@@ -76,7 +76,7 @@ function FishAbility:stop()
 	self.behavior_services = nil
 end
 
-function FishAbility:update(_delta_time)
+function FishAbility.update(_, _delta_time)
 	AbilityAPI.step()
 end
 

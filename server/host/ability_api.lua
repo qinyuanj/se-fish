@@ -16,6 +16,7 @@ local AnchorBehaviorLoaders = {
 	melee_hit = function() return require("server.host.ability_behaviors.melee_hit") end,
 }
 
+---@type table<any, table<number, table>>
 local units = {}
 local cast_guards = {}
 local guard_order = {}
@@ -25,6 +26,7 @@ local function now_sec()
 		return AbilityAPI.clock()
 	end
 	local ok, t = pcall(function() -- 离线单测无 game/World 时回退 0
+		---@type any
 		local world = game and game:GetService("World")
 		return world and world:GetServerTime() or nil
 	end)
@@ -36,9 +38,13 @@ local function is_valid_slot(slot)
 	return finite(slot) and slot >= 0 and math.floor(slot) == slot
 end
 
+local function read_vec3(v)
+	return v.x, v.y, v.z
+end
+
 local function is_valid_vec3_opt(v)
 	if v == nil then return true end
-	local ok, x, y, z = pcall(function() return v.x, v.y, v.z end) -- 兼容引擎 userdata 向量读取
+	local ok, x, y, z = pcall(read_vec3, v) -- 兼容引擎 userdata 向量读取
 	return ok and finite(x) and finite(y) and finite(z)
 end
 
@@ -73,6 +79,7 @@ local function cancel_timer(handle)
 		pcall(handle.cancel) -- 定时器句柄取消兜底
 		return
 	end
+	---@type boolean, any
 	local ok_task, task_svc = pcall(function() return game and game:GetService("Task") end) -- 离线环境可能无 Task 服务
 	if ok_task and task_svc and type(task_svc.Cancel) == "function" then
 		pcall(task_svc.Cancel, task_svc, handle) -- 引擎任务可能已自动完成
@@ -89,10 +96,12 @@ local function schedule_timer(delay_sec, callback)
 	if type(AbilityAPI.schedule_delay) == "function" then
 		return AbilityAPI.schedule_delay(delay_sec, callback)
 	end
+	---@type boolean, any
 	local ok_task, task_svc = pcall(function() return game and game:GetService("Task") end) -- 离线环境可能无 Task 服务
 	if ok_task and task_svc and type(task_svc.Delay) == "function" then
 		return task_svc:Delay(delay_sec, callback)
 	end
+	---@type boolean, any
 	local ok_ts, timer_svc = pcall(function() return game and game:GetService("TimerService") end) -- 离线环境可能无 TimerService
 	if ok_ts and timer_svc and type(timer_svc.CreateTimer) == "function" then
 		return timer_svc:CreateTimer(1, delay_sec, false, callback)
@@ -236,9 +245,10 @@ function AbilityAPI.clear_unit(unit)
 end
 
 function AbilityAPI.is_in_cast(unit, ability_index)
-	local slots = unit ~= nil and units[unit] or nil
-	local state = slots and slots[ability_index] or nil
-	return state ~= nil and state.in_cast == true
+	if unit == nil then return false end
+	local slots = units[unit]
+	local state = slots and slots[ability_index]
+	return type(state) == "table" and state.in_cast == true
 end
 
 function AbilityAPI.step(now)
