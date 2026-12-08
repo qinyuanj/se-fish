@@ -102,22 +102,19 @@ M.policy = {
         '^server%.packages%.ability_system%.', '^common%.packages%.ability_system%.',
       },
     },
-    -- 自研包单向边界：包外模块只能通过 common.packages.spoke.api 与 spoke_eggy.api 访问，
+    -- 自研包单向边界：包外模块只能通过 common.packages.spoke.api 访问，
     -- 严禁深 require runtime/reactive 等内部子模块（batch 已由 spoke.api 公开导出）。
     {
       name = 'no_spoke_internals',
       from = { '^client%.', '^common%.', '^server%.', '^tools%.' },
       exclude_from = {
         '^common%.packages%.spoke$', '^common%.packages%.spoke%.',
-        '^common%.packages%.spoke_eggy$', '^common%.packages%.spoke_eggy%.',
       },
       to = {
         '^common%.packages%.spoke%.',
-        '^common%.packages%.spoke_eggy%.',
       },
       exclude_to = {
         '^common%.packages%.spoke%.api$',
-        '^common%.packages%.spoke_eggy%.api$',
       },
     },
     -- L2 同秩隔离：client.store 与 client.views 互不直接依赖（经 client.main 组合根装配与注入）。

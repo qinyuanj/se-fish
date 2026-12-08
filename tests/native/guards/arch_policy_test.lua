@@ -307,7 +307,7 @@ describe('架构分层门禁', function()
     assert.is_true(by_gameplay_edge['server.gameplay.shared.entity_effects -> server.packages.modifier_system.api'])
   end)
 
-  it('禁止包外模块深 require spoke 或 spoke_eggy 内部模块，仅放行 api 与包内互访', function()
+  it('禁止包外模块深 require spoke 内部模块，仅放行 api 与包内互访', function()
     local allowed = Arch.check(Arch.policy, {
       modules = {
         'common.rules.spoke_clock',
@@ -315,15 +315,12 @@ describe('架构分层门禁', function()
         'server.gameplay.player',
         'common.packages.spoke.api',
         'common.packages.spoke.runtime.spoke_runtime',
-        'common.packages.spoke_eggy.api',
       },
       edges = {
         { from = 'common.rules.spoke_clock', to = 'common.packages.spoke.api' },
         { from = 'client.views.root', to = 'common.packages.spoke.api' },
-        { from = 'client.views.root', to = 'common.packages.spoke_eggy.api' },
         { from = 'server.gameplay.player', to = 'common.packages.spoke.api' },
         { from = 'common.packages.spoke.api', to = 'common.packages.spoke.runtime.spoke_runtime' },
-        { from = 'common.packages.spoke_eggy.api', to = 'common.packages.spoke.api' },
       },
     })
     assert.is_true(allowed.ok, allowed.message)
@@ -335,13 +332,11 @@ describe('架构分层门禁', function()
         'server.gameplay.player',
         'common.packages.spoke.runtime.spoke_runtime',
         'common.packages.spoke.reactive.state',
-        'common.packages.spoke_eggy.internal',
       },
       edges = {
         { from = 'common.rules.spoke_clock', to = 'common.packages.spoke.runtime.spoke_runtime' },
         { from = 'client.store.client_store', to = 'common.packages.spoke.reactive.state' },
         { from = 'server.gameplay.player', to = 'common.packages.spoke.runtime.spoke_runtime' },
-        { from = 'tools.cli', to = 'common.packages.spoke_eggy.internal' },
       },
     })
     assert.is_false(rejected.ok)
@@ -354,7 +349,6 @@ describe('架构分层门禁', function()
     assert.is_true(by_edge['common.rules.spoke_clock -> common.packages.spoke.runtime.spoke_runtime'])
     assert.is_true(by_edge['client.store.client_store -> common.packages.spoke.reactive.state'])
     assert.is_true(by_edge['server.gameplay.player -> common.packages.spoke.runtime.spoke_runtime'])
-    assert.is_true(by_edge['tools.cli -> common.packages.spoke_eggy.internal'])
   end)
 
   it('L2 同秩隔离：store 与 views 互不直接依赖，fish.behaviors 不依赖其他 gameplay 模块', function()

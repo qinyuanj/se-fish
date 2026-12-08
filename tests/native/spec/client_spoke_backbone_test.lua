@@ -1,17 +1,17 @@
 -- #296 客户端只读响应式状态仓库与统一 Spoke 根视图树主干契约测试（ADR-0032）
 -- 失败方式先列：
---   1. EUI 测试双缺少 Destroying 信号或重复触发 → spoke_eggy.behaviour 无法随宿主 UI 销毁自动清理整棵视图树；
+--   1. EUI 测试双缺少 Destroying 信号或重复触发 → UnitLifecycle.bind 无法随宿主 UI 销毁自动清理整棵视图树；
 --   2. 只读状态仓库暴露内部写入入口或允许视图侧篡改字段 → 破坏单向响应式数据流；
 --   3. 服务端下行 RemoteEvent 或本地位置/钓鱼区传感器未归一化/批处理写入 → 视图观察到坏数据或撕裂中间态；
 --   4. 根视图树在弹窗互斥切换、蒙版关闭、Dock 项移除、重连重置或根 UI 销毁后遗留子节点或点击信号连接 → 悬空节点与重复监听；
 --   5. 锚点场景节点在商店预置气泡可用时不用预置、预置创建失败不回退坐标节点、回退时漏加高度，或锚点与坐标都缺、EUI 未就绪时仍建节点。
 
 local Eui = require("tests.support.eui_double")
-local spoke_eggy = require("common.packages.spoke_eggy.api")
+local UnitLifecycle = require("common.host.unit_lifecycle")
 
 describe("客户端 Spoke 主干契约（#296）", function()
-  describe("EUI 测试双 Destroying 生命周期与 spoke_eggy.behaviour 联动", function()
-    it("宿主 UI 节点销毁与父级级联销毁均自动触发 spoke_eggy 清理且幂等", function()
+  describe("EUI 测试双 Destroying 生命周期与 UnitLifecycle.bind 联动", function()
+    it("宿主 UI 节点销毁与父级级联销毁均自动触发 UnitLifecycle 清理且幂等", function()
       local root = Eui.node({ Name = "UIRoot" })
       local panel = Eui.node({ Name = "SpokePanel", Parent = root })
       local btn = Eui.node({ Name = "CloseBtn", Parent = panel, TouchEnabled = true })
@@ -20,7 +20,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
       local cleanup_count = 0
       local clicks = 0
 
-      local behaviour = spoke_eggy.behaviour(panel, function(s, self)
+      local behaviour = UnitLifecycle.bind(panel, function(s, self)
         s:effect(function(es)
           alive_history[#alive_history + 1] = es:d(self.is_alive)
         end)
@@ -39,7 +39,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
       assert.is_true(Eui.click(btn))
       assert.equals(1, clicks)
 
-      -- 销毁父节点时，级联触发子节点 Destroying，spoke_eggy 先翻 is_alive 再拆树清理
+      -- 销毁父节点时，级联触发子节点 Destroying，UnitLifecycle 先翻 is_alive 再拆树清理
       local parent_at_destroying = "unseen"
       local name_at_destroying = nil
       local observer_calls = 0
@@ -566,7 +566,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
       assert.is_true(Eui.click(second_modal_btn))
       assert.equals(1, modal_clicks)
 
-      -- 宿主根 UI 节点销毁 → spoke_eggy.behaviour 自动销毁整棵根视图树
+      -- 宿主根 UI 节点销毁 → UnitLifecycle.bind 自动销毁整棵根视图树
       root_node:Destroy()
       assert.is_false(view.is_alive:now())
       assert.is_nil(view.root.fault)

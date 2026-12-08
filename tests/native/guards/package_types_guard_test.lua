@@ -96,7 +96,6 @@ describe("package_types_guard", function()
     local pure_modules = {
       "common.packages.spoke.api",
       "common.packages.spoke.runtime.spoke_runtime",
-      "common.packages.spoke_eggy.api",
     }
     local spoke_api = require("common.packages.spoke.api")
     assert.is_function(spoke_api.batch)
