@@ -920,12 +920,6 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
       end,
     }
 
-    local modifier_api_stub = {
-      Enums = { CreateResult = { Added = "Added", Reobtained = "Reobtained" } },
-      AddModifier = function() return "Added" end,
-      GetUnitModifiers = function() return {} end,
-      RemoveModifier = function() end,
-    }
     local ability_api_stub = {
       AddAbility = function() return { SetAttribute = function() end } end,
       StopAbility = function() end,
@@ -950,7 +944,6 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
         if path == "common.host.re_util" then return remote_util end
         if path == "server.MgrUtil" then return { Start = function() end } end
         if path == "common.rules.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
-        if path == "server.packages.modifier_system.api" then return modifier_api_stub end
         if path == "server.packages.ability_system.api" then return ability_api_stub end
         if path == "server.host.save_host" then return mgrs.SaveHost end
         if path == "server.host.player_data_host" then return mgrs.PlayerDataHost end

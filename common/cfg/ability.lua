@@ -92,13 +92,6 @@ local Ability = {
         item166 = { Damage = 500, IntervalSec = 1.0, Magazine = 10, Auto = true, Anim = AttackAnim.Rocket,
                     Splash = { Damage = 100, Radius = 5 } },
     },
-    ModifierPresets = {
-        poison = 'map://preset/u9e43507fb284064a1e74f5f803eb121',
-        burn = 'map://preset/u48318ffad0d437b91ce40317261af23',
-        frost = 'map://preset/u082e5229ff6481484d21b70d55d3088',
-        paralyze = 'map://preset/ud998c96a7da4f148825cc0b76ee525b',
-        weak = 'map://preset/uc03ba59d2344d85985be11d0a7af2d6',
-    },
     StatusEffects = {
         poison = { MaxStacks = 5, TickSec = 1, DamagePerStack = 1, DurationSec = 3 },
         burn = { MaxStacks = 5, TickSec = 1, DamagePerStack = 4, DurationSec = 3 },

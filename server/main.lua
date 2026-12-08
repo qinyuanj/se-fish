@@ -31,7 +31,6 @@ local function serverNow()
     print("[server.main] 读取宿主时钟失败", tostring(now)); return nil
 end
 
-local ModifierPackageApi = require("server.packages.modifier_system.api")
 local AbilityPackageApi = require("server.packages.ability_system.api")
 
 local activeCastGuards = {}
@@ -202,14 +201,12 @@ WorldRuntime = ServerRuntime.new({
                     applyDotHit(pt.player, damage, source)
                 end,
             },
-            modifier_leaf = { modifier_api = ModifierPackageApi },
             ability_leaf = {
                 ability_api = AbilityPackageApi,
                 attach_anchor = AbilityAPI.attach_anchor,
                 register_cast_guard = registerCastGuard,
             },
             entity_modifiers = {
-                modifier_api = ModifierPackageApi,
                 on_dot_tick = function(target, _kind, damage, source)
                     local ref = type(target) == "table" and target.ref or target
                     applyDotHit(ref, damage, source)

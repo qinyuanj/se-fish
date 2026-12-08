@@ -10,7 +10,6 @@ local Player = require("server.gameplay.player")
 local SharedWorld = require("server.gameplay.shared.shared_world")
 local WorldRecords = require("server.gameplay.shared.world_records")
 local InteractionPoints = require("server.host.interaction_points")
-local ModifierProjection = require("server.host.modifier_projection")
 local WorldSignalRouter = require("server.host.world_signal_router")
 local RuntimePorts = require("server.runtime.ports")
 
@@ -167,8 +166,8 @@ function HostWiring.build_entity_store(combat, clock)
     end,
     on_dot_tick = em_opts.on_dot_tick,
     on_error = em_opts.on_error,
-    push_modifier = em_opts.push_modifier or ModifierProjection.push_modifier,
-    remove_modifier = em_opts.remove_modifier or ModifierProjection.remove_modifier,
+    push_modifier = em_opts.push_modifier,
+    remove_modifier = em_opts.remove_modifier,
   })
 end
 

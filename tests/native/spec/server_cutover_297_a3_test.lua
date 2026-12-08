@@ -1,6 +1,6 @@
 -- #297-A3 服务端主入口切换、官方包叶子装配与旧壳淘汰收口契约测试（ADR-0032）：
 -- 失败方式先列：
---   1. ServerRuntime 未正确透传并装配 AttrLeaf / ModifierProjection / AbilityAdapter / HeldItemProjection / entity_modifiers；
+--   1. ServerRuntime 未正确透传并装配 BodyProjection / AbilityAdapter / HeldItemProjection / entity_modifiers；
 --   2. 玩家角色切换或离场后，CharacterAdded/CharacterRemoving 连接、AttrUnit、Modifier 实体、能力管理器或左手持竿残留；
 --   3. 离场玩家对活鱼或其他玩家施加的 DoT 未在离场时清理，导致离线来源继续扣血；
 --   4. server/main.lua 未移除旧 MgrAttr / MgrModifier 或未将 MgrPlayerData 同步接线至 Player。
@@ -113,29 +113,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     saved_vec3, saved_color = nil, nil
   end)
 
-  it("统一装配 BodyProjection / ModifierProjection / AbilityAdapter / HeldItemProjection 与 entity_modifiers，离场后全量零残留", function()
-    local active_mods = {}
-    local modifier_api = {
-      Enums = { CreateResult = { Added = "Added", Reobtained = "Reobtained" } },
-      AddModifier = function(owner, preset, cfg)
-        assert.equals(0, cfg.removeMode, "叶子投影必须强制 removeMode=0")
-        active_mods[owner] = active_mods[owner] or {}
-        local ent = active_mods[owner][preset] or { owner = owner, preset = preset, removed = false }
-        ent.duration = cfg.duration
-        active_mods[owner][preset] = ent
-        return "Added"
-      end,
-      GetUnitModifiers = function(owner, preset)
-        local ent = active_mods[owner] and active_mods[owner][preset]
-        return ent and { ent } or {}
-      end,
-      RemoveModifier = function(ent)
-        ent.removed = true
-        if active_mods[ent.owner] and active_mods[ent.owner][ent.preset] == ent then
-          active_mods[ent.owner][ent.preset] = nil
-        end
-      end,
-    }
+  it("统一装配 BodyProjection / AbilityAdapter / HeldItemProjection 与 entity_modifiers，离场后全量零残留", function()
 
     local created_managers, stopped_abilities, registered_guards = {}, {}, {}
     local ability_api = {
@@ -162,10 +140,6 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
           dot_hits[#dot_hits + 1] = { target = pt.player, kind = kind, damage = damage, source = source }
         end,
       },
-      modifier_leaf = {
-        modifier_api = modifier_api,
-        presets = { poison = "p:poison", burn = "p:burn", frost = "p:frost", paralyze = "p:paralyze", weak = "p:weak" },
-      },
       ability_leaf = {
         ability_api = ability_api,
         create_asset = function(preset)
@@ -181,8 +155,6 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
         end,
       },
       entity_modifiers = {
-        modifier_api = modifier_api,
-        presets = { poison = "p:poison", burn = "p:burn", frost = "p:frost", paralyze = "p:paralyze", weak = "p:weak" },
         on_dot_tick = function(target, kind, damage, source)
           dot_hits[#dot_hits + 1] = { target = target, kind = kind, damage = damage, source = source }
         end,
@@ -217,7 +189,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     assert.is_not_nil(guard_fn)
     assert.is_true(guard_fn(ch1))
 
-    -- ModifierProjection 投影：施加麻痹阻塞施法与移速，0.5s 后恢复
+    -- PlayerEffects：施加麻痹阻塞施法与移速，0.5s 后恢复
     assert.is_true(pt1:apply_modifier("paralyze"))
     assert.is_false(guard_fn(ch1))
     assert.equals(0, ch1.Controller.WalkSpeed)
@@ -396,26 +368,6 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
         end,
       }
 
-      local active_mods = {}
-      local modifier_api_stub = {
-        Enums = { CreateResult = { Added = "Added", Reobtained = "Reobtained" } },
-        AddModifier = function(owner, preset, cfg)
-          assert.equals(0, cfg.removeMode)
-          active_mods[owner] = active_mods[owner] or {}
-          local ent = active_mods[owner][preset] or { owner = owner, preset = preset }
-          active_mods[owner][preset] = ent
-          return "Added"
-        end,
-        GetUnitModifiers = function(owner, preset)
-          local ent = active_mods[owner] and active_mods[owner][preset]
-          return ent and { ent } or {}
-        end,
-        RemoveModifier = function(ent)
-          if active_mods[ent.owner] and active_mods[ent.owner][ent.preset] == ent then
-            active_mods[ent.owner][ent.preset] = nil
-          end
-        end,
-      }
       local ability_api_stub = {
         AddAbility = function() return { SetAttribute = function() end } end,
         StopAbility = function() end,
@@ -438,7 +390,6 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
           if path == "common.host.re_util" then return remote_util end
           if path == "server.MgrUtil" then return { Start = function() end } end
           if path == "common.rules.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
-          if path == "server.packages.modifier_system.api" then return modifier_api_stub end
           if path == "server.packages.ability_system.api" then return ability_api_stub end
           if path == "server.host.ability_api" then
             if not mgrs._AbilityAPI then

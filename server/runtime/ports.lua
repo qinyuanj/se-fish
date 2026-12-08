@@ -112,7 +112,6 @@ function RuntimePorts.normalize(opts)
       ai = opts.ai,
       register_cast_guard = opts.register_cast_guard,
       player_effects = opts.player_effects,
-      modifier_leaf = opts.modifier_leaf,
       ability_leaf = opts.ability_leaf,
       entity_modifiers = opts.entity_modifiers,
       damage_filter = opts.damage_filter,

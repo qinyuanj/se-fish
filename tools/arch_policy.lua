@@ -73,16 +73,12 @@ M.policy = {
       to = {
         '^client%.packages%.official_ai_feature%.', '^common%.packages%.official_ai_feature%.',
         '^server%.packages%.official_ai_feature%.',
-        '^client%.packages%.modifier_system%.', '^common%.packages%.modifier_system%.',
-        '^server%.packages%.modifier_system%.',
         '^client%.packages%.ability_system%.', '^common%.packages%.ability_system%.',
         '^server%.packages%.ability_system%.',
       },
       exclude_to = {
         '^client%.packages%.official_ai_feature%.api$', '^common%.packages%.official_ai_feature%.api$',
         '^server%.packages%.official_ai_feature%.api$',
-        '^client%.packages%.modifier_system%.api$', '^common%.packages%.modifier_system%.api$',
-        '^server%.packages%.modifier_system%.api$',
         '^client%.packages%.ability_system%.api$', '^common%.packages%.ability_system%.api$',
         '^server%.packages%.ability_system%.api$',
       },
@@ -93,7 +89,6 @@ M.policy = {
       from = { '^server%.gameplay$', '^server%.gameplay%.' },
       to = {
         '^server%.packages%.official_ai_feature%.', '^common%.packages%.official_ai_feature%.',
-        '^server%.packages%.modifier_system%.', '^common%.packages%.modifier_system%.',
         '^server%.packages%.ability_system%.', '^common%.packages%.ability_system%.',
       },
     },

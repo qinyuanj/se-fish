@@ -233,19 +233,16 @@ describe('架构分层门禁', function()
     local allowed = Arch.check(Arch.policy, {
       modules = {
         'server.host.fish_ai',
-        'server.host.modifier_projection',
         'server.host.ability_api',
         'client.main',
         'server.packages.official_ai_feature.api',
         'server.packages.official_ai_feature.official_ai_feature',
         'server.packages.official_ai_feature.behavior_runtime',
-        'server.packages.modifier_system.api',
         'server.packages.ability_system.api',
         'client.packages.ability_system.api',
       },
       edges = {
         { from = 'server.host.fish_ai', to = 'server.packages.official_ai_feature.api' },
-        { from = 'server.host.modifier_projection', to = 'server.packages.modifier_system.api' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.api' },
         { from = 'client.main', to = 'client.packages.ability_system.api' },
         { from = 'server.packages.official_ai_feature.official_ai_feature',
@@ -259,12 +256,9 @@ describe('架构分层门禁', function()
         'server.gameplay.fish.phases.combat',
         'server.gameplay.shared.entity_effects',
         'server.host.fish_ai',
-        'server.host.modifier_projection',
         'server.host.ability_api',
         'client.main',
         'server.packages.official_ai_feature.behavior_runtime',
-        'server.packages.modifier_system.api',
-        'common.packages.modifier_system.config',
         'server.packages.ability_system.sub_ability',
         'server.packages.ability_system.anchor_logic',
         'client.packages.ability_system.ui.UIManager',
@@ -272,12 +266,11 @@ describe('架构分层门禁', function()
       edges = {
         { from = 'server.gameplay.fish.phases.combat', to = 'server.packages.official_ai_feature.behavior_runtime' },
         { from = 'server.host.fish_ai', to = 'server.packages.ability_system.sub_ability' },
-        { from = 'server.host.modifier_projection', to = 'common.packages.modifier_system.config' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.sub_ability' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.anchor_logic' },
         { from = 'client.main', to = 'client.packages.ability_system.ui.UIManager' },
         { from = 'tools.cli', to = 'server.packages.official_ai_feature.behavior_runtime' },
-        { from = 'server.gameplay.shared.entity_effects', to = 'server.packages.modifier_system.api' },
+        { from = 'server.gameplay.shared.entity_effects', to = 'server.packages.ability_system.api' },
       },
     })
     assert.is_false(rejected.ok)
@@ -292,12 +285,11 @@ describe('架构分层门禁', function()
     end
     assert.is_true(by_edge['server.gameplay.fish.phases.combat -> server.packages.official_ai_feature.behavior_runtime'])
     assert.is_true(by_edge['server.host.fish_ai -> server.packages.ability_system.sub_ability'])
-    assert.is_true(by_edge['server.host.modifier_projection -> common.packages.modifier_system.config'])
     assert.is_true(by_edge['server.host.ability_api -> server.packages.ability_system.sub_ability'])
     assert.is_true(by_edge['server.host.ability_api -> server.packages.ability_system.anchor_logic'])
     assert.is_true(by_edge['client.main -> client.packages.ability_system.ui.UIManager'])
     assert.is_true(by_edge['tools.cli -> server.packages.official_ai_feature.behavior_runtime'])
-    assert.is_true(by_gameplay_edge['server.gameplay.shared.entity_effects -> server.packages.modifier_system.api'])
+    assert.is_true(by_gameplay_edge['server.gameplay.shared.entity_effects -> server.packages.ability_system.api'])
   end)
 
   it('禁止包外模块深 require spoke 内部模块，仅放行 api 与包内互访', function()

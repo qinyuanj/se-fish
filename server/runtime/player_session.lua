@@ -3,7 +3,6 @@
 local EngineRead = require("common.host.engine_read")
 local Player = require("server.gameplay.player")
 local BodyProjection = require("server.host.body_projection")
-local ModifierProjection = require("server.host.modifier_projection")
 local AbilityAdapter = require("server.host.ability_adapter")
 local SwingRegistry = require("server.rules.swing_registry")
 local HostWiring = require("server.runtime.host_wiring")
@@ -39,20 +38,14 @@ function PlayerSession.accept_ready_data(env, player, data)
   return true
 end
 
---- 玩家树的效果挂载参数：宿主效果表 + 槽位修饰叶挂载器。
+--- 玩家树的效果挂载参数。
 ---@param combat table
 ---@return table?
 function PlayerSession.build_effects_opts(combat)
-  if type(combat.player_effects) ~= "table" and not combat.modifier_leaf then return nil end
+  if type(combat.player_effects) ~= "table" then return nil end
   local effects_opts = {}
-  if type(combat.player_effects) == "table" then
-    for k, v in pairs(combat.player_effects) do
-      effects_opts[k] = v
-    end
-  end
-  if combat.modifier_leaf and effects_opts.on_mount_modifier_leaf == nil then
-    local ml_opts = type(combat.modifier_leaf) == "table" and combat.modifier_leaf or nil
-    effects_opts.on_mount_modifier_leaf = ModifierProjection.make_slot_mounter(ml_opts)
+  for k, v in pairs(combat.player_effects) do
+    effects_opts[k] = v
   end
   return effects_opts
 end

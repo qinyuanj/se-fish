@@ -356,7 +356,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     local saved_loaded = {}
     for _, name in ipairs({
       "common.host.re_util", "server.MgrUtil", "common.rules.zone_markers",
-      "server.packages.modifier_system.api", "server.packages.ability_system.api",
+      "server.packages.ability_system.api",
       "server.host.save_host", "server.host.player_data_host", "server.host.platform_host",
       "server.host.world_signal_router", "server.host.remote_send", "server.host.fish_ability",
       "server.runtime.server_runtime",
@@ -412,7 +412,6 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
       require = function(path)
         if path == "common.host.re_util" then return re_util_stub end
         if path == "common.rules.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
-        if path == "server.packages.modifier_system.api" then return { Enums = { CreateResult = {} } } end
         if path == "server.packages.ability_system.api" then return {} end
         if path == "server.host.save_host" then return assert(loadfile("server/host/save_host.lua"))() end
         if path == "server.host.player_data_host" then return assert(loadfile("server/host/player_data_host.lua"))() end
