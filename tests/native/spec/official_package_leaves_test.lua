@@ -47,9 +47,9 @@ local function make_ready_data(player, overrides)
   }
 end
 
--- 构造独立沙盒加载真实 attr_rule 官方包，仅提供最小 Unit/World 引擎替身。
+-- 构造最小 Unit/World 引擎替身。
 local function make_real_attr_sandbox()
-  local all, cache = {}, {}
+  local all = {}
   local world = {}
   local function unit(kind, parent)
     local u = {
@@ -67,11 +67,6 @@ local function make_real_attr_sandbox()
       end
       return out
     end
-    function u:FindFirstChildOfClass(k)
-      if k == "PresetLink" and kind == "Script" then
-        return { GetAttribute = function() return "AttrUnit" end }
-      end
-    end
     function u:Destroy() self.Parent = nil; self.destroyed = true end
     function u:SetScale(v)
       self.scale = v.x
@@ -81,17 +76,7 @@ local function make_real_attr_sandbox()
     return u
   end
   function world:CreateAsset() return { unit("Script", world) } end
-  local env = setmetatable({
-    game = { GetService = function() return world end },
-    Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end },
-  }, { __index = _G })
-  env.require = function(name)
-    if cache[name] then return cache[name] end
-    cache[name] = assert(loadfile(name:gsub("%.", "/") .. ".lua", "t", env))()
-    return cache[name]
-  end
-  local attr_api = env.require("server.packages.attr_rule.api")
-  return attr_api, unit, world
+  return nil, unit, world
 end
 
 -- 构造独立沙盒加载真实 modifier_system 官方包，记录每次 AddModifier 入参。

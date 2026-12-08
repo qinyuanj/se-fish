@@ -396,32 +396,6 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
         end,
       }
 
-      local attr_units, attr_values = {}, {}
-      local attr_api_stub = {
-        Enums = { AttrComponentType = { Base = 1, BaseExtra = 2, Ratio = 3, Bonus = 4 } },
-        Funcs = {
-          GetAttrConfig = function() return nil end,
-          GetAttrUnit = function(ch) return attr_units[ch] end,
-          EnsureAttrUnit = function(ch)
-            if not attr_units[ch] then
-              local u = { destroyed = false }
-              function u:Destroy() self.destroyed = true; attr_units[ch] = nil end
-              attr_units[ch] = u
-            end
-            return attr_units[ch]
-          end,
-          SetAttrComponent = function(ch, key, comp, val)
-            attr_values[ch] = attr_values[ch] or {}
-            attr_values[ch][key] = attr_values[ch][key] or { 0, 0, 0, 0 }
-            attr_values[ch][key][comp] = val
-            return true
-          end,
-          GetAttr = function(ch, key)
-            local c = attr_values[ch] and attr_values[ch][key] or { 0, 0, 0, 0 }
-            return (c[1] + c[2]) * (1 + c[3]) + c[4]
-          end,
-        },
-      }
       local active_mods = {}
       local modifier_api_stub = {
         Enums = { CreateResult = { Added = "Added", Reobtained = "Reobtained" } },
@@ -464,7 +438,6 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
           if path == "common.host.re_util" then return remote_util end
           if path == "server.MgrUtil" then return { Start = function() end } end
           if path == "common.rules.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
-          if path == "server.packages.attr_rule.api" then return attr_api_stub end
           if path == "server.packages.modifier_system.api" then return modifier_api_stub end
           if path == "server.packages.ability_system.api" then return ability_api_stub end
           if path == "server.host.ability_api" then

@@ -62,13 +62,10 @@ BARE_TEST_NAMES = {"Spawn", "Custom", "Stop", "Pause", "Start", "GetState", "Han
 EXTRA = [
     ("server/runtime/server_runtime.lua",
      re.compile(r"(has_method\s*\([^,()]+,\s*([\'\"]))(Start|Stop)([\'\"])"), 3, "has_method 名字符串"),
-    ("tests/support/attr_runtime.lua",
-     re.compile(r"(?<![\w.])self\.Vitals\.GetState(?![A-Za-z0-9_])"), None, "Vitals 鸭子类型探测"),
     ("tests/native/spec/06_ai_target_test.lua",
      re.compile(r"(?<![\w.])adapter\.State(?![A-Za-z0-9_])"), None, "替身按名取 State"),
 ]
 EXTRA_REPL = {
-    "tests/support/attr_runtime.lua": "self.Vitals.get_state",
     "tests/native/spec/06_ai_target_test.lua": "adapter.state",
 }
 # 9685b9e 顺手同步了一处注释里的示例调用名；改名器默认不动注释，这里单列以保持重放 diff 一致。

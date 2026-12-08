@@ -7,7 +7,7 @@
 --   1. 玩家血量：爪击只落在被选中的目标身上；
 --   2. 业务裁决结果（choose_target）：Policy.order 负责伤害优先、最近距离与 UserId 数值裁决，
 --      不调用官方 AI 搜敌/追击，移动仍归自研 FishBehaviors / FlightPath；
---   3. 属性/效果投影值：MgrAttr 对 attr_rule 的分量写入，MgrModifier 对 modifier_system 的效果实例。
+--   3. 属性/效果投影值：自研 AttrModel 分量与状态效果。
 -- 客户端没有任何目标选择入口：目标只由服务端裁决。
 --
 -- 失败方式（编码前列出）：
@@ -180,32 +180,21 @@ describe('第 6 节 官方 AI 目标选择接线（哥斯拉贯通）', function
         assert.same(pos.x, fish.carrier.body.Position.x, '目标选择不应改动鱼本体位置')
     end)
 end)
--- #260 接线验收：属性与效果投影。目标选择用到的有效伤害来自同一条投影链——
--- 自研 AttrModel 只产分量，官方 attr_rule 持有运行期属性；效果由 modifier_system 持有。
+-- #260 接线验收：属性与效果模型一致。目标选择用到的有效伤害与移速来自同一套自研规则。
 describe('接线验收：属性与效果投影一致', function()
-    it('AttrModel 的分量与官方 attr_rule 投影值一致', function()
-        local AttrRuntime = require('tests.support.attr_runtime')
+    it('AttrModel 的分量与药水成长公式一致', function()
         local Model = require('common.rules.attr_model')
-        local GameCfg = require('common.rules.game_cfg')
-        local data = { body = 2, speed = 3 }
-        function data:potion_count(id)
-            return id == GameCfg.Ability.SpeedPotion.Item and self.speed or self.body
-        end
-        local mgr = AttrRuntime.new({ get_data_inst = function() return data end }, function() return 0.5 end)
-        local player = { UserId = 72, Character = { Controller = { WalkSpeed = 7 },
-            GetChildren = function() return {} end, SetScale = function() end } }
-        local plan = mgr:plan(player)
-        local expected = Model.plan({ bodyPotions = 2, speedPotions = 3, baseSpeed = 7, moveMultiplier = 0.5 })
-        assert.same(expected.attributes.PlayerWalkSpeed, plan.attributes.PlayerWalkSpeed,
-            'MgrAttr:Plan 与 AttrModel:Plan 分量不一致')
+        local BodyScale = require('common.rules.body_scale')
+        local plan = Model.plan({ bodyPotions = 2, speedPotions = 3, baseSpeed = 7, moveMultiplier = 0.5 })
         local growth_only = Model.plan({ speedPotions = 3 }).attributes.PlayerWalkSpeed
         assert.near(1.3, 1 + growth_only.Ratio, 1e-9, 'AttrModel 与药水成长公式不一致')
 
-        assert.is_true(mgr:apply_growth(player).Ok)
-        local speed = mgr.AttrAPI.Funcs.GetAttr(player.Character, 'PlayerWalkSpeed')
-        local c = expected.attributes.PlayerWalkSpeed
-        assert.near((c.Base + c.BaseExtra) * (1 + c.Ratio) + c.Bonus, speed, 1e-9,
-            '官方 attr_rule 的属性值与 AttrModel 分量不一致')
+        local c = plan.attributes.PlayerWalkSpeed
+        assert.near(7 * 1.3 * 0.5, (c.Base + c.BaseExtra) * (1 + c.Ratio) + c.Bonus, 1e-9,
+            'AttrModel 移速分量计算不一致')
+        local body = BodyScale.plan(2)
+        assert.same(body.Health, plan.attributes.PlayerMaxHealth.Base + plan.attributes.PlayerMaxHealth.BaseExtra)
+        assert.near(body.Scale, plan.attributes.PlayerBodyScale.Base + plan.attributes.PlayerBodyScale.BaseExtra, 1e-9)
     end)
 
     -- 条款 6-26：霜之新星命中减速 30%、霜冻不叠加（持续 3 秒由效果定义给，这里断言倍率与不叠加）。

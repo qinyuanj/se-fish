@@ -12,6 +12,83 @@
 -- 旧 set_up/tear_down 逐例映射为 before_each/after_each：替换的全局（game / Vector3）、模块缓存
 -- before_each 幂等。describe/it 名沿用旧类名与方法名，案例顺序沿用旧 LuaUnit 的字典序执行序。
 local GameCfg = require('common.rules.game_cfg')
+local AttrModel = require('common.rules.attr_model')
+local BodyScale = require('common.rules.body_scale')
+
+local function make_attr_driver(player_data, move_mult_fn)
+    local driver = {
+        player_data = player_data,
+        move_mult_fn = move_mult_fn,
+        States = {},
+        Vitals = nil,
+    }
+    local function eval(c) return (c.Base + c.BaseExtra) * (1 + c.Ratio) + c.Bonus end
+    local function potions(self, p)
+        local d = self.player_data and self.player_data:get_data_inst(p)
+        if not d then return 0, 0 end
+        return d:potion_count(GameCfg.Ability.BodyScale.PotionItem), d:potion_count(GameCfg.Ability.SpeedPotion.Item)
+    end
+    function driver:state(p)
+        local uid = p and p.UserId
+        if not uid then return nil end
+        local st = self.States[uid]
+        if not st then
+            st = { baseSpeed = nil, pending = false, player = p }
+            self.States[uid] = st
+        end
+        return st
+    end
+    function driver:capture_base_speed(p)
+        local st = self:state(p)
+        if not st or st.baseSpeed then return end
+        local ws = p.Character and p.Character.Controller and p.Character.Controller.WalkSpeed
+        st.baseSpeed = (type(ws) == 'number' and ws > 0) and ws or GameCfg.Ability.MoveSpeed.Base
+    end
+    function driver:body_plan(p)
+        local bp = potions(self, p)
+        return BodyScale.plan(bp)
+    end
+    function driver:max_health(p) return self:body_plan(p).Health end
+    function driver:refresh_move_speed(p)
+        local st = self:state(p)
+        if not st then return false end
+        if not st.baseSpeed then self:capture_base_speed(p) end
+        local ctrl = p.Character and p.Character.Controller
+        if not ctrl then return false end
+        local bp, sp = potions(self, p)
+        local mult = self.move_mult_fn and self.move_mult_fn(p) or 1
+        local plan = AttrModel.plan({ bodyPotions = bp, speedPotions = sp, baseSpeed = st.baseSpeed, moveMultiplier = mult })
+        local ok, err = pcall(function() ctrl.WalkSpeed = eval(plan.attributes.PlayerWalkSpeed) end)
+        if not ok then st.pending = true return false, err end
+        st.pending = false
+        return true
+    end
+    function driver:apply_growth(p)
+        local st = self:state(p)
+        if not st then return { Ok = false, Error = 'no-player' } end
+        local bp = potions(self, p)
+        local bplan = BodyScale.plan(bp)
+        if p.Character and p.Character.SetScale then
+            p.Character:SetScale({ x = bplan.Scale, y = bplan.Scale, z = bplan.Scale })
+        end
+        if self.Vitals and self.Vitals.refresh_max_health then
+            local ok, err = self.Vitals:refresh_max_health(p)
+            if ok == false then st.pending = true return { Ok = false, Error = err } end
+        end
+        local ok, err = self:refresh_move_speed(p)
+        if not ok then return { Ok = false, Error = err } end
+        return { Ok = true }
+    end
+    function driver:update()
+        for _, st in pairs(self.States) do
+            if st.pending and st.player then self:apply_growth(st.player) end
+        end
+    end
+    function driver:on_player_removing(p)
+        if p and p.UserId then self.States[p.UserId] = nil end
+    end
+    return driver
+end
 
 local function signal()
     local callbacks = {}
@@ -73,7 +150,7 @@ describe('TestStatusEffect', function()
         state.runtime = require('tests.support.modifier_runtime').new(state.now)
         state.mgr.Modifier = state.runtime.load_modifier()
         state.mgr.Modifier.Vitals = state.mgr.Vitals
-        state.attr = require('tests.support.attr_runtime').new(state.mgr.player_data,
+        state.attr = make_attr_driver(state.mgr.player_data,
             function(p) return state.mgr.Modifier:get_move_multiplier(p) end)
         state.mgr.Modifier.Ability = state.attr
         local character = state.runtime.unit('character')

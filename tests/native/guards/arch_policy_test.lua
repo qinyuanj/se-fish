@@ -234,21 +234,18 @@ describe('架构分层门禁', function()
       modules = {
         'server.host.fish_ai',
         'server.host.modifier_projection',
-        'server.host.attr_leaf',
         'server.host.ability_api',
         'client.main',
         'server.packages.official_ai_feature.api',
         'server.packages.official_ai_feature.official_ai_feature',
         'server.packages.official_ai_feature.behavior_runtime',
         'server.packages.modifier_system.api',
-        'server.packages.attr_rule.api',
         'server.packages.ability_system.api',
         'client.packages.ability_system.api',
       },
       edges = {
         { from = 'server.host.fish_ai', to = 'server.packages.official_ai_feature.api' },
         { from = 'server.host.modifier_projection', to = 'server.packages.modifier_system.api' },
-        { from = 'server.host.attr_leaf', to = 'server.packages.attr_rule.api' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.api' },
         { from = 'client.main', to = 'client.packages.ability_system.api' },
         { from = 'server.packages.official_ai_feature.official_ai_feature',
@@ -263,13 +260,11 @@ describe('架构分层门禁', function()
         'server.gameplay.shared.entity_effects',
         'server.host.fish_ai',
         'server.host.modifier_projection',
-        'server.host.attr_leaf',
         'server.host.ability_api',
         'client.main',
         'server.packages.official_ai_feature.behavior_runtime',
         'server.packages.modifier_system.api',
         'common.packages.modifier_system.config',
-        'server.packages.attr_rule.AttrUnit',
         'server.packages.ability_system.sub_ability',
         'server.packages.ability_system.anchor_logic',
         'client.packages.ability_system.ui.UIManager',
@@ -278,7 +273,6 @@ describe('架构分层门禁', function()
         { from = 'server.gameplay.fish.phases.combat', to = 'server.packages.official_ai_feature.behavior_runtime' },
         { from = 'server.host.fish_ai', to = 'server.packages.ability_system.sub_ability' },
         { from = 'server.host.modifier_projection', to = 'common.packages.modifier_system.config' },
-        { from = 'server.host.attr_leaf', to = 'server.packages.attr_rule.AttrUnit' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.sub_ability' },
         { from = 'server.host.ability_api', to = 'server.packages.ability_system.anchor_logic' },
         { from = 'client.main', to = 'client.packages.ability_system.ui.UIManager' },
@@ -299,7 +293,6 @@ describe('架构分层门禁', function()
     assert.is_true(by_edge['server.gameplay.fish.phases.combat -> server.packages.official_ai_feature.behavior_runtime'])
     assert.is_true(by_edge['server.host.fish_ai -> server.packages.ability_system.sub_ability'])
     assert.is_true(by_edge['server.host.modifier_projection -> common.packages.modifier_system.config'])
-    assert.is_true(by_edge['server.host.attr_leaf -> server.packages.attr_rule.AttrUnit'])
     assert.is_true(by_edge['server.host.ability_api -> server.packages.ability_system.sub_ability'])
     assert.is_true(by_edge['server.host.ability_api -> server.packages.ability_system.anchor_logic'])
     assert.is_true(by_edge['client.main -> client.packages.ability_system.ui.UIManager'])
