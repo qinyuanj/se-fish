@@ -43,15 +43,19 @@ local function vec(x, y, z)
 end
 
 describe("模型展示缩放单一真源（FishCustomAssets）", function()
-  it("四上下文真源、官方占位鱼归一基线与对数体量/温和倍率曲线符合契约", function()
-    assert.near(0.75, FishCustomAssets.Scale.HeldScale, 1e-6)
-    assert.near(1.25, FishCustomAssets.Scale.HeldMaxScale, 1e-6)
-    assert.near(0.45, FishCustomAssets.Scale.GroundScale, 1e-6)
-    assert.near(1.15, FishCustomAssets.Scale.GroundMaxScale, 1e-6)
-    assert.near(0.45, FishCustomAssets.Scale.GrillScale, 1e-6)
-    assert.near(1.15, FishCustomAssets.Scale.GrillMaxScale, 1e-6)
-    assert.near(0.75, FishCustomAssets.Scale.PreviewScale, 1e-6)
-    assert.near(1.20, FishCustomAssets.Scale.PreviewMaxScale, 1e-6)
+  it("活体与四上下文真源、官方占位鱼归一基线与对数体量/温和倍率曲线符合契约", function()
+    assert.near(2.0, FishCustomAssets.Scale.LiveScale, 1e-6)
+    assert.near(2.4, FishCustomAssets.Scale.LiveEliteScale, 1e-6)
+    assert.near(2.8, FishCustomAssets.Scale.LiveBossScale, 1e-6)
+    assert.near(3.5, FishCustomAssets.Scale.LiveMaxScale, 1e-6)
+    assert.near(1.60, FishCustomAssets.Scale.HeldScale, 1e-6)
+    assert.near(2.80, FishCustomAssets.Scale.HeldMaxScale, 1e-6)
+    assert.near(1.10, FishCustomAssets.Scale.GroundScale, 1e-6)
+    assert.near(2.60, FishCustomAssets.Scale.GroundMaxScale, 1e-6)
+    assert.near(1.10, FishCustomAssets.Scale.GrillScale, 1e-6)
+    assert.near(2.60, FishCustomAssets.Scale.GrillMaxScale, 1e-6)
+    assert.near(1.60, FishCustomAssets.Scale.PreviewScale, 1e-6)
+    assert.near(2.70, FishCustomAssets.Scale.PreviewMaxScale, 1e-6)
 
     assert.near(0.30, FishCustomAssets.official_mesh_scale("official://mesh/7000546"), 1e-6)
     assert.near(0.55, FishCustomAssets.official_mesh_scale("official://mesh/7000552"), 1e-6)
@@ -66,26 +70,44 @@ describe("模型展示缩放单一真源（FishCustomAssets）", function()
     local w10 = FishCustomAssets.resolve_context_visual("tilapia", { Id = "tilapia", BaseWeight = 10 }, nil, "ground", 1)
     local w100 = FishCustomAssets.resolve_context_visual("tilapia", { Id = "tilapia", BaseWeight = 100 }, nil, "ground", 1)
     local w0 = FishCustomAssets.resolve_context_visual("tilapia", { Id = "tilapia", BaseWeight = -5 }, nil, "ground", 1)
-    assert.near(0.45, w10.sx, 1e-4)
-    assert.near(0.45, w0.sx, 1e-4)
-    assert.near(0.45 * 1.22, w100.sx, 1e-4)
+    assert.near(1.10, w10.sx, 1e-4)
+    assert.near(1.10, w0.sx, 1e-4)
+    assert.near(1.10 * 1.22, w100.sx, 1e-4)
     assert.is_true(w100.sx < FishCustomAssets.Scale.GroundMaxScale)
 
     -- 个体倍率 mult=2 温和映射为 1.4x，不直接翻倍
     local m2 = FishCustomAssets.resolve_context_visual("tilapia", GameCfg.Fish.tilapia, nil, "ground", 2.0)
-    assert.near(0.45 * 1.4, m2.sx, 1e-4)
+    assert.near(1.10 * 1.4, m2.sx, 1e-4)
 
     -- 官方 50227（风神翼龙过渡）按 0.20 归一，7000546（白头鹰等）按 0.30 归一
     local off_grill = FishCustomAssets.resolve_context_visual("fish48Boss", GameCfg.Fish.fish48Boss, nil, "grill", 1)
     assert.equals("official://mesh/50227", off_grill.mesh)
-    assert.near(0.45 * 1.22 * 0.20, off_grill.sx, 1e-4)
+    assert.near(1.10 * 1.22 * 0.20, off_grill.sx, 1e-4)
     assert.is_false(off_grill.is_custom)
     assert.same(GameCfg.Fish.fish48Boss.VisualColor, off_grill.color)
 
     local shark_grill = FishCustomAssets.resolve_context_visual("fish47Elite", GameCfg.Fish.fish47Elite, nil, "grill", 1)
     local eagle_weight_factor = 1 + math.log(30 / 10, 10) * 0.22
     assert.equals("official://mesh/7000546", shark_grill.mesh)
-    assert.near(0.45 * eagle_weight_factor * 0.30, shark_grill.sx, 1e-4)
+    assert.near(1.10 * eagle_weight_factor * 0.30, shark_grill.sx, 1e-4)
+
+    -- 活体鱼 resolve_live_scale：按普通/精英/首领基线 + 温和个体倍率 + 体重曲线，官方占位鱼同步归一并按 LiveMaxScale 钳位
+    local lx_norm = FishCustomAssets.resolve_live_scale(GameCfg.Fish.tilapia, 1)
+    assert.near(2.0, lx_norm, 1e-4)
+    local lx_mult2 = FishCustomAssets.resolve_live_scale(GameCfg.Fish.tilapia, 2.0)
+    assert.near(2.0 * 1.4, lx_mult2, 1e-4)
+    local lx_elite = FishCustomAssets.resolve_live_scale({ Id = "tilapia", Tier = "elite", BaseWeight = 10 }, 1)
+    assert.near(2.4, lx_elite, 1e-4)
+    local lx_boss = FishCustomAssets.resolve_live_scale({ Id = "tilapia", Tier = "boss", BaseWeight = 10 }, 1)
+    assert.near(2.8, lx_boss, 1e-4)
+    local lx_cap = FishCustomAssets.resolve_live_scale({ Id = "tilapia", Tier = "boss", BaseWeight = 10000 }, 5)
+    assert.near(3.5, lx_cap, 1e-4)
+    local lx_off_7000546 = FishCustomAssets.resolve_live_scale(GameCfg.Fish.item87, 1)
+    assert.near(2.0 * 0.30, lx_off_7000546, 1e-4)
+    local lx_off_50227 = FishCustomAssets.resolve_live_scale(GameCfg.Fish.fish48Boss, 1)
+    assert.near(2.8 * 1.22 * 0.20, lx_off_50227, 1e-4)
+    local lx_off_cap = FishCustomAssets.resolve_live_scale(GameCfg.Fish.fish48Boss, 20)
+    assert.near(3.5 * 0.20, lx_off_cap, 1e-4)
   end)
 
   it("apply_calibration_scale、calibration_yaw 与 resolve_prime_vfx_scale 正确计算与钳位", function()
@@ -107,10 +129,10 @@ describe("模型展示缩放单一真源（FishCustomAssets）", function()
 
     assert.near(0.8, FishCustomAssets.resolve_prime_vfx_scale("live", 1, 1, 1), 1e-6)
     assert.near(1.6, FishCustomAssets.resolve_prime_vfx_scale("live", 2, 2, 2), 1e-6)
-    assert.near(2.5, FishCustomAssets.resolve_prime_vfx_scale("live", 10, 10, 10), 1e-6)
+    assert.near(3.5, FishCustomAssets.resolve_prime_vfx_scale("live", 10, 10, 10), 1e-6)
     assert.near(0.35, FishCustomAssets.resolve_prime_vfx_scale("live", 0.1, 0.1, 0.1), 1e-6)
-    assert.near(0.65, FishCustomAssets.resolve_prime_vfx_scale("ground", 0.45, 0.45, 0.45), 1e-6)
-    assert.near(1.3, FishCustomAssets.resolve_prime_vfx_scale("ground", 0.90, 0.90, 0.90), 1e-4)
+    assert.near(1.40, FishCustomAssets.resolve_prime_vfx_scale("ground", 1.10, 1.10, 1.10), 1e-6)
+    assert.near(2.80, FishCustomAssets.resolve_prime_vfx_scale("ground", 2.20, 2.20, 2.20), 1e-4)
   end)
 end)
 
@@ -145,8 +167,8 @@ describe("BodyScale 挂点工具与武器配置真源", function()
   end)
 
   it("正式资产配置与 RodVisual 同源，且全部官方 Mesh/Icon 均在 OfficialAsset.lua 真实存在", function()
-    assert.same({ x = 0.25, y = 0.25, z = 0.25 }, PlaceholderAssets.Categories["近战武器"].Scale)
-    assert.same({ x = 0.3, y = 0.3, z = 0.3 }, PlaceholderAssets.Categories["远程武器"].Scale)
+    assert.same({ x = 0.55, y = 0.55, z = 0.55 }, PlaceholderAssets.Categories["近战武器"].Scale)
+    assert.same({ x = 0.66, y = 0.66, z = 0.66 }, PlaceholderAssets.Categories["远程武器"].Scale)
     local rod = PlaceholderAssets.Categories["鱼竿"]
     assert.equals(rod.Mesh, GameCfg.Items.RodVisual.Mesh)
     assert.equals(rod.Socket, GameCfg.Items.RodVisual.Socket)
@@ -270,12 +292,12 @@ describe("SpecialItemPhase：BodyScale 实时联动与哥斯拉 Calibration 透�
 
     assert.equals(2, #created)
     local mount, model = created[1], created[2]
-    -- 5 瓶变大药水 -> body_scale = 2；Offset (0, 1, -0.3) -> (0, 2, -0.6)；Scale 0.25 * 1.2 * 2 = 0.6
+    -- 5 瓶变大药水 -> body_scale = 2；Offset (0, 1, -0.3) -> (0, 2, -0.6)；Scale 0.58 * 1.2 * 2 = 1.392
     assert.near(2.0, mount.SocketOffset.y, 1e-5)
     assert.near(-0.6, mount.SocketOffset.z, 1e-5)
     assert.is_table(mount.SocketRotation)
     assert.near(math.rad(180), mount.SocketRotation.ry, 1e-5)
-    assert.near(0.6, model.Scale.x, 1e-5)
+    assert.near(1.392, model.Scale.x, 1e-5)
 
     -- 升至 10 瓶 -> body_scale = 3：实时更新不重建单位
     local tree = runtime:get_player_tree(player.UserId)
@@ -283,7 +305,7 @@ describe("SpecialItemPhase：BodyScale 实时联动与哥斯拉 Calibration 透�
     assert.equals(2, #created)
     assert.near(3.0, mount.SocketOffset.y, 1e-5)
     assert.near(-0.9, mount.SocketOffset.z, 1e-5)
-    assert.near(0.9, model.Scale.x, 1e-5)
+    assert.near(2.088, model.Scale.x, 1e-5)
   end)
 end)
 
@@ -509,9 +531,9 @@ describe("PlayerWeaponThrow：投掷物视觉按爆炸物 Visual.Scale 缩放", 
     assert.is_false(p143.values.CanQuery)
     assert.is_false(p143.values.Liftable)
     assert.is_true(p143.values.ModelVisible)
-    assert.near(0.25, p143.values.Scale.x, 1e-5)
-    assert.near(0.25, p143.values.Scale.y, 1e-5)
-    assert.near(0.25, p143.values.Scale.z, 1e-5)
+    assert.near(0.55, p143.values.Scale.x, 1e-5)
+    assert.near(0.55, p143.values.Scale.y, 1e-5)
+    assert.near(0.55, p143.values.Scale.z, 1e-5)
 
     local slot144 = ctx:give_explosive(ctx.player, "item144", 1)
     assert.is_true(ctx:throw(ctx.player, slot144, { x = 0, y = 2, z = 10 }).ok)
@@ -575,7 +597,7 @@ describe("FishCarrier：活体极品特效缩放随载体 Scale 联动", functio
     Carrier.carriers = {}
   end)
 
-  it("活体极品鱼按 body 实际 Scale（含 Calibration.Scale）联动缩放 PrimeVfx", function()
+  it("活体极品鱼按默认活体缩放与 Calibration.Scale 联动缩放 PrimeVfx，显式 opts.Scale 与 mult 均生效", function()
     local next_id = 0
     local function create_unit(kind, props)
       next_id = next_id + 1
@@ -594,9 +616,35 @@ describe("FishCarrier：活体极品特效缩放随载体 Scale 联动", functio
       GravityEnabled = false,
     }))
     assert.is_not_nil(carrier.body.Scale)
-    assert.near(2.0, carrier.body.Scale.x, 1e-5)
+    -- LiveScale(2.0) * Calibration(2.0) = 4.0 -> PrimeVfx = 0.8 * 4.0 = 3.2
+    assert.near(4.0, carrier.body.Scale.x, 1e-5)
     assert.is_not_nil(carrier.prime_vfx)
-    assert.near(1.6, carrier.prime_vfx.Scale.x, 1e-5)
+    assert.near(3.2, carrier.prime_vfx.Scale.x, 1e-5)
     Carrier:despawn(carrier)
+
+    -- 显式传入 opts.Scale 优先于默认活体缩放，仍叠乘 Calibration.Scale
+    local custom_scale = assert(Carrier:spawn({
+      CreateUnit = create_unit,
+      fish_id = "item7",
+      Scale = vec(1.5, 1.5, 1.5),
+      Position = vec(0, 2, 0),
+      GravityEnabled = false,
+    }))
+    assert.near(3.0, custom_scale.body.Scale.x, 1e-5)
+    assert.near(2.4, custom_scale.prime_vfx.Scale.x, 1e-5)
+    Carrier:despawn(custom_scale)
+
+    -- 未配 Calibration 时传入 mult=2.0 -> 2.0 * 1.4 = 2.8
+    FishCustomAssets.Entries.fish_001.Calibration = nil
+    local mult_carrier = assert(Carrier:spawn({
+      CreateUnit = create_unit,
+      fish_id = "item7",
+      mult = 2.0,
+      Position = vec(0, 2, 0),
+      GravityEnabled = false,
+    }))
+    assert.near(2.8, mult_carrier.body.Scale.x, 1e-5)
+    assert.near(2.24, mult_carrier.prime_vfx.Scale.x, 1e-5)
+    Carrier:despawn(mult_carrier)
   end)
 end)

@@ -19,6 +19,7 @@
 ---@field Anims? FishAnimClips
 ---@field PoseProfile? 'elite_crab'
 ---@field SpeciesIds string[]
+---@field LiveScale? number
 ---@field HeldScale? number
 ---@field GroundScale? number
 ---@field GrillScale? number
@@ -47,7 +48,7 @@ M.PrimeVfx = {
     Duration = -1,
     ForceLoop = true,
     LiveScale = 0.8,
-    GroundScale = 0.65,
+    GroundScale = 1.40,
 }
 
 ---@type table<string, FishCustomAssetEntry>
@@ -235,6 +236,7 @@ M.calibration_yaw = FishDisplayScale.calibration_yaw
 M.official_mesh_scale = display_scale.official_mesh_scale
 M.resolve_display_scale = display_scale.resolve_display_scale
 M.resolve_context_visual = display_scale.resolve_context_visual
+M.resolve_live_scale = display_scale.resolve_live_scale
 M.resolve_prime_vfx_scale = display_scale.resolve_prime_vfx_scale
 M.build_prime_vfx_props = display_scale.build_prime_vfx_props
 

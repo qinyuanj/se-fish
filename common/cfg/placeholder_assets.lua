@@ -1,12 +1,12 @@
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
 
 -- 复用武器原型：同一族武器共享正式模型/图标/挂点，由 ItemColors 区分进阶变体染色
-local RANGED_SCALE = { x = 0.3, y = 0.3, z = 0.3 }
-local RANGED_ELITE_SCALE = { x = 0.32, y = 0.32, z = 0.32 }
-local EXPLOSIVE_SCALE = { x = 0.25, y = 0.25, z = 0.25 }
-local MELEE_DAGGER = { Icon = 'official://image/15808', Mesh = 'official://mesh/55828', Scale = { x = 0.25, y = 0.25, z = 0.25 }, Socket = 'r_weapon' }
-local MELEE_AXE = { Icon = 'official://image/16285', Mesh = 'official://mesh/57366', Scale = { x = 0.25, y = 0.22, z = 0.22 }, Socket = 'r_weapon' }
-local MELEE_KNUCKLE = { Icon = 'official://image/15086', Mesh = 'official://mesh/400803', Scale = { x = 0.25, y = 0.25, z = 0.25 }, Socket = 'r_weapon' }
+local RANGED_SCALE = { x = 0.66, y = 0.66, z = 0.66 }
+local RANGED_ELITE_SCALE = { x = 0.72, y = 0.72, z = 0.72 }
+local EXPLOSIVE_SCALE = { x = 0.55, y = 0.55, z = 0.55 }
+local MELEE_DAGGER = { Icon = 'official://image/15808', Mesh = 'official://mesh/55828', Scale = { x = 0.55, y = 0.55, z = 0.55 }, Socket = 'r_weapon' }
+local MELEE_AXE = { Icon = 'official://image/16285', Mesh = 'official://mesh/57366', Scale = { x = 0.55, y = 0.48, z = 0.48 }, Socket = 'r_weapon' }
+local MELEE_KNUCKLE = { Icon = 'official://image/15086', Mesh = 'official://mesh/400803', Scale = { x = 0.55, y = 0.55, z = 0.55 }, Socket = 'r_weapon' }
 local RANGED_HAND_CANNON = { Icon = 'official://image/15371', Mesh = 'official://mesh/400893', Scale = RANGED_ELITE_SCALE, Socket = 'r_weapon' }
 
 local Assets = {
@@ -17,16 +17,16 @@ local Assets = {
         boss = { 240, 80, 80, 255 },
     },
     Categories = {
-        ['食物'] = { Icon = 'official://image/13008', Mesh = 'official://mesh/7000557', Scale = { x = 0.3, y = 0.3, z = 0.3 }, Socket = 'r_weapon' },
-        ['极品食物'] = { Icon = 'official://image/11164', Mesh = 'official://mesh/7000557', Scale = { x = 0.3, y = 0.3, z = 0.3 }, Socket = 'r_weapon' },
-        ['鱼饵'] = { Icon = 'official://image/14066', Mesh = 'official://mesh/7000571', Scale = { x = 0.3, y = 0.3, z = 0.3 } },
-        ['鱼竿'] = { Icon = 'official://image/12024', Mesh = 'official://mesh/50450', Scale = { x = 0.2, y = 0.25, z = 0.2 }, Socket = 'l_weapon' },
-        ['近战武器'] = { Icon = 'official://image/15808', Mesh = 'official://mesh/55828', Scale = { x = 0.25, y = 0.25, z = 0.25 }, Socket = 'r_weapon' },
+        ['食物'] = { Icon = 'official://image/13008', Mesh = 'official://mesh/7000557', Scale = { x = 0.66, y = 0.66, z = 0.66 }, Socket = 'r_weapon' },
+        ['极品食物'] = { Icon = 'official://image/11164', Mesh = 'official://mesh/7000557', Scale = { x = 0.66, y = 0.66, z = 0.66 }, Socket = 'r_weapon' },
+        ['鱼饵'] = { Icon = 'official://image/14066', Mesh = 'official://mesh/7000571', Scale = { x = 0.66, y = 0.66, z = 0.66 } },
+        ['鱼竿'] = { Icon = 'official://image/12024', Mesh = 'official://mesh/50450', Scale = { x = 0.44, y = 0.55, z = 0.44 }, Socket = 'l_weapon' },
+        ['近战武器'] = { Icon = 'official://image/15808', Mesh = 'official://mesh/55828', Scale = { x = 0.55, y = 0.55, z = 0.55 }, Socket = 'r_weapon' },
         ['远程武器'] = { Icon = 'official://image/15369', Mesh = 'official://mesh/40595', Scale = RANGED_SCALE, Socket = 'r_weapon' },
-        ['过关道具'] = { Icon = 'official://image/14105', Mesh = 'official://mesh/55941', Scale = { x = 0.25, y = 0.25, z = 0.25 } },
-        ['属性道具'] = { Icon = 'official://image/14497', Mesh = 'official://mesh/7000260', Scale = { x = 0.25, y = 0.25, z = 0.25 } },
-        ['特殊道具'] = { Icon = 'official://image/11164', Mesh = 'official://mesh/59482', Scale = { x = 0.35, y = 0.35, z = 0.35 } },
-        ['自救道具'] = { Icon = 'official://image/16611', Mesh = 'official://mesh/400620', Scale = { x = 0.25, y = 0.25, z = 0.25 } },
+        ['过关道具'] = { Icon = 'official://image/14105', Mesh = 'official://mesh/55941', Scale = { x = 0.55, y = 0.55, z = 0.55 } },
+        ['属性道具'] = { Icon = 'official://image/14497', Mesh = 'official://mesh/7000260', Scale = { x = 0.55, y = 0.55, z = 0.55 } },
+        ['特殊道具'] = { Icon = 'official://image/11164', Mesh = 'official://mesh/59482', Scale = { x = 0.78, y = 0.78, z = 0.78 } },
+        ['自救道具'] = { Icon = 'official://image/16611', Mesh = 'official://mesh/400620', Scale = { x = 0.55, y = 0.55, z = 0.55 } },
         ['爆炸物'] = { Icon = 'official://image/14077', Mesh = 'official://mesh/400814', Scale = EXPLOSIVE_SCALE },
     },
     -- 具备正式官方/自定义资产的物品显式视觉表（数据表驱动，优先于分类默认）
@@ -63,17 +63,17 @@ local Assets = {
         item144 = { Icon = 'official://image/14077', Mesh = 'official://mesh/400814', Scale = EXPLOSIVE_SCALE },
         item145 = { Icon = 'official://image/14107', Mesh = 'official://mesh/400810', Scale = EXPLOSIVE_SCALE },
         -- 属性与自救道具
-        item167 = { Icon = 'official://image/14498', Mesh = 'official://mesh/50338', Scale = { x = 0.25, y = 0.25, z = 0.25 } },
-        item168 = { Icon = 'official://image/14497', Mesh = 'official://mesh/7000260', Scale = { x = 0.25, y = 0.25, z = 0.25 } },
-        item171 = { Icon = 'official://image/16611', Mesh = 'official://mesh/400620', Scale = { x = 0.25, y = 0.25, z = 0.25 } },
+        item167 = { Icon = 'official://image/14498', Mesh = 'official://mesh/50338', Scale = { x = 0.55, y = 0.55, z = 0.55 } },
+        item168 = { Icon = 'official://image/14497', Mesh = 'official://mesh/7000260', Scale = { x = 0.55, y = 0.55, z = 0.55 } },
+        item171 = { Icon = 'official://image/16611', Mesh = 'official://mesh/400620', Scale = { x = 0.55, y = 0.55, z = 0.55 } },
         -- 特殊道具（哥斯拉地面/背包视觉走自定义模型与龙图标，无 Socket 由 SpecialItemPhase 独占挂点）
-        item170 = { Icon = 'official://image/14047', Mesh = FishCustomAssets.GodzillaMini, Scale = { x = 0.25, y = 0.25, z = 0.25 } },
+        item170 = { Icon = 'official://image/14047', Mesh = FishCustomAssets.GodzillaMini, Scale = { x = 0.58, y = 0.58, z = 0.58 } },
         -- 具备官方对应模型的鱼饵（5 种）
-        duck = { Icon = 'official://image/15934', Mesh = 'official://mesh/9000164', Scale = { x = 0.35, y = 0.35, z = 0.35 } },
-        item118 = { Icon = 'official://image/15940', Mesh = 'official://mesh/7000550', Scale = { x = 0.35, y = 0.35, z = 0.35 } },
-        item121 = { Icon = 'official://image/16126', Mesh = 'official://mesh/55127', Scale = { x = 0.3, y = 0.3, z = 0.3 } },
-        item122 = { Icon = 'official://image/11132', Mesh = 'official://mesh/7000528', Scale = { x = 0.3, y = 0.3, z = 0.3 } },
-        item126 = { Mesh = 'official://mesh/40095', Scale = { x = 0.25, y = 0.25, z = 0.25 } },
+        duck = { Icon = 'official://image/15934', Mesh = 'official://mesh/9000164', Scale = { x = 0.78, y = 0.78, z = 0.78 } },
+        item118 = { Icon = 'official://image/15940', Mesh = 'official://mesh/7000550', Scale = { x = 0.78, y = 0.78, z = 0.78 } },
+        item121 = { Icon = 'official://image/16126', Mesh = 'official://mesh/55127', Scale = { x = 0.66, y = 0.66, z = 0.66 } },
+        item122 = { Icon = 'official://image/11132', Mesh = 'official://mesh/7000528', Scale = { x = 0.66, y = 0.66, z = 0.66 } },
+        item126 = { Mesh = 'official://mesh/40095', Scale = { x = 0.55, y = 0.55, z = 0.55 } },
     },
     ItemColors = {
         item152 = { 110, 220, 100, 255 }, item153 = { 190, 215, 240, 255 },
@@ -89,14 +89,14 @@ local Assets = {
     },
     Special = {
         wings = { Mesh = 'official://mesh/59482', Socket = 'origin', Offset = { x = 0, y = 1, z = -0.3 },
-            Scale = { x = 0.35, y = 0.35, z = 0.35 } },
+            Scale = { x = 0.78, y = 0.78, z = 0.78 } },
         godzilla = {
             Mesh = FishCustomAssets.GodzillaMini,
             UnitType = 'AnimatedUnit',
             AttackAnim = FishCustomAssets.GodzillaMiniAttackAnim,
             Socket = 'origin',
             Offset = { x = 0, y = 1, z = -0.3 },
-            Scale = { x = 0.25, y = 0.25, z = 0.25 },
+            Scale = { x = 0.58, y = 0.58, z = 0.58 },
         },
     },
 }

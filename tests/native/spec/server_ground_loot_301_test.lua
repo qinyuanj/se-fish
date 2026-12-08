@@ -520,7 +520,7 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
       assert.equals(official_species.VisualColor[2], official_unit.ModelColor1.g)
       assert.equals(official_species.VisualColor[3], official_unit.ModelColor1.b)
       assert.near(expected_official_visual.sx, official_unit.Scale.x, 1e-4)
-      assert.is_true(official_unit.Scale.x < 0.2, "7000546 地面整鱼应乘 0.30 归一避免 5.19m 膨胀")
+      assert.is_true(official_unit.Scale.x < 0.50, "7000546 地面整鱼应乘 0.30 归一避免 5.19m 膨胀")
 
       -- 5. 非整鱼掉落部件（电鳗肉 eelMeat）与信物（电鳗头 eelHead）：按 item_def.Visual 渲染网格、缩放与着色
       assert.is_true(world:place_ground_item(ZONE_ID, {
@@ -582,15 +582,15 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
 
       -- 2. 5 种具备正式官方模型的鱼饵按 itemId 渲染各自正式模型与缩放
       assert.equals("official://mesh/7000550", env.created[2].RenderMeshId)
-      assert.near(0.35, env.created[2].Scale.x, 1e-5)
+      assert.near(0.78, env.created[2].Scale.x, 1e-5)
       assert.equals("official://mesh/9000164", env.created[3].RenderMeshId)
-      assert.near(0.35, env.created[3].Scale.x, 1e-5)
+      assert.near(0.78, env.created[3].Scale.x, 1e-5)
       assert.equals("official://mesh/55127", env.created[4].RenderMeshId)
-      assert.near(0.3, env.created[4].Scale.x, 1e-5)
+      assert.near(0.66, env.created[4].Scale.x, 1e-5)
       assert.equals("official://mesh/7000528", env.created[5].RenderMeshId)
-      assert.near(0.3, env.created[5].Scale.x, 1e-5)
+      assert.near(0.66, env.created[5].Scale.x, 1e-5)
       assert.equals("official://mesh/40095", env.created[6].RenderMeshId)
-      assert.near(0.25, env.created[6].Scale.x, 1e-5)
+      assert.near(0.55, env.created[6].Scale.x, 1e-5)
 
       -- 3. 迷你哥斯拉地面掉落走自定义模型且不写 ModelColor1
       local world = env.runtime:get_world()
@@ -600,7 +600,7 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
       local godzilla_unit = env.created[#env.created]
       assert.equals(FishCustomAssets.GodzillaMini, godzilla_unit.RenderMeshId)
       assert.is_nil(godzilla_unit.ModelColor1)
-      assert.near(0.25, godzilla_unit.Scale.x, 1e-5)
+      assert.near(0.58, godzilla_unit.Scale.x, 1e-5)
 
       env:shutdown()
       assert.equals(0, env:alive_units())

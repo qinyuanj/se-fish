@@ -236,7 +236,7 @@ describe("特殊道具「哥斯拉」迷你自定义模型与吐息动作（#441
     GameCfg.Ability.SpecialItem.Godzilla.AppearanceAssetId = saved_skin
   end)
 
-  it("配置真源使用迷你哥斯拉自定义模型、0.25 缩放、AnimatedUnit 与吐息动作名", function()
+  it("配置真源使用迷你哥斯拉自定义模型、0.58 缩放、AnimatedUnit 与吐息动作名", function()
     local visual = GameCfg.PlaceholderAssets and GameCfg.PlaceholderAssets.Special and GameCfg.PlaceholderAssets.Special.godzilla
     assert.is_table(visual)
     assert.equals(FishCustomAssets.GodzillaMini, visual.Mesh)
@@ -244,7 +244,7 @@ describe("特殊道具「哥斯拉」迷你自定义模型与吐息动作（#441
     assert.equals("AnimatedUnit", visual.UnitType)
     assert.equals("fish_056_a_attack", visual.AttackAnim)
     assert.equals("origin", visual.Socket)
-    assert.same({ x = 0.25, y = 0.25, z = 0.25 }, visual.Scale)
+    assert.same({ x = 0.58, y = 0.58, z = 0.58 }, visual.Scale)
     assert.is_nil(saved_skin, "默认生产配置下哥斯拉应走迷你模型挂件而非角色皮肤覆盖")
   end)
 
@@ -260,7 +260,7 @@ describe("特殊道具「哥斯拉」迷你自定义模型与吐息动作（#441
     assert.equals("AnimatedUnit", model.UnitType)
     assert.equals(mount, model.Parent)
     assert.equals("custom://0h576wxaCb0l7b0m2", model.RenderMeshId)
-    assert.same({ x = 0.25, y = 0.25, z = 0.25 }, model.Scale)
+    assert.same({ x = 0.58, y = 0.58, z = 0.58 }, model.Scale)
     assert.is_false(model.PhysicsActive)
     assert.is_false(model.CanCollide)
     assert.is_false(model.CanTouch)
@@ -342,7 +342,7 @@ describe("特殊道具「哥斯拉」迷你自定义模型与吐息动作（#441
     assert.equals("WorldUnit", model.UnitType)
     assert.equals(mount, model.Parent)
     assert.equals("custom://0h576wxaCb0l7b0m2", model.RenderMeshId)
-    assert.same({ x = 0.25, y = 0.25, z = 0.25 }, model.Scale)
+    assert.same({ x = 0.58, y = 0.58, z = 0.58 }, model.Scale)
     assert.is_false(model.PhysicsActive)
     assert.is_false(model.CanCollide)
     assert.is_nil(model.ModelColor1)
