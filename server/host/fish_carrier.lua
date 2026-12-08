@@ -236,11 +236,19 @@ function Mgr:spawn(opts)
 	if not mesh then return nil, "no-mesh" end
 	local cfg = GameCfg.FishCarrier or {}
 	local entry = FishCustomAssets.get_species_asset(opts.fish_id)
+	local spawn_scale
+	if opts.Scale ~= nil then
+		spawn_scale = Combat.apply_calibration_scale(opts.Scale, entry)
+	elseif opts.fish_id ~= nil then
+		local species = GameCfg.Fish[opts.fish_id] or opts.fish_id
+		local sx, sy, sz = FishCustomAssets.resolve_live_scale(species, opts.mult)
+		spawn_scale = Vector3.New(sx, sy, sz)
+	end
 	local values = {
 		Name = next_body_name(opts.fish_id),
 		Position = to_vec3(opts.Position) or Vector3.New(0, 0, 0),
 		Rotation = Combat.apply_calibration_yaw(opts.Rotation or Quaternion.FromEulerAngles(0, 0, 0), FishCustomAssets.calibration_yaw(entry)),
-		Scale = Combat.apply_calibration_scale(opts.Scale, entry),
+		Scale = spawn_scale,
 		RenderMeshId = mesh,
 		BodyType = opts.BodyType or 4,
 		PhysicsActive = true,

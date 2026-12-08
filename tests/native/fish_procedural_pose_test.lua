@@ -461,7 +461,7 @@ describe('FishProceduralPose (#442)', function()
 			local saved_cal = entry.Calibration
 			local ok, err = pcall(function()
 				with_fake_engine(world, function()
-					-- 1. 未配置 Calibration 时，不改 Scale 且 Rotation 与传入一致
+					-- 1. 未配置 Calibration 且未传 opts.Scale 时，按 FishCustomAssets.resolve_live_scale 赋予活体默认缩放，Rotation 与传入一致
 					entry.Calibration = nil
 					local base_rot = quat_from_euler_zxy(0, 0.3, 0)
 					local c_plain = MgrFishCarrier:spawn({
@@ -471,11 +471,14 @@ describe('FishProceduralPose (#442)', function()
 						now = 0,
 					})
 					assert.is_not_nil(c_plain)
-					assert.is_nil(c_plain.body.Scale)
+					assert.is_not_nil(c_plain.body.Scale)
+					assert.is_true(approx(FishCustomAssets.Scale.LiveScale, c_plain.body.Scale.x))
+					assert.is_true(approx(FishCustomAssets.Scale.LiveScale, c_plain.body.Scale.y))
+					assert.is_true(approx(FishCustomAssets.Scale.LiveScale, c_plain.body.Scale.z))
 					assert.is_true(approx(0.3, c_plain.body.Rotation:GetYaw()))
 					MgrFishCarrier:despawn(c_plain)
 
-					-- 2. 配置标量 Calibration.Scale 与 YawOffset（90 度）且未传 opts.Scale 时基于 (1,1,1) 缩放并叠加偏航
+					-- 2. 配置标量 Calibration.Scale 与 YawOffset（90 度）且未传 opts.Scale 时在活体默认缩放上叠乘并叠加偏航
 					entry.Calibration = { Scale = 1.5, YawOffset = 90 }
 					local c_scalar = MgrFishCarrier:spawn({
 						fish_id = 'tilapia',
@@ -484,9 +487,10 @@ describe('FishProceduralPose (#442)', function()
 						now = 0,
 					})
 					assert.is_not_nil(c_scalar)
-					assert.is_true(approx(1.5, c_scalar.body.Scale.x))
-					assert.is_true(approx(1.5, c_scalar.body.Scale.y))
-					assert.is_true(approx(1.5, c_scalar.body.Scale.z))
+					local expected_scalar = FishCustomAssets.Scale.LiveScale * 1.5
+					assert.is_true(approx(expected_scalar, c_scalar.body.Scale.x))
+					assert.is_true(approx(expected_scalar, c_scalar.body.Scale.y))
+					assert.is_true(approx(expected_scalar, c_scalar.body.Scale.z))
 					assert.is_true(approx(0.2 + math.rad(90), c_scalar.body.Rotation:GetYaw(), 1e-2))
 					MgrFishCarrier:despawn(c_scalar)
 

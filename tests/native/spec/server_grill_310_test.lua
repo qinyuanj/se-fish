@@ -594,19 +594,21 @@ describe("服务端烧烤点宿主入口（#310）", function()
       assert.same("burnt", p2.grill_state.state)
       assert.is_true(u2.Destroyed)
 
-      -- 3. 未导入官方占位鱼（极品巨脉蜻蜓 item87，7000546 长轴 5.19m）：写入官方网格、VisualColor 并乘 0.30 归一（避免烤架 6.23m 膨胀）
+      -- 3. 未导入官方占位鱼（极品巨脉蜻蜓 item87，7000546 长轴 5.19m）：写入官方网格、VisualColor 并乘 0.30 归一（避免烤架膨胀）
       local p3, d3 = join(9603)
       give_selected(d3, "item87", 1.2)
       assert.is_true(act(p3, { action = "Start" }).ok)
       local u3 = latest_grill_unit()
       local sp3 = GameCfg.Fish["item87"]
+      local expected_u3 = FishCustomAssets.resolve_context_visual("item87", sp3, GameCfg.Items.Definitions["item87"], "grill", 1.2)
       assert.is_not_nil(u3)
       assert.same(FishCustomAssets.resolve_mesh(sp3), u3.props.RenderMeshId)
       assert.is_not_nil(u3.props.ModelColor1)
       assert.same(sp3.VisualColor[1], u3.props.ModelColor1.r)
       assert.same(sp3.VisualColor[2], u3.props.ModelColor1.g)
       assert.same(sp3.VisualColor[3], u3.props.ModelColor1.b)
-      assert.is_true(u3.props.Scale.x > 0 and u3.props.Scale.x < 0.25, "7000546 烤鱼应归一到合理区间，避免膨胀到 6.23m")
+      assert.near(expected_u3.sx, u3.props.Scale.x, 1e-4)
+      assert.is_true(u3.props.Scale.x > 0 and u3.props.Scale.x < 0.50, "7000546 烤鱼应乘 0.30 归一到合理区间，避免原尺寸膨胀")
       ctx.runtime:on_player_removing(p3)
       drain()
       assert.is_true(u3.Destroyed)

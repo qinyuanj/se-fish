@@ -44,7 +44,7 @@ local function resolve_throw_scale(item_id)
       and vs.x > 0 and vs.y > 0 and vs.z > 0 then
     return vs.x, vs.y, vs.z
   end
-  return 0.25, 0.25, 0.25
+  return 0.55, 0.55, 0.55
 end
 
 ---@param opts table<string, any>

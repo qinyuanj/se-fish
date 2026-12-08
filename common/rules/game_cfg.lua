@@ -144,7 +144,7 @@ GameCfg.Loot = {
     PendingCap = 40,
     DropOffset = 1.5,
     ItemMesh = 'official://mesh/7000571',
-    ItemScale = 0.3,
+    ItemScale = 0.66,
 }
 
 GameCfg.Save = {
@@ -179,7 +179,7 @@ GameCfg.Records = {
 GameCfg.BaitSpots = {
     RespawnSec = 15,
     Mesh = 'official://mesh/7000571',
-    Scale = 0.3,
+    Scale = 0.66,
     Spots = {},
 }
 

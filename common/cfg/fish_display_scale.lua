@@ -38,16 +38,20 @@ local function mild_mult_factor(mult)
     return 1 + (mult - 1) * 0.4
 end
 
--- 展示静态体四上下文缩放真源（物种条目可按需覆盖）
+-- 活体与展示静态体统一缩放真源（醒目大件档；物种条目可按需覆盖）
 M.Scale = {
-    HeldScale = 0.75,
-    HeldMaxScale = 1.25,
-    GroundScale = 0.45,
-    GroundMaxScale = 1.15,
-    GrillScale = 0.45,
-    GrillMaxScale = 1.15,
-    PreviewScale = 0.75,
-    PreviewMaxScale = 1.20,
+    LiveScale = 2.0,
+    LiveEliteScale = 2.4,
+    LiveBossScale = 2.8,
+    LiveMaxScale = 3.5,
+    HeldScale = 1.60,
+    HeldMaxScale = 2.80,
+    GroundScale = 1.10,
+    GroundMaxScale = 2.60,
+    GrillScale = 1.10,
+    GrillMaxScale = 2.60,
+    PreviewScale = 1.60,
+    PreviewMaxScale = 2.70,
 }
 
 -- 实测官方占位鱼网格归一基线（7000546 长轴 5.19m、7000552 长轴 2.60m、50227 s9_翼龙翼展偏大）
@@ -58,15 +62,15 @@ M.OfficialFishScale = {
 }
 
 local CONTEXT_SCALE = {
-    held = { field = 'HeldScale', default_key = 'HeldScale', max_key = 'HeldMaxScale', fallback = 0.3 },
-    ground = { field = 'GroundScale', default_key = 'GroundScale', max_key = 'GroundMaxScale', fallback = 0.3 },
-    grill = { field = 'GrillScale', default_key = 'GrillScale', max_key = 'GrillMaxScale', fallback = 0.45 },
-    preview = { field = 'PreviewScale', default_key = 'PreviewScale', max_key = 'PreviewMaxScale', fallback = 0.75 },
+    held = { field = 'HeldScale', default_key = 'HeldScale', max_key = 'HeldMaxScale', fallback = 0.70 },
+    ground = { field = 'GroundScale', default_key = 'GroundScale', max_key = 'GroundMaxScale', fallback = 0.70 },
+    grill = { field = 'GrillScale', default_key = 'GrillScale', max_key = 'GrillMaxScale', fallback = 1.00 },
+    preview = { field = 'PreviewScale', default_key = 'PreviewScale', max_key = 'PreviewMaxScale', fallback = 1.50 },
 }
 
 local DEFAULT_FALLBACK_MESH = 'official://mesh/7000571'
 local PRIME_VFX_MIN_SCALE = 0.35
-local PRIME_VFX_MAX_SCALE = 2.5
+local PRIME_VFX_MAX_SCALE = 3.5
 
 --- 将物种条目 Calibration.Scale（数字或 {x,y,z}）叠乘到三轴缩放，缺省原样返回。
 ---@param entry table?
@@ -188,7 +192,27 @@ function M.bind(host)
         }
     end
 
-    --- 根据载体当前缩放联动计算极品金色特效缩放，钳位在 [0.35, 2.5]。
+    --- 计算活体鱼（水中/陆地/战斗/举起）的三轴缩放：按品级基线 + 体重/个体倍率曲线，
+    --- 官方占位鱼同步按 OfficialFishScale 归一，Calibration.Scale 独立叠乘。
+    ---@param species_or_id table|string|nil
+    ---@param mult? number
+    ---@return number, number, number
+    local function resolve_live_scale(species_or_id, mult)
+        local species = type(species_or_id) == 'table' and species_or_id or nil
+        local entry = host.get_species_asset(species_or_id)
+        local tier = species and species.Tier or nil
+        local default_scale = tier == 'boss' and M.Scale.LiveBossScale
+            or (tier == 'elite' and M.Scale.LiveEliteScale or M.Scale.LiveScale)
+        local raw_base = entry and entry.LiveScale or nil
+        local base = is_positive_finite(raw_base) and raw_base or default_scale
+        local official = entry == nil and official_mesh_scale(species_or_id) or 1
+        local factor = base * mild_mult_factor(mult) * species_body_factor(species) * official
+        local effective_max = entry == nil and (M.Scale.LiveMaxScale * official) or M.Scale.LiveMaxScale
+        local clamped = clamp_scale(factor, effective_max)
+        return M.apply_calibration_scale(entry, clamped, clamped, clamped)
+    end
+
+    --- 根据载体当前缩放联动计算极品金色特效缩放，钳位在 [0.35, 3.5]。
     ---@param context 'live'|'ground'
     ---@param sx number?
     ---@param sy number?
@@ -229,6 +253,7 @@ function M.bind(host)
         official_mesh_scale = official_mesh_scale,
         resolve_display_scale = resolve_display_scale,
         resolve_context_visual = resolve_context_visual,
+        resolve_live_scale = resolve_live_scale,
         resolve_prime_vfx_scale = resolve_prime_vfx_scale,
         build_prime_vfx_props = build_prime_vfx_props,
     }

@@ -480,14 +480,17 @@ describe("HeldItemProjection：左手持竿外观纯输出与 on_cleanup 对称�
     assert.equals(created[6], fake_tree.held_visual_model)
     assert.is_nil(fake_tree.held_rod_model)
 
-    -- 4. 自定义鱼（tilapia）：右手挂点、custom:// 网格、不设 ModelColor1、缩放落在 [0.75, 1.25]
+    -- 4. 自定义鱼（tilapia）：右手挂点、custom:// 网格、不设 ModelColor1、缩放落在 [HeldScale, HeldMaxScale]
     item_state:set("tilapia")
     assert.equals(6, #destroyed)
     assert.equals(8, #created)
     assert.equals("r_weapon", created[7].Props.SocketName)
     assert.equals(FishCustomAssets.get_species_asset("tilapia").Mesh, created[8].Props.RenderMeshId)
     assert.is_nil(created[8].Props.ModelColor1)
-    assert.is_true(created[8].Props.Scale.x >= 0.75 and created[8].Props.Scale.x <= 1.25)
+    assert.is_true(
+      created[8].Props.Scale.x >= FishCustomAssets.Scale.HeldScale
+        and created[8].Props.Scale.x <= FishCustomAssets.Scale.HeldMaxScale
+    )
     assert.near(FishCustomAssets.Scale.HeldScale, created[8].Props.Scale.x, 1e-4)
     assert.equals(created[8], fake_tree.held_visual_model)
     assert.is_nil(fake_tree.held_rod_model)
@@ -562,26 +565,26 @@ describe("HeldItemProjection：左手持竿外观纯输出与 on_cleanup 对称�
       end)
       local tree = SpokeTree.spawn("HeldBodyScaleTree", root)
 
-      -- 初始 2x：挂点偏移保留负号放大，模型等比放大
+      -- 初始 2x：挂点偏移保留负号放大，模型等比放大（鱼竿基准 0.44/0.55/0.44）
       local mount, model = created[1], created[2]
       assert.near(0.2, mount.SocketOffset.x, 1e-6)
       assert.near(0.4, mount.SocketOffset.y, 1e-6)
       assert.near(-0.6, mount.SocketOffset.z, 1e-6)
-      assert.near(0.4, model.Scale.x, 1e-6)
-      assert.near(0.5, model.Scale.y, 1e-6)
-      assert.near(0.4, model.Scale.z, 1e-6)
+      assert.near(0.88, model.Scale.x, 1e-6)
+      assert.near(1.10, model.Scale.y, 1e-6)
+      assert.near(0.88, model.Scale.z, 1e-6)
 
       -- 运行期变大至 3x 与恢复 1x：实时更新不重建单位
       body_scale_state:set(3)
       assert.equals(2, #created)
       assert.near(0.3, mount.SocketOffset.x, 1e-6)
       assert.near(-0.9, mount.SocketOffset.z, 1e-6)
-      assert.near(0.6, model.Scale.x, 1e-6)
-      assert.near(0.75, model.Scale.y, 1e-6)
+      assert.near(1.32, model.Scale.x, 1e-6)
+      assert.near(1.65, model.Scale.y, 1e-6)
 
       body_scale_state:set(1)
       assert.near(-0.3, mount.SocketOffset.z, 1e-6)
-      assert.near(0.2, model.Scale.x, 1e-6)
+      assert.near(0.44, model.Scale.x, 1e-6)
 
       -- 临时 Calibration.YawOffset 与 Scale 透传到自定义鱼手持挂点
       entry.Calibration = { Scale = 1.2, YawOffset = 90 }

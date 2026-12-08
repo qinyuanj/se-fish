@@ -328,7 +328,7 @@ local function spawn_fish_entry(self, fish_id, species, mult, position, player, 
     local c = cfg()
     local spawn_now = safe_now(self)
     local carrier, err = MgrFishCarrier:spawn({
-        CreateUnit = create_unit, Position = position, fish_id = fish_id,
+        CreateUnit = create_unit, Position = position, fish_id = fish_id, mult = mult,
         MaxHealth = species.Health, model_id = species.Model, Player = player,
         GravityEnabled = false, LinearDamping = c.LinearDamping, AngularDamping = c.AngularDamping,
         now = spawn_now,
