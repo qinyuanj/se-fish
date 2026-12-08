@@ -245,7 +245,10 @@ function Mgr:begin_phase_frame(fish, now)
     if fish.drop_fall and self.update_drop_fall then
         self:update_drop_fall(fish, now)
     end
-    if self.ai and not MgrFishCarrier:sync_ai_position(fish.carrier) then self:remove(fish); return nil end
+    if self.ai then
+        if not MgrFishCarrier:sync_ai_position(fish.carrier) then self:remove(fish); return nil end
+        if type(self.ai.tick) == 'function' then self.ai:tick(fish) end
+    end
     local controlled = self:ai_controlled(fish, now)
     local dt = fish.anim_at and math.max(0, now - fish.anim_at) or 0
     fish.anim_at = now

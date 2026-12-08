@@ -1,95 +1,45 @@
-local AiAPI = require('server.packages.official_ai_feature.api')
+-- 鱼类 AI 帧驱动宿主控制器：直接由每帧 tick 驱动 carrier.receiver.Controller:Move，
+-- 零协程、零事件连接，不依赖官方 AI 包。
+local Number = require('common.rules.number')
 
 ---@class FishAiHost
----@field ai_api table
 ---@field AbilityAPI any
 ---@field FishUnit any
-local Mgr = { ai_api = AiAPI }
+---@field Stopped boolean
+local Mgr = { Stopped = false }
 
 local function leaf(fish)
     if not fish.ai_leaf then fish.ai_leaf = {} end
     return fish.ai_leaf
 end
 
--- 接收单位偏移的某一轴：载体没有偏移或该轴缺省时按 0 处理。
+local function is_finite_vec(v)
+    return v ~= nil
+        and Number.is_finite_number(v.x)
+        and Number.is_finite_number(v.y)
+        and Number.is_finite_number(v.z)
+end
+
+local function is_valid_unit(unit)
+    return unit ~= nil and unit.Parent ~= nil
+end
+
+-- 接收单位偏移的某一轴：载体没有偏移或该轴缺省/非有限数时按 0 处理。
 local function offset_component(offset, key)
     if not offset then return 0 end
-    return offset[key] or 0
+    local v = offset[key]
+    return Number.is_finite_number(v) and v or 0
 end
 
-function Mgr:custom(fish)
-    local state = leaf(fish)
-    local carrier = fish.carrier
-    if state.Mode or not state.initialized then
-        local ok, err = pcall(function()
-            self.ai_api.Funcs.StopAI(carrier.receiver)
-            self.ai_api.Funcs.StopMove(carrier.receiver, 0)
-            local p, offset = carrier.body.Position, carrier.receiver_offset
-            carrier.receiver.Position = Vector3.New(p.x + offset_component(offset, 'x'),
-                p.y + offset_component(offset, 'y'), p.z + offset_component(offset, 'z'))
-        end)
-        state.Mode, state.Target, state.Direction = nil, nil, nil
-        carrier.ai_owns_movement = false
-        if not ok then
-            state.initialized = false
-            print('[FishAi] operation=Custom', 'fish=' .. tostring(fish.Id), tostring(err))
-            return false
-        end
-        state.initialized = true
-    end
-    carrier.ai_owns_movement = false
-    return true
-end
-
-function Mgr:pause(fish, paused)
-    local state = leaf(fish)
-    if paused then
-        self:custom(fish)
-        local record = fish.ability_record
-        if record and record.ready and not state.paused then
-            local api = self.AbilityAPI or require('server.packages.ability_system.api')
-            local ok, err = pcall(api.StopAbility, record.receiver, record.entry.Index)
-            if not ok then print('[FishAi] operation=PauseAbility', 'fish=' .. tostring(fish.Id), tostring(err)) end
-        end
-    end
-    state.paused = paused == true
-end
-
--- 追鱼时的水平距离；不是 chase 或拿不到位置时返回 nil。
-local function horizontal_distance(mode, target, unit)
-    if mode ~= 'chase' or not target or not target.Position or not unit.Position then return nil end
-    local dx, dz = target.Position.x - unit.Position.x, target.Position.z - unit.Position.z
-    return math.sqrt(dx * dx + dz * dz)
-end
-
--- 同一条指令是否已经在执行：模式、目标、朝向、速度、距离、范围全一致。
-local function same_command(state, carrier, mode, target, direction, speed, distance, range)
-    if not carrier.ai_owns_movement then return false end
-    local same = state.Mode == mode and state.Target == target and state.Direction == direction
-    return same and state.Speed == speed and state.Distance == distance and state.Range == range
-end
-
--- 正在追、已贴进射程又被拉开时才算「需要重发」。
-local function needs_resume(mode, state, distance, current_distance)
-    return mode == 'chase' and state.last_distance ~= nil and distance ~= nil
-        and state.last_distance <= distance and current_distance ~= nil and current_distance > distance
-end
-
--- 重设站位并下发 AI 指令；引擎调用一律 pcall 包住，返回 ok, err。
-local function apply_command(self, carrier, unit, mode, target, direction, speed, distance, range)
-    return pcall(function() -- 失败由外层 Mgr:command 打日志并回退 custom
-        local p, offset = carrier.body.Position, carrier.receiver_offset
-        unit.Position = Vector3.New(p.x + offset_component(offset, 'x'),
-            p.y + offset_component(offset, 'y'), p.z + offset_component(offset, 'z'))
-        unit.Controller.WalkSpeed = speed
-        self.ai_api.Funcs.StartAI(unit)
-        self.ai_api.Funcs.StopMove(unit, 0)
-        if mode == 'direction' then
-            self.ai_api.Funcs.MoveDirection(unit, direction, 0, 0)
-        else
-            self.ai_api.Funcs.ChaseTarget(unit, target, range or 0, distance or 0.1, 0, nil, 0, 1)
-        end
-    end)
+local function sync_receiver_to_body(carrier)
+    local p = carrier.body and carrier.body.Position
+    if not is_finite_vec(p) then return end
+    local offset = carrier.receiver_offset
+    carrier.receiver.Position = Vector3.New(
+        p.x + offset_component(offset, 'x'),
+        p.y + offset_component(offset, 'y'),
+        p.z + offset_component(offset, 'z')
+    )
 end
 
 -- 取载体上的 AI 接收单位；缺载体、缺接收单位或接收单位没有 Controller 时返回 nil。
@@ -99,38 +49,195 @@ local function command_unit(carrier)
     return unit
 end
 
--- 上一条指令能否原样复用：完全一致且不需要按新距离重发。
-local function can_reuse_command(state, carrier, mode, target, direction, speed, distance, range, current_distance)
-    if not same_command(state, carrier, mode, target, direction, speed, distance, range) then return false end
-    return not needs_resume(mode, state, distance, current_distance)
+local function write_stop(unit)
+    unit.Controller:Move(Vector3.New(0, 0, 0))
+end
+
+local function normalize_flat(x, z)
+    if not Number.is_finite_number(x) or not Number.is_finite_number(z) then return nil end
+    local len = math.sqrt(x * x + z * z)
+    if len <= 0.01 then return nil end
+    return Vector3.New(x / len, 0, z / len)
+end
+
+-- 单帧计算并驱动一次 Controller:Move；返回是否继续保持移动所有权。
+local function drive_step(state, carrier, unit)
+    if not is_valid_unit(unit) then
+        state.Mode, state.Target, state.Direction = nil, nil, nil
+        carrier.ai_owns_movement = false
+        return false
+    end
+
+    if state.Mode == 'direction' then
+        local dir = state.Direction
+        if not is_finite_vec(dir) then
+            write_stop(unit)
+            state.Mode, state.Direction = nil, nil
+            carrier.ai_owns_movement = false
+            return false
+        end
+        unit.Controller:Move(dir)
+        state.moving = true
+        return true
+    end
+
+    if state.Mode == 'chase' then
+        local target = state.Target
+        if not is_valid_unit(target) then
+            write_stop(unit)
+            state.Mode, state.Target = nil, nil
+            state.moving = false
+            return true
+        end
+        local up, tp = unit.Position, target.Position
+        if not is_finite_vec(up) or not is_finite_vec(tp) then
+            write_stop(unit)
+            state.moving = false
+            return true
+        end
+        local dx, dy, dz = tp.x - up.x, tp.y - up.y, tp.z - up.z
+        local dist3 = math.sqrt(dx * dx + dy * dy + dz * dz)
+        local range = state.Range or 0
+        local stop_dist = state.Distance or 0.1
+        if (range > 0 and dist3 > range) or dist3 <= stop_dist then
+            if state.moving ~= false then
+                write_stop(unit)
+                state.moving = false
+            end
+            return true
+        end
+        local dir = normalize_flat(dx, dz)
+        if dir then
+            unit.Controller:Move(dir)
+            state.moving = true
+        elseif state.moving ~= false then
+            write_stop(unit)
+            state.moving = false
+        end
+        return true
+    end
+
+    return false
+end
+
+function Mgr.custom(_, fish)
+    local state = leaf(fish)
+    local carrier = fish.carrier
+    if state.Mode or not state.initialized then
+        local ok, err = pcall(function()
+            local unit = command_unit(carrier)
+            if unit then write_stop(unit) end
+            if carrier and carrier.receiver and carrier.body then
+                sync_receiver_to_body(carrier)
+            end
+        end)
+        state.Mode, state.Target, state.Direction, state.moving = nil, nil, nil, nil
+        if carrier then carrier.ai_owns_movement = false end
+        if not ok then
+            state.initialized = false
+            print('[FishAi] operation=Custom', 'fish=' .. tostring(fish.Id), tostring(err))
+            return false
+        end
+        state.initialized = true
+    end
+    if carrier then carrier.ai_owns_movement = false end
+    return true
+end
+
+function Mgr:pause(fish, paused)
+    local state = leaf(fish)
+    if paused then
+        self:custom(fish)
+        local record = fish.ability_record
+        if record and record.ready and not state.paused then
+            local api = self.AbilityAPI or require('server.host.ability_api')
+            local stop_fn = api.stop_ability
+            if type(stop_fn) == 'function' then
+                local ok, err = pcall(stop_fn, record.receiver, record.entry.Index)
+                if not ok then print('[FishAi] operation=PauseAbility', 'fish=' .. tostring(fish.Id), tostring(err)) end
+            end
+        end
+    end
+    state.paused = paused == true
+end
+
+-- 同一条指令是否已经在执行：模式、目标、朝向、速度、距离、范围全一致。
+local function same_command(state, carrier, mode, target, direction, speed, distance, range)
+    if not carrier.ai_owns_movement then return false end
+    local same_dir = state.Direction == direction
+    if not same_dir and state.Direction and direction then
+        same_dir = state.Direction.x == direction.x
+            and state.Direction.y == direction.y
+            and state.Direction.z == direction.z
+    end
+    return state.Mode == mode
+        and state.Target == target
+        and same_dir
+        and state.Speed == speed
+        and state.Distance == distance
+        and state.Range == range
 end
 
 function Mgr:command(fish, mode, target, direction, speed, distance, range)
     local state = leaf(fish)
     if self.Stopped or state.paused then return false end
+    if not Number.is_finite_number(speed) or speed < 0 then return false end
+    if mode == 'direction' and not is_finite_vec(direction) then return false end
+    if mode == 'chase' and (not is_valid_unit(target) or not is_finite_vec(target.Position)) then
+        return false
+    end
+    if distance ~= nil and not Number.is_finite_number(distance) then return false end
+    if range ~= nil and not Number.is_finite_number(range) then return false end
+
     local carrier = fish.carrier
     local unit = command_unit(carrier)
     if not unit then
         print('[FishAi] operation=Command', 'fish=' .. tostring(fish.Id), 'missing-controller')
         return false
     end
-    local current_distance = horizontal_distance(mode, target, unit)
-    if can_reuse_command(state, carrier, mode, target, direction, speed, distance, range, current_distance) then
-        state.last_distance = current_distance
+
+    if same_command(state, carrier, mode, target, direction, speed, distance, range) then
         return true
     end
     if not self:custom(fish) then return false end
-    local ok, err = apply_command(self, carrier, unit, mode, target, direction, speed, distance, range)
+
+    local ok, err = pcall(function()
+        sync_receiver_to_body(carrier)
+        unit.Controller.WalkSpeed = speed
+        write_stop(unit)
+        state.Mode, state.Target, state.Direction = mode, target, direction
+        state.Speed, state.Distance, state.Range = speed, distance, range
+        state.moving = nil
+        carrier.ai_owns_movement = true
+        drive_step(state, carrier, unit)
+    end)
     if not ok then
         print('[FishAi] operation=Command', 'fish=' .. tostring(fish.Id), mode, tostring(err))
         state.Mode = nil
         self:custom(fish)
         return false
     end
-    state.Mode, state.Target, state.Direction, state.Speed = mode, target, direction, speed
-    state.Distance, state.Range = distance, range
-    state.last_distance = current_distance
-    carrier.ai_owns_movement = true
+    return true
+end
+
+function Mgr:tick(fish)
+    if self.Stopped or not fish then return false end
+    local state = fish.ai_leaf
+    if not state or state.paused or not state.Mode then return false end
+    local carrier = fish.carrier
+    if not carrier or not carrier.ai_owns_movement then return false end
+    local unit = command_unit(carrier)
+    if not unit then
+        carrier.ai_owns_movement = false
+        state.Mode = nil
+        return false
+    end
+    local ok, err = pcall(drive_step, state, carrier, unit)
+    if not ok then
+        print('[FishAi] operation=Tick', 'fish=' .. tostring(fish.Id), tostring(err))
+        self:custom(fish)
+        return false
+    end
     return true
 end
 

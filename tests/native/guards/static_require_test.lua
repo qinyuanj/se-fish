@@ -118,20 +118,12 @@ describe("未登记名字的失败路径", function()
     saved = nil
   end)
 
-  it("test_unregistered_anchor_behavior_errors", function()
-    local vendor = "server.packages.ability_system.api"
-    local scheduler = "server.host.anchor_scheduler"
-    save({ "game" }, { vendor, scheduler, "server.host.ability_api" })
+  it("test_unregistered_anchor_behavior_rejected", function()
+    save({ "game" }, { "server.host.ability_api" })
     _G.game = { GetService = function() return nil end }
-    package.loaded[vendor] = nil
-    package.preload[vendor] = function() return {} end
-    local attached = {}
-    package.loaded[scheduler] = { attach = function(script) attached[#attached + 1] = script return true end }
     local api = assert(loadfile("server/host/ability_api.lua"))()
-    local anchor = {}
-    assert.error_matches(function() api.attach_anchor(anchor, "no_such_behavior") end,
-      "锚点行为模块不可用: no_such_behavior", nil, true)
-    assert.same({ anchor }, attached)
+    local unit = {}
+    assert.is_false(api.equip_slot(unit, 0, { behavior = "no_such_behavior" }))
   end)
 end)
 local function discover_server_hosts()

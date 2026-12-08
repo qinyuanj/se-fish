@@ -589,7 +589,6 @@ describe("客户端 Spoke 主干契约（#296）", function()
         "client.views.platform_shop",
         "client.views.ferry",
         "client.views.GarBiteWarning",
-        "client.packages.ability_system.api",
         "client.store.client_store",
         "client.views.root",
         "client.views.camera_zoom",
@@ -666,10 +665,6 @@ describe("客户端 Spoke 主干契约（#296）", function()
         }
         package.loaded["client.host.game_ui"] = game_ui_stub
         _G.GameUI = game_ui_stub
-        local ability_client_started = 0
-        package.loaded["client.packages.ability_system.api"] = {
-          StartClientLifecycle = function() ability_client_started = ability_client_started + 1 end,
-        }
         for _, name in ipairs({
           "client.LocalMgrUtil", "client.LocalMotorUnitCtrl",
           "client.LocalLoot",
@@ -755,7 +750,6 @@ describe("客户端 Spoke 主干契约（#296）", function()
         }
 
         assert(loadfile("client/main.lua"))()
-        assert.equals(0, ability_client_started, "client/main.lua 不应启动官方技能包客户端空转生命周期")
 
         -- 验证仅暴露只读侧 Store 与 Clock，不暴露 writer
         assert.is_table(_G.ClientSpoke)

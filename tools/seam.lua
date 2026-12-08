@@ -9,6 +9,7 @@ local M = {}
 
 local BACKSLASH = string.char(92)
 local DQUOTE = string.char(34)
+local IS_WINDOWS = package.config:sub(1, 1) == BACKSLASH
 
 local DEFAULT_WORKSPACE_REL = "Desktop/dev/eggy/LuaSource_钓鱼怎么这么危险啊喂！"
 local EDITOR_CLI_REL = ".eggitor/cli/editor-cli.exe"
@@ -32,10 +33,11 @@ function M.normalize(path)
 end
 
 local function is_absolute(path)
-  return path:match("^%a:/") ~= nil or path:sub(1, 2) == "//"
+  if path:match("^%a:/") ~= nil or path:sub(1, 2) == "//" then return true end
+  return (not IS_WINDOWS) and path:sub(1, 1) == "/"
 end
 
--- 折叠 "." 与 ".."，保留盘符与 UNC 前缀。
+-- 折叠 "." 与 ".."，保留盘符、POSIX 根与 UNC 前缀。
 local function collapse(path)
   local unc = path:sub(1, 2) == "//"
   local leading = path:sub(1, 1) == "/"
@@ -55,6 +57,7 @@ local function collapse(path)
   end
   local body = table.concat(segs, "/")
   if unc then return "//" .. body end
+  if leading and not IS_WINDOWS then return "/" .. body end
   -- 盘符根的尾斜杠不能丢：Windows 上 "C:" 是「该盘的当前目录」，不是根。
   if body:match("^%a:$") then return body .. "/" end
   return body
@@ -271,23 +274,27 @@ function M.preflight()
   return nil, "PATH 上找不到 robocopy.exe"
 end
 
--- 按 PATH 找命令的候选绝对路径（name.exe / name.bat）。不做真实调用验证。
+-- 按 PATH 找命令的候选绝对路径（Windows: name.exe / name.bat；POSIX: name）。不做真实调用验证。
 local function path_candidates(name)
   local names
-  if name:match("%.[%a]+$") then
+  if not IS_WINDOWS then
+    names = { name }
+  elseif name:match("%.[%a]+$") then
     names = { name }
   else
     names = { name .. ".exe", name .. ".bat" }
   end
+  local sep = IS_WINDOWS and ";" or ":"
+  local pat = "([^" .. sep .. "]*)" .. sep
   local raw = os.getenv("PATH") or ""
   local result = {}
-  for entry in (raw .. ";"):gmatch("([^;]*);") do
+  for entry in (raw .. sep):gmatch(pat) do
     entry = entry:gsub("^" .. DQUOTE, ""):gsub(DQUOTE .. "$", "")
     if entry ~= "" then
       local dir = M.normalize(entry)
       for _, n in ipairs(names) do
         local full = dir .. "/" .. n
-        if M.exists(full) then result[#result + 1] = full end
+        if lfs.attributes(full, "mode") == "file" then result[#result + 1] = full end
       end
     end
   end
@@ -344,6 +351,28 @@ local function assert_line_limit(text, label)
   end
 end
 
+local function posix_quote(value)
+  return "'" .. tostring(value):gsub("'", "'\\''") .. "'"
+end
+
+local function posix_render_argv(argv)
+  local rendered = {}
+  for i = 1, #argv do rendered[i] = posix_quote(argv[i]) end
+  return table.concat(rendered, " ")
+end
+
+local function posix_env_assignments(env)
+  local parts = {}
+  if not env then return parts end
+  local keys = {}
+  for k in pairs(env) do keys[#keys + 1] = k end
+  table.sort(keys)
+  for _, k in ipairs(keys) do
+    parts[#parts + 1] = "export " .. tostring(k) .. "=" .. posix_quote(env[k])
+  end
+  return parts
+end
+
 -- 唯一子进程形状：只收 argv，不收整条命令串。
 -- spec = { argv=<字符串数组>, cwd=<?>, env=<table|nil>, stdout=<?文件>, stderr=<?文件> }
 -- cmd 引用、cd /d、set 前缀、输出重定向都由本函数拼；超过 8191 字符断言报错。
@@ -352,6 +381,26 @@ function M.spawn(spec)
   assert(type(spec) == "table", "spawn 需要一个 table 参数")
   local argv = spec.argv
   assert(type(argv) == "table" and #argv > 0, "spawn.argv 必须是非空字符串数组")
+
+  if not IS_WINDOWS then
+    local parts = {}
+    if spec.cwd then
+      parts[#parts + 1] = "cd " .. posix_quote(spec.cwd) .. " &&"
+    end
+    for _, assign in ipairs(posix_env_assignments(spec.env)) do
+      parts[#parts + 1] = assign .. " &&"
+    end
+    local command = posix_render_argv(argv)
+    if spec.stdout and spec.stderr and spec.stdout == spec.stderr then
+      command = command .. " > " .. posix_quote(spec.stdout) .. " 2>&1"
+    else
+      if spec.stdout then command = command .. " > " .. posix_quote(spec.stdout) end
+      if spec.stderr then command = command .. " 2> " .. posix_quote(spec.stderr) end
+    end
+    parts[#parts + 1] = command
+    local _, _, code = os.execute(table.concat(parts, " "))
+    return tonumber(code) or 1
+  end
 
   local parts = {}
   if spec.cwd then
@@ -404,6 +453,36 @@ function M.spawn_bg(spec)
   assert(base, "spawn_bg.tmp_dir 无效: " .. tostring(base_err))
   M.ensure_dir(base)
   local dir = unique_dir(base, "seam-bg", "seam.spawn_bg")
+
+  if not IS_WINDOWS then
+    local handle = {
+      dir = dir,
+      cmd = dir .. "/run.sh",
+      out = dir .. "/out.log",
+      code = dir .. "/code.txt",
+      done = dir .. "/done.txt",
+    }
+    local lines = { "#!/bin/sh" }
+    for _, assign in ipairs(posix_env_assignments(spec.env)) do lines[#lines + 1] = assign end
+    local prefix = ""
+    if spec.cwd then prefix = "cd " .. posix_quote(spec.cwd) .. " && " end
+    lines[#lines + 1] = prefix .. posix_render_argv(argv) .. " > " .. posix_quote(handle.out) .. " 2>&1"
+    lines[#lines + 1] = "echo $? > " .. posix_quote(handle.code)
+    lines[#lines + 1] = "echo ok > " .. posix_quote(handle.done)
+    local file = assert(io.open(handle.cmd, "wb"), handle.cmd .. " 建不出来")
+    file:write(table.concat(lines, "\n") .. "\n")
+    file:close()
+    local _, _, code = os.execute("sh " .. posix_quote(handle.cmd) .. " >/dev/null 2>&1 &")
+    if code ~= 0 then
+      error(string.format("seam.spawn_bg: sh 起不来（退出码 %s）：%s", tostring(code), handle.cmd), 0)
+    end
+    for _ = 1, 200 do
+      if M.exists(handle.out) or M.exists(handle.done) then return handle end
+      M.sleep(50)
+    end
+    error(string.format("seam.spawn_bg: 启动后 10 秒内没有生成 %s，子进程没起来：%s",
+      handle.out, handle.cmd), 0)
+  end
 
   local handle = {
     dir = dir,

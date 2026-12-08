@@ -135,21 +135,6 @@ describe("melee_hit：AnimatedUnit 命中与前向扇区兜底扫描", function(
 			end,
 		}
 
-		c.anchor_start = new_signal()
-		local anchor = {
-			Destroying = new_signal(),
-			GetAttribute = function(_, name)
-				if name == "Duration" then return 0.3 end
-				return nil
-			end,
-			FindFirstChild = function(_, name)
-				if name == "AnchorStart" then return c.anchor_start end
-				return nil
-			end,
-		}
-		local ability_script = { Parent = { Parent = c.owner } }
-		anchor.Parent = ability_script
-
 		_G.game = {
 			GetService = function(_, name)
 				if name == "RunService" then return { IsServer = function() return true end } end
@@ -179,14 +164,18 @@ describe("melee_hit：AnimatedUnit 命中与前向扇区兜底扫描", function(
 				return nil
 			end,
 		}
-		c.behavior = assert(loadfile("server/host/ability_behaviors/melee_hit.lua"))()
-		c.behaviour = c.behavior.Attach(anchor, {
+		c.services = {
 			Vitals = vitals,
 			FishCarrier = fish_carrier,
 			GM = gm,
 			Modifier = modifier,
-		})
-		assert.is_nil(c.behaviour.root.fault)
+		}
+		c.behavior = assert(loadfile("server/host/ability_behaviors/melee_hit.lua"))()
+		c.anchor_start = {
+			Fire = function()
+				c.cancel = c.behavior.start(c.owner, { Duration = 0.3 }, c.services)
+			end,
+		}
 		return c
 	end
 
@@ -202,7 +191,7 @@ describe("melee_hit：AnimatedUnit 命中与前向扇区兜底扫描", function(
 	end)
 
 	after_each(function()
-		if ctx and ctx.behaviour then ctx.behaviour:dispose() end
+		if ctx and ctx.cancel then ctx.cancel() end
 		ctx = nil
 		_G.game = saved.game
 		_G.Vector3 = saved.Vector3

@@ -7,7 +7,7 @@
 --   1. 玩家血量：爪击只落在被选中的目标身上；
 --   2. 业务裁决结果（choose_target）：Policy.order 负责伤害优先、最近距离与 UserId 数值裁决，
 --      不调用官方 AI 搜敌/追击，移动仍归自研 FishBehaviors / FlightPath；
---   3. 属性/效果投影值：MgrAttr 对 attr_rule 的分量写入，MgrModifier 对 modifier_system 的效果实例。
+--   3. 属性/效果投影值：自研 AttrModel 分量与状态效果。
 -- 客户端没有任何目标选择入口：目标只由服务端裁决。
 --
 -- 失败方式（编码前列出）：
@@ -180,44 +180,33 @@ describe('第 6 节 官方 AI 目标选择接线（哥斯拉贯通）', function
         assert.same(pos.x, fish.carrier.body.Position.x, '目标选择不应改动鱼本体位置')
     end)
 end)
--- #260 接线验收：属性与效果投影。目标选择用到的有效伤害来自同一条投影链——
--- 自研 AttrModel 只产分量，官方 attr_rule 持有运行期属性；效果由 modifier_system 持有。
+-- #260 接线验收：属性与效果模型一致。目标选择用到的有效伤害与移速来自同一套自研规则。
 describe('接线验收：属性与效果投影一致', function()
-    it('AttrModel 的分量与官方 attr_rule 投影值一致', function()
-        local AttrRuntime = require('tests.support.attr_runtime')
+    it('AttrModel 的分量与药水成长公式一致', function()
         local Model = require('common.rules.attr_model')
-        local GameCfg = require('common.rules.game_cfg')
-        local data = { body = 2, speed = 3 }
-        function data:potion_count(id)
-            return id == GameCfg.Ability.SpeedPotion.Item and self.speed or self.body
-        end
-        local mgr = AttrRuntime.new({ get_data_inst = function() return data end }, function() return 0.5 end)
-        local player = { UserId = 72, Character = { Controller = { WalkSpeed = 7 },
-            GetChildren = function() return {} end, SetScale = function() end } }
-        local plan = mgr:plan(player)
-        local expected = Model.plan({ bodyPotions = 2, speedPotions = 3, baseSpeed = 7, moveMultiplier = 0.5 })
-        assert.same(expected.attributes.PlayerWalkSpeed, plan.attributes.PlayerWalkSpeed,
-            'MgrAttr:Plan 与 AttrModel:Plan 分量不一致')
+        local BodyScale = require('common.rules.body_scale')
+        local plan = Model.plan({ bodyPotions = 2, speedPotions = 3, baseSpeed = 7, moveMultiplier = 0.5 })
         local growth_only = Model.plan({ speedPotions = 3 }).attributes.PlayerWalkSpeed
         assert.near(1.3, 1 + growth_only.Ratio, 1e-9, 'AttrModel 与药水成长公式不一致')
 
-        assert.is_true(mgr:apply_growth(player).Ok)
-        local speed = mgr.AttrAPI.Funcs.GetAttr(player.Character, 'PlayerWalkSpeed')
-        local c = expected.attributes.PlayerWalkSpeed
-        assert.near((c.Base + c.BaseExtra) * (1 + c.Ratio) + c.Bonus, speed, 1e-9,
-            '官方 attr_rule 的属性值与 AttrModel 分量不一致')
+        local c = plan.attributes.PlayerWalkSpeed
+        assert.near(7 * 1.3 * 0.5, (c.Base + c.BaseExtra) * (1 + c.Ratio) + c.Bonus, 1e-9,
+            'AttrModel 移速分量计算不一致')
+        local body = BodyScale.plan(2)
+        assert.same(body.Health, plan.attributes.PlayerMaxHealth.Base + plan.attributes.PlayerMaxHealth.BaseExtra)
+        assert.near(body.Scale, plan.attributes.PlayerBodyScale.Base + plan.attributes.PlayerBodyScale.BaseExtra, 1e-9)
     end)
 
     -- 条款 6-26：霜之新星命中减速 30%、霜冻不叠加（持续 3 秒由效果定义给，这里断言倍率与不叠加）。
-    it('条款 6-26：效果投影由 modifier_system 持有，霜冻减速 30% 且不叠加', function()
-        local Runtime = require('tests.support.modifier_runtime')
-        local rt = Runtime.new(100)
-        local modifier = rt:load_modifier()
-        local player = { UserId = 73, Character = rt.unit('character') }
-        assert.is_true(modifier:apply(nil, player, 'frost'), '霜冻效果没有交给官方效果系统')
-        assert.near(0.7, modifier:get_move_multiplier(player), 1e-9, '霜冻减速不是 30%')
-        assert.is_true(modifier:apply(nil, player, 'frost'), '重复霜冻应刷新持续')
-        assert.near(0.7, modifier:get_move_multiplier(player), 1e-9, '霜冻效果叠加了')
+    it('条款 6-26：效果由自研 EntityEffects 持有，霜冻减速 30% 且不叠加', function()
+        local EntityEffects = require('server.gameplay.shared.entity_effects')
+        local now = 100
+        local store = EntityEffects.create({ now = function() return now end })
+        local target = { Id = 73, carrier = { receiver = { id = 'ch73' }, dead = false } }
+        assert.is_true(store:apply(nil, target, 'frost'), '霜冻效果施加失败')
+        assert.near(0.7, store:get_move_multiplier(target), 1e-9, '霜冻减速不是 30%')
+        assert.is_true(store:apply(nil, target, 'frost'), '重复霜冻应刷新持续')
+        assert.near(0.7, store:get_move_multiplier(target), 1e-9, '霜冻效果叠加了')
     end)
 end)
 
@@ -336,16 +325,10 @@ describe('接线验收：霜之新星命中经武器入口挂霜冻（6-26）', 
 
         env.player = { UserId = 91, Character = { Position = v3(0, 0, 0),
             Rotation = { GetForward = function() return v3(0, 0, 1) end } } }
-        env.rt = require('tests.support.modifier_runtime').new(100)
-        env.modifier = env.rt:load_modifier()
-        env.modifier.Presets = nil -- 走 GameCfg.Ability.ModifierPresets 的真实预设键
-        env.refreshed = 0
-        env.modifier.Ability = { refresh_move_speed = function() env.refreshed = env.refreshed + 1; return true end }
-        -- 目标角色用引擎替身单位：modifier_system 的容器按单位建，真实角色也是单位对象。
-        local character = env.rt.unit('character')
-        character.Controller = { Health = 300, MaxHealth = 300 }
-        character.Position = v3(0, 0, 5)
-        env.target = { UserId = 92, Character = character }
+        local EntityEffects = require('server.gameplay.shared.entity_effects')
+        env.modifier = EntityEffects.create({ now = function() return env.now end })
+        local character = { id = 'ch92', Controller = { Health = 300, MaxHealth = 300 }, Position = v3(0, 0, 5) }
+        env.target = { UserId = 92, Character = character, carrier = { receiver = character, dead = false } }
         env.rayHit = { Instance = env.target.Character, Position = v3(0, 0, 5) }
         env.data = { get_item_bar_snapshot = function()
                 return { held = { kind = 'weapon', id = 'item163' }, weapons = { item163 = 1 } }
@@ -401,19 +384,17 @@ describe('接线验收：霜之新星命中经武器入口挂霜冻（6-26）', 
     end)
 
     it('条款 6-26：命中挂 3 秒霜冻，减速 30%，重复命中只刷新不叠加', function()
-        assert.is_truthy(GameCfg.Ability.ModifierPresets.frost, '霜冻预设键应由共享配置给出')
         local gcfg = GameCfg.Ability.Guns.item163
         local hit = ctx.weapon:Attack(ctx.player, v3(0, 0, 1))
         assert.is_true(hit and hit.ok, '武器命中入口没有结算成功')
         assert.same(gcfg.Damage, ctx.damage, '枪伤没走统一伤害入口')
         assert.same(3, ctx.modifier:get_remaining(ctx.target, 'frost'), '命中后霜冻不是 3 秒')
         assert.near(0.7, ctx.modifier:get_move_multiplier(ctx.target), 1e-9, '霜冻减速不是 30%')
-        assert.is_true(ctx.refreshed > 0, '减速投影没有跟着刷新移速')
 
         -- 1 秒后再命中：只把剩余时间刷回 3 秒，不叠成两层 / 6 秒。
-        ctx.rt.wait(1)
-        ctx.now = ctx.now + 1.1
+        ctx.now = ctx.now + 1
         assert.same(2, ctx.modifier:get_remaining(ctx.target, 'frost'), '霜冻剩余时间没有随时钟走')
+        ctx.now = ctx.now + 0.1
         assert.is_true(ctx.weapon:Attack(ctx.player, v3(0, 0, 1)).ok, '第二次命中结算失败')
         assert.same(3, ctx.modifier:get_remaining(ctx.target, 'frost'), '重复命中应刷新到 3 秒而不是叠加')
         assert.near(0.7, ctx.modifier:get_move_multiplier(ctx.target), 1e-9, '霜冻效果叠加了')

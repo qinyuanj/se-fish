@@ -4,7 +4,7 @@
 -- #128：先列失败方式见 .scratch/128/progress.md；通过服务端公开伤害入口验证命中身份与隔离。
 --
 -- 迁移期必修的模块缓存问题（旧文件没做，Busted 单进程下必须做）：
---   TestAbilityCastGuard 往 package.preload['server.packages.ability_system.api'] 装桩，旧文件从不摘除。
+--   TestAbilityCastGuard 测纯 Lua AbilityAPI 的施法守卫，after_each 恢复模块缓存。
 --   LuaUnit 各文件同进程时这条泄漏被后来的 require 撞上（本批 damage_float 的 Color 泄漏是同一类问题）；
 --   Busted 也是单进程，所以这里逐案例快照并在 after_each 原样写回 preload 与 package.loaded 的旧值
 --   （含 nil→nil），保证桩不跨案例。这不改业务行为，只把夹具的恢复补全。
@@ -34,29 +34,23 @@ local function player(id)
 end
 
 describe('TestAbilityCastGuard', function()
-    -- 桩只在这个 describe 内存在：after_each 摘掉 preload 与已加载的包 api / 根 AbilityAPI。
     local saved
-    local VENDOR = 'server.packages.ability_system.api'
     before_each(function()
-        saved = { preload = package.preload[VENDOR], vendor = package.loaded[VENDOR],
-            api = package.loaded['server.host.ability_api'] }
+        saved = { api = package.loaded['server.host.ability_api'] }
     end)
     after_each(function()
-        package.preload[VENDOR] = saved.preload
-        package.loaded[VENDOR] = saved.vendor
         package.loaded['server.host.ability_api'] = saved.api
     end)
 
-    -- 根 AbilityAPI 必须先跑服务端守卫，再进 vendor 的包内 CastAbility；守卫拒绝时包完全不被调用。
-    it('test_root_api_applies_server_guard_before_package_cast', function()
-        local impl = {}
-        local calls = {}
-        impl.CastAbility = function(unit, index) calls[#calls + 1] = { unit, index } return true end
-        package.preload[VENDOR] = function() return impl end
-        package.loaded[VENDOR] = nil
+    -- 根 AbilityAPI 必须先跑服务端守卫，再触发已装配行为；守卫拒绝时行为完全不被调用。
+    it('test_root_api_applies_server_guard_before_cast', function()
         package.loaded['server.host.ability_api'] = nil
         local api = assert(loadfile('server/host/ability_api.lua'))()
+        local calls = {}
         local allowed, unit = false, {}
+        assert.is_true(api.equip_slot(unit, 2, {
+            start = function(u) calls[#calls + 1] = u end,
+        }))
         api.set_cast_guard(function(candidate, index)
             assert.same({ unit, 2 }, { candidate, index })
             return allowed
@@ -201,13 +195,11 @@ describe('TestMgrAbilityActionGuard', function()
     -- 但把恢复挪进 after_each，使断言失败时也不把桩留给下一条案例。
     local saved
     before_each(function()
-        saved = { game = rawget(_G, 'game'), vendorApi = package.loaded['server.packages.ability_system.api'],
-            api = package.loaded['server.host.ability_api'] }
+        saved = { game = rawget(_G, 'game'), api = package.loaded['server.host.ability_api'] }
     end)
     after_each(function()
         _G.game = saved.game
         package.loaded['server.host.ability_api'] = saved.api
-        package.loaded['server.packages.ability_system.api'] = saved.vendorApi
     end)
 
     it('test_player_cast_is_blocked_by_vitals_state', function()

@@ -17,7 +17,7 @@ M.BASELINE = "tools/emmylua_baseline.txt"
 -- 门禁扫描范围兜底（ADR-0038）：.emmyrc.json 已统一 IDE 与 CLI 的忽略范围，
 -- 这里保留 -i 与 in_scope 作为兜底，防止配置变动把非业务目录计入。
 M.IGNORE = table.concat({
-  "tests/**", "client/packages/**", "common/packages/**", "common/test/**", "server/packages/**", "**/_trigger/**",
+  "tests/**", "common/packages/**", "common/test/**", "**/_trigger/**",
   "data/**", "tmp/**", "target/**", ".toolcache/**", "docs/**", "tools/**",
 }, ",")
 

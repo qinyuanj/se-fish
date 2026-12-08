@@ -24,8 +24,8 @@ local lfs = require("lfs")
 -- 36：CRAP 清账把 fish_carrier 里重复两遍的"可注入 CreateUnit + 缺省走 World"取函数收成一处，
 -- 文本上的 .CreateUnit 站点 server 26 → 25，总数 34 → 33（运行期行为不变，只是少一处重复字面量）。
 -- 32：v5-p1-rootview 删除 client/views/root.lua 缺省 World:CreateUnit 回退，client 5 → 4，总数 33 → 32。
--- 33：server/host/anchor_scheduler.lua 接管技能锚点 BindableEvent 建点以移除对官方包 anchor_logic 的深 require，server 25 → 26，总数 32 → 33。
-local SITES = 33
+-- 20：移除全部四个官方包与旧锚点调度器后，三端运行期建点降至 20（client 3 / common 0 / server 17）。
+local SITES = 20
 local SITE_ROOTS = { "client", "common", "server" }
 local REF_ROOTS = { "client", "common", "server", "tests", "tools" }
 local REMOVED = { "FXUtil", "WeldTo", "MarkPointPart", "CreateHPBar" }

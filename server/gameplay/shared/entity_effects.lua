@@ -1,12 +1,9 @@
 -- 活鱼 / 非玩家实体持续效果状态模型（L2 server.gameplay）：
--- 统一持有非玩家实体的效果状态、叠层、业务时钟计时、DoT 触发与移速乘子计算，
--- 通过注入的无状态投影函数（push_modifier / remove_modifier，默认指向 L3 ModifierProjection）
--- 单向驱动官方 modifier_system 包（传 duration = 0，消除双计时器）。
+-- 统一持有非玩家实体的效果状态、叠层、业务时钟计时、DoT 触发与移速乘子计算。
 
 local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
-local ModifierProjection = require("server.host.modifier_projection")
 
 local EntityEffects = {}
 local EntityEffectsBehavior = {}
@@ -67,7 +64,7 @@ local function remove_entry_kind(env, record, kind)
   local st = record.effects[kind]
   if not st then return false end
   record.effects[kind] = nil
-  if st.entity ~= nil then
+  if st.entity ~= nil and env.remove_modifier then
     env.remove_modifier(env.modifier_api, st.entity)
   end
   if next(record.effects) == nil and env.records[record.key] == record then
@@ -137,15 +134,18 @@ function EntityEffectsBehavior.apply(self, source, target, kind, duration_overri
     existing = nil
   end
 
-  local push_opts = existing ~= nil
-    and { presets = env.opts.presets, on_error = env.opts.on_error, preferred_entity = existing.entity }
-    or env.opts
-  -- 向官方包投影传 duration = 0，由 EntityEffects 独占计时与 DoT 主权，消除双计时器。
-  local entity, err = env.push_modifier(env.modifier_api, record.owner, kind, 0, source, push_opts)
-  if not entity then
-    if next(record.effects) == nil then env.records[record.key] = nil end
-    report_error(env.opts, "EntityAddModifier(target=" .. tostring(record.key) .. "," .. kind .. ")", err)
-    return false, err
+  local entity
+  if env.push_modifier then
+    local push_opts = existing ~= nil
+      and { presets = env.opts.presets, on_error = env.opts.on_error, preferred_entity = existing.entity }
+      or env.opts
+    local err
+    entity, err = env.push_modifier(env.modifier_api, record.owner, kind, 0, source, push_opts)
+    if not entity then
+      if next(record.effects) == nil then env.records[record.key] = nil end
+      report_error(env.opts, "EntityAddModifier(target=" .. tostring(record.key) .. "," .. kind .. ")", err)
+      return false, err
+    end
   end
 
   local expires_at
@@ -303,9 +303,8 @@ function EntityEffects.create(opts)
   if type(opts.now) ~= "function" then
     error("[EntityEffects] create 需要注入有效的 now 时钟函数", 2)
   end
-  local push_modifier = type(opts.push_modifier) == "function" and opts.push_modifier or ModifierProjection.push_modifier
-  local remove_modifier = type(opts.remove_modifier) == "function" and opts.remove_modifier or ModifierProjection.remove_modifier
-  -- L2 不直接 require 官方包 api：opts.modifier_api 缺省时交由 L3 ModifierProjection 兜底解析。
+  local push_modifier = type(opts.push_modifier) == "function" and opts.push_modifier or nil
+  local remove_modifier = type(opts.remove_modifier) == "function" and opts.remove_modifier or nil
   ---@type any
   local modifier_api = opts.modifier_api
   ---@type table<string, any>

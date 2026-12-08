@@ -1,161 +1,81 @@
--- #89 迁移（原 tests/gameplay/attr_migration_test.lua）：
--- 失败方式：永久成长重复累加、默认100污染、重复乘区、写入失败误报、重建/退出残留。
--- 被测入口：属性宿主公开刷新/读取与真实 attr_rule.api；启用点：独立沙盒注入 Unit/World 引擎替身。
--- fixture 用独立 env + 自己的 require 缓存 loadfile 出整套沙盒，不写 _G 也不写 package.loaded，
--- 因此旧套件没有 set_up/tear_down、原生侧同样不需要逐例恢复。
--- describe/it 名沿用旧类名与方法名，案例顺序沿用旧 LuaUnit 的字典序执行序。
-local function fixture(logs)
-    local all = {}
-    local world = {}
-    local function unit(kind, parent)
-        local u = { Parent = parent, attrs = {}, Controller = kind == 'Character' and { WalkSpeed = 7, MaxHealth = 100, Health = 100, Reborn = function(self) self.Health = self.MaxHealth end } or nil }
-        function u:GetAttribute(k) return self.attrs[k] end
-        function u:SetAttribute(k, v) self.attrs[k] = v end
-        function u:IsA(k) return k == kind end
-        function u:GetChildren() local out = {} for _, v in ipairs(all) do if v.Parent == self then out[#out + 1] = v end end return out end
-        function u:FindFirstChildOfClass(k) if k == 'PresetLink' and kind == 'Script' then return { GetAttribute = function() return 'AttrUnit' end } end end
-        function u:Destroy() self.Parent = nil self.destroyed = true end
-        function u:SetScale(v) self.scale = v.x end
-        all[#all + 1] = u return u
-    end
-    local logFn = nil
-    if logs then
-        logFn = function(...)
-            local values = { ... }
-            for i, v in ipairs(values) do values[i] = tostring(v) end
-            logs[#logs + 1] = table.concat(values, ' ')
-        end
-    end
-    local player = { UserId = 51, Character = unit('Character', world) }
-    local data = { body = 2, speed = 3, level = 2 }
-    function data:potion_count(id) return id == 'item167' and self.speed or self.body end
-    function data:shop_upgrade_level() return self.level end
-    local mgr = require('tests.support.attr_runtime').new(
-        { get_data_inst = function() return data end },
-        function() return 0.35 end,
-        { log = logFn }
-    )
-    return mgr, player, data, all, unit, world
+-- 属性成长、封顶、移速乘区与生命周期投影回归（基于自研 AttrModel / BodyScale / LifeHost）。
+local AttrModel = require('common.rules.attr_model')
+local BodyScale = require('common.rules.body_scale')
+local GameCfg = require('common.rules.game_cfg')
+
+local function eval_attr(c)
+    return (c.Base + c.BaseExtra) * (1 + c.Ratio) + c.Bonus
+end
+
+local function make_character()
+    local u = {
+        attrs = {},
+        Controller = { WalkSpeed = 7, MaxHealth = 100, Health = 100, Reborn = function(self) self.Health = self.MaxHealth end },
+    }
+    function u:GetAttribute(k) return self.attrs[k] end
+    function u:SetAttribute(k, v) self.attrs[k] = v end
+    function u:SetScale(v) self.scale = v.x end
+    return u
 end
 
 describe('TestAttrMigration', function()
     -- 封顶成长与麻痹清零不留残留
     it('test_capped_growth_and_paralysis_clear_without_residue', function()
-        local mgr, p, data = fixture()
-        data.body, data.speed = 1000, 1000
-        mgr.move_multiplier_provider = function() return 0 end
-        assert.is_true(mgr:apply_growth(p).Ok)
-        assert.same(900, mgr:max_health(p))
-        assert.same(3, p.Character.scale)
-        assert.same(0, p.Character.Controller.WalkSpeed)
-        mgr.move_multiplier_provider = function() return 1 end
-        assert.is_true(mgr:refresh_move_speed(p))
-        assert.same(21, p.Character.Controller.WalkSpeed)
+        local paralyzed = AttrModel.plan({ bodyPotions = 1000, speedPotions = 1000, baseSpeed = 7, moveMultiplier = 0 })
+        assert.same(900, eval_attr(paralyzed.attributes.PlayerMaxHealth))
+        assert.same(3, paralyzed.body.Scale)
+        assert.same(0, eval_attr(paralyzed.attributes.PlayerWalkSpeed))
+
+        local recovered = AttrModel.plan({ bodyPotions = 1000, speedPotions = 1000, baseSpeed = 7, moveMultiplier = 1 })
+        assert.same(21, eval_attr(recovered.attributes.PlayerWalkSpeed))
     end)
 
-    -- 角色重建与离开都释放自己拥有的属性单位
-    it('test_character_rebuild_and_leave_release_owned_attr_units', function()
-        local mgr, p, _, all, unit, world = fixture()
-        assert.is_true(mgr:apply_growth(p).Ok)
-        local first = mgr.AttrAPI.Funcs.GetAttrUnit(p.Character)
-        p.Character = unit('Character', world)
-        p.Character.Controller.WalkSpeed = 8
-        assert.is_true(mgr:apply_growth(p).Ok)
-        assert.is_true(first.destroyed)
-        assert.near(3.64, p.Character.Controller.WalkSpeed, 1e-8)
-        local current = mgr.AttrAPI.Funcs.GetAttrUnit(p.Character)
-        mgr:on_player_removing(p)
-        assert.is_true(current.destroyed)
+    -- 饥饿与武器伤害倍率按配置封顶且幂等
+    it('test_hunger_and_weapon_scale_clamp_without_drift', function()
+        local high = AttrModel.plan({ hunger = 1000 })
+        assert.same(GameCfg.Vitals.MaxHunger, eval_attr(high.attributes.PlayerHunger))
+        local low = AttrModel.plan({ hunger = -2 })
+        assert.same(0, eval_attr(low.attributes.PlayerHunger))
+
+        assert.near(1.2, eval_attr(AttrModel.weapon_components('melee', 2)), 1e-8)
+        assert.near(1.3, eval_attr(AttrModel.weapon_components('melee', 3)), 1e-8)
+        assert.near(1.3, eval_attr(AttrModel.weapon_components('melee', 3)), 1e-8)
     end)
 
-    -- 饥饿与武器伤害走 vendor，不新开存档权威
-    it('test_hunger_and_weapon_use_vendor_without_new_save_authority', function()
-        local mgr, p, data = fixture()
-        local ok, hunger = mgr:project_hunger(p, 1000)
-        assert.is_true(ok)
-        assert.same(300, hunger)
-        assert.same(0, select(2, mgr:project_hunger(p, -2)))
-        assert.near(1.2, mgr:weapon_damage_scale(p, 'melee'), 1e-8)
-        data.level = 3
-        assert.near(1.3, mgr:weapon_damage_scale(p, 'melee'), 1e-8)
-        assert.near(1.3, mgr:weapon_damage_scale(p, 'melee'), 1e-8)
+    -- 药水成长幂等，移动只组合一个乘区，体型派生交互半径一致
+    it('test_growth_is_idempotent_and_combines_one_move_multiplier', function()
+        local plan = AttrModel.plan({ bodyPotions = 2, speedPotions = 3, baseSpeed = 7, moveMultiplier = 0.35 })
+        assert.same(420, eval_attr(plan.attributes.PlayerMaxHealth))
+        assert.near(3.185, eval_attr(plan.attributes.PlayerWalkSpeed), 1e-8)
+        assert.near(1.4, plan.body.Scale, 1e-8)
+        assert.same(BodyScale.derive(1.4).InteractRange, BodyScale.derive(plan.body.Scale).InteractRange)
     end)
 
-    -- 角色迟到时重试捕获真实基准速
-    it('test_missing_character_retry_captures_real_base_when_character_arrives', function()
-        local mgr, p, _, _, unit, world = fixture()
-        p.Character = nil
-        mgr:on_player_added(p)
-        p.Character = unit('Character', world)
-        p.Character.Controller.WalkSpeed = 10
-        mgr:update()
-        assert.near(4.55, p.Character.Controller.WalkSpeed, 1e-8)
-    end)
-
-    -- 真实 vendor 成长幂等，移动只组合一个乘区
-    it('test_real_vendor_growth_is_idempotent_and_combines_one_move_multiplier', function()
-        local mgr, p = fixture()
-        local a = mgr:apply_growth(p)
-        assert.message(a.Error).is_true(a.Ok)
-        assert.same(420, mgr:max_health(p))
-        assert.near(3.185, p.Character.Controller.WalkSpeed, 1e-8)
-        assert.same(1.4, p.Character.scale)
-        assert.same(require('common.rules.body_scale').derive(1.4).InteractRange, p.Character.attrs.InteractRange)
-        assert.is_true(mgr:apply_growth(p).Ok)
-        assert.near(3.185, p.Character.Controller.WalkSpeed, 1e-8)
-    end)
-
-    -- 重试只报告变化了的 vendor 错误，成功后重新武装
-    it('test_retry_reports_changed_vendor_errors_and_rearms_after_success', function()
-        local logs = {}
-        local mgr, p, _, _, unit, world = fixture(logs)
-        p.Character = nil
-        mgr:on_player_added(p)
-        p.Character = unit('Character', world)
-        local broken = true
-        local children = p.Character.GetChildren
-        function p.Character:GetChildren() if broken then error('vendor-owner-unavailable') end return children(self) end
-        local before = #logs
-        mgr:update()
-        assert.same(before + 1, #logs)
-        assert.matches('[AttrLeaf] 属性重试失败 51', logs[#logs], nil, true)
-        assert.matches('vendor-owner-unavailable', logs[#logs], nil, true)
-        mgr:update()
-        assert.same(before + 1, #logs)
-        broken = false
-        local config = { Min = 0 }
-        mgr.AttrAPI.Funcs.GetAttrConfig = function() return config end
-        mgr:update()
-        assert.same(before + 2, #logs)
-        assert.matches('业务属性键不允许地图钳制配置', logs[#logs], nil, true)
-        config = nil
-        mgr:update()
-        assert.near(3.185, p.Character.Controller.WalkSpeed, 1e-8)
-        config = { Min = 0 }
-        mgr:refresh_after_revive(p)
-        local nextBefore = #logs
-        mgr:update()
-        assert.same(nextBefore + 1, #logs)
-        mgr:on_player_removing(p)
-        mgr:update()
-        assert.same(nextBefore + 1, #logs)
-    end)
-
-    -- 生命/进食/复活都用投影后的血量与饥饿
+    -- 生命/进食/复活都用投影后的血量上限与饥饿
     it('test_vitals_food_and_revive_use_projected_health_and_hunger', function()
-        local mgr, p, data = fixture()
-        data.body = 10
+        local p = { UserId = 51, Character = make_character(), attrs = {} }
+        function p:GetAttribute(k) return self.attrs[k] end
+        function p:SetAttribute(k, v) self.attrs[k] = v end
+
+        local plan = AttrModel.plan({ bodyPotions = 10, speedPotions = 3, baseSpeed = 7, moveMultiplier = 0.35 })
+        local function apply_growth(player)
+            player.Character:SetScale({ x = plan.body.Scale, y = plan.body.Scale, z = plan.body.Scale })
+            player.Character.Controller.MaxHealth = eval_attr(plan.attributes.PlayerMaxHealth)
+            player.Character.Controller.WalkSpeed = eval_attr(plan.attributes.PlayerWalkSpeed)
+        end
+
         local host = require('tests.support.life_host').start({
-          now = 100, growth_writer = function(player) mgr:apply_growth(player) end,
-          platform = { show_ad = function(_, _, _, _, on_result)
-            on_result('success')
-            return true
-          end },
+            now = 100,
+            growth_writer = apply_growth,
+            platform = { show_ad = function(_, _, _, _, on_result)
+                on_result('success')
+                return true
+            end },
         })
-        host.runtime._max_health_of = function() return mgr:max_health(p) end
+        host.runtime._max_health_of = function() return eval_attr(plan.attributes.PlayerMaxHealth) end
         host:add(p)
         local life = host.runtime.life
-        assert.is_true(mgr:apply_growth(p).Ok)
+        apply_growth(p)
         assert.same(900, life:max_health_of(p))
         assert.is_true(life:set_health(p, 300))
         assert.is_true(life:set_hunger(p, 100))
@@ -172,23 +92,6 @@ describe('TestAttrMigration', function()
         assert.same(900, p.Character.Controller.Health)
         assert.same(190, p:GetAttribute('Hunger'), '满血复活只把饥饿抬到下限，不回满')
         host:shutdown()
-    end)
-
-    -- 写入失败要报出来，刷新按当前投影重试
-    it('test_write_failure_is_reported_and_refresh_retries_current_projection', function()
-        local mgr, p, data = fixture()
-        local values = { WalkSpeed = 7, MaxHealth = 100, Health = 100 }
-        local deny = true
-        p.Character.Controller = setmetatable({}, { __index = values, __newindex = function(_, k, v)
-            if deny and k == 'WalkSpeed' then error('write-denied') end values[k] = v
-        end })
-        local result = mgr:apply_growth(p)
-        assert.is_false(result.Ok)
-        assert.matches('write-denied', result.Error, nil, true)
-        data.speed = 20 deny = false
-        mgr.move_multiplier_provider = function() return 1 end
-        assert.is_true(mgr:apply_growth(p).Ok)
-        assert.same(21, values.WalkSpeed)
     end)
 end)
 

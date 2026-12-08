@@ -8,7 +8,7 @@ local GameCfg = require('common.rules.game_cfg')
 
 local CARRIER_PATH = 'server/host/fish_carrier.lua'
 local MAIN_PATH = 'server/main.lua'
-local MELEE_HIT_PATH = 'server/packages/ability_system/anchors/melee_hit.lua'
+local MELEE_HIT_PATH = 'server/host/ability_behaviors/melee_hit.lua'
 
 local function readSource(path)
   local parts = {}
@@ -700,12 +700,10 @@ describe('TestFishCarrierSeam', function()
     assert.are.equal(300, carrier.Controller.Health)
   end)
 
-  it('test_vendor_contract_is_still_controller_take_damage', function()
-    -- 包内 _applyDamage 的两条分支是业务实现的前提：这里校对它们仍在。
-    -- 一旦官方改动该契约，本模块的实现前提就废了，必须在这里暴露。
+  it('test_melee_hit_contract_routes_carrier_damage_through_vitals', function()
+    -- 自研近战行为通过 FishCarrier:resolve_carrier + Vitals:apply_hit 扣血。
     local src = readSource(MELEE_HIT_PATH)
-    assert.is_true(contains(src, 'target.TakeDamage'), '_applyDamage 的第一条分支：target:TakeDamage')
-    assert.is_true(contains(src, 'target.Controller'), '_applyDamage 的第二条分支：target.Controller')
-    assert.is_true(contains(src, 'TakeDamage(damage, owner)'), '_applyDamage 的调用形状')
+    assert.is_true(contains(src, 'FishCarrier:resolve_carrier'), 'melee_hit 应先识别活鱼载体')
+    assert.is_true(contains(src, 'Vitals:apply_hit'), 'melee_hit 应统一经 Vitals:apply_hit 结算伤害')
   end)
 end)

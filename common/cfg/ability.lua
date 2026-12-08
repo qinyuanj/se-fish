@@ -3,9 +3,7 @@ local BossMoves = require('common.cfg.boss_moves')
 -- 电鳗战斗与技能共用同一配置表，保证 FishCombat 与 FishAbilities 单一真源。
 -- 每次放电 = 一次技能施法（复用挥砍预设，CastSec 是单次施法窗口，须小于放电间隔，否则下一次会被 InCast 拒绝）。
 local EelAbilityCfg = {
-    AssetId = "map://preset/ucc31d1999a543a7ab329eff1fd3c00d",
     Index = 0,
-    Anchor = "map://preset/u471a1004c1f43f1ae6ebe4ee2bcd080",
     AnchorBehavior = "eel_discharge",
     Radius = 5,
     Damage = 10,
@@ -34,16 +32,13 @@ local AttackAnim = {
 }
 
 local Ability = {
-    ManagerPreset = "map://preset/ubdb4a7e737d4eddb87729e9055ba375",
-    -- 每次放电 = 一次技能施法（复用挥砍预设，CastSec 是单次施法窗口，须小于放电间隔，否则下一次会被 InCast 拒绝）；
+    -- 每次放电 = 一次技能施法（CastSec 是单次施法窗口，须小于放电间隔，否则下一次会被 in-cast 拒绝）；
     FishAbilities = {
         eel = EelAbilityCfg,
     },
     InitialAbilities = {
         {
-            AssetId = "map://preset/ucc31d1999a543a7ab329eff1fd3c00d",
             Index = 0,
-            Anchor = "map://preset/u471a1004c1f43f1ae6ebe4ee2bcd080",
             AnchorBehavior = "melee_hit",
             CdSec = 0,
             CastSec = 0.3,
@@ -91,13 +86,6 @@ local Ability = {
         item165 = { Damage = 30, IntervalSec = 0.2, Magazine = 30, Auto = true, Anim = AttackAnim.Auto },
         item166 = { Damage = 500, IntervalSec = 1.0, Magazine = 10, Auto = true, Anim = AttackAnim.Rocket,
                     Splash = { Damage = 100, Radius = 5 } },
-    },
-    ModifierPresets = {
-        poison = 'map://preset/u9e43507fb284064a1e74f5f803eb121',
-        burn = 'map://preset/u48318ffad0d437b91ce40317261af23',
-        frost = 'map://preset/u082e5229ff6481484d21b70d55d3088',
-        paralyze = 'map://preset/ud998c96a7da4f148825cc0b76ee525b',
-        weak = 'map://preset/uc03ba59d2344d85985be11d0a7af2d6',
     },
     StatusEffects = {
         poison = { MaxStacks = 5, TickSec = 1, DamagePerStack = 1, DurationSec = 3 },

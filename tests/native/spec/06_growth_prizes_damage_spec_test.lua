@@ -1,6 +1,6 @@
 local R,A=require,assert
 local function ts(s) return R('tests.support.'..s) end
-local C,LD,ATP,W,SH,LH,MR,SR=R'common.rules.game_cfg',R'common.rules.lottery_draw',R'common.rules.ai_target_policy',ts'weapon_world',ts'shop_feed_host',ts'life_host',ts'modifier_runtime',R'server.rules.swing_registry'
+local C,LD,ATP,W,SH,LH,EE,SR=R'common.rules.game_cfg',R'common.rules.lottery_draw',R'common.rules.ai_target_policy',ts'weapon_world',ts'shop_feed_host',ts'life_host',R'server.gameplay.shared.entity_effects',R'server.rules.swing_registry'
 local AB,WP=C.Ability,'weapon'
 local MW,GN=AB.MeleeWeapons,AB.Guns
 local nr,ur=function(a,b) A(math.abs(a-b)<1e-6) end,function(k) local r={} for _,g in ipairs(C.Shop.Goods) do if g.Upgrade and g.Upgrade.kind==k then r[g.Upgrade.level]=g end end return r end
@@ -31,13 +31,12 @@ for n=152,166 do if MW['item'..n] then mc=mc+1 elseif GN['item'..n] then rc=rc+1
 for _,pt in ipairs(C.Lottery.Patterns) do if pt.tripleReward and pt.tripleReward.kind=='weaponChoice' then wg=wg+1;local ks=pt.tripleReward.itemKeys;A(#ks==5 and LD.choose_weapon(pt,function() return 1 end)==ks[1]) end end;A(wg==3)
 local fx={item152='poison',item159='burn',item163='frost',item164='paralyze'}
 for _,tb in ipairs({MW,GN}) do for id,cfg in pairs(tb) do A((fx[id] and cfg.Effect and cfg.Effect.Kind==fx[id]) or (not fx[id] and not cfg.Effect)) end end
-local mk=function(t0) local r=MR.new(t0);return r,r.load_modifier(),{UserId=1},{UserId=2,Character=r.unit't'} end
+local mk=function(t0) local now=t0;local hs={};local m=EE.create({now=function() return now end,on_dot_tick=function(_,_,v) hs[#hs+1]=v end});return function(dt) now=now+dt;m:step() end,m,hs,{UserId=1},{Id=2,carrier={receiver={id='t'},dead=false}} end
 for i,c in ipairs({{'poison',7,5},{'burn',6,20}}) do
-local r,m,a,g=mk(100*i);local hs={}
-m.Vitals={new_hit=function(_,s,k) return {source=s,category=k} end,apply_hit=function(_,_,_,v) hs[#hs+1]=v;return true end}
-for _=1,c[2] do m:apply(a,g,c[1]) end;for s=1,3 do r.wait(1);m:update();A(#hs==s and hs[s]==c[3]) end
+local step,m,hs,a,g=mk(100*i)
+for _=1,c[2] do m:apply(a,g,c[1]) end;for s=1,3 do step(1);A(#hs==s and hs[s]==c[3]) end
 end
-local r,m,a0,g0=mk(300);A(m:apply(a0,g0,'paralyze') and m:get_move_multiplier(g0)==0);r.wait(0.85);m:update();A(m:get_move_multiplier(g0)==1)
+local step,m,_,a0,g0=mk(300);A(m:apply(a0,g0,'paralyze') and m:get_move_multiplier(g0)==0);step(0.85);A(m:get_move_multiplier(g0)==1)
 local rec,LP={},LH.player;lh=LH.start({damage_filter=function(h) rec[#rec+1]=h.category;return true end})
 local a,v=LP(6321,0,0),LP(6322,2,0);lh:add(a);lh:add(v);local lf=lh.runtime.life
 local H=function(g,k,n) return lf:apply_hit(lf:new_hit(a,k),g,n) end

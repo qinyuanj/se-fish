@@ -34,7 +34,7 @@ function GameCfg.zone_scene(zone_id, zone_snapshot)
     return scenes[zone_id]
 end
 
--- 状态效果默认时长：weak 走生存配置，其余走技能状态表。modifier_projection 与 player/effects 共用这一份口径。
+-- 状态效果默认时长：weak 走生存配置，其余走技能状态表。entity_effects 与 player/effects 共用这一份口径。
 ---@param kind string
 ---@return number
 function GameCfg.status_duration(kind)

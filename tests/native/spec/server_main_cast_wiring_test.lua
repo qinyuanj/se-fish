@@ -107,13 +107,10 @@ describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", 
     package.loaded["server.host.ability_api"] = {
       set_cast_guard = function() end,
       cast_ability = function() return true end,
-      attach_anchor = function() return true end,
+      equip_slot = function() return true end,
+      stop_ability = function() return true end,
+      clear_unit = function() end,
     }
-    local dummy_api = setmetatable({
-      Funcs = setmetatable({}, { __index = function() return function() end end }),
-    }, { __index = function() return function() end end })
-    package.loaded["server.packages.modifier_system.api"] = dummy_api
-    package.loaded["server.packages.ability_system.api"] = dummy_api
 
     local player = {
       UserId = "u_cast_1",

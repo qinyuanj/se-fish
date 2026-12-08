@@ -10,14 +10,6 @@
 -- 技能包替身只提供本案例需要的施法接口，每例还原模块缓存。
 local Weapon = require('tests.support.weapon_world')
 local SwingRegistry = require('server.rules.swing_registry')
-local VENDOR = 'server.packages.ability_system.api'
-
--- 只替换包内 CastAbility，保持业务守卫的真实实现。
-local function stubPackageApi(castAbility)
-    local impl = {}
-    impl.CastAbility = castAbility or function() return true end
-    return impl
-end
 
 local function vec(x, y, z)
     return setmetatable({ x = x, y = y, z = z }, { __add = function(a, b)
@@ -79,22 +71,6 @@ describe('TestMeleeHitEffect', function()
             package.loaded[name] = setmetatable({}, { __index = function()
                 error('近战行为不应再加载上层管理器: ' .. name) end })
         end
-        ctx.anchorStart = sig()
-        local anchor = {
-            Destroying = sig(),
-            GetAttribute = function(_, name)
-                if name == 'Duration' then return 0.3 end
-                return nil
-            end,
-            FindFirstChild = function(_, name)
-                if name == 'AnchorStart' then return ctx.anchorStart end
-                return nil
-            end,
-        }
-        local abilityScript = { Parent = nil }
-        local manager = { Parent = ctx.owner }
-        abilityScript.Parent = manager
-        anchor.Parent = abilityScript
         _G.game = { GetService = function(_, name)
             if name == 'RunService' then return { IsServer = function() return true end } end
             if name == 'Players' then return { GetPlayerFromCharacter = function(_, unit)
@@ -112,8 +88,11 @@ describe('TestMeleeHitEffect', function()
             return nil
         end }
         ctx.behavior = assert(loadfile('server/host/ability_behaviors/melee_hit.lua'))()
-        ctx.behaviour = ctx.behavior.Attach(anchor, ctx.services)
-        assert.is_nil(ctx.behaviour.root.fault)
+        ctx.anchorStart = {
+            Fire = function()
+                return ctx.behavior.start(ctx.owner, { Duration = 0.3 }, ctx.services)
+            end,
+        }
     end)
     after_each(function()
         _G.game = saved.game
@@ -253,10 +232,7 @@ describe('TestSwingEffectPassthrough', function()
     local ctx
     local saved
     before_each(function()
-        saved = { game = rawget(_G, 'game'), preload = package.preload[VENDOR],
-            vendor = package.loaded[VENDOR], api = package.loaded['server.host.ability_api'], swing = package.loaded['server.rules.swing_registry'] }
-        package.preload[VENDOR] = function() return stubPackageApi() end
-        package.loaded[VENDOR] = nil
+        saved = { game = rawget(_G, 'game'), api = package.loaded['server.host.ability_api'], swing = package.loaded['server.rules.swing_registry'] }
         ctx = { now = 1000 }
         _G.game = { GetService = function(_, name)
             if name == 'World' then return { GetServerTime = function() return ctx.now end } end
@@ -267,8 +243,6 @@ describe('TestSwingEffectPassthrough', function()
     end)
     after_each(function()
         _G.game = saved.game
-        package.preload[VENDOR] = saved.preload
-        package.loaded[VENDOR] = saved.vendor
         package.loaded['server.host.ability_api'] = saved.api
         package.loaded['server.rules.swing_registry'] = saved.swing
     end)
