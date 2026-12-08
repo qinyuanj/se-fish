@@ -1,9 +1,9 @@
--- Spoke 架构边界与上游双包零变更守卫（ADR-0022 / ADR-0032 §4、§5）：
+-- Spoke 架构边界与上游包零变更守卫（ADR-0022 / ADR-0032 §4、§5）：
 -- 失败方式先列：
 --   1. 服务端 Spoke 编排与玩法树（server.server_runtime、server.gameplay.*）反向 require
 --      能力宿主叶子（server.ability_api、server.ability_behaviors.*）→ 破坏单向注入边界；
---   2. 就地修改 common/packages/spoke/ 或 common/packages/spoke_eggy/ 或与 docs/packages-reference.md
---      记录的上游 SHA 漂移 → 破坏上游双包零扩展边界；
+--   2. 就地修改 common/packages/spoke/ 或与 docs/packages-reference.md
+--      记录的上游 SHA 漂移 → 破坏上游包零扩展边界；
 --   3. Spoke 命名空间及能力宿主出现未保存句柄的裸 :Connect( → 局部信号无法在清理阶段回收。
 -- 原过渡期存量债务水位（OwnedUnits、MgrMap、活鱼旧模块）已在 #316 清零，
 -- 现由 naming_guard_test、source_guard_test、static_require_test 与 arch_policy_test 接手。
@@ -13,18 +13,13 @@ local sha256 = require("tools.sha256")
 local fs = require("tests.support.fs_fixture")
 local lfs = require("lfs")
 
--- 上游双包完整性基线（与 docs/packages-reference.md 同步；上游整包升级时一并更新）。
+-- 上游包完整性基线（与 docs/packages-reference.md 同步；上游整包升级时一并更新）。
 local UPSTREAM_SPOKE_SHA = "f76b7c11c8548d98f86f1f9324b9451fee1e48d5"
 local PACKAGE_SNAPSHOTS = {
   {
     root = "common/packages/spoke",
     file_count = 35,
     tree_sha256 = "c15a0a195265875aef3781aa45b22fe2b1278e38f4ab3ed0fe40754ae2f168c7",
-  },
-  {
-    root = "common/packages/spoke_eggy",
-    file_count = 1,
-    tree_sha256 = "9dbf45fb60250c49af6b381536697b83980ddbfcaa64f1fe7e4af3744724ad42",
   },
 }
 
@@ -101,7 +96,7 @@ local function has_assignment(statement)
   end
 end
 
-describe("Spoke 架构边界与双包守卫", function()
+describe("Spoke 架构边界与上游包守卫", function()
   describe("Spoke 命名空间单向依赖与连接句柄守卫", function()
     it("分层门禁拦截服务端玩法树与运行时对能力宿主的直接依赖", function()
       local valid = Arch.check(Arch.policy, {
@@ -188,13 +183,13 @@ describe("Spoke 架构边界与双包守卫", function()
     end)
   end)
 
-  describe("spoke 与 spoke_eggy 上游双包零变更守卫", function()
-    it("双包文件数与整树 SHA-256 与基线一致", function()
+  describe("spoke 上游包零变更守卫", function()
+    it("上游包文件数与整树 SHA-256 与基线一致", function()
       local doc = fs.slurp("docs/packages-reference.md")
       if doc then
         local sha_hits = 0
         for _ in doc:gmatch(UPSTREAM_SPOKE_SHA) do sha_hits = sha_hits + 1 end
-        if sha_hits < 2 then
+        if sha_hits < 1 then
           fail("docs/packages-reference.md 须记录上游 SHA %s（实际 %d 处）", UPSTREAM_SPOKE_SHA, sha_hits)
         end
       end
@@ -204,7 +199,7 @@ describe("Spoke 架构边界与双包守卫", function()
         if count ~= expected.file_count or digest ~= expected.tree_sha256 then
           fail(
             "上游包 %s 已被修改（文件数 %d vs 基线 %d；SHA-256 %s vs 基线 %s）。"
-              .. "严禁就地修改 spoke/spoke_eggy；整包升级请按 docs/packages-reference.md 同步上游 SHA 与本守卫。",
+              .. "严禁就地修改 spoke；整包升级请按 docs/packages-reference.md 同步上游 SHA 与本守卫。",
             expected.root, count, expected.file_count, digest, expected.tree_sha256
           )
         end

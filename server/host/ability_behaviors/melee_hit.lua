@@ -2,7 +2,7 @@
 local BodyRead = require("server.host.body_read")
 local SwingRegistry = require("server.rules.swing_registry")
 local HostSignal = require("server.host.host_signal")
-local SpokeEggy = require("common.packages.spoke_eggy.api")
+local UnitLifecycle = require("common.host.unit_lifecycle")
 
 local M = { services = {} }
 
@@ -367,7 +367,7 @@ function M.Attach(anchor_script, services)
 	local start_sig = anchor_script:FindFirstChild("AnchorStart")
 	if not start_sig then return end
 
-	return SpokeEggy.behaviour(anchor_script, function(scope)
+	return UnitLifecycle.bind(anchor_script, function(scope)
 		local run = { anchor_script = anchor_script, swing_dock = scope:dock("MeleeSwing"), state = nil }
 		scope:on_cleanup(function() clear_run(run) end)
 		HostSignal.connect(scope, start_sig, function() start_swing(run) end)

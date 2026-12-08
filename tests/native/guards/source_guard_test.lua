@@ -623,9 +623,8 @@ describe("三端源码守卫", function()
       if allow[path] then return {} end
       local bad = {}
       for _, mod in ipairs(Arch.requires(src)) do
-        if (mod:match("^common%.packages%.spoke%.") or mod:match("^common%.packages%.spoke_eggy%."))
-            and mod ~= "common.packages.spoke.api"
-            and mod ~= "common.packages.spoke_eggy.api" then
+        if mod:match("^common%.packages%.spoke%.")
+            and mod ~= "common.packages.spoke.api" then
           bad[#bad + 1] = path .. " → " .. mod
         end
       end

@@ -1,5 +1,5 @@
 local HostSignal = require("server.host.host_signal")
-local SpokeEggy = require("common.packages.spoke_eggy.api")
+local UnitLifecycle = require("common.host.unit_lifecycle")
 
 ---@class EelDischargeModule
 ---@field services { Vitals?: any, FishCarrier?: any }
@@ -34,7 +34,7 @@ function M.Attach(anchor, services)
     if services then M.services = services end
     local start = anchor:FindFirstChild('AnchorStart')
     if not start then error('[EelDischarge] 缺少 AnchorStart') end
-    return SpokeEggy.behaviour(anchor, function(scope)
+    return UnitLifecycle.bind(anchor, function(scope)
         HostSignal.connect(scope, start, function()
             local ability = anchor.Parent
             local manager = ability and ability.Parent
