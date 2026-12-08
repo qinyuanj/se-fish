@@ -10,6 +10,7 @@ local MAX_FLUSH_PASSES = 100
 
 ---@class Spoke.SpokeRuntime
 ---@field frames Spoke.Frame[]
+---@field _frame_count integer
 ---@field _frame_versions integer[]
 ---@field _frame_on_pop table<integer, (fun())[]?>
 ---@field _clock integer
@@ -23,6 +24,7 @@ local MAX_FLUSH_PASSES = 100
 ---@field FrameKind table<Spoke.FrameKind, Spoke.FrameKind>
 local SpokeRuntime = {
   frames = {},
+  _frame_count = 0,
   _frame_versions = {},
   _frame_on_pop = {},
   _clock = 0,
@@ -142,7 +144,7 @@ end
 
 ---@param tree Spoke.SpokeTreeInternal
 function SpokeRuntime.try_scoped_layer_boost(tree)
-  local index = #SpokeRuntime.frames
+  local index = SpokeRuntime._frame_count
   if index == 0 or tree._flush_layer > SpokeRuntime._flush_layer then
     return
   end
@@ -178,7 +180,7 @@ function SpokeRuntime.tick_tree(tree)
   if not ok then
     SpokeRuntime._log("Uncaught Spoke error", error_value)
   end
-  if #SpokeRuntime.frames == 0 and SpokeRuntime._flush_depth == 0 then
+  if SpokeRuntime._frame_count == 0 and SpokeRuntime._flush_depth == 0 then
     SpokeRuntime.try_flush()
   end
 end
@@ -199,7 +201,7 @@ local function take_next_tree()
 end
 
 function SpokeRuntime.try_flush()
-  if SpokeRuntime._hold_count > 0 then
+  if SpokeRuntime._hold_count > 0 or SpokeRuntime._scheduled_trees._count == 0 then
     return
   end
 
@@ -226,6 +228,7 @@ end
 ---@package
 function SpokeRuntime._reset_for_tests()
   SpokeRuntime.frames = {}
+  SpokeRuntime._frame_count = 0
   SpokeRuntime._frame_versions = {}
   SpokeRuntime._frame_on_pop = {}
   SpokeRuntime._clock = 0

@@ -1,3 +1,4 @@
+local EpochBuilder = require("common.packages.spoke.runtime.epoch_builder")
 local Computation = require("common.packages.spoke.reactive.computation")
 local Dock = require("common.packages.spoke.runtime.dock")
 local SpokeHandle = require("common.packages.spoke.runtime.spoke_handle")
@@ -24,9 +25,13 @@ memo_methods.__index = memo_methods
 ---@param builder Spoke.EffectBuilder | Spoke.MemoBuilder
 local function assert_active(builder)
   local s = builder._s
-  if not s._active
-    or not s._frame_handle
-    or not s._frame_handle:is_top() then
+  local fh = s._frame_handle
+  if not s._active or not fh then
+    error("Tried to mutate an Epoch that's been sealed for further changes.", 3)
+  end
+  local rt = fh._runtime
+  local idx = fh._index
+  if idx ~= rt._frame_count or rt._frame_versions[idx] ~= fh._version then
     error("Tried to mutate an Epoch that's been sealed for further changes.", 3)
   end
 end
@@ -35,11 +40,13 @@ local collect_triggers = Computation._collect_triggers
 
 ---@param add_dynamic fun(signal: Spoke.Subscribable<any>)
 ---@param epoch_builder Spoke.EpochBuilder
+---@param tracker? Spoke.DependencyTracker
 ---@return Spoke.EffectBuilder
-function EffectBuilder.new(add_dynamic, epoch_builder)
+function EffectBuilder.new(add_dynamic, epoch_builder, tracker)
   return setmetatable({
     _add_dynamic = add_dynamic,
     _s = epoch_builder,
+    _tracker = tracker,
   }, methods)
 end
 
@@ -47,8 +54,27 @@ end
 ---@param signal Spoke.Signal<T>
 ---@return T
 function methods:d(signal)
-  assert_active(self)
-  self._add_dynamic(signal)
+  local s = self._s
+  local fh = s._frame_handle
+  if not s._active or not fh then
+    error("Tried to mutate an Epoch that's been sealed for further changes.", 2)
+  end
+  local rt = fh._runtime
+  local idx = fh._index
+  if idx ~= rt._frame_count or rt._frame_versions[idx] ~= fh._version then
+    error("Tried to mutate an Epoch that's been sealed for further changes.", 2)
+  end
+  local tracker = self._tracker
+  if tracker ~= nil then
+    local slot_idx = tracker._dep_index + 1
+    if signal ~= nil and tracker._dyn_triggers[slot_idx] == signal then
+      tracker._dep_index = slot_idx
+    else
+      tracker:add_dynamic(signal)
+    end
+  else
+    self._add_dynamic(signal)
+  end
   return signal:now()
 end
 
@@ -196,11 +222,26 @@ end
 
 ---@param add_dynamic fun(signal: Spoke.Subscribable<any>)
 ---@param epoch_builder Spoke.EpochBuilder
+---@param tracker? Spoke.DependencyTracker
 ---@return Spoke.MemoBuilder
-function MemoBuilder.new(add_dynamic, epoch_builder)
+function MemoBuilder.new(add_dynamic, epoch_builder, tracker)
   return setmetatable({
     _add_dynamic = add_dynamic,
     _s = epoch_builder,
+    _tracker = tracker,
+  }, memo_methods)
+end
+
+---@param owner Spoke.EpochInternal
+---@param frame Spoke.FrameHandle
+---@param tracker Spoke.DependencyTracker
+---@return Spoke.MemoBuilder
+function MemoBuilder.for_tick(owner, frame, tracker)
+  return setmetatable({
+    _owner = owner,
+    _frame_handle = frame,
+    _active = true,
+    _tracker = tracker,
   }, memo_methods)
 end
 
@@ -208,15 +249,39 @@ end
 ---@param signal Spoke.Signal<T>
 ---@return T
 function memo_methods:d(signal)
-  assert_active(self)
-  self._add_dynamic(signal)
+  local s = self._s or self
+  local fh = s._frame_handle
+  if not s._active or not fh then
+    error("Tried to mutate an Epoch that's been sealed for further changes.", 2)
+  end
+  local rt = fh._runtime
+  local idx = fh._index
+  if idx ~= rt._frame_count or rt._frame_versions[idx] ~= fh._version then
+    error("Tried to mutate an Epoch that's been sealed for further changes.", 2)
+  end
+  local tracker = self._tracker
+  if tracker ~= nil then
+    local slot_idx = tracker._dep_index + 1
+    if signal ~= nil and tracker._dyn_triggers[slot_idx] == signal then
+      tracker._dep_index = slot_idx
+    else
+      tracker:add_dynamic(signal)
+    end
+  else
+    self._add_dynamic(signal)
+  end
   return signal:now()
 end
 
 ---@param fn fun()
 function memo_methods:on_cleanup(fn)
-  assert_active(self)
-  self._s:on_cleanup(fn)
+  local s = self._s
+  if s ~= nil then
+    assert_active(self)
+    s:on_cleanup(fn)
+  else
+    EpochBuilder.on_cleanup(self, fn)
+  end
 end
 
 EffectBuilder.MemoBuilder = MemoBuilder

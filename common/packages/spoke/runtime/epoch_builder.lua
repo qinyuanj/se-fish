@@ -1,5 +1,6 @@
 local SpokeError = require("common.packages.spoke.runtime.spoke_error")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
+local EpochScheduling = require("common.packages.spoke.runtime.epoch_scheduling")
 
 ---@class Spoke.DisposableTable
 ---@field dispose fun(self: any)
@@ -213,16 +214,10 @@ end
 
 function Ports:request_tick()
   local owner = self._owner
-  local request_tick = owner._request_tick
-  if not request_tick then
+  if not owner._request_tick then
     return
   end
-  local frame = owner._frame_handle
-  if frame and frame:is_alive() then
-    frame:on_pop_self(request_tick)
-  else
-    request_tick()
-  end
+  EpochScheduling.request_tick_deferred(owner)
 end
 
 EpochBuilder.assert_export_key = assert_export_key

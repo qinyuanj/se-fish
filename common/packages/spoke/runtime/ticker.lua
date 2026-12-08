@@ -1,6 +1,6 @@
 local Epoch = require("common.packages.spoke.runtime.epoch")
 local EpochClass = require("common.packages.spoke.runtime.epoch_class")
-local Heap = require("common.packages.spoke.runtime.heap")
+local EpochCursor = require("common.packages.spoke.runtime.epoch_cursor")
 local SpokeRuntime = require("common.packages.spoke.runtime.spoke_runtime")
 
 ---@class Spoke.TickerClass
@@ -11,7 +11,10 @@ local methods = Ticker --[[@as table]]
 methods.__index = methods
 
 ---@class Spoke.TickerInternal: Spoke.Ticker, Spoke.EpochInternal
----@field _pending Spoke.Heap<Spoke.EpochInternal>?
+---@field _pending_values Spoke.EpochInternal[]?
+---@field _pending_count integer
+---@field _pending_head integer
+---@field _pending_sorted boolean
 ---@field _on_tick (fun(context: Spoke.TickContext))[]
 ---@field _paused boolean
 ---@field _is_ticking boolean
@@ -80,9 +83,221 @@ end
 
 ---@param a Spoke.EpochInternal
 ---@param b Spoke.EpochInternal
----@return integer
-local function compare_epochs(a, b)
-  return a:compare_to(b)
+---@return boolean
+local function epoch_less(a, b)
+  local da = a._cursor_depth
+  local db = b._cursor_depth
+  if da < 255 and db < 255 and a._tree == b._tree then
+    local a_hi, b_hi = a._cursor_hi_key, b._cursor_hi_key
+    if a_hi ~= b_hi then
+      return a_hi < b_hi
+    end
+    local a_lo, b_lo = a._cursor_lo_key, b._cursor_lo_key
+    if a_lo ~= b_lo then
+      return a_lo < b_lo
+    end
+    return da < db
+  end
+  if a._tree == b._tree then
+    return EpochCursor.compare(a, b) < 0
+  end
+  return a:compare_to(b) < 0
+end
+
+---@param ticker Spoke.TickerInternal
+---@param value Spoke.EpochInternal
+local function heap_insert(ticker, value)
+  local values = ticker._pending_values --[[@as Spoke.EpochInternal[] ]]
+  local prev_count = ticker._pending_count
+  local count = prev_count + 1
+  ticker._pending_count = count
+  local v_depth = value._cursor_depth
+  if v_depth >= 255 then
+    ticker._has_invalid_cursor = true
+  end
+  if prev_count == 0 then
+    ticker._pending_head = 1
+    ticker._pending_sorted = not ticker._has_invalid_cursor
+    values[1] = value
+    return
+  end
+  if ticker._pending_sorted then
+    if not ticker._has_invalid_cursor then
+      local head = ticker._pending_head
+      local tail = head + prev_count - 1
+      local tv = values[tail]
+      local v_hi = value._cursor_hi_key
+      local t_hi = tv._cursor_hi_key
+      local ge
+      if v_hi ~= t_hi then
+        ge = v_hi > t_hi
+      else
+        local v_lo = value._cursor_lo_key
+        local t_lo = tv._cursor_lo_key
+        if v_lo ~= t_lo then
+          ge = v_lo > t_lo
+        else
+          ge = v_depth >= tv._cursor_depth
+        end
+      end
+      if ge then
+        values[tail + 1] = value
+        return
+      end
+    end
+    local head = ticker._pending_head
+    if head > 1 then
+      local shift = head - 1
+      for i = 1, prev_count do
+        values[i] = values[i + shift]
+      end
+      local clear_from = prev_count + 1
+      if head > clear_from then
+        clear_from = head
+      end
+      for i = clear_from, prev_count + shift do
+        values[i] = nil
+      end
+      ticker._pending_head = 1
+    end
+    ticker._pending_sorted = false
+  end
+  local index = count
+  if not ticker._has_invalid_cursor then
+    local v_hi = value._cursor_hi_key
+    local v_lo = value._cursor_lo_key
+    while index > 1 do
+      local parent = index >> 1
+      local pv = values[parent]
+      local p_hi = pv._cursor_hi_key
+      if v_hi ~= p_hi then
+        if v_hi > p_hi then break end
+      else
+        local p_lo = pv._cursor_lo_key
+        if v_lo ~= p_lo then
+          if v_lo > p_lo then break end
+        elseif v_depth >= pv._cursor_depth then
+          break
+        end
+      end
+      values[index] = pv
+      index = parent
+    end
+    values[index] = value
+    return
+  end
+  while index > 1 do
+    local parent = index >> 1
+    local pv = values[parent]
+    if not epoch_less(value, pv) then
+      break
+    end
+    values[index] = pv
+    index = parent
+  end
+  values[index] = value
+end
+
+---@param ticker Spoke.TickerInternal
+---@return Spoke.EpochInternal
+local function heap_pop(ticker)
+  local values = ticker._pending_values --[[@as Spoke.EpochInternal[] ]]
+  local count = ticker._pending_count
+  if ticker._pending_sorted then
+    local head = ticker._pending_head
+    local minimum = values[head]
+    values[head] = nil
+    count = count - 1
+    ticker._pending_count = count
+    if count == 0 then
+      ticker._pending_head = 1
+      ticker._has_invalid_cursor = false
+    else
+      ticker._pending_head = head + 1
+    end
+    return minimum
+  end
+  local minimum = values[1]
+  if count == 1 then
+    values[1] = nil
+    ticker._pending_count = 0
+    ticker._pending_head = 1
+    ticker._pending_sorted = true
+    ticker._has_invalid_cursor = false
+    return minimum
+  end
+  local last = values[count]
+  values[count] = nil
+  count = count - 1
+  ticker._pending_count = count
+  local index = 1
+  if not ticker._has_invalid_cursor then
+    local half = count >> 1
+    while index <= half do
+      local left = index + index
+      local smallest = left
+      local sv = values[left]
+      local right = left + 1
+      if right <= count then
+        local rv = values[right]
+        local r_hi = rv._cursor_hi_key
+        local s_hi = sv._cursor_hi_key
+        if r_hi < s_hi
+          or (r_hi == s_hi and (rv._cursor_lo_key < sv._cursor_lo_key
+            or (rv._cursor_lo_key == sv._cursor_lo_key and rv._cursor_depth < sv._cursor_depth))) then
+          smallest = right
+          sv = rv
+        end
+      end
+      values[index] = sv
+      index = smallest
+    end
+    local l_hi = last._cursor_hi_key
+    local l_lo = last._cursor_lo_key
+    local l_depth = last._cursor_depth
+    while index > 1 do
+      local parent = index >> 1
+      local pv = values[parent]
+      local p_hi = pv._cursor_hi_key
+      if l_hi ~= p_hi then
+        if l_hi > p_hi then break end
+      else
+        local p_lo = pv._cursor_lo_key
+        if l_lo ~= p_lo then
+          if l_lo > p_lo then break end
+        elseif l_depth >= pv._cursor_depth then
+          break
+        end
+      end
+      values[index] = pv
+      index = parent
+    end
+    values[index] = last
+    return minimum
+  end
+  while true do
+    local left = index + index
+    if left > count then
+      break
+    end
+    local smallest = left
+    local sv = values[left]
+    local right = left + 1
+    if right <= count then
+      local rv = values[right]
+      if epoch_less(rv, sv) then
+        smallest = right
+        sv = rv
+      end
+    end
+    if not epoch_less(sv, last) then
+      break
+    end
+    values[index] = sv
+    index = smallest
+  end
+  values[index] = last
+  return minimum
 end
 
 ---@param ticker Spoke.TickerInternal
@@ -141,7 +356,11 @@ end
 ---@return Spoke.EpochTickFn
 function methods:init(builder)
   local this = self --[[@as Spoke.TickerInternal]]
-  this._pending = Heap.new(compare_epochs)
+  this._pending_values = {}
+  this._pending_count = 0
+  this._pending_head = 1
+  this._pending_sorted = true
+  this._has_invalid_cursor = false
   this._on_tick = {}
   this._paused = false
   this._is_ticking = false
@@ -194,47 +413,17 @@ function internal:_request_upstream()
   end
 end
 
----@param node Spoke.Epoch
----@return boolean
-local function is_live(node)
-  return not (node.is_detached or node.fault)
-end
-
 ---@param ticker Spoke.TickerInternal
----@param had_pending boolean
 ---@return boolean
-local function should_request_upstream(ticker, had_pending)
-  return not ticker._is_ticking
-    and not had_pending
-    and not ticker._paused
-end
-
----@param epoch Spoke.EpochInternal
-function internal:_schedule(epoch)
-  if not (is_live(self) and is_live(epoch)) then
-    return
-  end
-  local pending = self._pending
-  if not pending then
-    return
-  end
-  local had_pending = self:has_pending()
-  pending:insert(epoch)
-  if should_request_upstream(self, had_pending) then
-    self:_request_upstream()
-  end
-end
-
----@return boolean
-function methods:has_pending()
-  local pending = (self --[[@as Spoke.TickerInternal]])._pending
-  if not pending then
+local function pending_has_live(ticker)
+  local values = ticker._pending_values
+  if not values then
     return false
   end
-  while pending:count() > 0 do
-    local epoch = pending:peek_min()
+  while ticker._pending_count > 0 do
+    local epoch = values[ticker._pending_head]
     if epoch.is_detached or epoch.fault then
-      pending:remove_min()
+      heap_pop(ticker)
     else
       return true
     end
@@ -242,16 +431,33 @@ function methods:has_pending()
   return false
 end
 
+---@param epoch Spoke.EpochInternal
+function internal:_schedule(epoch)
+  if self.is_detached or self.fault or epoch.is_detached or epoch.fault then
+    return
+  end
+  if not self._pending_values then
+    return
+  end
+  local had_pending = pending_has_live(self)
+  heap_insert(self, epoch)
+  if not self._is_ticking and not had_pending and not self._paused then
+    self:_request_upstream()
+  end
+end
+
+---@return boolean
+function methods:has_pending()
+  return pending_has_live(self --[[@as Spoke.TickerInternal]])
+end
+
 ---@return Spoke.Epoch?
 function methods:peek_next()
-  if not self:has_pending() then
+  local this = self --[[@as Spoke.TickerInternal]]
+  if not pending_has_live(this) then
     return nil
   end
-  local pending = (self --[[@as Spoke.TickerInternal]])._pending
-  if not pending then
-    return nil
-  end
-  return pending:peek_min()
+  return this._pending_values[this._pending_head]
 end
 
 ---@param ticker Spoke.TickerInternal
@@ -273,7 +479,7 @@ local function check_loop_guard(ticker, next_epoch)
     if ticker._last_ticked == next_epoch then
       went_backwards = not next_epoch._is_ticker
     else
-      went_backwards = ticker._last_ticked:compare_to(next_epoch) > 0
+      went_backwards = epoch_less(next_epoch, ticker._last_ticked)
     end
     if went_backwards then
       ticker._pass_count = ticker._pass_count + 1
@@ -292,18 +498,74 @@ function methods:tick_next()
   if not this._in_on_tick then
     error("tick_next() must be called from within an on_tick block", 2)
   end
-  local pending = this._pending
-  if not pending or not this:has_pending() then
+  if not pending_has_live(this) then
     error("Ticker has no pending epochs", 2)
   end
   this._did_continue = true
-  check_loop_guard(this, pending:peek_min())
-  local epoch = pending:remove_min()
+  check_loop_guard(this, this._pending_values[this._pending_head])
+  local epoch = heap_pop(this)
   epoch:_tick()
-  if not this:has_pending() then
+  if not pending_has_live(this) then
     reset_loop_guard(this)
   end
   return epoch
+end
+
+function internal:_flush_all_pending()
+  local values = self._pending_values
+  if not values then
+    return
+  end
+  local entry = SpokeRuntime._entry_count
+  if entry ~= self._guard_entry then
+    self._guard_entry = entry
+    self._last_ticked = nil
+    self._pass_count = 0
+  end
+  local max_passes = self._max_passes
+  while self._pending_count > 0 do
+    local head = values[self._pending_head]
+    if head.is_detached or head.fault then
+      heap_pop(self)
+    else
+      self._did_continue = true
+      local last = self._last_ticked
+      if last ~= nil then
+        local went_backwards
+        if last == head then
+          went_backwards = not head._is_ticker
+        elseif head._cursor_depth < 255 and last._cursor_depth < 255 then
+          local h_hi, l_hi = head._cursor_hi_key, last._cursor_hi_key
+          if h_hi ~= l_hi then
+            went_backwards = h_hi < l_hi
+          else
+            local h_lo, l_lo = head._cursor_lo_key, last._cursor_lo_key
+            if h_lo ~= l_lo then
+              went_backwards = h_lo < l_lo
+            else
+              went_backwards = head._cursor_depth < last._cursor_depth
+            end
+          end
+        else
+          went_backwards = epoch_less(head, last)
+        end
+        if went_backwards then
+          local pc = self._pass_count + 1
+          self._pass_count = pc
+          if max_passes > 0 and pc > max_passes then
+            self._last_ticked = nil
+            self._pass_count = 0
+            error("Exceed oscillation limit - possible infinite loop", 0)
+          end
+        end
+      end
+      self._last_ticked = head
+      local epoch = heap_pop(self)
+      epoch:_tick()
+    end
+  end
+  self._last_ticked = nil
+  self._pass_count = 0
 end
 
 function methods:pause()
@@ -326,12 +588,12 @@ function methods:resume()
 end
 
 function internal:_discard_pending()
-  local pending = self._pending
-  if not pending then
+  local values = self._pending_values
+  if not values then
     return
   end
-  while pending:count() > 0 do
-    local epoch = pending:remove_min()
+  while self._pending_count > 0 do
+    local epoch = heap_pop(self)
     epoch._is_pending = false
     if type(epoch._discard_pending) == "function" then
       epoch:_discard_pending()

@@ -7,6 +7,8 @@ local EpochCursor = require("common.packages.spoke.runtime.epoch_cursor")
 local EpochFrame = require("common.packages.spoke.runtime.epoch_frame")
 local EpochScheduling = require("common.packages.spoke.runtime.epoch_scheduling")
 local EpochTeardown = require("common.packages.spoke.runtime.epoch_teardown")
+local RuntimeFrames = require("common.packages.spoke.runtime.runtime_frames")
+local MIN_INT = math.mininteger
 
 ---@alias Spoke.EpochTickFn fun(s: Spoke.EpochBuilder)
 
@@ -40,6 +42,7 @@ methods.__index = methods
 ---@field _frame_depth integer
 ---@field _frame_handle Spoke.FrameHandle?
 ---@field _reusable_handle Spoke.FrameHandle?
+---@field _reusable_frame Spoke.Frame?
 ---@field _epoch_ports Spoke.Ports?
 ---@field _detach_requested boolean
 ---@field _detaching? boolean
@@ -55,6 +58,9 @@ methods.__index = methods
 ---@field _depth integer
 ---@field _coords Spoke.PackedTreeCoords
 ---@field _tick_cursor Spoke.PackedTreeCoords
+---@field _cursor_hi_key integer
+---@field _cursor_lo_key integer
+---@field _cursor_depth integer
 ---@field _ticker Spoke.TickerInternal?
 ---@field _tree (Spoke.SpokeTreeInternal | Spoke.EpochInternal)?
 ---@field _request_tick (fun())?
@@ -147,7 +153,9 @@ end
 ---@param builder Spoke.EpochBuilderInternal
 local function run_tick(builder)
   local epoch = builder._owner
-  epoch:_detach_from(epoch._tick_index)
+  if #epoch._attachments > epoch._tick_index then
+    epoch:_detach_from(epoch._tick_index)
+  end
   local tick_block = epoch._tick_block
   if tick_block then
     return tick_block(builder)
@@ -223,16 +231,26 @@ function internal:_tick()
 
   local ok, result, frame = EpochFrame.run(self, "Tick", run_tick)
   if not ok then
+    local tracker = self._tracker
+    if tracker ~= nil and tracker._dep_index < tracker._dyn_count then
+      pcall(tracker.end_dynamic, tracker)
+    end
     EpochFrame.fail(self, "Tick", frame, result)
   end
 
-  EpochFrame.settle_detach_request(self, frame)
-  SpokeRuntime.pop()
+  if self._detach_requested then
+    EpochFrame.settle_detach_request(self, frame)
+  end
+  RuntimeFrames.pop(SpokeRuntime)
 end
 
 function internal:_refresh_coords()
   self._coords = EpochCursor.resolve_coords(self)
-  self._tick_cursor = EpochCursor.resolve_cursor(self)
+  local cursor = EpochCursor.resolve_cursor(self)
+  self._tick_cursor = cursor
+  self._cursor_hi_key = cursor.hi ~ MIN_INT
+  self._cursor_lo_key = cursor.lo ~ MIN_INT
+  self._cursor_depth = cursor.depth
   for _, record in ipairs(self._attachments) do
     if record.kind == "call" and not record.value.is_detached then
       record.value:_refresh_coords()

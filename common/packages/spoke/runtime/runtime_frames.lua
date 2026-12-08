@@ -21,7 +21,8 @@ Handle.__index = Handle
 ---@return Spoke.FrameHandle
 function RuntimeFrames.push(runtime, frame, reuse_handle)
   local frames = runtime.frames
-  local index = #frames + 1
+  local index = runtime._frame_count + 1
+  runtime._frame_count = index
   if index == 1 then
     runtime._entry_count = runtime._entry_count + 1
   end
@@ -34,7 +35,6 @@ function RuntimeFrames.push(runtime, frame, reuse_handle)
   runtime._clock = version + 1
   frames[index] = frame
   runtime._frame_versions[index] = version
-  runtime._frame_on_pop[index] = nil
   if reuse_handle ~= nil then
     reuse_handle._index = index
     reuse_handle._version = version
@@ -49,16 +49,16 @@ end
 
 ---@param runtime Spoke.SpokeRuntime
 function RuntimeFrames.pop(runtime)
-  local frames = runtime.frames
-  local index = #frames
+  local index = runtime._frame_count
   if index == 0 then
     error("SpokeRuntime frame stack is empty", 3)
   end
+  runtime._frame_count = index - 1
   local actions = runtime._frame_on_pop[index]
-  frames[index] = nil
+  runtime.frames[index] = nil
   runtime._frame_versions[index] = nil
-  runtime._frame_on_pop[index] = nil
   if actions then
+    runtime._frame_on_pop[index] = nil
     for i = 1, #actions do
       actions[i]()
     end
@@ -68,18 +68,28 @@ end
 ---@param runtime Spoke.SpokeRuntime
 ---@return Spoke.Frame[]
 function RuntimeFrames.snapshot(runtime)
-  local frames = runtime.frames
-  local count = #frames
+  local count = runtime._frame_count
   if count == 0 then
     return {}
   end
-  return table.move(frames, 1, count, 1, {})
+  local frames = runtime.frames
+  local copy = {}
+  for i = 1, count do
+    local f = frames[i]
+    copy[i] = {
+      type = f.type,
+      kind = f.kind,
+      phase = f.phase,
+      epoch = f.epoch,
+    }
+  end
+  return copy
 end
 
 ---@param runtime Spoke.SpokeRuntime
 ---@return Spoke.FrameHandle?
 function RuntimeFrames.current_handle(runtime)
-  local index = #runtime.frames
+  local index = runtime._frame_count
   if index == 0 then
     return nil
   end
@@ -96,7 +106,7 @@ end
 function Handle:is_alive()
   local runtime = self._runtime
   local index = self._index
-  return runtime.frames[index] ~= nil
+  return index <= runtime._frame_count
     and runtime._frame_versions[index] == self._version
 end
 
@@ -104,8 +114,7 @@ end
 function Handle:is_top()
   local runtime = self._runtime
   local index = self._index
-  return index == #runtime.frames
-    and runtime.frames[index] ~= nil
+  return index == runtime._frame_count
     and runtime._frame_versions[index] == self._version
 end
 

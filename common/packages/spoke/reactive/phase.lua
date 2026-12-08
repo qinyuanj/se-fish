@@ -33,7 +33,7 @@ local Phase = Computation.extend("Phase", {
   ---@param s Spoke.EpochBuilder
   on_run = function(self, s)
     if self._mount_when:now() and self._block ~= nil then
-      self._block(EffectBuilder.new(self._add_dynamic_fn, s))
+      self._block(EffectBuilder.new(nil, s, self._tracker))
     end
   end,
 })
