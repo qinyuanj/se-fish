@@ -150,9 +150,12 @@ function Mgr:pause(fish, paused)
         self:custom(fish)
         local record = fish.ability_record
         if record and record.ready and not state.paused then
-            local api = self.AbilityAPI or require('server.packages.ability_system.api')
-            local ok, err = pcall(api.StopAbility, record.receiver, record.entry.Index)
-            if not ok then print('[FishAi] operation=PauseAbility', 'fish=' .. tostring(fish.Id), tostring(err)) end
+            local api = self.AbilityAPI or require('server.host.ability_api')
+            local stop_fn = api.stop_ability
+            if type(stop_fn) == 'function' then
+                local ok, err = pcall(stop_fn, record.receiver, record.entry.Index)
+                if not ok then print('[FishAi] operation=PauseAbility', 'fish=' .. tostring(fish.Id), tostring(err)) end
+            end
         end
     end
     state.paused = paused == true

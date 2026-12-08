@@ -11,8 +11,8 @@ M.policy = {
   -- 内层优先（rank 0 -> rank 6，对应 L6 -> L0）：
   -- L6 三端整包库、L5 配置内容、L4 纯领域规则与模型、L3 宿主适配与 UI 底座、L2 状态/视图/玩法、L1 组合根与运行时编排、L0 Studio 运行时测试层。
   levels = {
-    -- Rank 0（L6 三端整包库）
-    { ids = { 'client.packages', 'server.packages', 'common.packages' } },
+    -- Rank 0（L6 公共整包库）
+    { ids = { 'common.packages' } },
     -- Rank 1（L5 配置内容）
     { ids = { 'common.cfg' } },
     -- Rank 2（L4 纯规则与模型，零引擎 I/O）
@@ -26,7 +26,7 @@ M.policy = {
     -- Rank 6（L0 Studio 运行时测试层，物理同树、单向依赖正式层，ADR-0047）
     { ids = { 'client.test', 'common.test', 'server.test' } },
   },
-  cycle_exempt = { '^client%.packages%.', '^server%.packages%.', '^common%.packages%.' },
+  cycle_exempt = { '^common%.packages%.' },
   forbidden = {
     { name = 'common_independent', from = { '^common%.' }, to = { '^client%.', '^server%.' } },
     { name = 'client_not_server', from = { '^client%.' }, to = { '^server%.' } },
@@ -62,31 +62,6 @@ M.policy = {
     },
     -- 客户端视图层禁止直连 common.host.re_util，所有出站发包统一经 ctx.services（ClientHostAdapter）。
     { name = 'views_no_direct_re_util', from = { '^client%.views$', '^client%.views%.' }, to = { '^common%.host%.re_util$' } },
-    -- 官方包单向依赖边界：非 *.packages.* 的业务模块只能 require 四个官方包的公开 api 入口，
-    -- 严禁直接依赖内部实现模块（零豁免）。
-    {
-      name = 'no_official_package_internals',
-      from = { '^client%.', '^common%.', '^server%.', '^tools%.' },
-      exclude_from = {
-        '^client%.packages%.', '^common%.packages%.', '^server%.packages%.',
-      },
-      to = {
-        '^client%.packages%.ability_system%.', '^common%.packages%.ability_system%.',
-        '^server%.packages%.ability_system%.',
-      },
-      exclude_to = {
-        '^client%.packages%.ability_system%.api$', '^common%.packages%.ability_system%.api$',
-        '^server%.packages%.ability_system%.api$',
-      },
-    },
-    -- L2 玩法状态与规则层不得跳过 L3 宿主适配层直接 require 四个官方包。
-    {
-      name = 'no_gameplay_direct_official_packages',
-      from = { '^server%.gameplay$', '^server%.gameplay%.' },
-      to = {
-        '^server%.packages%.ability_system%.', '^common%.packages%.ability_system%.',
-      },
-    },
     -- 自研包单向边界：包外模块只能通过 common.packages.spoke.api 访问，
     -- 严禁深 require runtime/reactive 等内部子模块（batch 已由 spoke.api 公开导出）。
     {

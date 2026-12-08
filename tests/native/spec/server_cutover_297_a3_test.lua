@@ -115,13 +115,18 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
 
   it("统一装配 BodyProjection / AbilityAdapter / HeldItemProjection 与 entity_modifiers，离场后全量零残留", function()
 
-    local created_managers, stopped_abilities, registered_guards = {}, {}, {}
+    local equipped_slots, stopped_abilities, cleared_units, registered_guards = {}, {}, {}, {}
     local ability_api = {
-      AddAbility = function()
-        return { SetAttribute = function() end }
+      equip_slot = function(ch, idx, spec)
+        equipped_slots[#equipped_slots + 1] = { ch = ch, idx = idx, spec = spec }
+        return true
       end,
-      StopAbility = function(ch, idx)
+      stop_ability = function(ch, idx)
         stopped_abilities[#stopped_abilities + 1] = { ch = ch, idx = idx }
+        return true
+      end,
+      clear_unit = function(ch)
+        cleared_units[#cleared_units + 1] = ch
       end,
     }
 
@@ -142,13 +147,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
       },
       ability_leaf = {
         ability_api = ability_api,
-        create_asset = function(preset)
-          local m = { preset = preset, destroyed = false }
-          function m:Destroy() self.destroyed = true end
-          created_managers[#created_managers + 1] = m
-          return { m }
-        end,
-        initial_abilities = { { AssetId = "test:melee", Index = 1, CdSec = 0.5, CastSec = 0.2 } },
+        initial_abilities = { { AnchorBehavior = "melee_hit", Index = 1, CdSec = 0.5, CastSec = 0.2 } },
         register_cast_guard = function(guard)
           registered_guards[guard] = true
           return function() registered_guards[guard] = nil end
@@ -183,8 +182,8 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     assert.is_false(created_units[1].Destroyed)
     assert.is_false(created_units[2].Destroyed)
 
-    -- AbilityAdapter 投影：挂载管理器并注册 can_act 施法守卫
-    assert.equals(1, #created_managers)
+    -- AbilityAdapter 投影：同步装配槽位并注册 can_act 施法守卫
+    assert.equals(1, #equipped_slots)
     local guard_fn = next(registered_guards)
     assert.is_not_nil(guard_fn)
     assert.is_true(guard_fn(ch1))
@@ -234,7 +233,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     assert.equals(0, #p1.CharacterRemoving.handlers)
     assert.is_true(created_units[1].Destroyed)
     assert.is_true(created_units[2].Destroyed)
-    assert.is_true(created_managers[1].destroyed)
+    assert.equals(1, #cleared_units)
     assert.equals(1, #stopped_abilities)
     assert.is_nil(next(registered_guards))
     assert.equals(0, em:get_remaining(fish, "poison"))
@@ -390,7 +389,6 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
           if path == "common.host.re_util" then return remote_util end
           if path == "server.MgrUtil" then return { Start = function() end } end
           if path == "common.rules.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
-          if path == "server.packages.ability_system.api" then return ability_api_stub end
           if path == "server.host.ability_api" then
             if not mgrs._AbilityAPI then
               mgrs._AbilityAPI = assert(loadfile("server/host/ability_api.lua", "t", sandbox))()

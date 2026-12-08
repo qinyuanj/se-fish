@@ -1,19 +1,14 @@
--- 服务端 ability_system 官方包驱动适配器（ADR-0032 §3 / #297-A2，L3 server.host）：
---   1. 角色就绪时单向创建并挂载能力管理器（ManagerPreset），装配 InitialAbilities
---      （CdTime / CastTime / 锚点预设与属性覆盖，经可选回调 attach_anchor 挂接）；
---   2. 将 Player 的 can_act 守卫以回调形式注入施法门控（零反向依赖 server.host.ability_api）；
---   3. 角色更换或作用域销毁时在 on_cleanup 中对称停止全部已装配技能并销毁能力管理器；
---   4. 若管理器脚本首帧尚未就绪，依托 SpokeClock.on_frame 托管重试（随 on_cleanup 自动退订，零协程泄漏）。
+-- 服务端玩家技能适配器（L3 server.host）：
+--   1. 角色就绪时向 AbilityAPI 同步装配 InitialAbilities 槽位（零资产预设与异步重试）；
+--   2. 将 Player 的 can_act 守卫以回调形式注入施法门控；
+--   3. 角色更换或作用域销毁时在 on_cleanup 中成对停止技能并清理单位槽位。
 
 local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
-local AbilityAssembler = require("server.host.ability_assembler")
+local DefaultAbilityAPI = require("server.host.ability_api")
 
 local AbilityAdapter = {}
 local AbilityBehavior = {}
-
-local DEFAULT_RETRY_INTERVAL = 0.1
-local DEFAULT_RETRY_COUNT = 50
 
 local function report_error(opts, user_id, msg)
   if type(opts.on_error) == "function" then
@@ -23,24 +18,9 @@ local function report_error(opts, user_id, msg)
   end
 end
 
-local function default_ability_api()
-  return require("server.packages.ability_system.api")
-end
-
 local function current_character(player_ctx)
   local char_sig = player_ctx.states and player_ctx.states.character
   return char_sig and char_sig:now() or nil
-end
-
-local function equip_entry(env, character, entry)
-  local ok_eq, res_or_reason = AbilityAssembler.equip_entry(env.ability_api, character, entry, {
-    create_asset = env.create_asset,
-    attach_anchor = env.opts.attach_anchor,
-    destroy_tag = "AbilityAdapter.create_and_attach_anchor",
-    check_character = true,
-    on_error = function(msg) report_error(env.opts, env.user_id, msg) end,
-  })
-  return ok_eq, res_or_reason
 end
 
 --- 读取 Player 的 can_act 守卫结果（作用域已销毁时一律拒绝施法）。
@@ -94,13 +74,15 @@ function AbilityAdapter.cast_ability(player_ctx, ability_index, release_point, r
   if not AbilityAdapter.can_act_for(player_ctx) then return false, "cannot-act" end
   local character = current_character(player_ctx)
   if not EngineRead.is_object(character) then return false, "no-character" end
-  local ability_api = opts.ability_api or default_ability_api()
-  local ok, result, err = pcall(ability_api.CastAbility, character, ability_index, release_point, release_dir, release_target)
+  local ability_api = opts.ability_api or DefaultAbilityAPI
+  local cast_fn = ability_api.cast_ability
+  if type(cast_fn) ~= "function" then return false, "no-cast-api" end
+  local ok, result, err = pcall(cast_fn, character, ability_index, release_point, release_dir, release_target)
   if not ok then return false, tostring(result) end
   return result == true, err
 end
 
---- 1. 注入 can_act 施法守卫，并在树销毁时对称反注册（拆分前 Leaf:AbilityScope 的 effect 体）。
+--- 注入 can_act 施法守卫，并在树销毁时对称反注册。
 ---@param self table
 ---@param ability_scope any
 function AbilityBehavior.open_scope(self, ability_scope)
@@ -119,69 +101,22 @@ function AbilityBehavior.open_scope(self, ability_scope)
   ability_scope:effect("Leaf:AbilityManagerScope", function(cs) return self:open_manager_scope(cs) end)
 end
 
---- 装配初始技能：装配成功记 Index，首帧未就绪的放进 session.pending（拆分前 mount 内的 for 循环）。
----@param self table
----@param session table
-function AbilityBehavior.equip_initial(self, session)
-  local env = self.ability_env
-  local player_ctx = env.player_ctx
-  for _, entry in ipairs(env.initial_abilities) do
-    if type(entry) == "table" and type(entry.AssetId) == "string" and entry.AssetId ~= "" then
-      local ok_eq, reason = equip_entry(env, session.character, entry)
-      if ok_eq or reason == "anchor-failed" then
-        if entry.Index ~= nil then session.equipped_indices[#session.equipped_indices + 1] = entry.Index end
-      else
-        local now = player_ctx.clock and player_ctx.clock.now() or 0
-        session.pending[#session.pending + 1] = { entry = entry, attempts = 1, next_at = now + env.retry_interval }
-      end
-    end
-  end
-end
-
---- 首帧未就绪技能的重试（拆分前 mount 内 clock.on_frame 的订阅体）。
----@param self table
----@param session table
----@param frame any
-function AbilityBehavior.retry_pending(self, session, frame)
-  local env = self.ability_env
-  if session.cancelled or #session.pending == 0 then return end
-  local now = (frame and frame.now) or (env.player_ctx.clock and env.player_ctx.clock.now() or 0)
-  for i = #session.pending, 1, -1 do
-    local item = session.pending[i]
-    if now >= item.next_at - 1e-9 then
-      item.attempts = item.attempts + 1
-      local done = false
-      local ok_eq, reason = equip_entry(env, session.character, item.entry)
-      if ok_eq or reason == "anchor-failed" then
-        if item.entry.Index ~= nil then session.equipped_indices[#session.equipped_indices + 1] = item.entry.Index end
-        done = true
-      elseif item.attempts >= env.retry_count then
-        report_error(env.opts, env.user_id, "装备技能超时: " .. tostring(item.entry.AssetId))
-        done = true
-      else
-        item.next_at = now + env.retry_interval
-      end
-      if done then table.remove(session.pending, i) end
-    end
-  end
-end
-
---- 角色更换或树销毁时对称收尾（拆分前 mount 内 cs:on_cleanup 的闭包体）。
+--- 角色更换或树销毁时对称停止已装配技能并清理单位槽位。
 ---@param self table
 ---@param session table
 function AbilityBehavior.stop_manager(self, session)
-  local env = self.ability_env
-  session.cancelled = true
-  session.pending = {}
+  local api = self.ability_env.ability_api
   for _, index in ipairs(session.equipped_indices) do
-    if type(env.ability_api.StopAbility) == "function" then
-      pcall(env.ability_api.StopAbility, session.character, index) -- 角色已销毁时官方包可能已先行反注册管理器
+    if type(api.stop_ability) == "function" then
+      pcall(api.stop_ability, session.character, index) -- 角色已销毁时兜底清理
     end
   end
-  EngineRead.destroy_unit(session.manager, "AbilityAdapter.manager_scope")
+  if type(api.clear_unit) == "function" then
+    pcall(api.clear_unit, session.character) -- 角色已销毁时兜底清理槽位
+  end
 end
 
---- 角色作用域：挂载技能管理器并装配初始技能。
+--- 角色作用域：同步装配初始技能槽位。
 ---@param self table
 ---@param cs any
 function AbilityBehavior.open_manager_scope(self, cs)
@@ -191,18 +126,22 @@ function AbilityBehavior.open_manager_scope(self, cs)
   local character = char_sig and cs:d(char_sig) or nil
   if not EngineRead.is_object(character) then return end
 
-  local manager = AbilityAssembler.mount_manager(character, env.manager_preset, {
-    create_asset = env.create_asset,
-    destroy_tag = "AbilityAdapter.manager_scope",
-    on_error = function(msg) report_error(env.opts, env.user_id, msg) end,
-  })
-  if not manager then return end
-
-  local session = { character = character, manager = manager, equipped_indices = {}, pending = {}, cancelled = false }
-  self:equip_initial(session)
-
-  if #session.pending > 0 and player_ctx.clock and player_ctx.clock.on_frame then
-    cs:subscribe(player_ctx.clock.on_frame, function(frame) return self:retry_pending(session, frame) end)
+  local api = env.ability_api
+  local session = { character = character, equipped_indices = {} }
+  for _, entry in ipairs(env.initial_abilities) do
+    if type(entry) == "table" and entry.Index ~= nil and type(api.equip_slot) == "function" then
+      local ok = api.equip_slot(character, entry.Index, {
+        behavior = entry.AnchorBehavior,
+        cast_sec = entry.CastSec or 0,
+        cd_sec = entry.CdSec or 0,
+        params = entry.AnchorAttributes,
+      })
+      if ok then
+        session.equipped_indices[#session.equipped_indices + 1] = entry.Index
+      else
+        report_error(env.opts, env.user_id, "装配技能失败: index=" .. tostring(entry.Index))
+      end
+    end
   end
   cs:on_cleanup(function() self:stop_manager(session) end)
 end
@@ -212,16 +151,8 @@ function AbilityAdapter.mount(s, player_ctx, opts)
   ---@type table<string, any>
   local ability = {
     ability_env = {
-      ability_api = opts.ability_api or default_ability_api(),
-      create_asset = type(opts.create_asset) == "function" and opts.create_asset or function(preset_key)
-        local world = game:GetService("World")
-        ---@cast world World?
-        return world and world:CreateAsset(preset_key) or nil
-      end,
-      manager_preset = opts.manager_preset or GameCfg.Ability.ManagerPreset,
+      ability_api = opts.ability_api or DefaultAbilityAPI,
       initial_abilities = opts.initial_abilities or GameCfg.Ability.InitialAbilities or {},
-      retry_interval = opts.retry_interval or DEFAULT_RETRY_INTERVAL,
-      retry_count = opts.retry_count or DEFAULT_RETRY_COUNT,
       user_id = type(player_ctx) == "table" and player_ctx.user_id or nil,
       player_ctx = player_ctx,
       opts = opts,

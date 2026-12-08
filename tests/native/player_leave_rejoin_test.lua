@@ -150,7 +150,6 @@ describe('TestPlayerLeaveRejoin', function()
                 if path == 'common.host.re_util' then return { new = function() return env.remote end } end
                 if path == 'server.MgrUtil' then return { Start = function() end } end
                 if path == 'common.rules.zone_markers' then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
-                if path == 'server.packages.ability_system.api' then return ability_api_stub end
                 if path == 'server.host.save_host' then return env.save end
                 if path == 'server.host.player_data_host' then return env.data end
                 if path == 'server.host.platform_host' then return {} end

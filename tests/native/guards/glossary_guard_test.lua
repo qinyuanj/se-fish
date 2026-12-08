@@ -102,7 +102,7 @@ local state = {
     -- 4. */packages/、_trigger/、data/ 以及三端外文件完全放行
     local forbidden = "local party = data.FishCoin; local s = '快捷栏 鱼币 队伍'"
     assert.same({}, glossary.scan_source("common/packages/spoke/party.lua", forbidden))
-    assert.same({}, glossary.scan_source("server/packages/ability_system/party.lua", forbidden))
+    assert.same({}, glossary.scan_source("server/packages/vendor/party.lua", forbidden))
     assert.same({}, glossary.scan_source("client/packages/ui/hotbar.lua", forbidden))
     assert.same({}, glossary.scan_source("server/_trigger/legacy.lua", forbidden))
     assert.same({}, glossary.scan_source("data/export.lua", forbidden))

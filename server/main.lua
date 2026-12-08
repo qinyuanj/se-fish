@@ -31,8 +31,6 @@ local function serverNow()
     print("[server.main] 读取宿主时钟失败", tostring(now)); return nil
 end
 
-local AbilityPackageApi = require("server.packages.ability_system.api")
-
 local activeCastGuards = {}
 local function registerCastGuard(guard)
     activeCastGuards[guard] = true
@@ -202,8 +200,7 @@ WorldRuntime = ServerRuntime.new({
                 end,
             },
             ability_leaf = {
-                ability_api = AbilityPackageApi,
-                attach_anchor = AbilityAPI.attach_anchor,
+                ability_api = AbilityAPI,
                 register_cast_guard = registerCastGuard,
             },
             entity_modifiers = {

@@ -356,7 +356,6 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
     local saved_loaded = {}
     for _, name in ipairs({
       "common.host.re_util", "server.MgrUtil", "common.rules.zone_markers",
-      "server.packages.ability_system.api",
       "server.host.save_host", "server.host.player_data_host", "server.host.platform_host",
       "server.host.world_signal_router", "server.host.remote_send", "server.host.fish_ability",
       "server.runtime.server_runtime",
@@ -412,7 +411,6 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
       require = function(path)
         if path == "common.host.re_util" then return re_util_stub end
         if path == "common.rules.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
-        if path == "server.packages.ability_system.api" then return {} end
         if path == "server.host.save_host" then return assert(loadfile("server/host/save_host.lua"))() end
         if path == "server.host.player_data_host" then return assert(loadfile("server/host/player_data_host.lua"))() end
         if path == "server.host.platform_host" then return {} end
@@ -442,7 +440,7 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
   it("client/main.lua 宿主 EUI 不可用时 get_device_resolution 与 hud_entry_rect 返回 nil 并记录日志", function()
     local saved_loaded = {}
     local to_restore = {
-      "common.rules.zone_markers", "common.host.re_util", "client.host.game_ui", "client.packages.ability_system.api",
+      "common.rules.zone_markers", "common.host.re_util", "client.host.game_ui",
       "client.store.client_store", "client.views.root",
       "client.LocalMgrUtil", "client.LocalMotorUnitCtrl", "client.LocalLoot", "client.views.GarBiteWarning",
       "client.views.grill",
@@ -477,7 +475,6 @@ describe("时钟与分辨率显式注入与失败隔离（#367）", function()
       package.loaded[name] = { Start = noop }
     end
     package.loaded["client.host.game_ui"] = { get_ui_root = function() return ui_root end, get_eui_manager = function() return nil end }
-    package.loaded["client.packages.ability_system.api"] = { StartClientLifecycle = noop }
     package.loaded["client.store.client_store"] = nil
     package.loaded["client.views.root"] = {
       mount = function(_, _, opts)

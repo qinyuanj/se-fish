@@ -14,7 +14,6 @@ local Weapon = require('tests.support.weapon_world')
 local GameCfg = require('common.rules.game_cfg')
 local PlayerData = require('server.rules.player_data')
 local SwingRegistry = require('server.rules.swing_registry')
-local VENDOR = 'server.packages.ability_system.api'
 
 local function fail(fmt, ...)
     assert.is_true(false, string.format(fmt, ...))
@@ -25,10 +24,7 @@ describe('TestAbilitySwingRegistry', function()
     local ctx
     local saved
     before_each(function()
-        saved = { game = rawget(_G, 'game'), preload = package.preload[VENDOR],
-            vendor = package.loaded[VENDOR], api = package.loaded['server.host.ability_api'] }
-        package.preload[VENDOR] = function() return { CastAbility = function() return true end } end
-        package.loaded[VENDOR] = nil
+        saved = { game = rawget(_G, 'game'), api = package.loaded['server.host.ability_api'] }
         ctx = { now = 1000 }
         _G.game = { GetService = function(_, name)
             if name == 'World' then return { GetServerTime = function() return ctx.now end } end
@@ -38,13 +34,14 @@ describe('TestAbilitySwingRegistry', function()
     end)
     after_each(function()
         _G.game = saved.game
-        package.preload[VENDOR] = saved.preload
-        package.loaded[VENDOR] = saved.vendor
         package.loaded['server.host.ability_api'] = saved.api
     end)
 
     it('test_set_cast_guard_chains_guard_list', function()
         local baseCalls, extraCalls = 0, 0
+        local unit = {}
+        assert.is_true(ctx.api.equip_slot(unit, 0, { start = function() end }))
+        assert.is_true(ctx.api.equip_slot(unit, 2, { start = function() end }))
         ctx.api.set_cast_guard({
             function() baseCalls = baseCalls + 1 return true end,
             function(_unit, index)
@@ -52,8 +49,8 @@ describe('TestAbilitySwingRegistry', function()
                 return index ~= 2 -- 近战槽无登记时拒绝
             end,
         })
-        assert.is_true(ctx.api.cast_ability({}, 0))  -- 非近战槽不受追加守卫影响
-        assert.is_false(ctx.api.cast_ability({}, 2)) -- 追加守卫拒绝
+        assert.is_true(ctx.api.cast_ability(unit, 0))  -- 非近战槽不受追加守卫影响
+        assert.is_false(ctx.api.cast_ability(unit, 2)) -- 追加守卫拒绝
         assert.same({ 2, 2 }, { baseCalls, extraCalls })
     end)
 

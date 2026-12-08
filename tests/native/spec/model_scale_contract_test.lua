@@ -390,7 +390,7 @@ describe("LiftedPhase：头顶举鱼挂点随 BodyScale 缩放且不改活鱼本
 end)
 
 describe("melee_hit：武器挂点随 BodyScale 缩放且 MeleeHitBox 绝不改变", function()
-  local saved, behaviour
+  local saved, cancel
 
   before_each(function()
     saved = {
@@ -404,8 +404,8 @@ describe("melee_hit：武器挂点随 BodyScale 缩放且 MeleeHitBox 绝不改�
   end)
 
   after_each(function()
-    if behaviour then behaviour:dispose() end
-    behaviour = nil
+    if cancel then cancel() end
+    cancel = nil
     _G.game, _G.Vector3, _G.Quaternion = saved.game, saved.Vector3, saved.Quaternion
     package.loaded["server.rules.swing_registry"] = saved.swing
   end)
@@ -428,19 +428,12 @@ describe("melee_hit：武器挂点随 BodyScale 缩放且 MeleeHitBox 绝不改�
         return s
       end,
     }
-    local anchor_start = signal()
     local attrs = {
       Duration = 0.3,
       ABILITY_ANOSTATE_USE_PERFAB = "official://preset/mock_sword",
       ABILITY_ANOSTATE_BINDSOCKET = "r_weapon",
       ABILITY_ANOSTATE_OFFSET = vec(0.1, 0.2, -0.3),
       ABILITY_ANOSTATE_SCALE = vec(0.2, 0.16, 0.16),
-    }
-    local anchor = {
-      Destroying = signal(),
-      Parent = { Parent = { Parent = owner } },
-      GetAttribute = function(_, k) return attrs[k] end,
-      FindFirstChild = function(_, name) return name == "AnchorStart" and anchor_start or nil end,
     }
     local created_mount, created_weapon, created_hitbox
     _G.game = {
@@ -471,13 +464,12 @@ describe("melee_hit：武器挂点随 BodyScale 缩放且 MeleeHitBox 绝不改�
     }
 
     local melee = assert(loadfile("server/host/ability_behaviors/melee_hit.lua"))()
-    behaviour = melee.Attach(anchor, {
+    cancel = melee.start(owner, attrs, {
       Vitals = { new_hit = function() return { id = 1 } end, apply_hit = function() return true end },
       FishCarrier = { carriers = {}, resolve_carrier = function() return nil end },
       GM = { get_melee_damage = function(_, _, dmg) return dmg end },
       Modifier = {},
     })
-    anchor_start:Fire()
 
     assert.is_not_nil(created_mount)
     assert.near(0.3, created_mount.Props.SocketOffset.x, 1e-5)

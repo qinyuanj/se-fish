@@ -44,8 +44,7 @@ describe('TestEelDischargeEntry', function()
     local saved
     before_each(function()
         saved = { game = rawget(_G, 'game'),
-            carrier = package.loaded['server.host.fish_carrier'],
-            scheduler = package.loaded['server.host.anchor_scheduler'] }
+            carrier = package.loaded['server.host.fish_carrier'] }
         ctx = { hits = {}, seenHits = {}, hitSerial = 0 }
         ctx.vitals = {
             new_hit = function(_, source, category)
@@ -81,10 +80,9 @@ describe('TestEelDischargeEntry', function()
     after_each(function()
         _G.game = saved.game
         package.loaded['server.host.fish_carrier'] = saved.carrier
-        package.loaded['server.host.anchor_scheduler'] = saved.scheduler
         local abilityApi = require('server.host.ability_api')
+        abilityApi.reset()
         abilityApi.behavior_services = saved.abilityServices
-        abilityApi.set_cast_guard(nil)
     end)
 
     it('test_discharge_uses_fish_hit_and_replay_does_not_double_apply', function()
@@ -113,20 +111,12 @@ describe('TestEelDischargeEntry', function()
         assert.same(10, ctx.hits[1][3])
         ctx.inside.Character.Controller.Health = 0
         assert.same(0, behavior.discharge(ctx.owner, eel.Radius, eel.Damage))
-        local fired
-        local anchor = {
-            FindFirstChild = function() return { Connect = function(_, fn) fired = fn return { Disconnect = function() end } end } end,
-            Destroying = { Connect = function() return { Disconnect = function() end } end },
-            GetAttribute = function(_, key) return key == 'DischargeRadius' and eel.Radius or eel.Damage end,
-        }
         ctx.owner.Controller = { Health = 0 }
-        anchor.Parent = { Parent = { Parent = ctx.owner } }
         ctx.inside.Character.Controller.Health = 300
-        behavior.Attach(anchor)
-        fired()
+        behavior.start(ctx.owner, { radius = eel.Radius, damage = eel.Damage }, ctx.services)
         assert.same(1, #ctx.hits)
         ctx.owner.Controller.Health = 300
-        fired()
+        behavior.start(ctx.owner, { radius = eel.Radius, damage = eel.Damage }, ctx.services)
         assert.same(2, #ctx.hits)
     end)
 
@@ -139,16 +129,12 @@ describe('TestEelDischargeEntry', function()
         runtime.life.new_hit = ctx.vitals.new_hit
         runtime.life.apply_hit = ctx.vitals.apply_hit
         fish_ability:start()
-        local start = signal()
         ctx.owner.Controller = { Health = 300 }
-        local anchor = {
-            Parent = { Parent = { Parent = ctx.owner } },
-            Destroying = signal(),
-            FindFirstChild = function(_, name) return name == 'AnchorStart' and start or nil end,
-            GetAttribute = function(_, key) return key == 'DischargeRadius' and 5 or 15 end,
-        }
-        assert.is_true(AbilityAPI.attach_anchor(anchor, 'eel_discharge'))
-        start:Fire()
+        assert.is_true(AbilityAPI.equip_slot(ctx.owner, 0, {
+            behavior = 'eel_discharge',
+            params = { radius = 5, damage = 15 },
+        }))
+        assert.is_true(AbilityAPI.cast_ability(ctx.owner, 0))
         assert.same(1, #ctx.hits)
         assert.same(ctx.carrier, ctx.hits[1][1].source)
     end)
@@ -182,11 +168,9 @@ describe('TestMeleeHitEntry', function()
             game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'), Quaternion = rawget(_G, 'Quaternion'),
             carrier = package.loaded['server.host.fish_carrier'],
             gm = package.loaded['server.gameplay.player.gm'],
-            vendorApi = package.loaded['server.packages.ability_system.api'],
             api = package.loaded['server.host.ability_api'],
             swing = package.loaded['server.rules.swing_registry'],
         }
-        package.loaded['server.packages.ability_system.api'] = {}
         ctx = { controllerCalls = 0, hits = {}, swingStaged = {}, created = {} }
         _G.Vector3 = { New = vec }
         _G.Quaternion = { FromEulerAngles = function(x, y, z) return { x = x, y = y, z = z } end }
@@ -251,19 +235,17 @@ describe('TestMeleeHitEntry', function()
         package.loaded['server.gameplay.player.gm'] = saved.gm
         package.loaded['server.host.ability_api'] = saved.api
         package.loaded['server.rules.swing_registry'] = saved.swing
-        package.loaded['server.packages.ability_system.api'] = saved.vendorApi
     end)
 
     local function buildAnchor(attrs)
-        local manager = { Parent = ctx.owner }
-        local ability = { Parent = manager }
-        local anchor = { Parent = ability, AnchorStart = signal(), Destroying = signal() }
-        function anchor:FindFirstChild(name) return self[name] end
-        function anchor:GetAttribute(name) return attrs[name] end
         local behavior = assert(loadfile('server/host/ability_behaviors/melee_hit.lua'))()
-        anchor.behaviour = behavior.Attach(anchor, ctx.services)
-        assert.is_nil(anchor.behaviour.root.fault)
-        return anchor
+        return {
+            AnchorStart = {
+                Fire = function()
+                    return behavior.start(ctx.owner, attrs, ctx.services)
+                end,
+            },
+        }
     end
 
     local function baseAttrs()

@@ -17,7 +17,6 @@ M.MANIFEST = {
   client = {
     { name = "host", dir = true },
     { name = "main.lua", dir = false },
-    { name = "packages", dir = true },
     { name = "rules", dir = true },
     { name = "store", dir = true },
     { name = "test", dir = true },
@@ -36,7 +35,6 @@ M.MANIFEST = {
     { name = "gameplay", dir = true },
     { name = "host", dir = true },
     { name = "main.lua", dir = false },
-    { name = "packages", dir = true },
     { name = "rules", dir = true },
     { name = "runtime", dir = true },
     { name = "test", dir = true },

@@ -274,7 +274,7 @@ describe("EntityEffects / PlayerEffects：纯逻辑计时与永久效果", funct
   end)
 end)
 
-describe("AbilityAdapter：ability_system 单向叶子投影、can_act 门控与 userdata 兼容", function()
+describe("AbilityAdapter：纯 Lua 技能槽位装配、can_act 门控与 userdata 兼容", function()
   local saved_vec3
 
   before_each(function()
@@ -301,7 +301,7 @@ describe("AbilityAdapter：ability_system 单向叶子投影、can_act 门控与
         memos = {},
       }
       local ability_api = {
-        CastAbility = function(value, index)
+        cast_ability = function(value, index)
           target = value
           return value == character and index == 2
         end,
@@ -323,66 +323,36 @@ describe("AbilityAdapter：ability_system 单向叶子投影、can_act 门控与
     assert.equals("no-character", scalar_err)
   end)
 
-  it("挂载能力管理器并装配 InitialAbilities（含延迟就绪重试）、can_act 拦截施法，角色更换与树销毁对称停止并销毁", function()
+  it("同步装配 InitialAbilities、can_act 拦截施法，角色更换与树销毁对称停止并清理槽位", function()
     local clock = SpokeClock.new(100)
-    local created_managers = {}
-    local created_anchors = {}
-    local attached_anchors = {}
+    local equipped_calls = {}
     local stopped_calls = {}
+    local cleared_units = {}
     local cast_calls = {}
-    local add_attempts = 0
-    local ready_after = 2
 
-    local function make_ability_api()
-      return {
-        AddAbility = function(character, asset_id, index)
-          add_attempts = add_attempts + 1
-          if add_attempts < ready_after then
-            return nil
-          end
-          local script = {
-            Character = character,
-            AssetId = asset_id,
-            Index = index,
-            attrs = {},
-          }
-          function script:SetAttribute(k, v) self.attrs[k] = v end
-          function script:GetAttribute(k) return self.attrs[k] end
-          return script
-        end,
-        StopAbility = function(character, index)
-          stopped_calls[#stopped_calls + 1] = { character = character, index = index }
-          return true
-        end,
-        CastAbility = function(character, index)
-          cast_calls[#cast_calls + 1] = { character = character, index = index }
-          return true
-        end,
-      }
-    end
-
-    local function create_asset(preset)
-      local obj = {
-        Preset = preset,
-        attrs = {},
-        destroyed = false,
-      }
-      function obj:SetAttribute(k, v) self.attrs[k] = v end
-      function obj:Destroy() self.destroyed = true; self.Parent = nil end
-      if preset == GameCfg.Ability.ManagerPreset then
-        created_managers[#created_managers + 1] = obj
-      else
-        created_anchors[#created_anchors + 1] = obj
-      end
-      return { obj }
-    end
+    local ability_api = {
+      equip_slot = function(character, index, spec)
+        equipped_calls[#equipped_calls + 1] = { character = character, index = index, spec = spec }
+        return true
+      end,
+      stop_ability = function(character, index)
+        stopped_calls[#stopped_calls + 1] = { character = character, index = index }
+        return true
+      end,
+      clear_unit = function(character)
+        cleared_units[#cleared_units + 1] = character
+      end,
+      cast_ability = function(character, index)
+        cast_calls[#cast_calls + 1] = { character = character, index = index }
+        return true
+      end,
+    }
 
     local active_guard = nil
     local char1_backing = { Name = "Char1", GetChildren = function() return {} end }
     local char1 = make_userdata_proxy(char1_backing)
     local player_backing = { UserId = 9301, Character = char1 }
     local player = make_userdata_proxy(player_backing)
-    local ability_api = make_ability_api()
 
     local pt = Player.spawn({
       player = player,
@@ -395,36 +365,23 @@ describe("AbilityAdapter：ability_system 单向叶子投影、can_act 门控与
         actions = function(s4, tree)
           AbilityAdapter.mount(s4, tree, {
             ability_api = ability_api,
-            create_asset = create_asset,
-            attach_anchor = function(anchor, behavior)
-              attached_anchors[#attached_anchors + 1] = { anchor = anchor, behavior = behavior }
-              return true
-            end,
             register_cast_guard = function(guard)
               active_guard = guard
               return function() active_guard = nil end
             end,
-            retry_interval = 0.1,
-            retry_count = 5,
           })
         end,
       },
     })
 
-    -- 首帧已创建管理器并挂在 char1 下；第 1 次 AddAbility 未就绪，挂起重试
-    assert.equals(1, #created_managers)
-    assert.equals(char1, created_managers[1].Parent)
-    assert.equals(0, #created_anchors)
+    -- 首帧同步装配成功，无异步重试队列
+    assert.equals(1, #equipped_calls)
+    assert.equals(char1, equipped_calls[1].character)
+    assert.equals("melee_hit", equipped_calls[1].spec.behavior)
+    assert.equals(25.0, equipped_calls[1].spec.params.ABILITY_ANOSTATE_BULLET_DAMAGE)
     assert.is_not_nil(active_guard)
 
-    -- 推进 0.1s 后重试装配成功：写 CdTime/CastTime 并挂载锚点与属性
-    clock:advance(0.1)
-    assert.equals(1, #created_anchors)
-    assert.equals(1, #attached_anchors)
-    assert.equals("melee_hit", attached_anchors[1].behavior)
-    assert.equals(25.0, created_anchors[1].attrs.ABILITY_ANOSTATE_BULLET_DAMAGE)
-
-    -- can_act 门控：正常可施法，麻痹与濒死时均被拦截
+    -- can_act 门控：正常可施法，麻痹时被拦截
     assert.is_true(active_guard(char1, 0))
     assert.is_true(AbilityAdapter.cast_ability(pt, 0, nil, nil, nil, { ability_api = ability_api }))
     assert.equals(1, #cast_calls)
@@ -441,28 +398,31 @@ describe("AbilityAdapter：ability_system 单向叶子投影、can_act 门控与
     clock:advance(0.5)
     assert.is_true(active_guard(char1, 0))
 
-    -- 角色更换：旧技能停止、旧管理器销毁，为新角色重新装配
+    -- 角色更换：旧技能停止并清理槽位，为新角色同步装配
     local char2 = make_userdata_proxy({ Name = "Char2", GetChildren = function() return {} end })
     pt.states.character:set(char2)
     assert.equals(1, #stopped_calls)
     assert.equals(char1, stopped_calls[1].character)
-    assert.is_true(created_managers[1].destroyed)
-    assert.equals(2, #created_managers)
-    assert.equals(char2, created_managers[2].Parent)
+    assert.equals(1, #cleared_units)
+    assert.equals(char1, cleared_units[1])
+    assert.equals(2, #equipped_calls)
+    assert.equals(char2, equipped_calls[2].character)
 
-    -- 树销毁：停止新角色技能、销毁新管理器、反注册施法守卫
+    -- 树销毁：停止新角色技能、清理新角色槽位、反注册施法守卫
     pt:dispose()
     assert.equals(2, #stopped_calls)
     assert.equals(char2, stopped_calls[2].character)
-    assert.is_true(created_managers[2].destroyed)
+    assert.equals(2, #cleared_units)
+    assert.equals(char2, cleared_units[2])
     assert.is_nil(active_guard)
     assert.is_false(AbilityAdapter.can_act_for(pt))
   end)
 
-  it("内联错误上报在装备超时/挂载失败时支持 on_error 回调与默认 print 兜底", function()
+  it("内联错误上报在装配失败时支持 on_error 回调与默认 print 兜底", function()
     local clock = SpokeClock.new(100)
     local player = { UserId = 9302, Character = { Name = "CharFail", GetChildren = function() return {} end } }
     local captured = {}
+    local failing_api = { equip_slot = function() return false end }
     local pt1 = Player.spawn({
       player = player,
       data = make_ready_data(player),
@@ -470,15 +430,14 @@ describe("AbilityAdapter：ability_system 单向叶子投影、can_act 门控与
       mounts = {
         actions = function(s4, tree)
           AbilityAdapter.mount(s4, tree, {
-            ability_api = {},
-            create_asset = function() return nil end,
+            ability_api = failing_api,
             on_error = function(msg) captured[#captured + 1] = msg end,
           })
         end,
       },
     })
     assert.equals(1, #captured)
-    assert.is_truthy(captured[1]:find("技能管理器预设创建失败", 1, true))
+    assert.is_truthy(captured[1]:find("装配技能失败", 1, true))
     pt1:dispose()
 
     local printed = {}
@@ -491,7 +450,7 @@ describe("AbilityAdapter：ability_system 单向叶子投影、can_act 门控与
         clock = clock,
         mounts = {
           actions = function(s4, tree)
-            AbilityAdapter.mount(s4, tree, { ability_api = {}, create_asset = function() return nil end })
+            AbilityAdapter.mount(s4, tree, { ability_api = failing_api })
           end,
         },
       })
@@ -499,6 +458,6 @@ describe("AbilityAdapter：ability_system 单向叶子投影、can_act 门控与
     end)
     _G.print = saved_print
     assert.is_true(ok, tostring(err))
-    assert.is_truthy(table.concat(printed, "\n"):find("%[AbilityAdapter%].*技能管理器预设创建失败"))
+    assert.is_truthy(table.concat(printed, "\n"):find("%[AbilityAdapter%].*装配技能失败"))
   end)
 end)

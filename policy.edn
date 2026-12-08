@@ -3,4 +3,4 @@
           {:lang :lua :root "server" :prefix "server"}]
  :hierarchical true
  :out "docs/uml/se-fish.edn"
- :levels [[:client.packages :server.packages :common.packages] [:common.cfg] [:client.rules :common.rules :server.rules] [:client.host :client.ui :common.host :server.host] [:client.store :client.views :server.gameplay] [:server.runtime :client.main :server.main] [:client.test :common.test :server.test]]}
+ :levels [[:common.packages] [:common.cfg] [:client.rules :common.rules :server.rules] [:client.host :client.ui :common.host :server.host] [:client.store :client.views :server.gameplay] [:server.runtime :client.main :server.main] [:client.test :common.test :server.test]]}

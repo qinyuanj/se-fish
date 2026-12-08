@@ -11,7 +11,7 @@
 --   5. 阶段首领的招式不结算伤害、咬中不叼人；携带跟随不写回玩家位置、超时不放下。
 --
 -- 官方包边界（不改动 vendor）：本文件走的是「真实 server.ability_api」，它转发到
--- server.packages.ability_system.api。迁移只把这份真模块在 after_each 里放回快照（含 nil），
+-- server.host.ability_api；after_each 放回快照（含 nil），
 -- 不给 vendor 打桩、不写 package.preload，因此不会把桩泄漏给同进程的其他 spec。
 -- 加载真包 api 需要全局 game 已就位（包内 sub_ability 在加载期读 game），故 before_each 先摆引擎替身再 require。
 local GameCfg = require('common.rules.game_cfg')
@@ -347,44 +347,34 @@ describe('TestFishAbilitySeams', function()
     end)
 end)
 
--- 问题 #4 / #8：官方包 RE 直连施法守卫拦截 + 锚点白名单仅保留自研行为
+-- 纯 Lua AbilityAPI：多层守卫拦截、CastSec 窗口打断与单位离场清理
 describe('TestAbilityApiGuardAndAnchors', function()
-    local VENDOR = 'server.packages.ability_system.api'
-    local SCHEDULER = 'server.host.anchor_scheduler'
     local saved
-    local vendor_stub
     local raw_cast_calls
     local api
 
     before_each(function()
-        saved = {
-            vendor = package.loaded[VENDOR],
-            scheduler = package.loaded[SCHEDULER],
-            api = package.loaded['server.host.ability_api'],
-        }
+        saved = { api = package.loaded['server.host.ability_api'] }
         raw_cast_calls = {}
-        vendor_stub = {
-            CastAbility = function(unit, idx, pt, dir, target, from_client)
-                raw_cast_calls[#raw_cast_calls + 1] = {
-                    unit = unit, idx = idx, pt = pt, dir = dir, target = target, from_client = from_client,
-                }
-                return true
-            end,
-        }
-        package.loaded[VENDOR] = vendor_stub
-        package.loaded[SCHEDULER] = { attach = function() return true end }
         package.loaded['server.host.ability_api'] = nil
         api = assert(loadfile('server/host/ability_api.lua'))()
     end)
 
     after_each(function()
-        package.loaded[VENDOR] = saved.vendor
-        package.loaded[SCHEDULER] = saved.scheduler
         package.loaded['server.host.ability_api'] = saved.api
     end)
 
-    it('test_from_client_package_cast_is_blocked_by_cast_guard_and_extra_guards', function()
+    it('test_cast_is_blocked_by_cast_guard_and_extra_guards_and_validates_inputs', function()
         local unit = { Name = 'PlayerChar' }
+        local cancelled = 0
+        assert.is_true(api.equip_slot(unit, 0, {
+            cast_sec = 0.3,
+            start = function(u, _params, _services, pt, dir)
+                raw_cast_calls[#raw_cast_calls + 1] = { unit = u, pt = pt, dir = dir }
+                return function() cancelled = cancelled + 1 end
+            end,
+        }))
+
         local allow_base = false
         local allow_extra = true
         api.set_cast_guard({
@@ -392,26 +382,33 @@ describe('TestAbilityApiGuardAndAnchors', function()
             function() return allow_extra end,
         })
 
-        -- 模拟官方包 RE 直连：fromClient == true 必须走 castGuard，拒绝时不调用原始包实现
-        assert.is_false(vendor_stub.CastAbility(unit, 0, nil, nil, nil, true))
+        -- 基础守卫拒绝时不触发行为
+        assert.is_false(api.cast_ability(unit, 0))
         assert.same(0, #raw_cast_calls)
 
         -- 基础守卫通过但追加守卫拒绝时，同样被拦截
         allow_base = true
         allow_extra = false
-        assert.is_false(vendor_stub.CastAbility(unit, 0, nil, nil, nil, true))
+        assert.is_false(api.cast_ability(unit, 0))
         assert.same(0, #raw_cast_calls)
 
-        -- 两层守卫均放行时透传到原始包实现并保留 fromClient=true
+        -- 非有限数输入被拒绝
         allow_extra = true
-        assert.is_true(vendor_stub.CastAbility(unit, 0, nil, nil, nil, true))
-        assert.same(1, #raw_cast_calls)
-        assert.is_true(raw_cast_calls[1].from_client)
+        assert.is_false(api.cast_ability(unit, 0, { x = 0 / 0, y = 0, z = 0 }))
+        assert.is_false(api.cast_ability(unit, 0, nil, { x = 0, y = 0, z = 0 }))
+        assert.same(0, #raw_cast_calls)
 
-        -- AbilityAPI.cast_ability 走守卫后调用原始包实现
-        allow_base = false
-        assert.is_false(api.cast_ability(unit, 0))
+        -- 两层守卫均放行时正常触发，施法窗口内禁止重入，stop_ability/clear_unit 成对清理
+        assert.is_true(api.cast_ability(unit, 0))
         assert.same(1, #raw_cast_calls)
+        assert.is_false(api.cast_ability(unit, 0))
+        assert.is_true(api.stop_ability(unit, 0))
+        assert.same(1, cancelled)
+        -- 幂等二次停止与清理
+        assert.is_true(api.stop_ability(unit, 0))
+        api.clear_unit(unit)
+        api.clear_unit(unit)
+        assert.same(1, cancelled)
     end)
 
     it('test_removed_unused_package_anchors_are_rejected', function()
