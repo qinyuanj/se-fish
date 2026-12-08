@@ -39,7 +39,6 @@ MemoryStoreSortedMapSetOptions MemoryStoreSortedMapUpdateOptions NumberRange Num
 NumberSequenceKeypoint OverlapParams PhysicalProperties Quaternion Ray Region3 Region3int16 Signal
 SubCustomAppearance TeleportOptions Transform TweenInfo UDim UDim2 Vector2int16 Vector3int16""".split())
 
-VENDOR = "tests/support/official_ai_vendor_runtime.lua"
 DESTROY_ALLOW = {("server/rules/player_data.lua", "PlayerData"), ("server/host/player_data_host.lua", "data")}
 SPAWN_ALLOW = {"mgr", "Mgr", "MgrFishCarrier", "Carrier", "Probe"}
 # Attach 只改自研运载；能力行为模块与官方锚点行为接口的 Attach 按 ADR-0037 跟随接口，保持 Pascal。
@@ -292,16 +291,10 @@ def why_skip_l3b(name, recv, rel):
         if recv in OFFICIAL_NEW or base in OFFICIAL_NEW or recv.startswith("_G."):
             return "official ctor"
         return None
-    if name == "Length" and rel == VENDOR:
-        return "Vector3:Length 替身"
-    if name == "Pause" and recv == "api":
-        return "modifier 包 API"
     if name == "Spawn" and recv not in SPAWN_ALLOW:
         return "Task:Spawn 官方"
     if name == "Move" and rel != "client/rules/press_gesture.lua":
         return "BaseController:Move 替身"
-    if name == "GetState" and rel == VENDOR:
-        return "BaseController:GetState 替身"
     if name == "Attach" and rel not in ATTACH_ALLOW_FILES:
         return "官方/接口 Attach"
     if name == "Destroy" and rel.startswith("tests/") and recv in {"bound", "data", "PlayerData", "pd"}:
