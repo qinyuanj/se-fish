@@ -60,9 +60,10 @@ describe("商店统一视图的动态节点合同", function()
     end
     assert.is_true(Eui.click(child(root, "ShopRow1")))
     for _, name in ipairs({ "ShopRow1", "ShopRowName1", "ShopRowPrice1", "ShopRowState1",
-        "ShopRowNew1", "ShopRowIcon1", "ShopRowBackground1", "ShopRowCoin1" }) do
+        "ShopRowNew1", "ShopRowIcon1", "ShopRowCoin1" }) do
       assert.is_not_nil(child(root, name), name)
     end
+    assert.is_nil(child(root, "ShopRowBackground1"))
   end)
 
   it("所有动态后代的非空名字唯一，深查不会静默抓错控件", function()

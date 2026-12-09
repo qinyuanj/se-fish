@@ -302,8 +302,19 @@ function ContentBehavior.sync(self, es)
   local count = clamp_backpack_count(state)
   local backpack = type(state) == "table" and type(state.backpack) == "table" and state.backpack or {}
   local cur_selected = es:d(self.selected_slot)
-  if cur_selected ~= nil and (cur_selected > count or backpack[cur_selected] == nil) then
-    self.selected_slot:set(nil); cur_selected = nil
+  if cur_selected ~= nil and (cur_selected > count or type(backpack[cur_selected]) ~= "table" or backpack[cur_selected].itemId == nil) then
+    cur_selected = nil
+  end
+  if cur_selected == nil then
+    for i = 1, count do
+      if type(backpack[i]) == "table" and backpack[i].itemId ~= nil then
+        cur_selected = i
+        break
+      end
+    end
+  end
+  if cur_selected ~= self.selected_slot:now() then
+    self.selected_slot:set(cur_selected)
   end
   self.grid_header.Text = string.format("背包 %d/%d", count_used_slots(backpack, count), count)
   local sw = self.scroll_rect.w

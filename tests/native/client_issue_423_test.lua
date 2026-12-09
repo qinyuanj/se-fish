@@ -188,6 +188,7 @@ describe("Issue #423：盲盒跨面板持久序号与图鉴全服纪录去重前
     local detail_stale = child(root, "LabelCompendiumDetail").Text
     assert.is_nil(string.find(detail_stale, "全服纪录：全服纪录：", 1, true))
     assert.equals(1, count_occurrences(detail_stale, "全服纪录："))
-    assert.matches("全服纪录：20.00 kg（纪录保持者）（数据可能过期）", detail_stale, 1, true)
+    assert.matches("全服纪录：20.00 kg（纪录保持者）", detail_stale, 1, true)
+    assert.is_nil(string.find(detail_stale, "数据可能过期", 1, true))
   end)
 end)

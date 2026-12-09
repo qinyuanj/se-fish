@@ -123,7 +123,8 @@ function SquadMenuPanel.mount_content(scope, ctx, parent, opts)
       local target = nearby[i]
       if target ~= nil then
         slot.ref.uid = target.userId
-        slot.label.Text = "玩家 #" .. tostring(target.userId)
+        local display_name = type(target.name) == "string" and target.name ~= "" and target.name or "附近玩家"
+        slot.label.Text = display_name
         slot.label.Visible = true
         slot.btn.Visible = true
         Controls.set_button_enabled(slot.btn, true, "gold")
