@@ -259,10 +259,10 @@ function Controls.button(scope, ctx, opts)
   return btn, sub_label
 end
 
---- 标准模态弹窗壳（14588 遮罩 + 31003/16347 立体弹窗 + 标题 + 15014 装饰线 + 10011 关闭键）。
+--- 标准模态弹窗壳（14588 遮罩 + 31003/16347 立体弹窗 + 标题 + 可选 15014 装饰线 + 10011 关闭键）。
 ---@param scope table
 ---@param ctx table
----@param opts table { name, title, width?, height?, close_name?, title_name?, on_close?, backdrop_dismiss?, theme?, z_mask?, z_panel? }
+---@param opts table { name, title, width?, height?, close_name?, title_name?, on_close?, backdrop_dismiss?, show_close?, show_divider?, theme?, z_mask?, z_panel? }
 ---@return table
 function Controls.modal_shell(scope, ctx, opts)
   local res = Primitives.resolution(ctx, opts) or MODAL_DEFAULT_RES
@@ -313,14 +313,17 @@ function Controls.modal_shell(scope, ctx, opts)
     color = dark and Tokens.COLOR.TEXT_GOLD or Tokens.COLOR.TEXT_DARK,
     align_x = 0, align_y = 1, z_order = 2,
   })
-  local divider = Primitives.image(scope, ctx, {
-    name = (opts.name or "modal") .. "_divider",
-    parent = panel,
-    rect = Layout.from_top_left(panel_h, pad, 72, panel_w - pad * 2, 8),
-    image = Tokens.ASSET.DECOR_LINE,
-    color = Tokens.COLOR.MODAL_DIVIDER,
-    opacity = 0.72, z_order = 1, touch = false, swallow = false,
-  })
+  local divider = nil
+  if opts.show_divider ~= false then
+    divider = Primitives.image(scope, ctx, {
+      name = (opts.name or "modal") .. "_divider",
+      parent = panel,
+      rect = Layout.from_top_left(panel_h, pad, 72, panel_w - pad * 2, 8),
+      image = Tokens.ASSET.DECOR_LINE,
+      color = Tokens.COLOR.MODAL_DIVIDER,
+      opacity = 0.72, z_order = 1, touch = false, swallow = false,
+    })
+  end
   return {
     backdrop = backdrop, panel = panel, title_label = title_label, close_button = close_btn,
     divider = divider, width = panel_w, height = panel_h, pad = pad, content_top = 84,

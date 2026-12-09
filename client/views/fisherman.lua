@@ -332,8 +332,6 @@ function FishermanView.modal_spec()
       detail_name = consumable ~= nil and "LabelFishermanHeldDetail" or nil,
       detail_text = consumable ~= nil and format_consumable_detail(consumable) or nil,
       speaker = "钓鱼佬",
-      portrait_text = "渔",
-      portrait_color = Tokens.COLOR.BLUE,
       lines = lines,
       backdrop_dismiss = true,
       on_close = function() Modal.close_modal(ctx, "fisherman") end,
