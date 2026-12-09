@@ -94,8 +94,10 @@ client/views/shop.lua: 禁止 World.Zone 链式索引场景（未流入时报错
 
 | 命令 | 结果 |
 | --- | --- |
-| `lua tools/cli.lua test fast` | 见 PR 描述 |
-| `lua tools/cli.lua test guards` | 见 PR 描述 |
-| `lua tools/cli.lua test full --jobs 8` | 见 PR 描述 |
+| `lua tools/cli.lua test fast` | `1295 successes / 0 failures / 0 errors` |
+| `lua tools/cli.lua test guards` | `177 successes / 0 failures / 0 errors` |
+| `lua tools/cli.lua test full` | 串行 `1872 successes / 0 failures / 0 errors`，exit 0 |
+| `lua tools/cli.lua test full --jobs 8` | `1493 successes / 0 failures / 2 errors`：两个分片卡在子进程 `git --version` 超过 120 秒被判崩溃，与改动无关（基线 `main@44864545` 同样复现 1 个分片超时；卡住分片的文件串行重跑 379/0） |
 | `lua tools/cli.lua emmylua` | 门禁通过 |
 | `lua tools/cli.lua naming --check` | OK |
+| `lua tools/cli.lua size` / `acceptance --check` | 通过 |
