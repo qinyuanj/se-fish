@@ -356,10 +356,14 @@ local function find_zone_name(u)
   return "-"
 end
 
-for _, f in ipairs(World:GetUnitsByUnitType("Folder") or {}) do
-  local n = safe_name(f)
-  if zone_set[n] then
-    print(TAG .. " SCENE_EXPORT_ZONE|" .. n)
+local emitted_zones = {}
+for _, root_kind in ipairs({ "Folder", "ModelUnit" }) do
+  for _, f in ipairs(World:GetUnitsByUnitType(root_kind) or {}) do
+    local n = safe_name(f)
+    if zone_set[n] and not emitted_zones[n] then
+      emitted_zones[n] = true
+      print(TAG .. " SCENE_EXPORT_ZONE|" .. n)
+    end
   end
 end
 
@@ -387,9 +391,10 @@ print(TAG .. " SCENE_EXPORT_DONE")
 ]=], tag)
 end
 
-function M.fetch_from_editor()
+function M.fetch_from_editor(editor_instance)
     local edcli, cli_err = seam.editor_cli()
     if not edcli then error(cli_err, 0) end
+    local inst = editor_instance or os.getenv('EDITOR_INSTANCE')
     local tag = string.format('[EXPORT_GEOM_%d]', os.time())
     seam.ensure_dir('tmp')
     local probe_path = 'tmp/export_scene_geometry_probe.lua'
@@ -397,13 +402,19 @@ function M.fetch_from_editor()
     f:write(build_editor_probe_lua(tag))
     f:close()
 
-    local code1, out1 = seam.capture({ argv = { edcli, 'exec', '--file', probe_path, '--expect-edit-mode' } })
+    local argv1 = { edcli }
+    if inst and inst ~= '' then argv1[#argv1 + 1] = '--editor-instance'; argv1[#argv1 + 1] = inst end
+    argv1[#argv1 + 1] = 'exec'; argv1[#argv1 + 1] = '--file'; argv1[#argv1 + 1] = probe_path; argv1[#argv1 + 1] = '--expect-edit-mode'
+    local code1, out1 = seam.capture({ argv = argv1 })
     os.remove(probe_path)
     if code1 ~= 0 then
         error('编辑态采集脚本执行失败 (exit=' .. tostring(code1) .. '): ' .. tostring(out1), 0)
     end
 
-    local code2, out2 = seam.capture({ argv = { edcli, 'log', 'grep', tag:sub(2, -2), '--max-matches', '1000' } })
+    local argv2 = { edcli }
+    if inst and inst ~= '' then argv2[#argv2 + 1] = '--editor-instance'; argv2[#argv2 + 1] = inst end
+    argv2[#argv2 + 1] = 'log'; argv2[#argv2 + 1] = 'grep'; argv2[#argv2 + 1] = tag:sub(2, -2); argv2[#argv2 + 1] = '--max-matches'; argv2[#argv2 + 1] = '1000'
+    local code2, out2 = seam.capture({ argv = argv2 })
     if code2 ~= 0 then
         error('读取编辑态采集日志失败 (exit=' .. tostring(code2) .. '): ' .. tostring(out2), 0)
     end
@@ -444,8 +455,19 @@ local function write_file(path, text)
 end
 
 local function main(argv)
-    local check = argv and argv[1] == '--check'
-    local raw = M.fetch_from_editor()
+    local check = false
+    local editor_instance = nil
+    local i = 1
+    while argv and argv[i] do
+        if argv[i] == '--check' then
+            check = true
+        elseif argv[i] == '--editor-instance' and argv[i + 1] then
+            editor_instance = argv[i + 1]
+            i = i + 1
+        end
+        i = i + 1
+    end
+    local raw = M.fetch_from_editor(editor_instance)
     local baked = M.validate_and_build(raw)
     local geom_lua = M.render_geometry_lua(baked)
     local water_lua = M.render_water_lua(baked)

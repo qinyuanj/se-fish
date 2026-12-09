@@ -10,18 +10,57 @@ local function find(world, name, recursive)
   return ok and unit or nil
 end
 
+local SILHOUETTE_PART_SUFFIXES = { "Base", "Peak", "Acc" }
+
+local function set_unit_visible(unit, visible)
+  if unit == nil then return end
+  pcall(function()
+    if type(unit.SetProperty) == "function" then
+      unit:SetProperty("ModelVisible", visible)
+    else
+      unit.ModelVisible = visible
+    end
+  end)
+end
+
+local function set_silhouette_visible(folder, zone_idx, visible)
+  if folder == nil then return end
+  for _, suffix in ipairs(SILHOUETTE_PART_SUFFIXES) do
+    set_unit_visible(find(folder, "Sil_" .. tostring(zone_idx) .. "_" .. suffix, false), visible)
+  end
+end
+
 ---@class ScenePresenceHandle
 ---@field zone_loaded fun(zone_id: string): boolean
 ---@field find_unit fun(name: string): any
+---@field sync_silhouettes fun()
 
 ---@param world any
 ---@return ScenePresenceHandle
 function ScenePresence.new(world)
   local roots = {}
-  for _, zone in ipairs(GameCfg.Zones) do roots[zone.Id] = zone.SceneRoot end
+  local zone_list = {}
+  for idx, zone in ipairs(GameCfg.Zones) do
+    roots[zone.Id] = zone.SceneRoot
+    zone_list[#zone_list + 1] = { idx = idx, id = zone.Id, root = zone.SceneRoot }
+  end
+  local last_loaded = {}
+  local function zone_loaded(zone_id) return find(world, roots[zone_id], false) ~= nil end
+  local function sync_silhouettes()
+    local sil_root = find(world, "剪影", false)
+    if sil_root == nil then return end
+    for _, entry in ipairs(zone_list) do
+      local loaded = find(world, entry.root, false) ~= nil
+      if last_loaded[entry.id] ~= loaded then
+        last_loaded[entry.id] = loaded
+        set_silhouette_visible(find(sil_root, "剪影_" .. entry.root, false), entry.idx, not loaded)
+      end
+    end
+  end
   return {
-    zone_loaded = function(zone_id) return find(world, roots[zone_id], false) ~= nil end,
+    zone_loaded = zone_loaded,
     find_unit = function(name) return find(world, name, true) end,
+    sync_silhouettes = sync_silhouettes,
   }
 end
 

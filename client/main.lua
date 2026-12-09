@@ -308,7 +308,29 @@ local function disable_core_gui(name)
 end
 disable_core_gui("LiftButton"); disable_core_gui("Health")
 
+local silhouette_conn = nil ---@type any
+if type(host_services.sync_silhouettes) == "function" then
+    host_services.sync_silhouettes()
+    if RunService ~= nil and RunService.Heartbeat ~= nil and type(RunService.Heartbeat.Connect) == "function" then
+        local sil_elapsed = 0.0
+        local ok_sil, conn_sil = pcall(function()
+            return RunService.Heartbeat:Connect(function(dt)
+                sil_elapsed = sil_elapsed + (type(dt) == "number" and dt or 0.033)
+                if sil_elapsed >= 0.5 then
+                    sil_elapsed = 0.0
+                    host_services.sync_silhouettes()
+                end
+            end)
+        end)
+        if ok_sil then silhouette_conn = conn_sil end
+    end
+end
+
 local function shutdown_client()
+    if silhouette_conn ~= nil then
+        pcall(function() silhouette_conn:Disconnect() end)
+        silhouette_conn = nil
+    end
     if root_view_handle ~= nil then
         root_view_handle:dispose()
         root_view_handle = nil
