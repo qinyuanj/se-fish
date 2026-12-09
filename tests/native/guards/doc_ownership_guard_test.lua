@@ -19,6 +19,7 @@ local CLASSES = {
     '^docs/packages%-reference%.md$',
   } },
   { name = '调研', patterns = { '^docs/research/' } },
+  { name = '设计', patterns = { '^docs/design/[^/]+%.md$' } },
 }
 
 local ROOT_FILES = { ['AGENTS.md'] = true, ['CODING_STANDARDS.md'] = true, ['GLOSSARY.md'] = true }

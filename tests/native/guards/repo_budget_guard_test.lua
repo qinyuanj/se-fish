@@ -24,6 +24,13 @@ describe("三级仓库体积预算守卫", function()
     assert.are.equal("zero-design-bin", b)
     assert.are.equal("zero", t)
 
+    b, t = repo_budget.classify("docs/design/streaming-loading.md")
+    assert.are.equal("dev-docs", b)
+    assert.are.equal("dev", t)
+
+    b, t = repo_budget.classify("docs/design/sub/notes.md")
+    assert.are.equal("zero-design-bin", b)
+
     b, t = repo_budget.classify("docs/uml/se-fish.edn")
     assert.are.equal("zero-uml", b)
     assert.are.equal("zero", t)

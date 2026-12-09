@@ -33,6 +33,8 @@ M.BUCKETS = {
     tier = "zero",
     label = "本地保留：策划二进制源表 docs/design/（趋零）",
     patterns = { "^docs/design/" },
+    -- 技术方案 Markdown 是知识文档，落入 dev-docs 计量。
+    except = { "^docs/design/[^/]+%.md$" },
   },
   {
     name = "zero-metrics",
@@ -135,8 +137,14 @@ local IGNORED_ROOT_FILES = {
 function M.classify(path)
   local p = tostring(path or ""):gsub("\\", "/"):gsub("^%./", "")
   for _, b in ipairs(M.BUCKETS) do
-    for _, pat in ipairs(b.patterns) do
-      if p:match(pat) then return b.name, b.tier end
+    local excluded = false
+    for _, pat in ipairs(b.except or {}) do
+      if p:match(pat) then excluded = true end
+    end
+    if not excluded then
+      for _, pat in ipairs(b.patterns) do
+        if p:match(pat) then return b.name, b.tier end
+      end
     end
   end
   return nil, nil
@@ -314,7 +322,7 @@ end
 local function is_ignored_rel(rel)
   return rel:find("/__pycache__/", 1, true) ~= nil
     or rel:match("^__pycache__/") ~= nil
-    or rel:match("^docs/design/") ~= nil
+    or (rel:match("^docs/design/") ~= nil and rel:match("^docs/design/[^/]+%.md$") == nil)
     or rel:match("^docs/uml/") ~= nil
     or rel:match("%.py[co]$") ~= nil
     or rel:match("%.log$") ~= nil
