@@ -178,4 +178,37 @@ describe('streaming_client_guard', function()
         for index, zone in ipairs(GameCfg.Zones) do expected[index] = string.format('%02d %s', index, zone.Name) end
         assert.same(expected, scanner_names)
     end)
+
+    it('test_sync_silhouettes_toggles_visibility_on_zone_load_transitions', function()
+        local ScenePresence = require('client.host.scene_presence')
+        local function make_part()
+            return { ModelVisible = true }
+        end
+        local function make_folder(map)
+            return {
+                FindFirstChild = function(_, name) return map[name] end,
+            }
+        end
+        local z1_parts = { Sil_1_Base = make_part(), Sil_1_Peak = make_part(), Sil_1_Acc = make_part() }
+        local z2_parts = { Sil_2_Base = make_part(), Sil_2_Peak = make_part(), Sil_2_Acc = make_part() }
+        local sil_root = make_folder({
+            ['剪影_01 鱼塘'] = make_folder(z1_parts),
+            ['剪影_02 虾池'] = make_folder(z2_parts),
+        })
+        local present = { ['01 鱼塘'] = { Name = '01 鱼塘' }, ['剪影'] = sil_root }
+        local presence = ScenePresence.new(make_folder(present))
+
+        presence.sync_silhouettes()
+        assert.is_false(z1_parts.Sil_1_Base.ModelVisible)
+        assert.is_false(z1_parts.Sil_1_Peak.ModelVisible)
+        assert.is_false(z1_parts.Sil_1_Acc.ModelVisible)
+        assert.is_true(z2_parts.Sil_2_Base.ModelVisible)
+
+        -- 卸载 Z1、加载 Z2 后状态同步翻转
+        present['01 鱼塘'] = nil
+        present['02 虾池'] = { Name = '02 虾池' }
+        presence.sync_silhouettes()
+        assert.is_true(z1_parts.Sil_1_Base.ModelVisible)
+        assert.is_false(z2_parts.Sil_2_Base.ModelVisible)
+    end)
 end)
