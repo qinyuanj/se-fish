@@ -25,7 +25,7 @@ describe("钓鱼佬模型按区脉冲", function()
     _G.Vector3 = old_vector
   end)
 
-  local function mount(models)
+  local function mount(models, resolve_model)
     local store, writer = ClientStore.new({ initial_now = 1000 })
     local shared, sent = {}, {}
     local anchors = {}
@@ -38,7 +38,7 @@ describe("钓鱼佬模型按区脉冲", function()
     local root = Eui.node({ Name = "UIRoot" })
     RootView.mount(root, store, {
       ui_coord = { interact_arbiter = arbiter },
-      hud = { FishermanView.presentation_spec({ shared = shared, models = models }) },
+      hud = { FishermanView.presentation_spec({ shared = shared, models = models, resolve_model = resolve_model }) },
       docks = { fisherman = FishermanView.bubble_spec({ shared = shared, anchors = anchors }) },
       services = {
         send_interact = function(payload) sent[#sent + 1] = payload end,
@@ -142,6 +142,31 @@ describe("钓鱼佬模型按区脉冲", function()
     feed(1)
     frames(writer)
     assert.same(1, writes)
+    root:Destroy()
+  end)
+
+  it("流式卸载后重新流入的新模型在喂食时重新解析，不再写已卸载的旧引用", function()
+    local first, second, current, calls = model(1), model(1), nil, 0
+    current = first
+    local root, writer, _, feed = mount({}, function()
+      calls = calls + 1
+      if current == nil then return nil end
+      return { unit = current, baseScale = base(1) }
+    end)
+    feed(3)
+    writer:advance_clock(1 / 60)
+    assert.is_true(first.Scale.x > 1)
+    frames(writer)
+    current = nil
+    feed(3)
+    frames(writer)
+    current = second
+    feed(3)
+    writer:advance_clock(1 / 60)
+    assert.is_true(second.Scale.x > 1)
+    assert.same({ x = 1, y = 1, z = 1 }, first.Scale)
+    frames(writer)
+    assert.same(3, calls)
     root:Destroy()
   end)
 

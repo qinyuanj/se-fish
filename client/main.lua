@@ -149,23 +149,13 @@ local function collect_anchors(rows, name, extra)
 end
 
 local function find_fisherman_model(npc)
-    if type(npc) ~= "table" or type(npc.ModelName) ~= "string" then return nil end
-    local ok, unit = pcall(function() return World:FindFirstChild(npc.ModelName, true) end)
-    if not ok or not unit then return nil end
+    if type(npc) ~= "table" then return nil end
     ---@type any
-    local target = unit
+    local target = host_services.find_scene_unit(npc.ModelName)
+    if not target then return nil end
     local ok_scale, scale = pcall(function() return target.Scale end) -- 静态化对象可能无 Scale 属性
     if not ok_scale or not scale then return nil end
     return { unit = target, baseScale = scale }
-end
-
-local function build_fisherman_models()
-    local rows = {}
-    for index, npc in ipairs(GameCfg.Interact.Fishermen) do
-        local entry = find_fisherman_model(npc)
-        if entry then rows[index] = entry end
-    end
-    return rows
 end
 
 local function build_anchors()
@@ -235,7 +225,6 @@ Task:Spawn(function()
                 CameraZoomView.spec(),
                 ShopView.presentation_spec(),
                 FishermanView.presentation_spec({
-                    models = build_fisherman_models(),
                     resolve_model = function(index)
                         return find_fisherman_model(GameCfg.Interact.Fishermen[index])
                     end,

@@ -7,6 +7,7 @@ local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local ZoneMarkers = require("common.rules.zone_markers")
 local MainHudLayout = require("client.rules.main_hud_layout")
+local ScenePresence = require("client.host.scene_presence")
 local WeaponAim = require("client.host.weapon_aim")
 
 local ClientHostAdapter = {}
@@ -230,8 +231,11 @@ function ClientHostAdapter.new(opts)
     log = type(opts.log) == "function" and opts.log or print,
     action_seq = 0, compendium_seq = 0, records_seq = 0,
   }
+  local presence = ScenePresence.new(opts.world)
   local services = {
     zone_snapshot = state.zone_snapshot,
+    zone_loaded = presence.zone_loaded,
+    find_scene_unit = presence.find_unit,
     grill_shared = state.opts.grill_shared,
     camera_service = opts.camera_service,
     get_camera_service = function()
