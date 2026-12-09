@@ -427,9 +427,13 @@ function FishermanView.presentation_spec(options)
         notify_feeding_result(ctx, event.payload)
         if event.payload.ok then
           local index = shared.last_feed_index
-          if index ~= nil and models[index] == nil and type(resolve_model) == "function" then
-            local resolved = resolve_model(index)
-            if type(resolved) == "table" and resolved.unit ~= nil then models[index] = resolved end
+          if index ~= nil and type(resolve_model) == "function" then
+            local resolved, cached = resolve_model(index), models[index]
+            if type(resolved) ~= "table" or resolved.unit == nil then
+              models[index] = nil
+            elseif cached == nil or cached.unit ~= resolved.unit then
+              models[index] = resolved
+            end
           end
           shared.pulse_left = PULSE_FRAMES
           pulse_active:set(true)

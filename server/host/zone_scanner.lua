@@ -1,7 +1,10 @@
 --- L4 场景几何扫描器：从引擎 World 树采集 7 区标记目录，供 ZoneMarkers.resolve_from_catalog 使用。
+local GameCfg = require('common.rules.game_cfg')
+
 local ZoneScanner = {}
 
-local ZONE_NAMES = { '01 鱼塘', '02 虾池', '03 蟹湖', '04 树林岛', '05 沙滩岛', '06 礁石岛', '07 火山岛' }
+local ZONE_NAMES = {}
+for index, zone in ipairs(GameCfg.Zones) do ZONE_NAMES[index] = zone.SceneRoot end
 
 local function water_order(name, prefix)
 	local suffix = name:sub(#prefix + 1)

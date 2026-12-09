@@ -106,10 +106,52 @@ local function render_label(view, ctx, label_state, label)
     if view.has_countdown:now() then view.has_countdown:set(false) end
     return
   end
-  local text = string.format("前往%s %d 秒", zone_name(soonest.route_id), math.ceil(soonest.remaining))
+  local row = view.countdowns[soonest.route_id]
+  local format = row and row.phase == "waiting" and "等同船乘客载入%s %d 秒" or "前往%s %d 秒"
+  local text = string.format(format, zone_name(soonest.route_id), math.ceil(soonest.remaining))
   if text ~= label_state.last_text then
     label_state.last_text = text
     label.Text = text
+  end
+end
+
+local function anchor_of(anchor_name, zone_snapshot)
+  local zones = type(zone_snapshot) == "table" and zone_snapshot.Zones or nil
+  if type(zones) == "table" then
+    local pos = zone_snapshot.AnchorPositions and zone_snapshot.AnchorPositions[anchor_name]
+    if pos ~= nil then return pos end
+    for _, scene in pairs(zones) do
+      for _, entity in ipairs(scene and scene.Entities or {}) do
+        if entity.role == "Ferry" and entity.Name == anchor_name then return entity.Position end
+      end
+    end
+  end
+  for _, zone in ipairs(GameCfg.Zones) do
+    ---@cast zone table
+    for _, entity in ipairs(zone.Scene and zone.Scene.Entities or {}) do
+      if entity.role == "Ferry" and entity.Name == anchor_name then return entity.Position end
+    end
+  end
+  return nil
+end
+
+-- 在船且目的区已载入时每秒上报一次；服务端只拿它缩短等待，重复上报幂等，丢包由下一秒补上。
+local function report_preloaded(view, ctx)
+  local services = ctx.services or {}
+  if type(services.send_ferry) ~= "function" or type(services.zone_loaded) ~= "function" then return end
+  local position = ctx.store.position:now()
+  if not position then return end
+  local arbiter = type(ctx.ui_coord) == "table" and ctx.ui_coord.interact_arbiter or nil
+  local snap = services.zone_snapshot or (arbiter and arbiter:get_snapshot())
+  for route_id, row in pairs(view.countdowns) do
+    local route = row.operation ~= nil and GameCfg.Ferry.route(route_id) or nil
+    local point = route and route.Outbound
+    if route and point then
+      local dist_sq = ViewUtil.distance_sq_xz(position, anchor_of(point.AnchorName, snap))
+      if dist_sq ~= nil and dist_sq <= point.BoatRange * point.BoatRange and services.zone_loaded(route.ToZoneId) then
+        services.send_ferry({ action = "Preloaded", route_id = route_id, operation = row.operation })
+      end
+    end
   end
 end
 
@@ -129,9 +171,13 @@ function FerryView.mount(scope, ctx)
       local snapshot = event.payload
       if type(snapshot) ~= "table" or type(snapshot.route_id) ~= "string" then return end
       local route_id = snapshot.route_id
-      if snapshot.phase == "countdown" then
-        view.countdowns[route_id] = { ends_at = ctx.clock.now() + (tonumber(snapshot.seconds) or 5), operation = snapshot.operation }
+      if snapshot.phase == "countdown" or snapshot.phase == "waiting" then
+        view.countdowns[route_id] = {
+          ends_at = ctx.clock.now() + (tonumber(snapshot.seconds) or 5),
+          operation = snapshot.operation, phase = snapshot.phase,
+        }
         sync_phase(view, ctx)
+        report_preloaded(view, ctx)
       elseif snapshot.phase == "departed" or snapshot.phase == "cancelled" then
         local current = view.countdowns[route_id]
         if current and current.operation == snapshot.operation then
@@ -167,6 +213,10 @@ function FerryView.mount(scope, ctx)
     ps:subscribe(ctx.clock.on_second, function() render_label(view, ctx, label_state, label) end)
   end)
 
+  scope:phase("FerryPreloadPhase", view.has_countdown, function(ps)
+    ps:subscribe(ctx.clock.on_second, function() report_preloaded(view, ctx) end)
+  end)
+
   scope:on_cleanup(function()
     view.countdowns = {}
     view.has_countdown:set(false)
@@ -175,26 +225,6 @@ end
 
 function FerryView.spec()
   return ViewUtil.hud_spec("Ferry", FerryView.mount)
-end
-
-local function anchor_of(anchor_name, zone_snapshot)
-  local zones = type(zone_snapshot) == "table" and zone_snapshot.Zones or nil
-  if type(zones) == "table" then
-    local pos = zone_snapshot.AnchorPositions and zone_snapshot.AnchorPositions[anchor_name]
-    if pos ~= nil then return pos end
-    for _, scene in pairs(zones) do
-      for _, entity in ipairs(scene and scene.Entities or {}) do
-        if entity.role == "Ferry" and entity.Name == anchor_name then return entity.Position end
-      end
-    end
-  end
-  for _, zone in ipairs(GameCfg.Zones) do
-    ---@cast zone table
-    for _, entity in ipairs(zone.Scene and zone.Scene.Entities or {}) do
-      if entity.role == "Ferry" and entity.Name == anchor_name then return entity.Position end
-    end
-  end
-  return nil
 end
 
 function FerryView.legs_spec(options)

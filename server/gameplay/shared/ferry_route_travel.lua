@@ -19,6 +19,24 @@ local ferry_record = FerryRouteTravel.ferry_record
 
 local function mark_arrival(draft, zone) local arrived = draft.extra.travel.arrived; arrived[zone] = (arrived[zone] or 0) + 1 end
 
+local function boat_center(env, point)
+  local anchor = env.interact and env.interact:find_anchor(point.AnchorName)
+  return anchor and anchor.Position
+end
+
+local function is_aboard(player, center, point)
+  local pos = player.Character and player.Character.Position
+  return pos ~= nil and Number.flat_distance(pos, center) <= point.BoatRange
+end
+
+-- 可出行乘客：未离场、存档已就绪且未暂停；返回其玩家数据。
+local function travel_data(env, player)
+  if env.left_players[player.UserId] == player then return nil end
+  local data, data_err = FerryRouteTravel.data_of(env, player)
+  if data_err or not data or not data.inited or is_paused(env, player.UserId) then return nil end
+  return data
+end
+
 local function destination_of(env, route, leg_key, point)
   local dests = env.zone_snapshot and env.zone_snapshot.FerryDestinations
   local route_dest = dests and dests[route.Id]
@@ -136,7 +154,11 @@ function TravelBehavior.board(self, player, data, route, operation)
     if not ok then self:fail(player, "Board", result); return end
     Spoke.batch(function()
       apply_tree_snapshot(env, player, data)
-      self.flights[route.Id] = { player = player, operation = operation.id, route_id = route.Id, depart_at = env.world.clock.now() + point.CountdownSec }
+      local now = env.world.clock.now()
+      self.flights[route.Id] = {
+        player = player, operation = operation.id, route_id = route.Id, boarded_at = now,
+        depart_at = now + point.CountdownSec, deadline = now + point.PreloadCapSec, ready = {},
+      }
       env.route_states[route.Id]:set({ phase = "countdown", route_id = route.Id, operation = operation.id, seconds = point.CountdownSec })
       if env.route_sailing[route.Id] then env.route_sailing[route.Id]:set(true) end
     end)
@@ -218,8 +240,7 @@ end
 function TravelBehavior.depart(self, route, flight)
   local env = self.ferry_env
   local point = route.Outbound
-  local anchor = env.interact and env.interact:find_anchor(point.AnchorName)
-  local center = anchor and anchor.Position
+  local center = boat_center(env, point)
   if not center then
     log("找不到摆渡锚点，本次航班取消并退票", route.Id, point.AnchorName)
     cancel_flight(self, env, route, flight, "anchor", "取消航班退票读取数据失败")
@@ -233,27 +254,24 @@ function TravelBehavior.depart(self, route, flight)
   end
   local payer, delivered_count = flight.player, 0
   for _, player in ipairs(players) do
-    if env.left_players[player.UserId] ~= player then
-      local data, data_err = data_of(env, player)
-      if not data_err and data and data.inited and not is_paused(env, player.UserId) then
-        local pos = player.Character and player.Character.Position
-        local aboard = pos and Number.flat_distance(pos, center) <= point.BoatRange
-        local delivered = aboard and self:teleport(player, destination_of(env, route, "Outbound", point))
-        if player == payer and data.extra.recovery.ferry then
-          local record = data.extra.recovery.ferry
-          if delivered then record.zone = point.Zone end
-          local reason = not delivered and (aboard and "teleport" or "not_aboard") or nil
-          self:finish_travel(player, data, record, delivered, reason, function(ok, result)
-            if ok then self:reply(player, result) end
-          end)
-        elseif delivered then
-          self:settle(player, data, "ferry:ride", function(draft)
-            draft:set_zone(point.Zone); mark_arrival(draft, point.Zone)
-            return { ok = true, action = "Board", route_id = route.Id }
-          end, function(ok, result) if ok then apply_tree_snapshot(env, player, data); self:reply(player, result) end end)
-        end
-        if delivered then delivered_count = delivered_count + 1 end
+    local data = travel_data(env, player)
+    if data then
+      local aboard = is_aboard(player, center, point)
+      local delivered = aboard and self:teleport(player, destination_of(env, route, "Outbound", point))
+      if player == payer and data.extra.recovery.ferry then
+        local record = data.extra.recovery.ferry
+        if delivered then record.zone = point.Zone end
+        local reason = not delivered and (aboard and "teleport" or "not_aboard") or nil
+        self:finish_travel(player, data, record, delivered, reason, function(ok, result)
+          if ok then self:reply(player, result) end
+        end)
+      elseif delivered then
+        self:settle(player, data, "ferry:ride", function(draft)
+          draft:set_zone(point.Zone); mark_arrival(draft, point.Zone)
+          return { ok = true, action = "Board", route_id = route.Id }
+        end, function(ok, result) if ok then apply_tree_snapshot(env, player, data); self:reply(player, result) end end)
       end
+      if delivered then delivered_count = delivered_count + 1 end
     end
   end
   if delivered_count == 0 then
@@ -286,6 +304,36 @@ function TravelBehavior.update_recoveries(self)
   return true
 end
 
+-- 就绪上报只能让航班提前开船：在船且有资格出行的乘客都已上报，或到达等待上限。
+-- 锚点或在线名单读不到时视为可开船，交给 depart 走既有的取消退票路径。
+local function passengers_ready(self, route, flight, now)
+  if now >= flight.deadline then return true end
+  local env, point = self.ferry_env, route.Outbound
+  local center = boat_center(env, point)
+  local players = center and self:online_players()
+  if not players then return true end
+  for _, player in ipairs(players) do
+    if is_valid_player(player) and not flight.ready[player.UserId]
+        and travel_data(env, player) and is_aboard(player, center, point) then
+      return false
+    end
+  end
+  return true
+end
+
+--- 记录乘客“目的区已加载”的上报。上报不可信：只接受当前航班 operation、只接受此刻在船的乘客，
+--- 且只影响开船时刻，从不触发扣票、退票、搬运或到达记录。
+function TravelBehavior.mark_preloaded(self, player, payload)
+  local env = self.ferry_env
+  local route = env.game_cfg.Ferry.route(payload.route_id)
+  local flight = route and self.flights[route.Id]
+  if not flight or payload.operation ~= flight.operation then return false end
+  local center = boat_center(env, route.Outbound)
+  if not center or not travel_data(env, player) or not is_aboard(player, center, route.Outbound) then return false end
+  flight.ready[player.UserId] = true
+  return true
+end
+
 function TravelBehavior.step_route(self, route)
   local env = self.ferry_env
   if self.disposed then return end
@@ -295,15 +343,22 @@ function TravelBehavior.step_route(self, route)
     return
   end
   local now = env.world.clock.now()
-  if now >= flight.depart_at then
+  if now >= flight.depart_at and passengers_ready(self, route, flight, now) then
     self.flights[route.Id] = nil
     reset_route_states(env, route.Id)
+    log("开船", route.Id, string.format("等待=%.2f秒", now - flight.boarded_at),
+      now >= flight.deadline and "到等待上限" or "在船乘客已就绪")
     self:depart(route, flight)
   elseif state then
+    local phase = now >= flight.depart_at and "waiting" or "countdown"
     ---@type number
-    local seconds = math.max(0, flight.depart_at - now)
-    if math.ceil(seconds) ~= math.ceil(state:now().seconds or 0) then
-      state:set({ phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = seconds })
+    local seconds = math.max(0, (phase == "waiting" and flight.deadline or flight.depart_at) - now)
+    local current = state:now()
+    if phase ~= current.phase or math.ceil(seconds) ~= math.ceil(current.seconds or 0) then
+      state:set({ phase = phase, route_id = route.Id, operation = flight.operation, seconds = seconds })
+      if phase ~= current.phase then
+        self:broadcast({ phase = phase, route_id = route.Id, operation = flight.operation, seconds = seconds })
+      end
     end
   end
 end

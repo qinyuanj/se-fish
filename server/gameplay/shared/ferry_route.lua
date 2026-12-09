@@ -11,6 +11,7 @@ local State = Spoke.State
 
 local FerryRoute = {}
 local Actions = { Board = "board", Return = "return_back" }
+local PRELOADED = "Preloaded"
 
 ---@class FerryHandle: table<string, any>
 
@@ -130,10 +131,13 @@ function FerryBehavior.on_player_added(self, player)
   local now = env.world.clock.now()
   for _, route in ipairs(GameCfg.Ferry.Routes) do
     local flight = self.flights[route.Id]
-    if flight and flight.depart_at and now < flight.depart_at then
+    local waiting = flight and now >= flight.depart_at
+    local ends_at = flight and (waiting and flight.deadline or flight.depart_at)
+    if ends_at and now < ends_at then
       self.state_seq = (self.state_seq or 0) + 1
       local ok_send, _, reason_send = RemoteSend.fire_client(env.remote, Protocol.S2C.FerryState, player, {
-        seq = self.state_seq, phase = "countdown", route_id = route.Id, operation = flight.operation, seconds = flight.depart_at - now,
+        seq = self.state_seq, phase = waiting and "waiting" or "countdown", route_id = route.Id,
+        operation = flight.operation, seconds = ends_at - now,
       }, "FerryRoute.on_player_added")
       if not ok_send then log("入场同步航班倒计时失败", player.UserId, route.Id, tostring(reason_send)) end
     end
@@ -182,6 +186,7 @@ end
 function FerryBehavior.handle(self, player, payload)
   local env = self.ferry_env
   if self.disposed or not is_valid_player(player) or type(payload) ~= "table" then return false end
+  if payload.action == PRELOADED then return self:mark_preloaded(player, payload) end
   local method, seq = Actions[payload.action], payload.seq
   if not method or type(seq) ~= "number" or seq ~= math.floor(seq) then return false end
   local route = GameCfg.Ferry.route(payload.route_id)

@@ -5,7 +5,9 @@
 # ===== 本地开发期保留区（同仓分区：仅留本地磁盘，不入 Git；由 repo_budget 趋零门禁锁定）=====
 # 策划原始二进制稿与数值表（已沉淀至 docs/GameSpec.md 与 common/cfg/，仅本地查阅）
 /design
-/docs/design/
+/docs/design/*
+# 技术方案 Markdown 入库（repo_budget 计入 dev-docs）。
+!/docs/design/*.md
 # 质量快照缓存（crapper / mutate / dry 本地按需生成）
 /.metrics/
 # 架构图视图投影（dsh-uml-viewer 按 policy.edn 本地生成，权威真源为源码与 tools/arch_policy.lua）

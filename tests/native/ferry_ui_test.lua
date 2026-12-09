@@ -35,7 +35,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
     _G.Vector3 = { New = vec }
     _G.Color = { New = function(...) return { ... } end }
-    env = { sent = {}, notices = {}, created = {} }
+    env = { sent = {}, notices = {}, created = {}, loaded = {} }
     env.cfg, env.zone_snapshot = require('tests.support.zone_fixtures').load()
     env.routes = env.cfg.Ferry.Routes
     env.route = env.routes[1]
@@ -59,6 +59,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
       services = {
         get_device_resolution = function() return { x = 1920, y = 1080 } end,
         send_ferry = function(payload) env.sent[#env.sent + 1] = payload end,
+        zone_loaded = function(zone_id) return env.loaded[zone_id] == true end,
         notify = function(text) env.notices[#env.notices + 1] = text end,
         create_scene_node = function(position, name)
           local node = Eui.node({ Name = name, Kind = 'EUISceneNode', Parent = env.root,
@@ -209,6 +210,62 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     -- 动态交互结束后渡船气泡自动恢复
     env.arbiter:clear_source('rescue')
     assert.is_not_nil(child('BtnFerry' .. point.AnchorName))
+  end)
+
+  local function preload_reports()
+    local rows = {}
+    for _, payload in ipairs(env.sent) do
+      if payload.action == 'Preloaded' then rows[#rows + 1] = payload end
+    end
+    return rows
+  end
+
+  it('test_aboard_passenger_reports_preloaded_each_second_once_destination_is_loaded', function()
+    local route = env.route
+    stand(route.Outbound, route.Outbound.BoatRange - 0.5, 0)
+    state({ phase = 'countdown', route_id = route.Id, operation = '1:1', seconds = 5 })
+    assert.same({}, preload_reports())
+    env.loaded[route.ToZoneId] = true
+    env.writer:advance_clock(1)
+    assert.same({ { action = 'Preloaded', route_id = route.Id, operation = '1:1' } }, preload_reports())
+    env.writer:advance_clock(1)
+    assert.same(2, #preload_reports())
+    state({ phase = 'departed', route_id = route.Id, operation = '1:1' })
+    env.writer:advance_clock(2)
+    assert.same(2, #preload_reports())
+  end)
+
+  it('test_passenger_off_the_boat_or_without_operation_never_reports', function()
+    local route = env.route
+    env.loaded[route.ToZoneId] = true
+    stand(route.Outbound, route.Outbound.BoatRange + 0.5, 0)
+    state({ phase = 'countdown', route_id = route.Id, operation = '1:1', seconds = 5 })
+    env.writer:advance_clock(2)
+    assert.same({}, preload_reports())
+    stand(route.Outbound)
+    state({ phase = 'countdown', route_id = env.routes[2].Id, seconds = 5 })
+    env.writer:advance_clock(1)
+    local reports = preload_reports()
+    assert.same(2, #reports)
+    for _, row in ipairs(reports) do
+      assert.same({ action = 'Preloaded', route_id = route.Id, operation = '1:1' }, row)
+    end
+  end)
+
+  it('test_waiting_phase_shows_remaining_cap_and_keeps_reporting', function()
+    local route = env.route
+    stand(route.Outbound)
+    state({ phase = 'countdown', route_id = route.Id, operation = '1:1', seconds = 5 })
+    env.writer:advance_clock(5)
+    state({ phase = 'waiting', route_id = route.Id, operation = '1:1', seconds = 5 })
+    env.writer:advance_clock(1)
+    assert.same('等同船乘客载入虾池 4 秒', child('FerryCountdown').Text)
+    assert.same({}, preload_reports())
+    env.loaded[route.ToZoneId] = true
+    env.writer:advance_clock(1)
+    assert.same(1, #preload_reports())
+    state({ phase = 'departed', route_id = route.Id, operation = '1:1' })
+    assert.is_nil(child('FerryCountdown'))
   end)
 
   it('test_root_destroy_reclaims_legs_countdown_and_event_listeners', function()
