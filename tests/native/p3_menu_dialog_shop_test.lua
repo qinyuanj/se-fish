@@ -4,7 +4,9 @@ local GameCfg = require("common.rules.game_cfg")
 local MainHudLayout = require("client.rules.main_hud_layout")
 local ClientStore = require("client.store.client_store")
 local ClientHostAdapter = require("client.host.host_adapter")
+local Tokens = require("client.ui.tokens")
 local RootView = require("client.views.root")
+local DialogueBoxView = require("client.views.dialogue_box")
 local HudMenuView = require("client.views.hud_menu")
 local UnifiedMenuView = require("client.views.unified_menu")
 local StoryView = require("client.views.story")
@@ -137,6 +139,11 @@ describe("P3 统一菜单、红点、底部对话框、钓鱼佬一键卖鱼与�
     local backdrop = child(root, "ScreenStory_backdrop")
     local body = child(root, "DialogueBody")
     assert.is_not_nil(panel)
+    assert.is_nil(child(root, "ScreenStory_accent"))
+    assert.is_nil(child(root, "DialoguePortrait"))
+    assert.is_nil(child(root, "DialoguePortraitGlyph"))
+    assert.equals(Tokens.SPACE.PANEL_PAD, body.Position.x - body.Size.x / 2)
+    assert.equals(panel.Size.x - Tokens.SPACE.PANEL_PAD, body.Position.x + body.Size.x / 2)
     -- 初始仅显示首个字
     assert.equals("第", body.Text)
     -- clock 驱动逐字推进
@@ -279,6 +286,103 @@ describe("P3 统一菜单、红点、底部对话框、钓鱼佬一键卖鱼与�
 
     assert.is_true(Eui.click(child(root, "BtnShopQtyReset")))
     assert.equals("1", child(root, "LabelShopQtyValue").Text)
+    view:dispose()
+  end)
+
+  it("底部对话框仅在传入 portrait_image 时渲染头像，且无贴图时正文与选项铺满且不越界", function()
+    local store, writer = ClientStore.new({ initial_now = 10 })
+    local root = Eui.node({ Name = "UIRoot" })
+    local view = RootView.mount(root, store, {
+      create_node = make_create_node(),
+      services = {
+        get_device_resolution = function() return { x = 1920, y = 1080 } end,
+      },
+      modals = {
+        with_portrait = function(scope, ctx)
+          DialogueBoxView.mount(scope, ctx, {
+            name = "PanelWithPortrait",
+            speaker = "向导",
+            portrait_image = Tokens.ASSET.COIN,
+            lines = { "有正式立绘时保留头像区域" },
+            instant = true,
+            choices = {
+              { name = "BtnP1", text = "一" },
+              { name = "BtnP2", text = "二" },
+              { name = "BtnP3", text = "三" },
+              { name = "BtnP4", text = "四" },
+              { name = "BtnP5", text = "五" },
+            },
+          })
+        end,
+      },
+    })
+
+    writer:open_modal("with_portrait")
+    local panel = child(root, "PanelWithPortrait")
+    local portrait = child(root, "DialoguePortrait")
+    local body = child(root, "DialogueBody")
+    local last_btn = child(root, "BtnP5")
+    assert.is_not_nil(panel)
+    assert.is_nil(child(root, "PanelWithPortrait_accent"))
+    assert.is_not_nil(portrait)
+    assert.equals(Tokens.ASSET.COIN, portrait.Image)
+    assert.is_nil(child(root, "DialoguePortraitGlyph"))
+    assert.is_true((body.Position.x - body.Size.x / 2) > (portrait.Position.x + portrait.Size.x / 2))
+    assert.is_true((body.Position.x + body.Size.x / 2) <= panel.Size.x - Tokens.SPACE.PANEL_PAD)
+    assert.is_true((last_btn.Position.x + last_btn.Size.x / 2) <= panel.Size.x - Tokens.SPACE.PANEL_PAD)
+    view:dispose()
+  end)
+
+  it("统一菜单帮助页去空壳、图鉴去重复翻页与加载态、组队附近优先显示昵称且不暴露 userId", function()
+    local Spoke = require("common.packages.spoke.api")
+    local store, writer = ClientStore.new({ initial_now = 10 })
+    local root = Eui.node({ Name = "UIRoot" })
+    local invite_rows = Spoke.State.new("TestInviteRows", {
+      { userId = 10086, name = "钓鱼大师" },
+      { userId = 9527 },
+    })
+    local view = RootView.mount(root, store, {
+      create_node = make_create_node(),
+      services = {
+        get_device_resolution = function() return { x = 1920, y = 1080 } end,
+        open_modal = function(id, payload) writer:open_modal(id, payload) end,
+        close_modal = function(id) writer:close_modal(id) end,
+        set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
+        clear_red_dot = function(key) writer:clear_red_dot(key) end,
+      },
+      modals = {
+        menu = UnifiedMenuView.modal_spec({
+          debug_enabled = true,
+          invite_state = { rows = invite_rows },
+        }),
+      },
+    })
+
+    writer:open_modal("menu", { tab = "backpack" })
+    -- 空背包显示简洁空态
+    assert.equals("背包是空的", child(root, "BackpackDetailTitle").Text)
+    assert.equals("", child(root, "BackpackDetailDesc").Text)
+
+    -- 帮助页签精简为「帮助」，移除空壳 SettingsOptionCard，保留 GM 按钮
+    local help_tab = child(root, "BtnMenuTab_settings")
+    assert.equals("帮助", help_tab:FindFirstChild("LabelButtonText", false).Text)
+    assert.is_true(Eui.click(help_tab))
+    assert.equals("帮助", child(root, "LabelUnifiedMenuTitle").Text)
+    assert.is_not_nil(child(root, "SettingsHelpCard"))
+    assert.is_nil(child(root, "SettingsOptionCard"))
+    assert.is_not_nil(child(root, "BtnMenuGM"))
+
+    -- 图鉴页无底部翻页控件，快照未 ready 时显示「通关成就：加载中…」
+    assert.is_true(Eui.click(child(root, "BtnMenuTab_compendium")))
+    assert.is_nil(child(root, "BtnCompendiumPrevPage"))
+    assert.is_nil(child(root, "BtnCompendiumNextPage"))
+    assert.is_nil(child(root, "LabelCompendiumPageInfo"))
+    assert.equals("通关成就：加载中…", child(root, "LabelCompendiumAchievement").Text)
+
+    -- 组队页附近玩家优先昵称、无昵称兜底「附近玩家」，绝不拼 userId
+    assert.is_true(Eui.click(child(root, "BtnMenuTab_squad")))
+    assert.equals("钓鱼大师", child(root, "LabelSquadNearby_1").Text)
+    assert.equals("附近玩家", child(root, "LabelSquadNearby_2").Text)
     view:dispose()
   end)
 end)

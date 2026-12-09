@@ -113,8 +113,8 @@ function ShopPanelNodes.create_nodes(self, shop_text)
     Layout.from_top_left(PANEL_H, PAD, 144, coin_w, VIEWPORT_H), { z_order = 1 })
   self.hint_label = Primitives.label(scope, ctx, {
     name = "LabelCoinPageHint", parent = self.coin_panel, rect = Layout.from_top_left(VIEWPORT_H, 64, 140, coin_w - 128, 64),
-    text = shop_text.coin_page_hint, font_size = Tokens.FONT_SIZE.BUTTON, color = Tokens.COLOR.TEXT_DARK,
-    align_x = 1, align_y = 1, z_order = 2,
+    text = "", font_size = Tokens.FONT_SIZE.BUTTON, color = Tokens.COLOR.TEXT_DARK,
+    align_x = 1, align_y = 1, visible = false, z_order = 2,
   })
   self.platform = Controls.button(scope, ctx, {
     name = "BtnOpenPlatformShop", parent = self.coin_panel, rect = Layout.from_top_left(VIEWPORT_H, (coin_w - 280) / 2, 252, 280, 64),
@@ -190,7 +190,6 @@ function ShopPanelNodes.update_row(handle, row, is_selected)
   handle.row_ref = row
   Controls.set_button_style(handle.button, is_selected and "selected" or "card")
   handle.button.TouchEnabled = row.selectable == true
-  handle.bg.Color = Tokens.color(is_selected and Tokens.COLOR.MODAL_CARD_ACTIVE or Tokens.COLOR.MODAL_CARD)
 
   local icon_visible = row.icon ~= nil and row.icon ~= ""
   handle.icon.Visible = icon_visible
@@ -230,11 +229,6 @@ function ShopPanelNodes.create_row_handle(self, row_scope, row, index, is_select
       local latest = handle.row_ref
       if latest ~= nil and latest.selectable then self:select_row(index) end
     end,
-  })
-  handle.bg = Primitives.image(row_scope, ctx, {
-    name = "ShopRowBackground" .. index, parent = handle.button, rect = Layout.center_in(ROW_W, ROW_H, ROW_W, ROW_H),
-    image = Tokens.ASSET.BLOCK,
-    color = is_selected and Tokens.COLOR.MODAL_CARD_ACTIVE or Tokens.COLOR.MODAL_CARD, z_order = 0,
   })
   handle.icon = Primitives.image(row_scope, ctx, {
     name = "ShopRowIcon" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 4, 4, 28, 28),
@@ -321,7 +315,6 @@ function ShopPanelNodes.mount_keeper_dialogue(scope, ctx, payload, on_browse, on
     title_name = "LabelShopKeeperTitle",
     body_name = "LabelShopKeeperBody",
     speaker = speaker,
-    portrait_text = "店",
     portrait_color = Tokens.COLOR.GOLD,
     lines = lines,
     backdrop_dismiss = true,

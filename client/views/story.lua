@@ -1,7 +1,6 @@
 -- 剧情底部对话框视图（归属 L2 client.views）：
 -- 复用 DialogueBoxView，强制 backdrop_dismiss = false（防止误触点背关闭关键剧情）。
 
-local Tokens = require("client.ui.tokens")
 local ViewUtil = require("client.views.view_util")
 local DialogueBoxView = require("client.views.dialogue_box")
 
@@ -48,8 +47,6 @@ function StoryView.modal_spec(options)
       title_name = "DialogueTitle",
       body_name = "DialogueBody",
       speaker = story_speaker(state.payload),
-      portrait_text = "剧",
-      portrait_color = Tokens.COLOR.GOLD,
       lines = story_lines(state.payload),
       backdrop_dismiss = false,
       get_resolution = function() return resolution end,

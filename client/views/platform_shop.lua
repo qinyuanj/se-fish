@@ -14,7 +14,27 @@ local PANEL_W, PANEL_H, PAD = 928, 640, Tokens.SPACE.PANEL_PAD
 ---@type PlatformShopPanelHandle
 local PlatformShopBehavior = {}
 
---- 建内容区节点：顶部提示卡片 + 2 列商品卡片网格。
+local function goods_display_name(goods_key)
+  local goods = GameCfg.Platform.Goods and GameCfg.Platform.Goods[goods_key]
+  if type(goods) == "table" and type(goods.name) == "string" and goods.name ~= "" then
+    return goods.name
+  end
+  local page = GameCfg.Platform.Placeholder and GameCfg.Platform.Placeholder.CoinPage
+  for _, offer in ipairs(page and page.Offers or {}) do
+    if offer.key == goods_key and type(offer.name) == "string" and offer.name ~= "" then
+      return offer.name
+    end
+  end
+  return tostring(goods_key or "")
+end
+
+local function set_result_text(self, text)
+  local value = type(text) == "string" and text or ""
+  self.result_label.Text = value
+  self.result_label.Visible = value ~= ""
+end
+
+--- 建内容区节点：状态提示文字 + 2 列商品卡片网格。
 ---@param self PlatformShopPanelHandle
 function PlatformShopBehavior.create_nodes(self)
   local scope, ctx = self.scope, self.ctx
@@ -30,13 +50,12 @@ function PlatformShopBehavior.create_nodes(self)
   end
 
   local content_w = area_w - pad * 2
-  local result_card = Modal.surface(scope, ctx, parent, "PlatformResultCard",
-    Layout.from_top_left(area_h, pad, top_y, content_w, 72), { z_order = 1 })
   self.result_label = Primitives.label(scope, ctx, {
-    name = "LabelPlatformResult", parent = result_card, rect = Layout.from_top_left(72, 20, 12, content_w - 40, 48),
-    text = "请选择商品", font_size = Tokens.FONT_SIZE.BODY, bold = true,
+    name = "LabelPlatformResult", parent = parent, rect = Layout.from_top_left(area_h, pad, top_y, content_w, 40),
+    text = "", font_size = Tokens.FONT_SIZE.BODY, bold = true,
     color = Tokens.COLOR.TEXT_DARK, align_x = 1, align_y = 1, z_order = 2,
   })
+  self.result_label.Visible = false
 
   local definitions = {}
   local page = GameCfg.Platform.Placeholder and GameCfg.Platform.Placeholder.CoinPage
@@ -51,7 +70,7 @@ function PlatformShopBehavior.create_nodes(self)
   for index, offer in ipairs(definitions) do
     self.buttons[offer.key] = Controls.button(scope, ctx, {
       name = "BtnPlatformOffer_" .. offer.key, parent = parent,
-      rect = Layout.grid_cell(area_h, pad, top_y + 92, 2, index, cell_w, 72, col_gap, 20),
+      rect = Layout.grid_cell(area_h, pad, top_y + 56, 2, index, cell_w, 72, col_gap, 20),
       text = offer.name or offer.key, variant = "gold", font_size = Tokens.FONT_SIZE.BODY, z_order = 2,
       on_click = function() self:send_action(offer.key) end,
     })
@@ -96,7 +115,7 @@ local function apply_shop_offers(self, result)
       Controls.set_button_text(button, string.format("%s（%s）", offer.name or offer.key, tostring(offer.price or offer.beans or 0)))
     end
   end
-  self.result_label.Text = result.notice or "请选择商品"
+  set_result_text(self, result.notice or "")
 end
 
 local OK_HANDLERS = {
@@ -104,15 +123,16 @@ local OK_HANDLERS = {
   AdrenalineShop = apply_shop_offers,
   CoinGrant = function(self, result)
     self.awaiting = false
-    self.result_label.Text = string.format("金币 +%d", result.coin or 0)
+    set_result_text(self, string.format("金币 +%d", result.coin or 0))
   end,
   Grant = function(self, result)
     self.awaiting = false
-    self.result_label.Text = string.format("购买成功：%s", tostring(result.goods))
+    local text = string.format("购买成功：%s", goods_display_name(result.goods))
     if (result.overflow or 0) > 0 then
-      self.result_label.Text = self.result_label.Text .. string.format("；%d 件落在面前地上", result.overflow)
-      self:notify(result.deliveryPending and "商品已记录，落地交付待恢复" or "背包已满，溢出商品落在面前地上")
+      text = text .. string.format("；%d 件落在面前地上", result.overflow)
+      self:notify(result.deliveryPending and "商品稍后发放，请稍候" or "背包已满，多出的物品掉在面前地上了")
     end
+    set_result_text(self, text)
   end,
 }
 
@@ -127,9 +147,10 @@ function PlatformShopBehavior.on_result_projection(self, es)
     if handler then handler(self, result) end
   else
     self.awaiting = result.deliveryPending == true or result.reason == "unknown"
-    self.result_label.Text = result.text or GameCfg.Platform.ReasonText[result.reason]
+    local text = result.text or GameCfg.Platform.ReasonText[result.reason]
       or GameCfg.Platform.UnavailableText
-    self:notify(self.result_label.Text)
+    set_result_text(self, text)
+    self:notify(text)
   end
   self:refresh_buttons()
 end

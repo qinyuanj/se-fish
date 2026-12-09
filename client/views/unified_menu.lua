@@ -1,5 +1,5 @@
 -- 统一菜单模态弹窗视图（归属 L2 client.views）：
--- 整合 背包 / 图鉴 / 商城（盲盒+地图商店） / 组队 / 设置与帮助 5 个顶栏页签与红点徽章；
+-- 整合 背包 / 图鉴 / 商城（盲盒+地图商店） / 组队 / 帮助 5 个顶栏页签与红点徽章；
 -- 面板底边自动避让底部道具栏（EquipBottom），打开背包页时不遮挡道具栏交互。
 
 local Spoke = require("common.packages.spoke.api")
@@ -33,7 +33,7 @@ local TABS = {
   { id = "compendium", label = "图鉴", title = "图鉴与全服纪录", red_dot = true },
   { id = "mall", label = "商城", title = "商城", red_dot = false },
   { id = "squad", label = "组队", title = "组队", red_dot = false },
-  { id = "settings", label = "设置/帮助", title = "设置与帮助", red_dot = false },
+  { id = "settings", label = "帮助", title = "帮助", red_dot = false },
 }
 
 local TAB_TITLES = {}

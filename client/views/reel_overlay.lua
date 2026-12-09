@@ -87,7 +87,7 @@ function ReelBehavior.render_progress(self, value, current_cast)
   local payload = self.last_payload
   local hint_text = current.phase == "landed" and "鱼已上岸"
     or (payload ~= nil and payload.action == "started" and GameCfg.HookAlert.Text)
-    or ("收线 " .. tostring(pct_int) .. "%")
+    or "连续点击收线"
   if self.hint ~= nil and hint_text ~= self.last_hint_text then
     self.last_hint_text = hint_text
     self.hint.Text = hint_text

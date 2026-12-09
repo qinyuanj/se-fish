@@ -106,8 +106,8 @@ describe("Spoke 主 HUD 1A 左上横向胶囊状态条与金币视图", function
 
       local c = GameCfg.Vitals
       env.writer:update_vitals({ health = c.MaxHealth, max_health = c.MaxHealth, hunger = c.MaxHunger, max_hunger = c.MaxHunger })
-      assert.equals("血 " .. c.MaxHealth, env.nodes.HealthBar_label.Text)
-      assert.equals("饥饿度 " .. c.MaxHunger, env.nodes.HungerBar_label.Text)
+      assert.equals(tostring(c.MaxHealth), env.nodes.HealthBar_label.Text)
+      assert.equals(tostring(c.MaxHunger), env.nodes.HungerBar_label.Text)
       for _, label in ipairs({ env.nodes.HealthBar_label, env.nodes.HungerBar_label }) do
         assert.is_true(utf8.len(label.Text) * label.FontSize <= label.Size.x)
         assert.is_true(label.FontSize <= label.Size.y)
@@ -131,8 +131,8 @@ describe("Spoke 主 HUD 1A 左上横向胶囊状态条与金币视图", function
     assert.equals("EUILoadingBar", env.nodes.HungerBar.Kind)
     assert.equals(50, env.nodes.HealthBar.Percent)
     assert.equals(50, env.nodes.HungerBar.Percent)
-    assert.equals("血 150", env.nodes.HealthBar_label.Text)
-    assert.equals("饥饿度 50", env.nodes.HungerBar_label.Text)
+    assert.equals("150", env.nodes.HealthBar_label.Text)
+    assert.equals("50", env.nodes.HungerBar_label.Text)
     assert.equals("42", env.nodes.CoinLabel.Text)
     for _, name in ipairs({ "FlashTop", "FlashBottom", "FlashLeft", "FlashRight" }) do
       assert.is_false(env.nodes[name].Visible, name)

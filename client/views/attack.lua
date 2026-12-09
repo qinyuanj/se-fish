@@ -22,7 +22,7 @@ local HINTS = {
   empty = "弹匣已空，自动换弹", ["not-a-gun"] = "手持的不是枪械",
   ["mag-full"] = "弹匣是满的", ["bad-slot"] = "格子不存在",
   ["bad-throwable"] = "这个不能投掷", ["bad-target"] = "落点无效",
-  ["bad-weapon"] = "武器未配置", ["bad-aim"] = "瞄准无效",
+  ["bad-weapon"] = "当前武器不可用", ["bad-aim"] = "瞄准无效",
 }
 
 local DAMAGE_FLOAT_DURATION_SEC = 0.85

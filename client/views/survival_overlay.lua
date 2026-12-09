@@ -18,7 +18,7 @@ local function mount_banner(scope, ctx, survival, seq, noticed_dead, clock_now)
   if res == nil then return end
   local shell = Controls.modal_shell(scope, ctx, {
     name = "SurvivalBanner", title = "", title_name = "SurvivalTitle",
-    width = PANEL_W, height = PANEL_H, show_close = false, backdrop_dismiss = false,
+    width = PANEL_W, height = PANEL_H, show_close = false, show_divider = false, backdrop_dismiss = false,
     z_mask = Tokens.Z.OVERLAY_MASK, z_panel = Tokens.Z.OVERLAY_PANEL,
     get_resolution = function() return res end,
   })

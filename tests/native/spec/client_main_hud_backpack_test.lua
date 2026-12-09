@@ -210,10 +210,14 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
     assert.is_true(slot1.TouchEnabled)
     assert.is_true(slot2.TouchEnabled)
     assert.is_false(slot3.TouchEnabled)
-    assert.is_false(env.nodes.BtnMoveToItemBar.Visible)
+    -- 非空背包打开后自动选中第一个非空槽位，右栏直接展示动作按钮
+    assert.same(Tokens.COLOR.SELECTED, slot1.ButtonNormalColor)
+    assert.is_true(env.nodes.BtnMoveToItemBar.Visible)
+    assert.is_true(env.nodes.BtnMoveToItemBar.TouchEnabled)
+    assert.equals("放进道具栏", env.nodes.LabelMoveToItemBar.Text)
 
     assert.is_false(Eui.click(slot3))
-    assert.is_false(env.nodes.BtnMoveToItemBar.Visible)
+    assert.is_true(env.nodes.BtnMoveToItemBar.Visible)
 
     local backdrop = env.nodes.PanelUnifiedMenu_backdrop
     assert.is_not_nil(backdrop)
@@ -228,8 +232,11 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
     local close_r = Layout.rect(btn_close.Position.x, btn_close.Position.y, btn_close.Size.x, btn_close.Size.y)
     assert.is_false(Layout.overlaps(title_r, close_r), "LabelUnifiedMenuTitle 与 BtnUnifiedMenuClose 不得重叠")
 
-    -- 点击第 1 格：高亮切换并显示右栏动作按钮
+    -- 点击第 2 格再点回第 1 格：高亮切换并保留右栏动作按钮
     local normal_color = slot2.ButtonNormalColor
+    assert.is_true(Eui.click(slot2))
+    assert.same(Tokens.COLOR.SELECTED, slot2.ButtonNormalColor)
+    assert.same(normal_color, slot1.ButtonNormalColor)
     assert.is_true(Eui.click(slot1))
     assert.same(Tokens.COLOR.SELECTED, slot1.ButtonNormalColor)
     assert.same(normal_color, slot2.ButtonNormalColor)

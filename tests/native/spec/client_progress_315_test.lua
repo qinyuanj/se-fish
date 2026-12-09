@@ -155,7 +155,7 @@ describe("客户端图鉴纪录与剩余模态宿主入口（#315）", function(
   end)
 
   -- 13-17：纪录服务不可用时只展示明确的未取得数据。
-  it("未取得数据与平台不可用同文案，过期真实纪录保持明确标记", function()
+  it("未取得数据与平台不可用同文案，过期真实纪录不泄漏缓存过期提示", function()
     writer:open_modal("compendium")
     Eui.click(child(root, "BtnCompendiumFish_bass"))
     writer:ingest_event("RecordsState", { seq = 1, fishId = "bass", state = "missing" })
@@ -165,7 +165,7 @@ describe("客户端图鉴纪录与剩余模态宿主入口（#315）", function(
     writer:ingest_event("RecordsState", { seq = 3, fishId = "bass", state = "ok", weight = 0.2, holder = "钓鱼佬", stale = true })
     local detail = child(root, "LabelCompendiumDetail").Text
     assert.matches("钓鱼佬", detail, 1, true)
-    assert.matches("数据可能过期", detail, 1, true)
+    assert.is_nil(string.find(detail, "数据可能过期", 1, true))
   end)
 
   it("GM 鱼类分页有边界，状态字段按上行意图发送并接收服务器快照", function()

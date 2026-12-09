@@ -248,10 +248,11 @@ describe("P1 反馈系统：消息队列、渡船挪位、获得提示流与模�
           EconomyModal.shell(scope, ctx, { name = "PanelNormal", title = "商店", modal_id = "normal" })
         end,
         locked = function(scope, ctx)
-          Controls.modal_shell(scope, ctx, {
-            name = "PanelLocked", title = "关键确认", backdrop_dismiss = false,
+          local shell = Controls.modal_shell(scope, ctx, {
+            name = "PanelLocked", title = "关键确认", backdrop_dismiss = false, show_divider = false,
             on_close = function() writer:close_modal("locked") end,
           })
+          assert.is_nil(shell.divider)
         end,
       },
     })
@@ -261,6 +262,7 @@ describe("P1 反馈系统：消息队列、渡船挪位、获得提示流与模�
     local title_lbl = child(root, "LabelNormalTitle")
     local backdrop = child(root, "PanelNormal_backdrop")
     assert.is_not_nil(close_btn)
+    assert.is_not_nil(child(root, "PanelNormal_divider"))
     assert.is_true(close_btn.Size.x >= 64 and close_btn.Size.y >= 64)
     assert.same(0, close_btn.Size.x % 4)
     assert.same(0, close_btn.Size.y % 4)
@@ -271,9 +273,10 @@ describe("P1 反馈系统：消息队列、渡船挪位、获得提示流与模�
     assert.is_true(Eui.click(backdrop))
     assert.is_nil(store.active_modal:now())
 
-    -- 显式 backdrop_dismiss = false 禁止背景关闭
+    -- 显式 backdrop_dismiss = false 禁止背景关闭，show_divider = false 不创建分割线
     writer:open_modal("locked")
     local locked_backdrop = child(root, "PanelLocked_backdrop")
+    assert.is_nil(child(root, "PanelLocked_divider"))
     Eui.click(locked_backdrop)
     assert.same("locked", store.active_modal:now())
     assert.is_true(Eui.click(child(root, "btn_close")))

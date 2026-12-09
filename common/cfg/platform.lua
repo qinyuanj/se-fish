@@ -20,14 +20,14 @@ function M.build(adrenaline_item_id)
         },
         UnavailableText = '平台功能暂不可用，请稍后再试',
         Share = { Enabled = false, UnavailableText = '分享功能暂未开放' },
-        NotOpenText = '占位支付与广告通道未开放，请稍后再试',
+        NotOpenText = '当前暂未开放支付与广告功能，请稍后再试',
         ReasonText = {
             busy = '已有一笔平台购买正在处理，请稍候',
             cancel = '已取消购买',
             fail = '购买未完成，请查看平台订单状态',
             timeout = '平台未响应，本次购买已结束',
             pending = '存档同步中，请稍后再试',
-            ['not_open'] = '占位支付与广告通道未开放，请稍后再试',
+            ['not_open'] = '当前暂未开放支付与广告功能，请稍后再试',
         },
         OfferTitle = '购买肾上腺素',
         TestDriverTitle = '测试支付（仅调试构建）',
@@ -36,8 +36,8 @@ function M.build(adrenaline_item_id)
     platform.Placeholder = {
         Enabled = true,
         AllowInPublish = false,
-        Label = '占位支付通道',
-        Notice = '占位支付通道：不发放真实付费权益',
+        Label = '体验支付',
+        Notice = '当前为体验模式，不会扣除真实费用，不发放真实付费权益',
         Goods = {
             blindboxSingle = 'placeholder.goods.blindbox.single',
             blindboxTen = 'placeholder.goods.blindbox.ten',
@@ -48,8 +48,8 @@ function M.build(adrenaline_item_id)
         Ads = {
             revive = 'placeholder.ad.revive',
         },
-        AdsLabel = '占位广告通道',
-        AdsNotice = '占位广告通道：不发放真实付费权益',
+        AdsLabel = '体验广告',
+        AdsNotice = '当前为体验模式，不会扣除真实费用，不发放真实付费权益',
         CoinGrantText = '到账 %d%s（%s）',
         CoinPage = {
             Unit = '元',

@@ -15,7 +15,6 @@ local State = Spoke.State
 
 local MainHudVitalsView = {}
 
-local HEALTH_PREFIX, HUNGER_PREFIX = "血 ", "饥饿度 "
 local make_color = ViewUtil.color
 
 local function vital_percent(value, maximum)
@@ -151,8 +150,8 @@ function MainHudVitalsView.mount(s, ctx, options)
     local hunger, max_hunger = src.hunger or cfg.MaxHunger, src.max_hunger or cfg.MaxHunger
     bars.Health.set_percent(vital_percent(health, max_health))
     bars.Hunger.set_percent(vital_percent(hunger, max_hunger))
-    bars.Health.label.Text = HEALTH_PREFIX .. tostring(health)
-    bars.Hunger.label.Text = HUNGER_PREFIX .. tostring(hunger)
+    bars.Health.label.Text = tostring(health)
+    bars.Hunger.label.Text = tostring(hunger)
     -- 濒死与死亡相位不判饥饿：红边与提醒只在存活态生效。
     local phase = type(survival) == "table" and survival.phase or nil
     local can_starve = phase == nil or phase == "alive"

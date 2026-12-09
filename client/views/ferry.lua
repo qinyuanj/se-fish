@@ -40,7 +40,7 @@ function FerryView.is_countdown_active(es, ctx_or_coord)
   return state:now() == true
 end
 local FAIL_REASONS = {
-  route = "找不到这条航线，请重进本图",
+  route = "当前航线暂不可用，请稍后再试",
   ticket = "需要本区船票（本区首领信物喂钓鱼佬可换）",
   coin = "金币不够，船家不开船",
   range = "离船太远了",

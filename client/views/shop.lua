@@ -24,7 +24,6 @@ ShopView.fail_text = {
 ShopView.shop_text = {
   close = "关闭", Buy = "购买",
   go_platform_shop = "去地图商店", open_platform_shop = "打开地图商店",
-  coin_page_hint = "金币可在地图商店购买",
   platform_unavailable = "地图商店暂不可用，可返回其他分页",
   platform_open_failed = "打开地图商店失败，可稍后重试或返回其他分页",
   platform_opened = "已请求打开地图商店，请在地图商店内完成操作",
@@ -248,7 +247,7 @@ function ShopBehavior.select_page(self, name)
     page:set(name)
     selected:set(nil)
     quantity:set(1)
-    if name == self.coin_page then hint:set(ShopView.shop_text.coin_page_hint) end
+    if name == self.coin_page then hint:set("") end
   end)
 end
 
@@ -313,7 +312,9 @@ function ShopBehavior.on_rows_and_detail(self, es)
   self.list_panel.Visible = not on_coin
   self.coin_panel.Visible = on_coin
   self.detail_panel.Visible = not on_coin
-  self.hint_label.Text = es:d(self.hint) or ""
+  local hint_text = es:d(self.hint) or ""
+  self.hint_label.Text = hint_text
+  self.hint_label.Visible = hint_text ~= ""
 
   for index, name in ipairs(self.pages) do
     local is_active = name == current_page
@@ -388,7 +389,7 @@ local function mount(scope, ctx)
     page = State.new("ShopView.page", pages[1]),
     selected = State.new("ShopView.selected", nil),
     quantity = State.new("ShopView.quantity", 1),
-    hint = State.new("ShopView.hint", ShopView.shop_text.coin_page_hint),
+    hint = State.new("ShopView.hint", ""),
     tab_buttons = {}, tab_indicators = {}, detail = {}, row_handles = {},
   }, ShopBehavior)
   self:create_nodes()

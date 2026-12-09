@@ -1,5 +1,5 @@
 -- 统一底部对话框组件（归属 L2 client.views）：
--- 含头像标识、NPC 名字、基于 clock 驱动的逐字打字机正文、点击先补全再下一句、右上角「跳过」与结尾选项行。
+-- 含可选贴图头像、NPC 名字、基于 clock 驱动的逐字打字机正文、点击先补全再下一句、右上角「跳过」与结尾选项行。
 
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
@@ -201,44 +201,25 @@ function DialogueBoxView.mount(scope, ctx, opts)
     touch = true,
     swallow = true,
   })
-  Primitives.image(scope, ctx, {
-    name = panel_name .. "_accent",
-    parent = panel,
-    rect = Layout.from_top_left(box_h, 0, 0, box_w, 8),
-    image = Tokens.ASSET.BLOCK,
-    color = Tokens.COLOR.GOLD,
-    opacity = Tokens.OPACITY.SOLID,
-    z_order = 1,
-    touch = false,
-    swallow = false,
-  })
   if opts.animate ~= false then
     Primitives.tween_fade_in(panel, Tokens.OPACITY.SOLID, Tokens.ANIM.FAST)
   end
 
-  local portrait = Primitives.image(scope, ctx, {
-    name = opts.portrait_name or "DialoguePortrait",
-    parent = panel,
-    rect = Layout.from_top_left(box_h, PAD, 28, PORTRAIT_SIZE, PORTRAIT_SIZE),
-    image = Tokens.ASSET.CIRCLE,
-    color = opts.portrait_color or Tokens.COLOR.GOLD,
-    opacity = Tokens.OPACITY.SOLID,
-    z_order = 2,
-  })
-  Primitives.label(scope, ctx, {
-    name = "DialoguePortraitGlyph",
-    parent = portrait,
-    rect = Layout.center_in(PORTRAIT_SIZE, PORTRAIT_SIZE, 64, 48),
-    text = tostring(opts.portrait_text or "谈"),
-    font_size = Tokens.FONT_SIZE.SUBTITLE,
-    bold = true,
-    color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_GOLD,
-    z_order = 1,
-  })
+  local has_portrait = type(opts.portrait_image) == "string" and opts.portrait_image ~= ""
+  local portrait = nil
+  if has_portrait then
+    portrait = Primitives.image(scope, ctx, {
+      name = opts.portrait_name or "DialoguePortrait",
+      parent = panel,
+      rect = Layout.from_top_left(box_h, PAD, 28, PORTRAIT_SIZE, PORTRAIT_SIZE),
+      image = opts.portrait_image,
+      color = Tokens.COLOR.TINT_WHITE,
+      opacity = Tokens.OPACITY.SOLID,
+      z_order = 2,
+    })
+  end
 
-  local content_left = PAD + PORTRAIT_SIZE + 20
+  local content_left = has_portrait and (PAD + PORTRAIT_SIZE + 20) or PAD
   local title_w = Layout.snap4(box_w - content_left - SKIP_W - PAD - 12, 200)
   local body_w = Layout.snap4(box_w - content_left - PAD, 320)
 
@@ -258,6 +239,7 @@ function DialogueBoxView.mount(scope, ctx, opts)
   local state = make_state(opts, body_w)
   state.backdrop = backdrop
   state.panel = panel
+  state.portrait = portrait
   state.title_label = title_label
 
   state.skip_btn = Controls.button(scope, ctx, {
@@ -303,8 +285,8 @@ function DialogueBoxView.mount(scope, ctx, opts)
   if type(opts.choices) == "table" and #opts.choices > 0 then
     local n = #opts.choices
     local gap = 12
-    local raw_w = math.min(208, math.floor((body_w - gap * (n - 1)) / n))
-    local btn_w = math.max(96, math.floor(raw_w / 4) * 4)
+    local max_btn_w = math.max(4, math.floor((body_w - gap * (n - 1)) / n / 4) * 4)
+    local btn_w = math.min(208, max_btn_w)
     for i, choice in ipairs(opts.choices) do
       local bx = content_left + (i - 1) * (btn_w + gap)
       local variant = choice.variant or "blue"

@@ -75,7 +75,6 @@ local function format_fish_detail(row, is_unlocked, snapshot, record)
   local zone = zone_idx and GameCfg.Zones[zone_idx] or nil
   local zone_label = zone and zone.Name or tostring(row.fish.ZoneId or "未知")
   local record_text = Records.describe(record)
-  if type(record) == "table" and record.stale then record_text = record_text .. "（数据可能过期）" end
   return string.format(
     "%s｜品级：%s｜钓鱼区：%s\n\n个人最大钓取重量：%s\n\n%s",
     is_unlocked and row.fish.Name or "？？？",
@@ -94,22 +93,15 @@ function CompendiumBehavior.refresh(self)
     if unlocked == true then collected = collected + 1 end
   end
   self.summary.Text = string.format("已收集 %d/%d，累计钓取 %d", collected, #self.views, tonumber(snapshot.total) or 0)
-  self.achievement.Text = snapshot.state ~= "ready" and "通关成就：数据暂不可用"
+  self.achievement.Text = snapshot.state ~= "ready" and "通关成就：加载中…"
     or (GameCfg.Achievements.final.Name .. (snapshot.completed == true and "：已完成" or "：未完成"))
 
-  local total_pages = math.max(1, #GameCfg.Zones)
   for index, btn in ipairs(self.page_buttons) do
     Controls.set_button_style(btn, index == self.page and "tab_active" or "tab")
   end
   for id, btn in pairs(self.tier_buttons) do
     Controls.set_button_style(btn, id == self.tier and "tab_active" or "tab")
   end
-  if self.page_info then
-    local zone = GameCfg.Zones[self.page]
-    self.page_info.Text = string.format("第 %d/%d 区 · %s", self.page, total_pages, zone and zone.Name or "未知")
-  end
-  Controls.set_button_enabled(self.prev_btn, self.page > 1, "blue")
-  Controls.set_button_enabled(self.next_btn, self.page < total_pages, "blue")
 
   ---@type number
   local visible_index = 0
@@ -146,7 +138,7 @@ end
 CompendiumBehavior.select_page = ViewUtil.refresh_setter("page")
 CompendiumBehavior.select_tier = ViewUtil.refresh_setter("tier")
 
---- 建内容区节点：顶部页签/品级筛选 + 左侧可滚动列表（EUIListView） + 右侧详情栏 + 底部翻页条。
+--- 建内容区节点：顶部页签/品级筛选 + 左侧可滚动列表（EUIListView） + 右侧详情栏。
 ---@param self CompendiumPanelHandle
 function CompendiumBehavior.create_content_nodes(self)
   local scope, ctx, parent = self.scope, self.ctx, self.parent
@@ -188,14 +180,12 @@ function CompendiumBehavior.create_content_nodes(self)
   self.achievement = Primitives.label(scope, ctx, {
     name = "LabelCompendiumAchievement", parent = parent,
     rect = Layout.from_top_left(area_h, pad + half_w + 16, summary_top, content_w - half_w - 16, 32),
-    text = "通关成就：数据暂不可用", font_size = Tokens.FONT_SIZE.CAPTION, bold = true,
+    text = "通关成就：加载中…", font_size = Tokens.FONT_SIZE.CAPTION, bold = true,
     color = Tokens.COLOR.TEXT_GOLD_DARK, align_x = 2, align_y = 1, z_order = 2,
   })
 
   local body_top = summary_top + 40
-  local footer_h = 48
-  local footer_top = area_h - self.bottom_pad - footer_h
-  local scroll_h = Layout.snap4(math.max(120, footer_top - body_top - 12), 120)
+  local scroll_h = Layout.snap4(area_h - body_top - self.bottom_pad, 160)
   local list_w = Layout.snap4(math.min(560, math.floor((content_w - 20) * 0.58)), 280)
   local detail_w = Layout.snap4(content_w - list_w - 20, 200)
   local detail_h = Layout.snap4(area_h - body_top - self.bottom_pad, 160)
@@ -236,27 +226,6 @@ function CompendiumBehavior.create_content_nodes(self)
       id = item.id, fish = item.fish, zone = item.zone or 1, node = node, button = button,
     }
   end
-
-  local nav_btn_w = 128
-  local info_w = Layout.snap4(math.max(120, list_w - nav_btn_w * 2 - 24), 120)
-  self.prev_btn = Controls.button(scope, ctx, {
-    name = "BtnCompendiumPrevPage", parent = parent,
-    rect = Layout.from_top_left(area_h, pad, footer_top, nav_btn_w, footer_h),
-    text = "上一区", variant = "blue", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-    on_click = function() if self.page > 1 then self:select_page(self.page - 1) end end,
-  })
-  self.page_info = Primitives.label(scope, ctx, {
-    name = "LabelCompendiumPageInfo", parent = parent,
-    rect = Layout.from_top_left(area_h, pad + nav_btn_w + 12, footer_top, info_w, footer_h),
-    text = "", font_size = Tokens.FONT_SIZE.CAPTION, bold = true, color = Tokens.COLOR.TEXT_MUTED,
-    align_x = 1, align_y = 1, z_order = 2,
-  })
-  self.next_btn = Controls.button(scope, ctx, {
-    name = "BtnCompendiumNextPage", parent = parent,
-    rect = Layout.from_top_left(area_h, pad + list_w - nav_btn_w, footer_top, nav_btn_w, footer_h),
-    text = "下一区", variant = "blue", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-    on_click = function() if self.page < #GameCfg.Zones then self:select_page(self.page + 1) end end,
-  })
 
   local detail_card = Modal.surface(scope, ctx, parent, "CompendiumDetailCard",
     Layout.from_top_left(area_h, pad + list_w + 20, body_top, detail_w, detail_h), { z_order = 1 })

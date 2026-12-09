@@ -233,7 +233,7 @@ function Behavior.create_right_column(self)
   self.detail_title = Primitives.label(scope, ctx, {
     name = "BackpackDetailTitle", parent = self.right_box,
     rect = Layout.from_top_left(rh, rpad, 12, inner_rw, 36),
-    text = "未选择物品", font_size = Tokens.FONT_SIZE.BODY, bold = true,
+    text = "背包是空的", font_size = Tokens.FONT_SIZE.BODY, bold = true,
     color = Tokens.COLOR.TEXT_DARK, outline = false, align_x = 0, align_y = 1, z_order = 2,
   })
   self.detail_meta = Primitives.label(scope, ctx, {
@@ -245,7 +245,7 @@ function Behavior.create_right_column(self)
   self.detail_desc = Primitives.label(scope, ctx, {
     name = "BackpackDetailDesc", parent = self.right_box,
     rect = Layout.from_top_left(rh, rpad, 84, inner_rw, 72),
-    text = "点击左侧物品查看详情与操作", font_size = Tokens.FONT_SIZE.MICRO, bold = false,
+    text = "", font_size = Tokens.FONT_SIZE.MICRO, bold = false,
     color = Tokens.COLOR.TEXT_DARK, outline = false, align_x = 0, align_y = 0, z_order = 2,
   })
   local function make_btn(name, label_name, text, variant, row_idx, on_click, rect_override)
@@ -278,9 +278,9 @@ function Behavior.project_detail(self, cur_selected, backpack, state)
   local info = entry ~= nil and ItemDetailPopover.build_info(entry.itemId, entry) or nil
   if info == nil then
     self.armed_drop = nil
-    self.detail_title.Text = "未选择物品"
+    self.detail_title.Text = "背包是空的"
     self.detail_meta.Text = ""
-    self.detail_desc.Text = "点击左侧物品查看详情与操作"
+    self.detail_desc.Text = ""
     set_btn_vis(self.btn_use, self.label_use, false)
     set_btn_vis(self.btn_move, self.label_move, false)
     set_btn_vis(self.btn_split_one, self.label_split_one, false)
