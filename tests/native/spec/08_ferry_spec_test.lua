@@ -23,15 +23,17 @@ local T,C0,S0,Z0=function(u) return P[u].teleports end,function(u) return D[u].d
 local X=function(k,u,q,r,e) r=r or RT;local l={action=k,route_id=r.Id,seq=q};for i,v in pairs(e or {}) do l[i]=v end U();return hfn(P[u],l)==true end
 RT0:start();RT0:mark_started();for i=1,3 do G(i) end
 A(RO.CountdownSec==5 and D[1]:add_item(OT) and X(B1,1,1) and D[1]:item_count(OT)==0 and bus:last_broadcast(FS).seconds==5)
-K(4);A(T(1)==0 and T(2)==0);K(1);A(T(1)==1 and T(2)==1 and T(3)==0 and Z0(1)==TZ and Z0(2)==TZ and D[1].extra.travel.arrived[TZ]==1 and not D[3].extra.travel.arrived[TZ])
+local PL,o1='Preloaded',bus:last_broadcast(FS).operation
+K(4);A(T(1)==0 and T(2)==0);A(X(PL,1,nil,RT,{operation=o1}) and not X(PL,3,nil,RT,{operation=o1}) and not X(PL,2,nil,RT,{operation='forged'}))
+K(1);A(T(1)==0 and T(2)==0 and bus:last_broadcast(FS).phase=='waiting');A(X(PL,2,nil,RT,{operation=o1}));K(0.1);A(T(1)==1 and T(2)==1 and T(3)==0 and Z0(1)==TZ and Z0(2)==TZ and D[1].extra.travel.arrived[TZ]==1 and not D[3].extra.travel.arrived[TZ])
 M(1,OA);A(not X(B1,1,2) and Q(1).reason=='ticket')
 A(D[1]:add_item(OT) and X(B1,1,3));P[1].Character.Position,P[2].Character.Position=sf,sf
 K(5);A(T(1)==1 and D[1]:item_count(OT)==1 and Q(1).reason=='not_aboard')
-M(1,OA);M(2,OA,0.5);A(X(B1,1,4) and D[2]:add_item(OT) and not X(B1,2,1) and Q(2).reason=='sailing')
+M(1,OA);M(2,OA,0.5);A(X(B1,1,4) and D[2]:add_item(OT) and not X(B1,2,1) and Q(2).reason=='sailing');local o2=bus:last_broadcast(FS).operation
 M(3,RTS[2].Outbound.AnchorName);A(D[3]:add_item(RTS[2].Outbound.Ticket) and X(B1,3,1,RTS[2]))
 M(2,RA);S0(2,RP);A(X(R1,2,2) and C0(2)==0)
 K(2);Rm(3);G(3);A(bus:last_client(FS,P[3]).seconds==3)
-K(3);A(Z0(1)==TZ);M(1,RA);S0(1,RP*2);A(X(R1,1,10));local op=Q(1).operation;A(op and C0(1)==RP and Z0(1)==FZ)
+A(X(PL,1,nil,RT,{operation=o2}));K(3);A(Z0(1)==TZ);M(1,RA);S0(1,RP*2);A(X(R1,1,10));local op=Q(1).operation;A(op and C0(1)==RP and Z0(1)==FZ)
 local t1=T(1);Rm(1);D[1]=PD.new(P[1],np,{zone_snapshot=SNAP});D[1]:init();SV:load_into(P[1],D[1]);G(1);A(Z0(1)==FZ and C0(1)==RP)
 X(R1,1,11,RT,{requestId=op});A(C0(1)==RP and T(1)==t1 and #RTS==6)
 for i,r in ipairs(RTS) do A(r.Return.Price==10*(3^(i-1))) end

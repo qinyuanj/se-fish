@@ -237,8 +237,27 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       anchor.Position.y, anchor.Position.z + (offsetZ or 0))
   end
 
+  local function flight_operation(route)
+    for index = #env.broadcasts, 1, -1 do
+      local b = env.broadcasts[index]
+      if b.route_id == route.Id and b.phase == 'countdown' then return b.operation end
+    end
+  end
+
+  local function report_preloaded(userId, route, operation)
+    route = route or env.route
+    return env.mgr:handle(env.players[userId],
+      { action = 'Preloaded', route_id = route.Id, operation = operation or flight_operation(route) })
+  end
+
+  -- 模拟未开流式的客户端：目的区已在本地，在船乘客收到倒计时即上报就绪。
+  local function report_all_preloaded(route)
+    for userId in ipairs(env.players) do report_preloaded(userId, route) end
+  end
+
   local function sail(route)
     route = route or env.route
+    report_all_preloaded(route)
     env.now = env.now + route.Outbound.CountdownSec
     env.mgr:update()
   end
@@ -557,6 +576,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.now = env.now + 1
     env.mgr:update()
     assert.same(1, #env.broadcasts, '旧交票回调晚到不得发布第二次终局或新倒计时')
+    report_all_preloaded()
     env.now = departAt
     env.mgr:update()
     assert.same('departed', env.broadcasts[2].phase)
@@ -615,6 +635,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       reason = 'payer_left', seq = 3 }, env.broadcasts[3])
     assert.same(3, #env.broadcasts)
     -- B 到点照常开船，把 B 船上的人带走，且没有另一班次的 cancelled。
+    report_all_preloaded(routeB)
     env.now = env.now + routeB.Outbound.CountdownSec
     env.mgr:update()
     assert.same(routeB.ToZoneId, env.data[2].data.Zone)
@@ -648,6 +669,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same({ userId = 3, payload = { phase = 'countdown', route_id = env.route.Id,
       operation = operation, seconds = 3, seq = 2 } }, env.sent.FerryState[#env.sent.FerryState])
     assert.same(1, #env.broadcasts)
+    report_all_preloaded()
     env.now = env.now + 2.9
     env.mgr:update()
     assert.same(0, env.players[1].teleports)
@@ -832,6 +854,8 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same(2, #env.broadcasts)
 
     -- A 到点：只带走 A 船上的人，B 的倒计时不受影响
+    report_all_preloaded(routeA)
+    report_all_preloaded(routeB)
     env.now = env.now + routeA.Outbound.CountdownSec - 2
     env.mgr:update()
     assert.same(3, #env.broadcasts)
@@ -967,5 +991,97 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
 
   it('test_zone_defaults_to_home', function()
     assert.same('fishPond', env.data[1].data.Zone)
+  end)
+
+  -- 流式加载渡船动态等待：倒计时是底线，等待上限是硬顶，就绪上报只能提前开船。
+  it('test_unready_passenger_extends_wait_until_cap_then_everyone_sails', function()
+    local point = env.route.Outbound
+    assert.is_true(env.data[1]:add_item(point.Ticket))
+    assert.is_true(board(1, 1))
+    local operation = last_reply(1).operation.id
+    assert.is_true(report_preloaded(1))
+    env.now = env.now + point.CountdownSec
+    env.mgr:update()
+    assert.same(0, env.players[1].teleports, '同船 2 号未就绪，倒计时结束也不开船')
+    assert.same({ phase = 'waiting', route_id = env.route.Id, operation = operation,
+      seconds = point.PreloadCapSec - point.CountdownSec, seq = 2 }, env.broadcasts[2])
+    env.now = env.now + point.PreloadCapSec - point.CountdownSec - 0.1
+    env.mgr:update()
+    assert.same(0, env.players[2].teleports)
+    env.now = env.now + 0.1
+    env.mgr:update()
+    assert.same(1, env.players[1].teleports)
+    assert.same(1, env.players[2].teleports, '到上限一律传送，慢设备到岸后补加载')
+    assert.same(0, env.data[1]:item_count(point.Ticket))
+    assert.same('departed', env.broadcasts[#env.broadcasts].phase)
+  end)
+
+  it('test_all_aboard_ready_sails_at_countdown_floor_without_waiting_phase', function()
+    local point = env.route.Outbound
+    assert.is_true(env.data[1]:add_item(point.Ticket))
+    assert.is_true(board(1, 1))
+    assert.is_true(report_preloaded(1))
+    assert.is_true(report_preloaded(2))
+    env.now = env.now + point.CountdownSec - 0.1
+    env.mgr:update()
+    assert.same(0, env.players[1].teleports, '全员就绪也要走满 5 秒底线')
+    env.now = env.now + 0.1
+    env.mgr:update()
+    assert.same({ 1, 1 }, { env.players[1].teleports, env.players[2].teleports })
+    assert.same({ 'countdown', 'departed' }, { env.broadcasts[1].phase, env.broadcasts[2].phase })
+  end)
+
+  it('test_forged_preload_reports_are_rejected_and_never_settle', function()
+    local point = env.route.Outbound
+    assert.is_true(env.data[1]:add_item(point.Ticket))
+    assert.is_false(report_preloaded(1, env.route, 'no-flight'), '没有航班时上报无效')
+    assert.is_true(board(1, 1))
+    local operation = last_reply(1).operation.id
+    local replies = #(env.sent.FerryResult or {})
+    assert.is_false(report_preloaded(2, env.route, 'forged-operation'))
+    assert.is_false(report_preloaded(2, env.routes[2], operation), '别的航线没有这班航班')
+    assert.is_false(env.mgr:handle(env.players[2], { action = 'Preloaded', route_id = 'forged>route', operation = operation }))
+    assert.is_false(env.mgr:handle(env.players[2], { action = 'Preloaded', route_id = env.route.Id, operation = 0 / 0 }))
+    assert.is_false(report_preloaded(3, env.route, operation), '不在船上的玩家不能投票')
+    assert.is_true(report_preloaded(1, env.route, operation))
+    assert.is_true(report_preloaded(1, env.route, operation), '重复上报幂等')
+    assert.same(replies, #(env.sent.FerryResult or {}), '就绪上报不产生任何回执')
+    assert.same(0, env.data[1]:item_count(point.Ticket))
+    assert.same({ 0, 0, 0 }, { env.players[1].teleports, env.players[2].teleports, env.players[3].teleports })
+    env.now = env.now + point.CountdownSec
+    env.mgr:update()
+    assert.same(0, env.players[1].teleports, '伪造上报没有把 2 号标成就绪')
+  end)
+
+  it('test_passenger_stepping_off_no_longer_holds_the_boat', function()
+    local point = env.route.Outbound
+    assert.is_true(env.data[1]:add_item(point.Ticket))
+    assert.is_true(board(1, 1))
+    assert.is_true(report_preloaded(1))
+    env.now = env.now + point.CountdownSec
+    env.mgr:update()
+    assert.same(0, env.players[1].teleports)
+    standAt(2, point.AnchorName, point.BoatRange + 5)
+    env.now = env.now + 0.5
+    env.mgr:update()
+    assert.same(1, env.players[1].teleports)
+    assert.same(0, env.players[2].teleports, '中途下船，概不负责')
+  end)
+
+  it('test_rejoin_during_wait_receives_remaining_wait_without_extending_cap', function()
+    local point = env.route.Outbound
+    assert.is_true(env.data[1]:add_item(point.Ticket))
+    assert.is_true(board(1, 1))
+    local operation = last_reply(1).operation.id
+    env.now = env.now + point.CountdownSec + 2
+    env.mgr:update()
+    env.mgr:on_player_added(env.players[3])
+    local sent = env.sent.FerryState[#env.sent.FerryState]
+    assert.same(3, sent.userId)
+    assert.same({ 'waiting', operation, point.PreloadCapSec - point.CountdownSec - 2 },
+      { sent.payload.phase, sent.payload.operation, sent.payload.seconds })
+    env.now = env.now + point.PreloadCapSec - point.CountdownSec - 2
+    env.mgr:update()
+    assert.same(1, env.players[1].teleports)
   end)
 end)

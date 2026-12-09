@@ -151,7 +151,7 @@ function M.build(zones, content_shop, content_lottery, content_blindbox)
     local exchange = assert(content.Exchanges[index])
     ---@type table<string, any>
     local outbound = { AnchorName = 'Z' .. index .. '_FerryOut',
-      Ticket = exchange.Result, CountdownSec = 5, Zone = to.Id }
+      Ticket = exchange.Result, CountdownSec = 5, PreloadCapSec = 10, Zone = to.Id }
     ---@type table<string, any>
     local back = { AnchorName = 'Z' .. (index + 1) .. '_FerryReturn',
       Price = returnPrices[index], Zone = from.Id }
