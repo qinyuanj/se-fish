@@ -328,8 +328,8 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
     local back_node = find_node(client.created, "WeakZoneBack_31")
     assert.is_not_nil(head_node)
     assert.is_not_nil(back_node)
-    assert.matches("头部", head_node.Text, 1, true)
-    assert.matches("后身弱点", back_node.Text, 1, true)
+    assert.equals("头部咬击区", head_node.Text)
+    assert.equals("后身弱点", back_node.Text)
     -- yaw=0 朝向 +Z：头部在 z > 10，后身弱点在 z < 10
     assert.is_true(head_node.WorldPosition.z > 10)
     assert.is_true(back_node.WorldPosition.z < 10)
@@ -369,7 +369,7 @@ describe("#422 精英/首领逃跑条与世界空间招式/吐息范围预警", 
     local jab = GarBiteNotice.lock(41, { x = 0, y = 4, z = 0 }, 0, 1, 2.5, 90, 0.5)
     jab.shape, jab.move = "cone", "jab"
     assert.is_true(client.writer:ingest_event("GarBiteNotice", jab))
-    assert.matches("乱刺", find_node(client.created, "FishWarn_41").Text, 1, true)
+    assert.equals("前方乱刺 2.5m", find_node(client.created, "FishWarn_41").Text)
     assert.equals(7, #alive_nodes(client.created, "WarnEdge_41_"))
 
     -- 蟹老板旋转 (circle R=3)

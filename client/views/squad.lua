@@ -1,3 +1,4 @@
+local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
 local Protocol = require("common.rules.protocol")
 local Tokens = require("client.ui.tokens")
@@ -59,12 +60,15 @@ local function apply_zone_badge(ctx, view, zone_id, zone_name, hud_visible)
     ViewUtil.notify(ctx, is_safe and "已回到鱼塘安全免伤区" or "已进入可PK区：非同队玩家可互相攻击")
   end
   view.zone_state.last_kind = kind
-  local bg = is_safe and Tokens.COLOR.ZONE_SAFE_BG or Tokens.COLOR.ZONE_PK_BG
-  local fg = is_safe and Tokens.COLOR.ZONE_SAFE_TEXT or Tokens.COLOR.ZONE_PK_TEXT
-  view.badge.Color = Tokens.color(bg)
-  view.badge_text.TextColor = Tokens.color(fg)
-  view.badge_text.Text = resolve_zone_display_name(zone_id, zone_name)
-    .. (is_safe and " · 安全免伤区" or " · 可PK区（同队免伤）")
+  if is_safe then
+    view.badge.Visible = false
+    view.badge_text.Visible = false
+    view.badge_text.Text = ""
+    return
+  end
+  view.badge.Color = Tokens.color(Tokens.COLOR.ZONE_PK_BG)
+  view.badge_text.TextColor = Tokens.color(Tokens.COLOR.ZONE_PK_TEXT)
+  view.badge_text.Text = resolve_zone_display_name(zone_id, zone_name) .. " · 可PK区（同队免伤）"
   view.badge.Visible = hud_visible
   view.badge_text.Visible = hud_visible
 end
@@ -132,14 +136,14 @@ function SquadView.hud_spec()
       local zone_badge = Primitives.strip(scope, ctx, {
         name = "ZonePvpBadge", parent = ctx.root_node,
         rect = Layout.from_top_right(screen.x, screen.y, Tokens.SPACE.SAFE_EDGE, Tokens.SPACE.SAFE_EDGE, zone_badge_w, zone_badge_h),
-        color = Tokens.COLOR.ZONE_SAFE_BG, opacity = Tokens.OPACITY.HUD_CAPSULE,
+        color = Tokens.COLOR.ZONE_PK_BG, opacity = Tokens.OPACITY.HUD_CAPSULE,
         z_order = Tokens.Z.HUD_CONTENT, visible = false,
       })
       local zone_badge_label = Primitives.label(scope, ctx, {
         name = "ZonePvpBadgeText", parent = zone_badge,
         rect = Layout.rect(zone_badge_w / 2, zone_badge_h / 2, zone_badge_w - Tokens.SPACE.XXL, zone_badge_h - Tokens.SPACE.SM),
         text = "", font_size = Tokens.FONT_SIZE.MICRO, bold = true,
-        color = Tokens.COLOR.ZONE_SAFE_TEXT, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK,
+        color = Tokens.COLOR.ZONE_PK_TEXT, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK,
         align_x = 1, align_y = 1, z_order = 1, visible = false,
       })
 
@@ -294,6 +298,14 @@ local function shared_call(shared, name, fallback)
   return type(fn) == "function" and fn() or fallback
 end
 
+local function read_player_name(player)
+  local ok, name = EngineRead.read_field(player, "Name", "SquadView.read_player_name")
+  if ok and type(name) == "string" and name ~= "" then return name end
+  local ok_nick, nick = EngineRead.read_field(player, "NickName", "SquadView.read_player_name")
+  if ok_nick and type(nick) == "string" and nick ~= "" then return nick end
+  return nil
+end
+
 local function collect_invite_targets(shared, squad, position, hud_visible)
   if hud_visible == false then return {}, false end
   local member_ids, is_full = build_squad_context(squad)
@@ -311,7 +323,7 @@ local function collect_invite_targets(shared, squad, position, hud_visible)
       has_candidates = true
       local target_pos = position ~= nil and RescueView.read_player_position(player) or nil
       if target_pos ~= nil and ViewUtil.distance_sq_xz(position, target_pos) <= range_sq then
-        list[#list + 1] = { userId = user_id, position = target_pos }
+        list[#list + 1] = { userId = user_id, name = read_player_name(player), position = target_pos }
       end
     end
   end

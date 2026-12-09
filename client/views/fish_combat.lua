@@ -167,8 +167,7 @@ local function warn_color(item)
 end
 
 local function warn_text(item, shape)
-  local friendly = item.move == "playerBreath" or item.notice == "playerBreath"
-  local head = (friendly and "★ " or "⚠ ") .. (MOVE_TITLES[item.move or item.notice or item.kind] or "范围预警")
+  local head = MOVE_TITLES[item.move or item.notice or item.kind] or "范围预警"
   local range = item.range
   if not is_finite(range) or range <= 0 then return head end
   local rounded = math.floor(range * 10 + 0.5) / 10
@@ -285,8 +284,8 @@ local function mount_weak_zone(scope, ctx, item_sig)
   local head0, back0, head_pts0, back_pts0 = weak_zone_layout(init)
   if not head0 then return end
   local id = tostring(init.id)
-  local head_entry = create_world_label(scope, ctx, head0, "WeakZoneHead_" .. id, "⚠ 头部咬击区", COLOR.DANGER)
-  local back_entry = create_world_label(scope, ctx, back0, "WeakZoneBack_" .. id, "★ 后身弱点", COLOR.REEL_FILL)
+  local head_entry = create_world_label(scope, ctx, head0, "WeakZoneHead_" .. id, "头部咬击区", COLOR.DANGER)
+  local back_entry = create_world_label(scope, ctx, back0, "WeakZoneBack_" .. id, "后身弱点", COLOR.REEL_FILL)
   local head_dots = create_dot_pool(scope, ctx, head_pts0, "WeakEdge_" .. id .. "_H", COLOR.DANGER)
   local back_dots = create_dot_pool(scope, ctx, back_pts0, "WeakEdge_" .. id .. "_B", COLOR.REEL_FILL)
 

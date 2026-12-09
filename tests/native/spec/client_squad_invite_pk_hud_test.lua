@@ -22,10 +22,11 @@ local function node_rect(node)
   return Layout.rect(node.Position.x, node.Position.y, node.Size.x, node.Size.y)
 end
 
-local function make_player(user_id, x, z, phase)
+local function make_player(user_id, x, z, phase, name)
   local attrs = { SurvivalPhase = phase }
   return {
     UserId = user_id,
+    Name = name,
     Character = { Position = { x = x, y = 0, z = z } },
     GetAttribute = function(_, key)
       return attrs[key]
@@ -156,8 +157,8 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
 
   it("9-24 2 米内出现邀请气泡并发送 Invite，超距/同队/濒死/满员自动卸载", function()
     local sent = {}
-    local me = make_player(1, 0, 0, "alive")
-    local near_p = make_player(2, 1.5, 0, "alive")
+    local me = make_player(1, 0, 0, "alive", "自己")
+    local near_p = make_player(2, 1.5, 0, "alive", "路人甲")
     local far_p = make_player(3, GameCfg.Squad.InviteRange + 0.5, 0, "alive")
     local downed_p = make_player(4, 1.0, 0, "downed")
     local ctx = mount({
@@ -179,6 +180,9 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
     local btn_label = invite_btn:FindFirstChild(Controls.BUTTON_LABEL_NAME, false)
     assert.is_not_nil(btn_label)
     assert.equals("邀请组队", btn_label.Text)
+    local invite_rows = ctx.invite_state.rows:now()
+    assert.equals(1, #invite_rows)
+    assert.equals("路人甲", invite_rows[1].name)
 
     -- 自身、超距、濒死玩家均不挂载邀请气泡
     assert.is_nil(child(ctx.root, "BtnSquadInvite1"))
@@ -274,6 +278,10 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
       local squad_hud = child(ctx.root, "SquadHud")
       local zone_badge = child(ctx.root, "ZonePvpBadge")
       assert.is_true(squad_hud.Visible)
+      -- 默认安全区（鱼塘）不常驻显示 ZonePvpBadge
+      assert.is_false(zone_badge.Visible)
+      -- 切入可 PK 区（虾池）后显示警示徽章，检验多分辨率零重叠
+      ctx.writer:update_spatial({ x = 150, y = 0, z = 0 }, make_zones())
       assert.is_true(zone_badge.Visible)
 
       local squad_r = node_rect(squad_hud)
@@ -352,38 +360,41 @@ describe("客户端 2 米组队邀请气泡、离队按钮与免伤/PK区 HUD（
     assert.is_false(badge.Visible)
     assert.equals(0, #notices)
 
-    -- 首次落地 Z1 鱼塘（安全免伤区）：显示柔和绿文案，非跨界不弹提示
+    -- 首次落地 Z1 鱼塘（安全免伤区）：默认安全区隐藏常驻徽章，非跨界不弹提示
     ctx.writer:update_spatial({ x = 0, y = 0, z = 0 }, zones)
-    assert.is_true(badge.Visible)
-    assert.equals("鱼塘 · 安全免伤区", badge_text.Text)
+    assert.is_false(badge.Visible)
+    assert.is_false(badge_text.Visible)
+    assert.equals("", badge_text.Text)
     assert.equals(0, #notices)
-    local safe_text_color = badge_text.TextColor
 
-    -- 跨入 Z2 虾池（可 PK 区）：切换警示文案与颜色，触发进入 PK 区通知
+    -- 跨入 Z2 虾池（可 PK 区）：显示警示文案与颜色，触发进入 PK 区通知
     ctx.writer:update_spatial({ x = 150, y = 0, z = 0 }, zones)
     assert.is_true(badge.Visible)
+    assert.is_true(badge_text.Visible)
     assert.equals("虾池 · 可PK区（同队免伤）", badge_text.Text)
-    assert.are_not.same(safe_text_color, badge_text.TextColor)
     assert.equals(1, #notices)
     assert.equals("已进入可PK区：非同队玩家可互相攻击", notices[1])
 
     -- 在两个 PK 区之间切换（虾池 -> 蟹湖）：更新区名但不重复弹进入 PK 区通知
     ctx.writer:update_spatial({ x = 350, y = 0, z = 0 }, zones)
+    assert.is_true(badge.Visible)
     assert.equals("蟹湖 · 可PK区（同队免伤）", badge_text.Text)
     assert.equals(1, #notices)
 
-    -- 回到鱼塘安全免伤区：恢复安全文案，触发回到安全区通知
-    ctx.writer:update_spatial({ x = 10, y = 0, z = 0 }, zones)
-    assert.equals("鱼塘 · 安全免伤区", badge_text.Text)
-    assert.equals(2, #notices)
-    assert.equals("已回到鱼塘安全免伤区", notices[2])
-
-    -- HUD 隐藏时徽章隐藏，恢复后重新显示且不重弹通知
+    -- PK 区内 HUD 隐藏时徽章隐藏，恢复后重新显示且不重弹通知
     ctx.writer:set_hud_visible(false)
     assert.is_false(badge.Visible)
     ctx.writer:set_hud_visible(true)
     assert.is_true(badge.Visible)
+    assert.equals(1, #notices)
+
+    -- 回到鱼塘安全免伤区：隐藏常驻徽章，触发回到安全区通知
+    ctx.writer:update_spatial({ x = 10, y = 0, z = 0 }, zones)
+    assert.is_false(badge.Visible)
+    assert.is_false(badge_text.Visible)
+    assert.equals("", badge_text.Text)
     assert.equals(2, #notices)
+    assert.equals("已回到鱼塘安全免伤区", notices[2])
 
     ctx.root:Destroy()
   end)
