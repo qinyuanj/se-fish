@@ -28,7 +28,7 @@ describe("抽奖机界面（#312 RootView 宿主）", function()
     env:step(0.1)
     assert.is_true(env:click("BtnLotteryDraw"))
     assert.same(2, #env.sent.lottery)
-    assert.matches("超时", env.notices[#env.notices])
+    assert.matches("网络较慢", env.notices[#env.notices])
   end)
 
   it("test_axis_stop_order_follows_config", function()

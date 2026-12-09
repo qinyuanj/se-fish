@@ -191,7 +191,7 @@ function LotteryBehavior.on_frame(self, frame)
     self.awaiting_elapsed = self.awaiting_elapsed + dt
     if self.awaiting_elapsed >= cfg.ResultTimeoutSec then
       self.awaiting, self.awaiting_elapsed = false, 0
-      self:notify("抽奖回包超时，请再试一次")
+      self:notify("网络较慢，请再试一次")
       self:refresh_bet()
     end
   end

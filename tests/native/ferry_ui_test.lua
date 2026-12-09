@@ -174,7 +174,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     result({ ok = false, action = 'Board', route_id = 'fishPond>volcanoIsland', reason = 'route' })
     result({ ok = false, action = 'Return', route_id = env.route.Id, reason = 'coin' })
     assert.same({ '船票已交，5 秒后开船', '已经回到鱼塘，金币 -10',
-      '找不到这条航线，请重进本图', '金币不够，船家不开船' }, env.notices)
+      '当前航线暂不可用，请稍后再试', '金币不够，船家不开船' }, env.notices)
   end)
 
   it('test_countdown_label_is_created_on_demand_and_destroyed_when_it_ends', function()

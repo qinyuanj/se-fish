@@ -67,7 +67,7 @@ end
 ---@type BlindboxPanelHandle
 local BlindboxBehavior = {}
 
---- 建内容区节点：保底提示卡片 + 蓝单抽/金十连按钮 + 结果卡片。
+--- 建内容区节点：保底提示文字 + 蓝单抽/金十连按钮 + 结果卡片。
 ---@param self BlindboxPanelHandle
 function BlindboxBehavior.create_content_nodes(self)
   local scope, ctx, parent = self.scope, self.ctx, self.parent
@@ -75,15 +75,13 @@ function BlindboxBehavior.create_content_nodes(self)
   local pad, top_y, bottom_pad = self.pad, self.top_offset, self.bottom_pad
   local content_w = area_w - pad * 2
 
-  local pity_card = Modal.surface(scope, ctx, parent, "BlindboxPityCard",
-    Layout.from_top_left(area_h, pad, top_y, content_w, 64), { z_order = 1 })
   self.pity = Primitives.label(scope, ctx, {
-    name = "LabelBlindboxPity", parent = pity_card, rect = Layout.from_top_left(64, 20, 8, content_w - 40, 48),
+    name = "LabelBlindboxPity", parent = parent, rect = Layout.from_top_left(area_h, pad, top_y, content_w, 40),
     text = "", font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_GOLD_DARK,
     align_x = 1, align_y = 1, z_order = 2,
   })
 
-  local btn_y = top_y + 80
+  local btn_y = top_y + 56
   local btn_w = Layout.snap4(math.min(296, math.floor((content_w - 48) / 2)), 200)
   local gap = 48
   local start_x = Layout.snap4((area_w - (btn_w * 2 + gap)) / 2)
@@ -186,7 +184,7 @@ function BlindboxBehavior.on_result_projection(self, es)
       self.request_seq, self.request_id = result.recovery.seq, result.recovery.requestId
       self.session.seq = math.max(self.session.seq, tonumber(self.request_seq) or 0)
       self.awaiting, self.awaiting_elapsed = true, 0
-      self:notify("购买结果待对账，请勿重复购买；真实订单由平台核对")
+      self:notify("正在确认订单，请稍候，勿重复购买")
     end
     self.pity_count = tonumber(result.pity) or 0
     return self:refresh_buttons()
@@ -200,8 +198,8 @@ function BlindboxBehavior.on_result_projection(self, es)
   if not result.ok then
     if result.deliveryPending or result.reason == "unknown" then
       self.awaiting, self.awaiting_elapsed = true, 0
-      self.result_label.Text = "购买或交付结果待对账，请勿重复购买"
-      self:notify("购买或交付结果待对账，请勿重复购买；真实订单由平台核对")
+      self.result_label.Text = "正在确认订单，请稍候，勿重复购买"
+      self:notify("正在确认订单，请稍候，勿重复购买")
     else
       self.awaiting, self.awaiting_elapsed = false, 0
       local text = result.reason == "unavailable" and GameCfg.Blindbox.UnavailableText
@@ -212,7 +210,7 @@ function BlindboxBehavior.on_result_projection(self, es)
     return self:refresh_buttons()
   end
 
-  if result.deliveryPending then self:notify("奖品已记录，落地交付待恢复；请稍后查看，勿重复购买") end
+  if result.deliveryPending then self:notify("奖品稍后发放，请勿重复购买") end
   local operation_id = result.operation and result.operation.id
   if operation_id and operation_id == self.session.last_operation_id
     and result.deliveryPending == self.session.last_delivery_pending then
@@ -242,7 +240,7 @@ function BlindboxBehavior.on_frame(self, frame)
     if type(self.services.send_blindbox) == "function" then
       self.services.send_blindbox({ action = "Query", count = 1, seq = self.request_seq, requestId = self.request_id })
     end
-    self:notify("盲盒回包超时，正在查询原请求，请勿重复购买")
+    self:notify("网络较慢，正在查询结果，请勿重复购买")
   end
 end
 
