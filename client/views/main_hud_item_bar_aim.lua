@@ -1,6 +1,7 @@
 -- 主 HUD 道具栏的爆炸物瞄准与投掷行为（归属 L2 client.views）：
 -- 点按直投、长按实时在 3D 世界地面挂载落点指示器 ThrowLandingIndicator 与顶部提示胶囊。
 
+local Spoke = require("common.packages.spoke.api")
 local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
@@ -10,6 +11,7 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local ViewUtil = require("client.views.view_util")
 
+local State = Spoke.State
 local MainHudItemBarAim = {}
 local finite = Number.is_finite_number
 
@@ -51,6 +53,41 @@ end
 
 local function services_of(self)
   return type(self.ctx) == "table" and self.ctx.services or nil
+end
+
+local function zone_snapshot_of(self)
+  local services = services_of(self)
+  local snap = type(services) == "table" and services.zone_snapshot or nil
+  if type(snap) == "table" then return snap end
+  local coord = type(self.ctx) == "table" and self.ctx.ui_coord or nil
+  local arbiter = type(coord) == "table" and coord.interact_arbiter or nil
+  if type(arbiter) == "table" and type(arbiter.get_snapshot) == "function" then
+    return arbiter:get_snapshot()
+  end
+  return nil
+end
+
+local function query_zone_loaded(zone_loaded, zone_id)
+  if type(zone_loaded) ~= "function" or type(zone_id) ~= "string" or zone_id == "" then return true end
+  local ok, loaded = pcall(zone_loaded, zone_id) -- 宿主钓鱼区在场查询异常时按未在场降级
+  return ok and loaded == true
+end
+
+local function resolve_zone_id(pos, zones)
+  local p = read_vec3(pos)
+  if p == nil or type(zones) ~= "table" then return nil end
+  for _, zone in ipairs(GameCfg.Zones) do
+    local scene = zones[zone.Id]
+    local bounds = type(scene) == "table" and scene.Boundary or nil
+    if type(bounds) == "table"
+        and finite(bounds.MinX) and finite(bounds.MaxX)
+        and finite(bounds.MinZ) and finite(bounds.MaxZ)
+        and p.x >= bounds.MinX and p.x <= bounds.MaxX
+        and p.z >= bounds.MinZ and p.z <= bounds.MaxZ then
+      return zone.Id
+    end
+  end
+  return nil
 end
 
 local function clear_aim(self)
@@ -279,10 +316,15 @@ end
 ---@param initial_target table|nil
 ---@return any
 function Behavior.create_landing_indicator(self, ps, initial_target)
+  local services = services_of(self)
+  local valid_target = read_vec3(initial_target)
+  if valid_target == nil and type(services) == "table" and type(services.zone_loaded) == "function" then
+    return nil
+  end
   local pos = {
-    x = initial_target and initial_target.x or 0,
-    y = (initial_target and initial_target.y or 0) + INDICATOR_Y_OFFSET,
-    z = initial_target and initial_target.z or 0,
+    x = valid_target and valid_target.x or 0,
+    y = (valid_target and valid_target.y or 0) + INDICATOR_Y_OFFSET,
+    z = valid_target and valid_target.z or 0,
   }
   return Primitives.scene_node_at(ps, self.ctx, pos, "ThrowLandingIndicator")
 end
@@ -302,16 +344,71 @@ local function aim_label(ps, ctx, parent, name, rect, text, color, z_order)
   })
 end
 
+---@param self MainHudItemBarHandle
+---@param target table|nil
+---@param current_zone_id string|nil
+---@return boolean
+function Behavior.is_landing_indicator_ready(self, target, current_zone_id)
+  local services = services_of(self)
+  local zone_loaded = type(services) == "table" and services.zone_loaded or nil
+  if type(zone_loaded) ~= "function" then return true end
+  local valid_target = read_vec3(target)
+  if valid_target == nil then return false end
+  local snap = zone_snapshot_of(self)
+  local zones = type(snap) == "table" and type(snap.Zones) == "table" and snap.Zones or nil
+  local cur_zone = (type(current_zone_id) == "string" and current_zone_id ~= "") and current_zone_id or nil
+  if cur_zone == nil and zones ~= nil then
+    local origin_pos = self:read_player_origin()
+    cur_zone = resolve_zone_id(origin_pos, zones)
+  end
+  if cur_zone ~= nil and not query_zone_loaded(zone_loaded, cur_zone) then
+    return false
+  end
+  local target_zone = zones ~= nil and resolve_zone_id(valid_target, zones) or nil
+  if target_zone ~= nil and target_zone ~= cur_zone and not query_zone_loaded(zone_loaded, target_zone) then
+    return false
+  end
+  return true
+end
+
 function Behavior.mount_aim_overlay(self, ps)
   if self.resolution == nil then return end
   local w, h, ctx = self.resolution.x, self.resolution.y, self.ctx
-  local indicator = self:create_landing_indicator(ps, self.aim_target:now())
-  if indicator ~= nil then
-    landing_dot(ps, ctx, indicator, "ThrowLandingRing", RING_SIZE, Tokens.COLOR.DANGER, 0.72, 1)
-    landing_dot(ps, ctx, indicator, "ThrowLandingCenter", CENTER_SIZE, Tokens.COLOR.TEXT_GOLD, 0.95, 2)
-    aim_label(ps, ctx, indicator, "ThrowLandingLabel", Layout.rect(0, 48, LABEL_W, LABEL_H),
-      LANDING_LABEL_TEXT, Tokens.COLOR.TEXT_GOLD, 3)
+  local services = services_of(self)
+  local has_zone_gate = type(services) == "table" and type(services.zone_loaded) == "function"
+  local probe_rev = has_zone_gate and State.new("MainHudItemBarAim.probe_rev", 0) or nil
+  local indicator_ready = ps:memo("ThrowLandingReady", function(ms)
+    if probe_rev ~= nil then ms:d(probe_rev) end
+    local target = ms:d(self.aim_target)
+    local zone_id = ctx.store.zone_id ~= nil and ms:d(ctx.store.zone_id) or nil
+    if ctx.store.position ~= nil then ms:d(ctx.store.position) end
+    return self:is_landing_indicator_ready(target, zone_id)
+  end)
+  if probe_rev ~= nil and ctx.clock and ctx.clock.on_frame then
+    ps:subscribe(ctx.clock.on_frame, function()
+      local zone_id = ctx.store.zone_id ~= nil and ctx.store.zone_id:now() or nil
+      local next_ready = self:is_landing_indicator_ready(self.aim_target:now(), zone_id)
+      if next_ready ~= indicator_ready:now() then
+        probe_rev:set(probe_rev:now() + 1)
+      end
+    end)
   end
+  ps:phase("ThrowLandingIndicatorPhase", indicator_ready, function(ips)
+    local indicator = self:create_landing_indicator(ips, self.aim_target:now())
+    if indicator ~= nil then
+      landing_dot(ips, ctx, indicator, "ThrowLandingRing", RING_SIZE, Tokens.COLOR.DANGER, 0.72, 1)
+      landing_dot(ips, ctx, indicator, "ThrowLandingCenter", CENTER_SIZE, Tokens.COLOR.TEXT_GOLD, 0.95, 2)
+      aim_label(ips, ctx, indicator, "ThrowLandingLabel", Layout.rect(0, 48, LABEL_W, LABEL_H),
+        LANDING_LABEL_TEXT, Tokens.COLOR.TEXT_GOLD, 3)
+    end
+    ips:effect("ThrowLandingSync", function(es)
+      local target = es:d(self.aim_target)
+      if indicator ~= nil and target ~= nil then
+        Primitives.safe_write(indicator, "Position", make_vec3(target.x, target.y + INDICATOR_Y_OFFSET, target.z))
+        Primitives.safe_write(indicator, "Visible", true)
+      end
+    end)
+  end)
   local cur_layout = self.layout_sig ~= nil and self.layout_sig:now() or nil
   local hint_rect = cur_layout and cur_layout.rects and cur_layout.rects.hint_secondary or nil
   local banner_rect = hint_rect ~= nil
@@ -324,13 +421,6 @@ function Behavior.mount_aim_overlay(self, ps)
   Primitives.tween_fade_in(banner, Tokens.OPACITY.HUD_SURFACE, Tokens.ANIM.FAST)
   aim_label(ps, ctx, ctx.root_node, "ThrowAimBannerLabel", banner_rect,
     AIM_HINT_TEXT, Tokens.COLOR.WHITE, Tokens.Z.HUD_POPUP_LABEL)
-  ps:effect("ThrowLandingSync", function(es)
-    local target = es:d(self.aim_target)
-    if indicator ~= nil and target ~= nil then
-      Primitives.safe_write(indicator, "Position", make_vec3(target.x, target.y + INDICATOR_Y_OFFSET, target.z))
-      Primitives.safe_write(indicator, "Visible", true)
-    end
-  end)
   self.notify(AIM_HINT_TEXT)
 end
 

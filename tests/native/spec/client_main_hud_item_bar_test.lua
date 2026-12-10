@@ -14,7 +14,9 @@ local GameCfg = require("common.rules.game_cfg")
 local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local ClientStore = require("client.store.client_store")
+local WeaponAim = require("client.host.weapon_aim")
 local RootView = require("client.views.root")
+local AttackView = require("client.views.attack")
 local MainHudItemBarView = require("client.views.main_hud_item_bar")
 
 local State = spoke.State
@@ -78,6 +80,8 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
 
     local scene_nodes = {}
     local services = {
+      zone_loaded = opts.zone_loaded,
+      zone_snapshot = opts.zone_snapshot,
       create_scene_node_at = function(position, name)
         local node = Eui.node({
           Name = name,
@@ -99,21 +103,29 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
     local resolution_fn = opts.get_resolution or function()
       return { x = 1920, y = opts.height or 1080 }
     end
+    services.get_device_resolution = resolution_fn
+    services.send_weapon = opts.send_weapon
+    services.aim_direction = opts.aim_direction
+
+    local hud_specs = {
+      MainHudItemBarView.spec({
+        get_resolution = resolution_fn,
+        send_action = opts.send_action,
+        on_throw = opts.on_throw,
+        on_aim_begin = opts.on_aim_begin,
+        resolve_aim_target = opts.resolve_aim_target,
+        notify = opts.notify,
+        backpack_open = opts.backpack_open,
+      }),
+    }
+    for _, spec in ipairs(opts.extra_hud or {}) do
+      hud_specs[#hud_specs + 1] = spec
+    end
 
     local view = RootView.mount(root_node, store, {
       create_node = create_node,
       services = services,
-      hud = {
-        MainHudItemBarView.spec({
-          get_resolution = resolution_fn,
-          send_action = opts.send_action,
-          on_throw = opts.on_throw,
-          on_aim_begin = opts.on_aim_begin,
-          resolve_aim_target = opts.resolve_aim_target,
-          notify = opts.notify,
-          backpack_open = opts.backpack_open,
-        }),
-      },
+      hud = hud_specs,
     })
     assert.is_nil(view.root.fault)
     return {
@@ -689,6 +701,275 @@ describe("Spoke 主 HUD 底部道具栏视图（#297-B3b2）", function()
       assert.equals(0, node.OnTouchMoved:Count(), "根 UI 销毁后 OnTouchMoved 连接必须归零: " .. tostring(node.Name))
       assert.equals(0, node.OnTouchEnded:Count(), "根 UI 销毁后 OnTouchEnded 连接必须归零: " .. tostring(node.Name))
       assert.equals(0, node.OnTouchCanceled:Count(), "根 UI 销毁后 OnTouchCanceled 连接必须归零: " .. tostring(node.Name))
+    end
+  end)
+
+  it("流式门控（#490）：当前钓鱼区未在场时长按爆炸物不创建 3D 落点指示器，拖动与松手流程无报错", function()
+    local zones = {
+      fishPond = { Boundary = { MinX = 80, MaxX = 120, MinZ = 80, MaxZ = 120 } },
+    }
+    local loaded = { fishPond = false }
+    local throws = {}
+    local env = mount_hud({
+      height = 1080,
+      zone_loaded = function(zone_id) return loaded[zone_id] == true end,
+      zone_snapshot = { Zones = zones },
+      on_throw = function(slot, target) throws[#throws + 1] = { slot = slot, target = target } end,
+      resolve_aim_target = function(pos) return { x = pos.x, y = 2, z = pos.y } end,
+      notify = function() end,
+    })
+
+    env.writer:update_spatial({ x = 100, y = 2, z = 100 }, zones)
+    env.writer:ingest_event("ItemBarState", {
+      slotCount = 3,
+      slots = { [1] = { itemId = ITEM_GRENADE, count = 2 } },
+    })
+
+    local c1 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 3 }).ItemBarSlots[1]
+    env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
+    env.writer:advance_clock(0.5)
+
+    -- 未在场：顶部提示正常挂载，但不创建 3D 落点指示器
+    assert.is_not_nil(env.nodes.ThrowAimBanner)
+    assert.is_nil(env.nodes.ThrowLandingIndicator)
+    assert.equals(0, #env.scene_nodes)
+
+    -- 拖动更新落点仍不建红圈且无报错
+    env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 106, y = 108 } })
+    assert.is_nil(env.nodes.ThrowLandingIndicator)
+    assert.equals(0, #env.scene_nodes)
+
+    -- 松手正常发投掷并清理 2D 提示胶囊
+    local banner = env.nodes.ThrowAimBanner
+    env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = 106, y = 108 } })
+    assert.equals(1, #throws)
+    assert.equals(1, throws[1].slot)
+    assert.near(106, throws[1].target.x, 1e-6)
+    assert.near(108, throws[1].target.z, 1e-6)
+    assert.is_true(banner.Destroyed)
+
+    env.view:dispose()
+  end)
+
+  it("流式门控（#490）：瞄准期间钓鱼区在场翻转与跨区拖入未在场钓鱼区实时挂载与卸载，松手与退场清理干净", function()
+    local zones = {
+      fishPond = { Boundary = { MinX = 80, MaxX = 120, MinZ = 80, MaxZ = 120 } },
+      shrimpPond = { Boundary = { MinX = 121, MaxX = 160, MinZ = 80, MaxZ = 120 } },
+    }
+    local loaded = { fishPond = false, shrimpPond = false }
+    local throws = {}
+    local env = mount_hud({
+      height = 1080,
+      zone_loaded = function(zone_id) return loaded[zone_id] == true end,
+      zone_snapshot = { Zones = zones },
+      on_throw = function(slot, target) throws[#throws + 1] = { slot = slot, target = target } end,
+      resolve_aim_target = function(pos) return { x = pos.x, y = 2, z = pos.y } end,
+      notify = function() end,
+    })
+
+    -- 玩家站在 fishPond 靠东边界，射程 20m 可覆盖到相邻 shrimpPond（MinX=121）
+    env.writer:update_spatial({ x = 115, y = 2, z = 100 }, zones)
+    env.writer:ingest_event("ItemBarState", {
+      slotCount = 3,
+      slots = { [1] = { itemId = ITEM_GRENADE, count = 3 } },
+    })
+
+    local c1 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 3 }).ItemBarSlots[1]
+    env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
+    env.writer:advance_clock(0.5)
+    -- 拖动落点到 fishPond 内 (116, 102)，此时 fishPond 未在场
+    env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 116, y = 102 } })
+    assert.is_nil(env.nodes.ThrowLandingIndicator)
+
+    -- 1. 瞄准期间 fishPond 恢复在场并推时钟：立即懒挂载指示器并落在真实坐标上
+    loaded.fishPond = true
+    env.writer:advance_clock(0.1)
+    local ind1 = env.nodes.ThrowLandingIndicator
+    local ring1 = env.nodes.ThrowLandingRing
+    assert.is_not_nil(ind1)
+    assert.is_nil(ind1.Destroyed)
+    assert.is_true(ind1.Visible)
+    assert.near(116, ind1.Position.x, 1e-6)
+    assert.near(2.15, ind1.Position.y, 1e-6)
+    assert.near(102, ind1.Position.z, 1e-6)
+    assert.is_not_nil(ring1)
+
+    -- 2. 同区内继续拖动：复用指示器实时更新位置
+    env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 118, y = 104 } })
+    assert.equals(ind1, env.nodes.ThrowLandingIndicator)
+    assert.near(118, ind1.Position.x, 1e-6)
+    assert.near(104, ind1.Position.z, 1e-6)
+
+    -- 3. 拖动落点进入未在场的相邻钓鱼区 shrimpPond (x=125)：指示器立即卸载销毁
+    env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 125, y = 104 } })
+    assert.is_true(ind1.Destroyed)
+    assert.is_true(ring1.Destroyed)
+
+    -- 4. 拖回已在场的 fishPond (x=117)：重新挂载并显示在最新坐标
+    env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 117, y = 105 } })
+    local ind2 = env.nodes.ThrowLandingIndicator
+    assert.is_not_nil(ind2)
+    assert.is_nil(ind2.Destroyed)
+    assert.is_true(ind2.Visible)
+    assert.near(117, ind2.Position.x, 1e-6)
+    assert.near(105, ind2.Position.z, 1e-6)
+
+    -- 5. 当前钓鱼区在瞄准期间卸载并推时钟：指示器立即卸载销毁
+    loaded.fishPond = false
+    env.writer:advance_clock(0.1)
+    assert.is_true(ind2.Destroyed)
+
+    -- 6. 再次恢复在场并松手投掷：指示器重建后随松手彻底销毁且发出投掷
+    loaded.fishPond = true
+    env.writer:advance_clock(0.1)
+    local ind3 = env.nodes.ThrowLandingIndicator
+    local banner = env.nodes.ThrowAimBanner
+    assert.is_not_nil(ind3)
+    assert.is_nil(ind3.Destroyed)
+
+    env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = 117, y = 105 } })
+    assert.is_true(ind3.Destroyed)
+    assert.is_true(banner.Destroyed)
+    assert.equals(1, #throws)
+    assert.near(117, throws[1].target.x, 1e-6)
+    assert.near(105, throws[1].target.z, 1e-6)
+
+    -- 7. 再次长按在场后根 UI 销毁：全部创建节点销毁且连接归零
+    env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
+    env.writer:advance_clock(0.5)
+    env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 116, y = 100 } })
+    assert.is_nil(env.nodes.ThrowLandingIndicator.Destroyed)
+    env.root_node:Destroy()
+    for _, node in ipairs(env.created) do
+      assert.is_true(node.Destroyed, "退场销毁后节点不得残留: " .. tostring(node.Name))
+      assert.equals(0, node.OnClicked:Count())
+      assert.equals(0, node.OnTouchBegan:Count())
+      assert.equals(0, node.OnTouchMoved:Count())
+      assert.equals(0, node.OnTouchEnded:Count())
+      assert.equals(0, node.OnTouchCanceled:Count())
+    end
+  end)
+
+  it("流式门控（#490）：启用 zone_loaded 且无有效落点时不以 (0, 0.15, 0) 伪坐标强建指示器，拿到真实落点后再挂载", function()
+    local next_target = nil
+    local env = mount_hud({
+      height = 1080,
+      zone_loaded = function() return true end,
+      resolve_aim_target = function() return next_target end,
+      notify = function() end,
+    })
+
+    env.writer:ingest_event("ItemBarState", {
+      slotCount = 3,
+      slots = { [1] = { itemId = ITEM_GRENADE, count = 2 } },
+    })
+
+    local c1 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 3 }).ItemBarSlots[1]
+    env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
+    env.writer:advance_clock(0.5)
+
+    -- 无有效落点时，绝不创建 (0, 0.15, 0) 伪坐标红圈
+    assert.is_not_nil(env.nodes.ThrowAimBanner)
+    assert.is_nil(env.nodes.ThrowLandingIndicator)
+    assert.equals(0, #env.scene_nodes)
+
+    -- 拖动获得真实落点后才在真实坐标创建指示器
+    next_target = { x = 108, y = 2, z = 112 }
+    env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 640, y = 360 } })
+    local ind = env.nodes.ThrowLandingIndicator
+    assert.is_not_nil(ind)
+    assert.equals(1, #env.scene_nodes)
+    assert.near(108, ind.Position.x, 1e-6)
+    assert.near(2.15, ind.Position.y, 1e-6)
+    assert.near(112, ind.Position.z, 1e-6)
+
+    -- 拖动途中再次失去有效落点时立即隐藏/卸载，不滞留旧位置
+    next_target = nil
+    env.nodes.ItemBarSlot1.OnTouchMoved:Fire({ MovedPosition = { x = 645, y = 360 } })
+    assert.is_true(ind.Destroyed)
+
+    env.view:dispose()
+  end)
+
+  it("流式门控（#490）：钓鱼区未在场且射线无命中时，快捷投掷、长按回退与枪械攻击保留安全回退且不锁死按钮", function()
+    local saved_game = rawget(_G, "game")
+    local ok, err = pcall(function()
+      local zones = {
+        fishPond = { Boundary = { MinX = 80, MaxX = 120, MinZ = 80, MaxZ = 120 } },
+      }
+      local live_cam = {
+        Position = { x = 100, y = 10, z = 100 },
+        Rotation = { GetForward = function() return { x = 0, y = -0.5, z = 0.8660254 } end },
+      }
+      local character = { Position = { x = 100, y = 2, z = 100 } }
+      _G.game = {
+        GetService = function(_, service)
+          if service == "CameraService" then return { LiveCamera = live_cam } end
+          if service == "PhysicsService" then return { Raycast = function() return nil end } end
+          if service == "Players" then return { LocalPlayer = { Character = character } } end
+          return nil
+        end,
+      }
+
+      local weapon_calls = {}
+      local env = mount_hud({
+        height = 1080,
+        zone_loaded = function() return false end,
+        zone_snapshot = { Zones = zones },
+        send_weapon = function(payload) weapon_calls[#weapon_calls + 1] = payload end,
+        aim_direction = function() return WeaponAim:attack_payload().aim end,
+        notify = function() end,
+        extra_hud = { AttackView.spec() },
+      })
+
+      env.writer:update_spatial({ x = 100, y = 2, z = 100 }, zones)
+      env.writer:ingest_event("ItemBarState", {
+        slotCount = 3,
+        selectedWeapon = "item137",
+        weapons = { item137 = 1 },
+        slots = { [1] = { itemId = ITEM_GRENADE, count = 2 } },
+      })
+
+      -- 1. 快捷投掷（点按爆炸物槽）：不被锁死，直投且不建 3D 落点指示器
+      local c1 = MainHudLayout.compute({ width = 1920, height = 1080, itemBarSlots = 3 }).ItemBarSlots[1]
+      env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
+      env.writer:advance_clock(0.1)
+      env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = c1.x, y = c1.y } })
+      assert.equals(1, #weapon_calls)
+      assert.equals("throw", weapon_calls[1].action)
+      assert.equals(1, weapon_calls[1].slot)
+      assert.is_nil(weapon_calls[1].target)
+      assert.is_nil(env.nodes.ThrowLandingIndicator)
+
+      -- 2. 长按爆炸物槽：不建 3D 指示器，松手仍走水平面射线安全回退发出有限落点
+      env.nodes.ItemBarSlot1.OnTouchBegan:Fire({ BeganPosition = { x = c1.x, y = c1.y } })
+      env.writer:advance_clock(0.5)
+      assert.is_nil(env.nodes.ThrowLandingIndicator)
+      env.nodes.ItemBarSlot1.OnTouchEnded:Fire({ EndedPosition = { x = c1.x, y = c1.y } })
+      assert.equals(2, #weapon_calls)
+      assert.equals("throw", weapon_calls[2].action)
+      assert.is_table(weapon_calls[2].target)
+      assert.near(100, weapon_calls[2].target.x, 1e-4)
+      assert.near(2, weapon_calls[2].target.y, 1e-4)
+      assert.is_true(weapon_calls[2].target.z > 100)
+
+      -- 3. 枪械攻击键：未加载且 Raycast 无命中时保持可交互、不抛错并携带安全回退 aim 方向
+      assert.is_true(env.nodes.BtnAttack.TouchEnabled)
+      assert.is_true(Eui.click(env.nodes.BtnAttack))
+      assert.equals(3, #weapon_calls)
+      assert.equals("attack", weapon_calls[3].action)
+      local aim = weapon_calls[3].aim
+      assert.is_table(aim)
+      local len = math.sqrt(aim.x * aim.x + aim.y * aim.y + aim.z * aim.z)
+      assert.near(1, len, 1e-4)
+      assert.is_true(aim.z > 0)
+
+      env.view:dispose()
+    end)
+
+    _G.game = saved_game
+    if not ok then
+      error(err, 0)
     end
   end)
 end)
