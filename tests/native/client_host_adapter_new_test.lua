@@ -12,7 +12,8 @@ local service_keys = {
   "request_blindbox_state", "request_initial_sync", "open_platform_shop",
   "get_eui_manager", "get_device_resolution", "hud_entry_rect", "local_character",
   "aim_direction", "create_scene_node_at", "create_anchor_scene_node",
-  "find_lottery_anchor", "create_lottery_scene_node", "grill_shared",
+  "find_lottery_anchor", "create_lottery_scene_node", "zone_loaded",
+  "find_scene_unit", "grill_shared",
 }
 
 local restores = {}
@@ -48,6 +49,7 @@ local function assert_contract(services)
       assert.equals("function", type(services[key]), "services." .. key .. " 必须是函数")
     end
   end
+  assert.is_nil(services.sync_silhouettes, "常驻剪影同步接口已移除，不得暴露")
 end
 
 local function record_sent()
