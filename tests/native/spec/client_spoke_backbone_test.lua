@@ -610,6 +610,8 @@ describe("客户端 Spoke 主干契约（#296）", function()
       }
 
       local heartbeat = Eui.Signal()
+      local close_handlers = {}
+      local world_lookups = {}
       local remote_events = {}
       local server_now = 50.0
       local char_pos = { x = 12, y = 2, z = 8 }
@@ -703,6 +705,9 @@ describe("客户端 Spoke 主干契约（#296）", function()
         _G.GM = nil
         _G.PlatformShop = nil
         _G.game = {
+          BindToClose = function(_, fn)
+            close_handlers[#close_handlers + 1] = fn
+          end,
           GetService = function(_, name)
             if name == "Task" then
               return {
@@ -715,6 +720,7 @@ describe("客户端 Spoke 主干契约（#296）", function()
               return {
                 GetServerTime = function() return server_now end,
                 FindFirstChild = function(_, name)
+                  world_lookups[#world_lookups + 1] = name
                   if anchor_unit ~= nil and anchor_unit.Name == name then return anchor_unit end
                   return nil
                 end,
@@ -771,6 +777,13 @@ describe("客户端 Spoke 主干契约（#296）", function()
         assert.equals("fishPond", cs.zone_id:now())
         assert.equals("鱼塘", cs.zone_name:now())
 
+        -- 验证不再暴露或轮询常驻剪影同步（Heartbeat 仅保留 Store 传感 1 条连接）
+        assert.is_nil(mounted_options.services.sync_silhouettes)
+        assert.equals(1, heartbeat:Count())
+        for _, lookup_name in ipairs(world_lookups) do
+          assert.is_nil(lookup_name:find("剪影", 1, true), "启动与心跳期间不得查询常驻剪影: " .. tostring(lookup_name))
+        end
+
         -- 验证 RootView 与 MainHudVitalsView 已挂载到根 UI 节点并在销毁时自动清理
         assert.is_not_nil(mounted_view)
         assert.is_not_nil(mounted_options)
@@ -825,6 +838,9 @@ describe("客户端 Spoke 主干契约（#296）", function()
         for _, node in ipairs(created_hud_nodes) do
           assert.is_true(node.Destroyed, "根 UI 销毁后不得残留主 HUD 节点: " .. tostring(node.Name))
         end
+        assert.equals(1, #close_handlers)
+        close_handlers[1]()
+        assert.equals(0, heartbeat:Count(), "退场清理后不得残留 Heartbeat 连接")
       end)
 
       for name, value in pairs(saved_loaded) do

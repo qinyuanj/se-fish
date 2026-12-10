@@ -370,4 +370,86 @@ function ViewUtil.refresh_setter(field)
   end
 end
 
+---@param position any
+---@return number|nil, number|nil
+local function read_xz(position)
+  local x, _, z = ViewUtil.read_vec3(position)
+  if x ~= nil and z ~= nil then return x, z end
+  if not EngineRead.is_object(position) then return nil, nil end
+  local ok, rx, ry, rz = pcall(function() return position.x, position.y, position.z end) -- 兼容仅含 x, z 的表坐标读取
+  if ok and ry == nil and Number.is_finite_number(rx) and Number.is_finite_number(rz) then
+    ---@cast rx number
+    ---@cast rz number
+    return rx, rz
+  end
+  ok, rx, ry, rz = pcall(function() return position.X, position.Y, position.Z end) -- 兼容引擎大写向量属性读取
+  if ok and (ry == nil or Number.is_finite_number(ry))
+    and Number.is_finite_number(rx) and Number.is_finite_number(rz) then
+    ---@cast rx number
+    ---@cast rz number
+    return rx, rz
+  end
+  return nil, nil
+end
+
+--- 根据世界坐标与分区快照解析所属钓鱼区 Id；坐标无效或未命中任何钓鱼区边界返回 nil。
+---@param position any
+---@param zone_snapshot table|nil
+---@return string|nil
+function ViewUtil.resolve_zone_by_pos(position, zone_snapshot)
+  if type(zone_snapshot) ~= "table" then return nil end
+  local x, z = read_xz(position)
+  if x == nil or z == nil then return nil end
+  for _, zone in ipairs(GameCfg.Zones) do
+    ---@cast zone table<string, any>
+    local scene = GameCfg.zone_scene(zone.Id, zone_snapshot)
+    local bounds = type(scene) == "table" and scene.Boundary or nil
+    if type(bounds) == "table"
+      and ViewUtil.is_finite_number(bounds.MinX) and ViewUtil.is_finite_number(bounds.MaxX)
+      and ViewUtil.is_finite_number(bounds.MinZ) and ViewUtil.is_finite_number(bounds.MaxZ)
+      and x >= bounds.MinX and x <= bounds.MaxX
+      and z >= bounds.MinZ and z <= bounds.MaxZ then
+      return zone.Id
+    end
+  end
+  return nil
+end
+
+--- 读取只读钓鱼区快照：优先 ctx.services.zone_snapshot，缺失时回退到 arbiter:get_snapshot()。
+---@param ctx table|nil
+---@param arbiter table|nil
+---@return table|nil
+function ViewUtil.zone_snapshot(ctx, arbiter)
+  local services = type(ctx) == "table" and ctx.services or nil
+  local snap = type(services) == "table" and services.zone_snapshot or nil
+  if type(snap) == "table" then return snap end
+  local fallback = arbiter
+  if fallback == nil and type(ctx) == "table" and type(ctx.ui_coord) == "table" then
+    fallback = ctx.ui_coord.interact_arbiter
+  end
+  if type(fallback) == "table" and type(fallback.get_snapshot) == "function" then
+    return fallback:get_snapshot()
+  end
+  return nil
+end
+
+--- 查询目标钓鱼区是否在场；未注入 zone_loaded 或 zone_id 为空时返回 true，异常时落日志并返回 false。
+---@param services_or_ctx table|nil services 表或含 services 字段的 ctx
+---@param zone_id string|nil
+---@param tag string|nil 日志前缀
+---@return boolean
+function ViewUtil.is_zone_loaded(services_or_ctx, zone_id, tag)
+  local services = type(services_or_ctx) == "table"
+    and (type(services_or_ctx.services) == "table" and services_or_ctx.services or services_or_ctx)
+    or nil
+  local check = type(services) == "table" and services.zone_loaded or nil
+  if type(check) ~= "function" or zone_id == nil or zone_id == "" then return true end
+  local ok, loaded = pcall(check, zone_id) -- 宿主钓鱼区在场查询异常时按未在场降级
+  if not ok then
+    print("[" .. tostring(tag or "ViewUtil") .. "] 查询钓鱼区在场失败", tostring(zone_id), tostring(loaded))
+    return false
+  end
+  return loaded == true
+end
+
 return ViewUtil

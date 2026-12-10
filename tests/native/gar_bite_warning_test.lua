@@ -18,6 +18,14 @@ describe('鳄雀鳝上钩预警表现（GarBiteWarning -> FishCombatView）', fu
     local root = Eui.node({ Name = 'UIRoot' })
     local created = {}
     local view = RootView.mount(root, store, {
+      services = {
+        create_scene_node_at = function(pos, name)
+          local node = Eui.node({ Name = name, Kind = 'EUISceneNode', Position = pos })
+          node.IsSceneNode = true
+          created[#created + 1] = node
+          return node
+        end,
+      },
       create_node = function(kind, props)
         local node = Eui.node(props or {})
         node.UnitType = kind
@@ -78,7 +86,7 @@ describe('鳄雀鳝上钩预警表现（GarBiteWarning -> FishCombatView）', fu
     local valid = lockNotice(5, 1, 0)
     assert.is_true(GarBiteNotice.valid(valid))
     assert.is_true(env.writer:ingest_event('FishCombatState', {
-      warnings = { { id = 5, fishId = 5, kind = valid.kind, range = valid.range } },
+      warnings = { { id = 5, fishId = 5, kind = valid.kind, range = valid.range, position = valid.position } },
     }))
     assert.same(1, #aliveWarnings())
     assert.is_not_nil(findWarning(5))
@@ -95,7 +103,7 @@ describe('鳄雀鳝上钩预警表现（GarBiteWarning -> FishCombatView）', fu
       assert.same(radius == 5 and 0.5 or 1, payload.range / warnCfg.CircleRadius)
 
       assert.is_true(env.writer:ingest_event('FishCombatState', {
-        warnings = { { id = 141, fishId = 141, move = 'jump', shape = 'circle', range = radius } },
+        warnings = { { id = 141, fishId = 141, move = 'jump', shape = 'circle', range = radius, position = payload.position } },
       }))
       local node = findWarning(141)
       assert.is_not_nil(node)
@@ -116,7 +124,7 @@ describe('鳄雀鳝上钩预警表现（GarBiteWarning -> FishCombatView）', fu
     assert.is_true(GarBiteNotice.valid(payload))
 
     assert.is_true(env.writer:ingest_event('FishCombatState', {
-      warnings = { { id = 8, fishId = 8, move = 'rain', kind = 'lock' } },
+      warnings = { { id = 8, fishId = 8, move = 'rain', kind = 'lock', position = payload.position } },
     }))
     local node = findWarning(8)
     assert.is_not_nil(node)
@@ -126,14 +134,15 @@ describe('鳄雀鳝上钩预警表现（GarBiteWarning -> FishCombatView）', fu
   end)
 
   it('test_relock_replaces_and_clear_hides', function()
+    local pos = { x = 1, y = 2, z = 3 }
     assert.is_true(env.writer:ingest_event('FishCombatState', {
-      warnings = { { id = 5, fishId = 5, kind = 'lock', yaw = 0 } },
+      warnings = { { id = 5, fishId = 5, kind = 'lock', yaw = 0, position = pos } },
     }))
     assert.same(1, #aliveWarnings())
     local first = findWarning(5)
 
     assert.is_true(env.writer:ingest_event('FishCombatState', {
-      warnings = { { id = 5, fishId = 5, kind = 'lock', yaw = math.pi } },
+      warnings = { { id = 5, fishId = 5, kind = 'lock', yaw = math.pi, position = pos } },
     }))
     assert.same(1, #aliveWarnings())
     assert.same(first, findWarning(5))
@@ -144,23 +153,24 @@ describe('鳄雀鳝上钩预警表现（GarBiteWarning -> FishCombatView）', fu
   end)
 
   it('test_timeout_fallback_only_hides_its_own_round', function()
+    local pos = { x = 1, y = 2, z = 3 }
     assert.is_true(env.writer:ingest_event('FishCombatState', {
-      warnings = { { id = '5:1', fishId = 5, kind = 'lock' } },
+      warnings = { { id = '5:1', fishId = 5, kind = 'lock', position = pos } },
     }))
     local round1 = findWarning('5:1')
     assert.is_not_nil(round1)
 
     assert.is_true(env.writer:ingest_event('FishCombatState', {
       warnings = {
-        { id = '5:1', fishId = 5, kind = 'lock' },
-        { id = '5:2', fishId = 5, kind = 'lock' },
+        { id = '5:1', fishId = 5, kind = 'lock', position = pos },
+        { id = '5:2', fishId = 5, kind = 'lock', position = pos },
       },
     }))
     local round2 = findWarning('5:2')
     assert.is_not_nil(round2)
 
     assert.is_true(env.writer:ingest_event('FishCombatState', {
-      warnings = { { id = '5:2', fishId = 5, kind = 'lock' } },
+      warnings = { { id = '5:2', fishId = 5, kind = 'lock', position = pos } },
     }))
     assert.is_true(round1.Destroyed)
     assert.is_nil(round2.Destroyed)

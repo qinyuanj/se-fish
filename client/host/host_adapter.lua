@@ -236,7 +236,6 @@ function ClientHostAdapter.new(opts)
     zone_snapshot = state.zone_snapshot,
     zone_loaded = presence.zone_loaded,
     find_scene_unit = presence.find_unit,
-    sync_silhouettes = presence.sync_silhouettes,
     grill_shared = state.opts.grill_shared,
     camera_service = opts.camera_service,
     get_camera_service = function()

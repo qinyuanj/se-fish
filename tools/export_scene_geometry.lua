@@ -1,19 +1,19 @@
--- 编辑态场景几何校验与只读数据表导出器（ADR-0013 / #406 / #409）。
--- 从活体编辑器按 ADR-0035 exec 三条硬边界采集 7 区全部契约标记与 Z*_Water* 水域标记，
--- 执行全量契约校验（缺标记/重名/不在所属区/越界/尺寸或朝向非法/水域重叠均阻断报错），
+-- 编辑态场景几何校验与只读数据表导出器（ADR-0013 / #406 / #409 / #498）。
+-- 从活体编辑器按 ADR-0035 exec 三条硬边界采集 7 个钓鱼区的 28 面边界墙与 62 个区域标记点位，
+-- 执行全量契约校验（缺标记/重名/不在所属区/越界/尺寸或边界墙朝向非法均阻断报错，
+-- 并拦截已退役的 TriggerUnit 与 Z*_Water* 实体回流），
 -- 确定性导出只读 Lua 表：
---   common/cfg/scene_geometry.lua       （7 区边界墙与全部具名点位标记）
---   common/cfg/scene_water_geometry.lua （7 区 189 块可钓水域只读几何）
+--   common/cfg/scene_geometry.lua（7 个钓鱼区的 28 面边界墙与 62 个区域标记点位）
+-- 注：逻辑水域几何由 common/cfg/scene_water_geometry.lua 作为仓库内独立真源维护，不由本脚本导出。
 --
 -- 用法（仓库根执行）：
---   lua tools/export_scene_geometry.lua           # 采集、校验并写入两张只读表
---   lua tools/export_scene_geometry.lua --check   # 采集、校验并与已提交只读表逐字节比对
+--   lua tools/export_scene_geometry.lua           # 采集、校验并写入只读几何表
+--   lua tools/export_scene_geometry.lua --check   # 采集、校验并与已提交只读几何表逐字节比对
 
 local seam = require('tools.seam')
 
 local M = {}
 M.GEOMETRY_OUT = 'common/cfg/scene_geometry.lua'
-M.WATER_OUT = 'common/cfg/scene_water_geometry.lua'
 M.ZONE_NAMES = { '01 鱼塘', '02 虾池', '03 蟹湖', '04 树林岛', '05 沙滩岛', '06 礁石岛', '07 火山岛' }
 
 local function finite(v)
@@ -36,12 +36,6 @@ local function fmt_num(v)
     return s
 end
 
-local function water_order(name, prefix)
-    local suffix = name:sub(#prefix + 1)
-    if suffix == '' then return 0 end
-    return suffix:match('^%d+$') and tonumber(suffix) or nil
-end
-
 local function check_vec3(v, label, name)
     if type(v) ~= 'table' or not finite(v.x) or not finite(v.y) or not finite(v.z) then
         error('区域标记' .. label .. '非法: ' .. tostring(name), 0)
@@ -61,36 +55,41 @@ local function inside_bounds(b, p)
     return p.x > b.MinX and p.x < b.MaxX and p.z > b.MinZ and p.z < b.MaxZ
 end
 
-local function overlaps(a, b)
-    return math.abs(a.cx - b.cx) < (a.hx + b.hx) and math.abs(a.cz - b.cz) < (a.hz + b.hz)
-end
-
---- 解析编辑态导出的标记行数组。
+--- 解析编辑态导出的标记行数组，同时返回是否收到完整结束标记 SCENE_EXPORT_DONE。
 --- 每行格式：ZONE|<zone_name> 或 ITEM|<zone_name>|<name>|<px>|<py>|<pz>|<sx>|<sy>|<sz>
 function M.parse_editor_lines(lines)
     local raw = { zone_counts = {}, items = {} }
+    local saw_done = false
     for _, line in ipairs(lines or {}) do
-        local zname = line:match('SCENE_EXPORT_ZONE|([^\r\n]+)$')
-        if zname then
-            raw.zone_counts[zname] = (raw.zone_counts[zname] or 0) + 1
+        local err_msg = line:match('SCENE_EXPORT_ERROR|(.+)$')
+        if err_msg then
+            error('编辑态采集阻断: ' .. err_msg, 0)
+        end
+        if line:find('SCENE_EXPORT_DONE', 1, true) then
+            saw_done = true
         else
-            local zn, name, px, py, pz, sx, sy, sz = line:match(
-                'SCENE_EXPORT_ITEM|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|\r\n]+)$'
-            )
-            if zn and name then
-                raw.items[#raw.items + 1] = {
-                    zone = zn,
-                    name = name,
-                    pos = { x = tonumber(px), y = tonumber(py), z = tonumber(pz) },
-                    size = { x = tonumber(sx), y = tonumber(sy), z = tonumber(sz) },
-                }
+            local zname = line:match('SCENE_EXPORT_ZONE|([^\r\n]+)$')
+            if zname then
+                raw.zone_counts[zname] = (raw.zone_counts[zname] or 0) + 1
+            else
+                local zn, name, px, py, pz, sx, sy, sz = line:match(
+                    'SCENE_EXPORT_ITEM|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|\r\n]+)$'
+                )
+                if zn and name then
+                    raw.items[#raw.items + 1] = {
+                        zone = zn,
+                        name = name,
+                        pos = { x = tonumber(px), y = tonumber(py), z = tonumber(pz) },
+                        size = { x = tonumber(sx), y = tonumber(sy), z = tonumber(sz) },
+                    }
+                end
             end
         end
     end
-    return raw
+    return raw, saw_done
 end
 
---- 严格校验原始场景标记并构建标准化导出结构；任意缺标记/重名/越界/非法尺寸/水域重叠直接报错。
+--- 严格校验原始场景标记并构建标准化导出结构；任意缺标记/重名/越界/非法尺寸/边界墙朝向非法或已退役实体回流直接报错。
 function M.validate_and_build(raw, cfg)
     if type(raw) ~= 'table' or type(raw.items) ~= 'table' then
         error('导出器输入无效: 缺少 items 列表', 0)
@@ -112,7 +111,7 @@ function M.validate_and_build(raw, cfg)
     local global_counts = {}
     local zones_raw = {}
     for index = 1, #M.ZONE_NAMES do
-        zones_raw[index] = { by_name = {}, waters = {} }
+        zones_raw[index] = { by_name = {} }
     end
 
     for _, item in ipairs(raw.items) do
@@ -122,19 +121,16 @@ function M.validate_and_build(raw, cfg)
         if item.name:find("['\"\\\r\n]") then
             error('导出器发现非法标记名字符: ' .. item.name, 0)
         end
+        if item.unit_kind == 'TriggerUnit' then
+            error('发现已退役的TriggerUnit回流: ' .. tostring(item.zone) .. '/' .. item.name, 0)
+        end
+        if item.name:match('^Z%d+_Water%d*$') then
+            error('发现已退役的Z*_Water*回流: ' .. tostring(item.zone) .. '/' .. item.name, 0)
+        end
         global_counts[item.name] = (global_counts[item.name] or 0) + 1
         local zidx = zone_index_by_name[item.zone]
-        local water_znum = tonumber(item.name:match('^Z(%d+)_Water%d*$'))
-        if water_znum and water_znum ~= zidx then
-            error('水域标记不在所属区: ' .. tostring(item.zone) .. '/' .. item.name, 0)
-        end
         if zidx then
-            local zr = zones_raw[zidx]
-            zr.by_name[item.name] = item
-            local prefix = 'Z' .. zidx .. '_Water'
-            if item.name:sub(1, #prefix) == prefix and water_order(item.name, prefix) then
-                zr.waters[#zr.waters + 1] = item
-            end
+            zones_raw[zidx].by_name[item.name] = item
         end
     end
 
@@ -153,10 +149,8 @@ function M.validate_and_build(raw, cfg)
         return item
     end
 
-    -- 3. 按区校验边界、点位与水域
+    -- 3. 按区校验边界与区域标记点位
     local baked_zones = {}
-    local baked_waters = {}
-    local all_water_boxes = {}
 
     -- 按区归集契约中的非边界点位
     local point_names_by_zone = {}
@@ -208,43 +202,15 @@ function M.validate_and_build(raw, cfg)
             end
         end
 
-        -- 水域标记
-        local waters = zones_raw[index].waters
-        if #waters == 0 then
-            error('区域水域缺失: ' .. zname, 0)
-        end
-        local wprefix = prefix .. 'Water'
-        table.sort(waters, function(a, b)
-            return water_order(a.name, wprefix) < water_order(b.name, wprefix)
-        end)
-        local zw_out = {}
-        for _, wu in ipairs(waters) do
-            require_unique(wu.name)
-            local p = check_vec3(wu.pos, '坐标', wu.name)
-            local s = check_size(wu.size, wu.name)
-            if not inside_bounds(bounds, p) then
-                error('区域水域越出本区边界: ' .. wu.name, 0)
-            end
-            local box = { name = wu.name, cx = p.x, cz = p.z, hx = s.x / 2, hz = s.z / 2 }
-            for _, other in ipairs(all_water_boxes) do
-                if overlaps(box, other) then
-                    error('区域水域重叠: ' .. wu.name .. ' / ' .. other.name, 0)
-                end
-            end
-            all_water_boxes[#all_water_boxes + 1] = box
-            zw_out[#zw_out + 1] = { wu.name, p.x, p.y, p.z, s.x, s.y, s.z }
-        end
-
         baked_zones[index] = {
             name = zname,
             boundary = boundary_walls,
             points = points,
             point_order = point_names_by_zone[index],
         }
-        baked_waters[index] = zw_out
     end
 
-    return { zones = baked_zones, waters = baked_waters }
+    return { zones = baked_zones }
 end
 
 function M.render_geometry_lua(baked)
@@ -286,32 +252,8 @@ function M.render_geometry_lua(baked)
     return table.concat(out, '\n')
 end
 
-function M.render_water_lua(baked)
-    local out = {
-        '-- 由 tools/export_scene_geometry.lua 从编辑态场景标记自动校验导出，禁止手改（ADR-0013）。',
-        '-- 每项：{ name, x, y, z, sx, sy, sz }（Position 与 Size，水面 SurfaceY = y + sy）',
-        'return {',
-        '    schema_version = 1,',
-        '    zones = {',
-    }
-    for index, list in ipairs(baked.waters) do
-        out[#out + 1] = string.format('        [%d] = {', index)
-        for _, w in ipairs(list) do
-            out[#out + 1] = string.format(
-                "            { '%s', %s, %s, %s, %s, %s, %s },",
-                w[1], fmt_num(w[2]), fmt_num(w[3]), fmt_num(w[4]), fmt_num(w[5]), fmt_num(w[6]), fmt_num(w[7])
-            )
-        end
-        out[#out + 1] = '        },'
-    end
-    out[#out + 1] = '    },'
-    out[#out + 1] = '}'
-    out[#out + 1] = ''
-    return table.concat(out, '\n')
-end
-
 -- 生成符合 ADR-0035 exec 三条硬边界的只读编辑态采集脚本
-local function build_editor_probe_lua(tag)
+function M.build_editor_probe_lua(tag)
     return string.format([=[
 local TAG = %q
 local World = editor:GetService("World")
@@ -367,9 +309,19 @@ for _, root_kind in ipairs({ "Folder", "ModelUnit" }) do
   end
 end
 
+-- 单一路径扫描全图所有后代节点，统一拦截任意单位类型的已退役 Z<n>_Water<m?> 实体回流
+for _, u in ipairs(World:GetDescendants() or {}) do
+  local n = safe_name(u)
+  if n:match("^Z%%d+_Water%%d*$") then
+    local zn = find_zone_name(u)
+    print(string.format("%%s SCENE_EXPORT_ERROR|%%s|发现已退役的Z*_Water*回流: %%s", TAG, zn, n))
+  end
+end
+
 local function emit_unit(u, unit_kind)
   local n = safe_name(u)
   if n:match("^Z%%d+_") then
+    if n:match("^Z%%d+_Water%%d*$") then return end
     local zn = find_zone_name(u)
     if unit_kind == "TriggerUnit" then
       print(string.format("%%s SCENE_EXPORT_ERROR|%%s|发现已退役的TriggerUnit回流: %%s", TAG, zn, n))
@@ -399,7 +351,7 @@ function M.fetch_from_editor(editor_instance)
     seam.ensure_dir('tmp')
     local probe_path = 'tmp/export_scene_geometry_probe.lua'
     local f = assert(io.open(probe_path, 'wb'))
-    f:write(build_editor_probe_lua(tag))
+    f:write(M.build_editor_probe_lua(tag))
     f:close()
 
     local argv1 = { edcli }
@@ -420,24 +372,16 @@ function M.fetch_from_editor(editor_instance)
     end
 
     local lines = {}
-    local saw_done = false
     for line in out2:gmatch('[^\r\n]+') do
         if line:sub(1, 1) == '>' then
-            local cleaned = line:gsub('"%s*$', '')
-            local err_msg = cleaned:match('SCENE_EXPORT_ERROR|(.+)$')
-            if err_msg then
-                error('编辑态采集阻断: ' .. err_msg, 0)
-            end
-            if cleaned:find('SCENE_EXPORT_DONE', 1, true) then
-                saw_done = true
-            end
-            lines[#lines + 1] = cleaned
+            lines[#lines + 1] = line:gsub('"%s*$', '')
         end
     end
+    local raw, saw_done = M.parse_editor_lines(lines)
     if not saw_done then
         error('编辑态采集日志未完整收到 SCENE_EXPORT_DONE 标记', 0)
     end
-    return M.parse_editor_lines(lines)
+    return raw
 end
 
 local function read_file(path)
@@ -454,7 +398,7 @@ local function write_file(path, text)
     f:close()
 end
 
-local function main(argv)
+function M.run(argv)
     local check = false
     local editor_instance = nil
     local i = 1
@@ -470,29 +414,33 @@ local function main(argv)
     local raw = M.fetch_from_editor(editor_instance)
     local baked = M.validate_and_build(raw)
     local geom_lua = M.render_geometry_lua(baked)
-    local water_lua = M.render_water_lua(baked)
 
-    local water_total = 0
-    for _, list in ipairs(baked.waters) do water_total = water_total + #list end
+    local boundary_total = 0
+    local point_total = 0
+    for _, z in ipairs(baked.zones) do
+        for _ in pairs(z.boundary) do boundary_total = boundary_total + 1 end
+        for _ in pairs(z.points) do point_total = point_total + 1 end
+    end
 
     if check then
         local cur_geom = read_file(M.GEOMETRY_OUT)
-        local cur_water = read_file(M.WATER_OUT)
-        if cur_geom == geom_lua and cur_water == water_lua then
-            print(string.format('只读几何导出表已同步：7 区、%d 块水域', water_total))
-            return
+        if cur_geom == geom_lua then
+            print(string.format('只读几何导出表已同步：%d 区、%d 面边界墙、%d 个区域标记点位', #baked.zones, boundary_total, point_total))
+            return true
         end
         print('只读几何导出表不同步：请运行 lua tools/export_scene_geometry.lua')
-        os.exit(1)
+        return false
     end
 
     write_file(M.GEOMETRY_OUT, geom_lua)
-    write_file(M.WATER_OUT, water_lua)
-    print(string.format('已导出只读几何表：7 区、%d 块水域 -> %s, %s', water_total, M.GEOMETRY_OUT, M.WATER_OUT))
+    print(string.format('已导出只读几何表：%d 区、%d 面边界墙、%d 个区域标记点位 -> %s', #baked.zones, boundary_total, point_total, M.GEOMETRY_OUT))
+    return true
 end
 
 if arg and arg[0] and arg[0]:find('export_scene_geometry', 1, true) then
-    main(arg)
+    if not M.run(arg) then
+        os.exit(1)
+    end
 end
 
 return M

@@ -1,4 +1,7 @@
--- 由 tools/export_scene_geometry.lua 从编辑态场景标记自动校验导出，禁止手改（ADR-0013）。
+-- 仓库内独立维护的全 7 个钓鱼区逻辑水域（Water zone）几何真源（#495/#496），不从编辑器场景导出。
+-- 职责分离：本表仅负责抛竿、爆炸物落水判定与活鱼逃脱入水等玩法判水；场景中的原生视觉水体（Water body）只负责外观、游泳与浮力。
+-- 校验约束：手工或脚本修改后须通过 tests/native/guards/scene_static_baseline_test.lua 全部几何不变量守卫
+-- （7 区均非空、中心落在所属钓鱼区边界内、SurfaceY 统一对齐 -0.25、全图两两不重叠、各区安全落点不在水中且逃脱方向有效、07 火山岛首领巡航水域合法）。
 -- 每项：{ name, x, y, z, sx, sy, sz }（Position 与 Size，水面 SurfaceY = y + sy）
 return {
     schema_version = 1,
