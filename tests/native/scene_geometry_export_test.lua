@@ -3,7 +3,8 @@ local Exporter = require('tools.export_scene_geometry')
 local ZoneMarkers = require('common.rules.zone_markers')
 local GameCfg = require('common.rules.game_cfg')
 local SceneGeometry = require('common.cfg.scene_geometry')
-local MathWaterJudge = require('common.rules.math_water_judge')
+local WaterZoneInvariants = require('tests.support.water_zone_invariants')
+local fs = require('tests.support.fs_fixture')
 
 local function read_file(path)
     local f = assert(io.open(path, 'rb'))
@@ -163,28 +164,10 @@ describe('scene_geometry_export (#406 / #498)', function()
 
     it('test_baked_waters_support_math_judge_toward_water_and_z7_cruise_water (#409)', function()
         local snapshot = ZoneMarkers.resolve_baked(GameCfg)
-        -- 全图逻辑水域中心全命中，SurfaceY 均对齐 -0.25
-        assert.is_true(#snapshot.Waters > 0)
-        for _, w in ipairs(snapshot.Waters) do
-            assert.near(-0.25, w.SurfaceY, 1e-4)
-            local hit = MathWaterJudge.hit_zone(snapshot.Waters, { x = w.Center.x, y = w.SurfaceY, z = w.Center.z })
-            assert.same(w.Id, hit and hit.Id)
-        end
-        -- 7 个钓鱼区 SafeSpot 均在岸上，towardWater 均返回合法单位方向向量
-        for _, zone in ipairs(GameCfg.Zones) do
-            local scene = snapshot.Zones[zone.Id]
-            local sp = scene.SafeSpot
-            assert.is_nil(MathWaterJudge.hit_zone(scene.Waters, { x = sp.x, y = sp.y, z = sp.z }))
-            local dx, dz = MathWaterJudge.toward(scene.Waters, sp)
-            assert.is_not_nil(dx)
-            assert.is_not_nil(dz)
-            assert.near(1, math.sqrt(dx * dx + dz * dz), 1e-4)
-        end
-        -- 07 火山岛 cruise_water 就绪且合法
-        local z7 = snapshot.Zones[GameCfg.Zones[7].Id]
-        assert.is_not_nil(z7.cruise_water)
-        assert.near(-0.25, z7.cruise_water.SurfaceY, 1e-4)
-        assert.is_true(z7.cruise_water.HalfX > 0 and z7.cruise_water.HalfZ > 0)
+        local ok, info_or_err = WaterZoneInvariants.validate_snapshot(snapshot, GameCfg)
+        assert.is_true(ok, tostring(info_or_err))
+        assert.is_true(info_or_err.total_waters > 0)
+        assert.is_not_nil(info_or_err.cruise_water)
     end)
 
     it('test_exporter_validates_and_renders_geometry_without_water_markers', function()
@@ -219,10 +202,14 @@ describe('scene_geometry_export (#406 / #498)', function()
         local function build_mock_world(extra)
             local world_root = make_unit('World', nil)
             local folders = {}
+            local model_units = {}
             local world_units = {}
             local trigger_units = {}
+            local other_units = {}
+            local ocean_folder = make_unit('区间海面', world_root)
+            folders[#folders + 1] = ocean_folder
             local water_units = {
-                make_unit('全局大洋_东南', make_unit('区间海面', world_root)),
+                make_unit('全局大洋_东南', ocean_folder),
             }
             local zone_folders = {}
             for index, z in ipairs(SceneGeometry.zones) do
@@ -230,6 +217,7 @@ describe('scene_geometry_export (#406 / #498)', function()
                 folders[#folders + 1] = zf
                 zone_folders[z.name] = zf
                 local decor = make_unit('装饰', zf)
+                folders[#folders + 1] = decor
                 water_units[#water_units + 1] = make_unit('深水', decor)
                 local prefix = 'Z' .. index .. '_'
                 for side, w in pairs(z.boundary) do
@@ -248,21 +236,39 @@ describe('scene_geometry_export (#406 / #498)', function()
                 end
             end
             if extra then
-                extra(zone_folders, world_units, trigger_units, water_units, make_unit)
+                extra({
+                    zone_folders = zone_folders,
+                    folders = folders,
+                    model_units = model_units,
+                    world_units = world_units,
+                    trigger_units = trigger_units,
+                    water_units = water_units,
+                    other_units = other_units,
+                    make_unit = make_unit,
+                })
             end
             local by_kind = {
                 Folder = folders,
-                ModelUnit = {},
+                ModelUnit = model_units,
                 WorldUnit = world_units,
                 TriggerUnit = trigger_units,
                 WaterUnit = water_units,
             }
+            local descendants = {}
+            for _, list in ipairs({ folders, model_units, world_units, trigger_units, water_units, other_units }) do
+                for _, u in ipairs(list) do
+                    descendants[#descendants + 1] = u
+                end
+            end
             return {
                 GetService = function(_, service)
                     assert.same('World', service)
                     return {
                         GetUnitsByUnitType = function(_, kind)
                             return by_kind[kind] or {}
+                        end,
+                        GetDescendants = function()
+                            return descendants
                         end,
                     }
                 end,
@@ -287,106 +293,188 @@ describe('scene_geometry_export (#406 / #498)', function()
             return lines
         end
 
+        local function count_error_lines(lines)
+            local n = 0
+            for _, line in ipairs(lines) do
+                if line:find('SCENE_EXPORT_ERROR|', 1, true) then n = n + 1 end
+            end
+            return n
+        end
+
         -- 1. 干净场景（含原生视觉水体 WaterUnit，不含 Z*_Water*）可完整采集并还原 scene_geometry.lua
         local clean_lines = run_probe()
-        local raw = Exporter.parse_editor_lines(clean_lines)
+        local raw, saw_done = Exporter.parse_editor_lines(clean_lines)
+        assert.is_true(saw_done)
         local baked = Exporter.validate_and_build(raw, GameCfg)
         assert.same(read_file(Exporter.GEOMETRY_OUT), Exporter.render_geometry_lua(baked))
 
-        -- 2. 编辑态出现 WorldUnit 形式的 Z*_Water*（含无数字与有数字后缀）立即报错阻断
-        local water_bare_lines = run_probe(function(zf, wu, _, _, mk)
-            wu[#wu + 1] = mk('Z5_Water', zf['05 沙滩岛'], { x = -124, y = -1.25, z = 500 }, { x = 10, y = 1, z = 10 })
+        -- 2. 编辑态出现 WorldUnit 形式的 Z*_Water*（含无数字与有数字后缀）立即报错阻断且仅报一次（单一路径）
+        local water_bare_lines = run_probe(function(ctx)
+            ctx.world_units[#ctx.world_units + 1] = ctx.make_unit(
+                'Z5_Water', ctx.zone_folders['05 沙滩岛'],
+                { x = -124, y = -1.25, z = 500 }, { x = 10, y = 1, z = 10 }
+            )
         end)
+        assert.same(1, count_error_lines(water_bare_lines))
         assert.error_matches(function() Exporter.parse_editor_lines(water_bare_lines) end,
             '发现已退役的Z*_Water*回流: Z5_Water', nil, true)
 
-        local water_num_lines = run_probe(function(zf, wu, _, _, mk)
-            wu[#wu + 1] = mk('Z1_Water1', zf['01 鱼塘'], { x = -616, y = -1.25, z = 68 }, { x = 10, y = 1, z = 10 })
+        local water_num_lines = run_probe(function(ctx)
+            ctx.world_units[#ctx.world_units + 1] = ctx.make_unit(
+                'Z1_Water1', ctx.zone_folders['01 鱼塘'],
+                { x = -616, y = -1.25, z = 68 }, { x = 10, y = 1, z = 10 }
+            )
         end)
+        assert.same(1, count_error_lines(water_num_lines))
         assert.error_matches(function() Exporter.parse_editor_lines(water_num_lines) end,
             '发现已退役的Z*_Water*回流: Z1_Water1', nil, true)
 
         -- 3. 编辑态出现已退役 TriggerUnit 回流立即报错阻断
-        local trigger_lines = run_probe(function(zf, _, tu, _, mk)
-            tu[#tu + 1] = mk('Z1_Shop', zf['01 鱼塘'], { x = -604, y = 1, z = 52 }, { x = 1, y = 1, z = 1 })
+        local trigger_lines = run_probe(function(ctx)
+            ctx.trigger_units[#ctx.trigger_units + 1] = ctx.make_unit(
+                'Z1_Shop', ctx.zone_folders['01 鱼塘'],
+                { x = -604, y = 1, z = 52 }, { x = 1, y = 1, z = 1 }
+            )
         end)
         assert.error_matches(function() Exporter.parse_editor_lines(trigger_lines) end,
             '发现已退役的TriggerUnit回流: Z1_Shop', nil, true)
 
-        -- 4. WaterUnit 意外被命名为 Z*_Water* 同样报错阻断
-        local water_unit_lines = run_probe(function(zf, _, _, water_units, mk)
-            water_units[#water_units + 1] = mk('Z2_Water3', zf['02 虾池'])
+        -- 4. WaterUnit / ModelUnit / Folder / 其他任意单位类型命名为 Z*_Water* 均统一拦截
+        local water_unit_lines = run_probe(function(ctx)
+            ctx.water_units[#ctx.water_units + 1] = ctx.make_unit('Z2_Water3', ctx.zone_folders['02 虾池'])
         end)
+        assert.same(1, count_error_lines(water_unit_lines))
         assert.error_matches(function() Exporter.parse_editor_lines(water_unit_lines) end,
             '发现已退役的Z*_Water*回流: Z2_Water3', nil, true)
+
+        local model_water_lines = run_probe(function(ctx)
+            ctx.model_units[#ctx.model_units + 1] = ctx.make_unit('Z3_Water', ctx.zone_folders['03 蟹湖'])
+        end)
+        assert.same(1, count_error_lines(model_water_lines))
+        assert.error_matches(function() Exporter.parse_editor_lines(model_water_lines) end,
+            '发现已退役的Z*_Water*回流: Z3_Water', nil, true)
+
+        local folder_water_lines = run_probe(function(ctx)
+            ctx.folders[#ctx.folders + 1] = ctx.make_unit('Z6_Water2', ctx.zone_folders['06 礁石岛'])
+        end)
+        assert.same(1, count_error_lines(folder_water_lines))
+        assert.error_matches(function() Exporter.parse_editor_lines(folder_water_lines) end,
+            '发现已退役的Z*_Water*回流: Z6_Water2', nil, true)
+
+        local other_water_lines = run_probe(function(ctx)
+            ctx.other_units[#ctx.other_units + 1] = ctx.make_unit('Z7_Water', ctx.zone_folders['07 火山岛'])
+        end)
+        assert.same(1, count_error_lines(other_water_lines))
+        assert.error_matches(function() Exporter.parse_editor_lines(other_water_lines) end,
+            '发现已退役的Z*_Water*回流: Z7_Water', nil, true)
     end)
 
-    it('test_cli_check_and_write_only_touch_scene_geometry_file', function()
-        local current_geom = read_file(Exporter.GEOMETRY_OUT)
+    describe('CLI 入口经由 tools.seam 高层接缝校验与导出（无测试专用生产接缝）', function()
+        local saved, cli_exporter, tmp_dir, geom_path, water_sentinel_path, water_sentinel_body
+        local capture_calls, prints, grep_lines
 
-        -- 1. --check 同步通过：只读 scene_geometry.lua，不读不写 scene_water_geometry.lua
-        local reads, writes, prints, exit_code = {}, {}, {}, nil
-        local ok = Exporter.run({ '--check', '--editor-instance', '19861' }, {
-            fetch_from_editor = function(inst)
-                assert.same('19861', inst)
-                return clone_raw_from_baked()
-            end,
-            read_file = function(path)
-                reads[#reads + 1] = path
-                return current_geom
-            end,
-            write_file = function(path, text)
-                writes[#writes + 1] = { path = path, text = text }
-            end,
-            print = function(msg) prints[#prints + 1] = msg end,
-            exit = function(code) exit_code = code end,
-        })
-        assert.is_true(ok)
-        assert.same({ Exporter.GEOMETRY_OUT }, reads)
-        assert.same({}, writes)
-        assert.is_nil(exit_code)
-        assert.is_truthy(prints[1] and prints[1]:find('7 区、28 面边界墙、62 个区域标记点位', 1, true))
+        local function build_clean_grep_output(tag)
+            local out = {}
+            for index, z in ipairs(SceneGeometry.zones) do
+                out[#out + 1] = string.format('> 1: [info/editor] "%s SCENE_EXPORT_ZONE|%s"', tag, z.name)
+                local prefix = 'Z' .. index .. '_'
+                for side, w in pairs(z.boundary) do
+                    out[#out + 1] = string.format(
+                        '> 2: [info/editor] "%s SCENE_EXPORT_ITEM|%s|%sBoundary%s|%.4f|%.4f|%.4f|%.4f|%.4f|%.4f"',
+                        tag, z.name, prefix, side, w.x, w.y, w.z, w.sx, w.sy, w.sz
+                    )
+                end
+                for pname, p in pairs(z.points) do
+                    out[#out + 1] = string.format(
+                        '> 3: [info/editor] "%s SCENE_EXPORT_ITEM|%s|%s|%.4f|%.4f|%.4f|1.0000|1.0000|1.0000"',
+                        tag, z.name, pname, p.x, p.y, p.z
+                    )
+                end
+            end
+            out[#out + 1] = string.format('> 99: [info/editor] "%s SCENE_EXPORT_DONE"', tag)
+            return table.concat(out, '\n')
+        end
 
-        -- 2. --check 不同步：只读 scene_geometry.lua 并以退出码 1 退出，不写任何文件
-        reads, writes, prints, exit_code = {}, {}, {}, nil
-        ok = Exporter.run({ '--check' }, {
-            fetch_from_editor = function() return clone_raw_from_baked() end,
-            read_file = function(path)
-                reads[#reads + 1] = path
-                return '-- stale'
-            end,
-            write_file = function(path, text)
-                writes[#writes + 1] = { path = path, text = text }
-            end,
-            print = function(msg) prints[#prints + 1] = msg end,
-            exit = function(code) exit_code = code end,
-        })
-        assert.is_false(ok)
-        assert.same({ Exporter.GEOMETRY_OUT }, reads)
-        assert.same({}, writes)
-        assert.same(1, exit_code)
+        before_each(function()
+            saved = {
+                seam = package.loaded['tools.seam'],
+                exporter = package.loaded['tools.export_scene_geometry'],
+                print = _G.print,
+            }
+            capture_calls, prints, grep_lines = {}, {}, nil
+            tmp_dir = fs.temp_dir()
+            geom_path = tmp_dir .. '/scene_geometry.lua'
+            water_sentinel_path = tmp_dir .. '/scene_water_geometry.lua'
+            water_sentinel_body = '-- 独立逻辑水域真源哨兵，不得被导出器触碰\nreturn { sentinel = true }\n'
+            fs.write_file(water_sentinel_path, water_sentinel_body)
 
-        -- 3. 默认导出模式：只写 scene_geometry.lua，不触碰 scene_water_geometry.lua
-        reads, writes, prints, exit_code = {}, {}, {}, nil
-        ok = Exporter.run({}, {
-            fetch_from_editor = function() return clone_raw_from_baked() end,
-            read_file = function(path)
-                reads[#reads + 1] = path
-                return nil
-            end,
-            write_file = function(path, text)
-                writes[#writes + 1] = { path = path, text = text }
-            end,
-            print = function(msg) prints[#prints + 1] = msg end,
-            exit = function(code) exit_code = code end,
-        })
-        assert.is_true(ok)
-        assert.same({}, reads)
-        assert.same(1, #writes)
-        assert.same(Exporter.GEOMETRY_OUT, writes[1].path)
-        assert.same(current_geom, writes[1].text)
-        assert.is_nil(exit_code)
-        assert.is_truthy(prints[1] and prints[1]:find('7 区、28 面边界墙、62 个区域标记点位', 1, true))
-        assert.is_nil(prints[1]:find('scene_water_geometry', 1, true))
+            package.loaded['tools.export_scene_geometry'] = nil
+            package.loaded['tools.seam'] = {
+                editor_cli = function() return 'C:/stub/editor-cli.exe' end,
+                ensure_dir = function(dir) fs.mkdirp(dir) end,
+                capture = function(spec)
+                    capture_calls[#capture_calls + 1] = spec.argv
+                    for i, token in ipairs(spec.argv) do
+                        if token == 'log' and spec.argv[i + 1] == 'grep' then
+                            local tag = '[' .. spec.argv[i + 2] .. ']'
+                            return 0, grep_lines and grep_lines(tag) or build_clean_grep_output(tag)
+                        end
+                    end
+                    return 0, 'Execution succeeded.'
+                end,
+            }
+            _G.print = function(msg) prints[#prints + 1] = tostring(msg) end
+            cli_exporter = require('tools.export_scene_geometry')
+            cli_exporter.GEOMETRY_OUT = geom_path
+        end)
+
+        after_each(function()
+            package.loaded['tools.seam'] = saved.seam
+            package.loaded['tools.export_scene_geometry'] = saved.exporter
+            _G.print = saved.print
+            fs.rmrf(tmp_dir)
+        end)
+
+        it('test_cli_check_and_write_only_touch_scene_geometry_file', function()
+            local current_geom = read_file(Exporter.GEOMETRY_OUT)
+
+            -- 1. --check 同步通过：透传 --editor-instance，只读 scene_geometry.lua，不触碰逻辑水域表
+            fs.write_file(geom_path, current_geom)
+            local ok = cli_exporter.run({ '--check', '--editor-instance', '19861' })
+            assert.is_true(ok)
+            assert.same(2, #capture_calls)
+            assert.same('--editor-instance', capture_calls[1][2])
+            assert.same('19861', capture_calls[1][3])
+            assert.same(current_geom, fs.slurp(geom_path))
+            assert.same(water_sentinel_body, fs.slurp(water_sentinel_path))
+            assert.is_truthy(prints[1] and prints[1]:find('7 区、28 面边界墙、62 个区域标记点位', 1, true))
+
+            -- 2. --check 不同步：返回 false 且不覆写文件（不直接调用 os.exit 强杀调用方）
+            capture_calls, prints = {}, {}
+            fs.write_file(geom_path, '-- stale\n')
+            ok = cli_exporter.run({ '--check' })
+            assert.is_false(ok)
+            assert.same('-- stale\n', fs.slurp(geom_path))
+            assert.same(water_sentinel_body, fs.slurp(water_sentinel_path))
+
+            -- 3. 默认导出模式：只写 scene_geometry.lua，不触碰逻辑水域表
+            capture_calls, prints = {}, {}
+            os.remove(geom_path)
+            ok = cli_exporter.run({})
+            assert.is_true(ok)
+            assert.same(current_geom, fs.slurp(geom_path))
+            assert.same(water_sentinel_body, fs.slurp(water_sentinel_path))
+            assert.is_truthy(prints[1] and prints[1]:find('7 区、28 面边界墙、62 个区域标记点位', 1, true))
+            assert.is_nil(prints[1]:find('scene_water_geometry', 1, true))
+
+            -- 4. 活体编辑态返回 SCENE_EXPORT_ERROR 时统一经 parse_editor_lines 阻断，不改写文件
+            fs.write_file(geom_path, '-- untouched\n')
+            grep_lines = function(tag)
+                return string.format('> 1: [info/editor] "%s SCENE_EXPORT_ERROR|01 鱼塘|发现已退役的Z*_Water*回流: Z1_Water1"', tag)
+            end
+            assert.error_matches(function() cli_exporter.run({}) end,
+                '编辑态采集阻断: 01 鱼塘|发现已退役的Z*_Water*回流: Z1_Water1', nil, true)
+            assert.same('-- untouched\n', fs.slurp(geom_path))
+        end)
     end)
 end)

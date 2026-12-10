@@ -4,9 +4,9 @@
 -- 场景寻址不确定；渡轮返程锚点挂错区号（返程锚点挂到出发岛）；契约不再读真源表而写死名字。
 local GameCfg = require("common.rules.game_cfg")
 local ZoneMarkers = require("common.rules.zone_markers")
-local MathWaterJudge = require("common.rules.math_water_judge")
 local SceneGeometry = require("common.cfg.scene_geometry")
 local SceneWaterGeometry = require("common.cfg.scene_water_geometry")
+local WaterZoneInvariants = require("tests.support.water_zone_invariants")
 
 local function index_by_zone(entries)
     local by_zone = {}
@@ -68,38 +68,11 @@ describe("ZoneMarkers.contract 区域标记契约", function()
     end)
 end)
 
-local function assert_baked_water_invariants(snapshot)
-    assert.is_true(snapshot.ready)
-    assert.is_true(#snapshot.Waters > 0)
-    for _, water in ipairs(snapshot.Waters) do
-        assert.near(-0.25, water.SurfaceY, 1e-4)
-        assert.is_true(water.HalfX > 0 and water.HalfZ > 0)
-        local hit = MathWaterJudge.hit_zone(snapshot.Waters, {
-            x = water.Center.x, y = water.SurfaceY, z = water.Center.z,
-        })
-        assert.same(water.Id, hit and hit.Id)
-    end
-    for _, zone in ipairs(GameCfg.Zones) do
-        local scene = assert(snapshot.Zones[zone.Id])
-        assert.is_true(#scene.Waters > 0, zone.Id .. " 逻辑水域不能为空")
-        local sp = scene.SafeSpot
-        assert.is_nil(MathWaterJudge.hit_zone(scene.Waters, sp))
-        assert.is_nil(MathWaterJudge.hit_zone(scene.Waters, { x = sp.x, y = -0.25, z = sp.z }))
-        local dx, dz = MathWaterJudge.toward(scene.Waters, sp)
-        assert.is_not_nil(dx)
-        assert.is_not_nil(dz)
-        assert.near(1, math.sqrt(dx * dx + dz * dz), 1e-4)
-    end
-    local z7 = assert(snapshot.Zones[GameCfg.Zones[7].Id])
-    assert.is_not_nil(z7.cruise_water)
-    assert.near(-0.25, z7.cruise_water.SurfaceY, 1e-4)
-    assert.is_true(z7.cruise_water.HalfX > 0 and z7.cruise_water.HalfZ > 0)
-end
-
 describe("ZoneMarkers.resolve_baked 逻辑水域几何不变量 (#496)", function()
     it("真实烘焙快照不依赖精确块数硬编码，满足全部逻辑水域几何不变量", function()
         local snapshot = ZoneMarkers.resolve_baked(GameCfg)
-        assert_baked_water_invariants(snapshot)
+        local ok, info_or_err = WaterZoneInvariants.validate_snapshot(snapshot, GameCfg)
+        assert.is_true(ok, tostring(info_or_err))
     end)
 
     it("自定义非 189 块合法逻辑水域表同样可通过 resolve_baked 解析", function()
@@ -112,6 +85,37 @@ describe("ZoneMarkers.resolve_baked 逻辑水域几何不变量 (#496)", functio
         end
         local snapshot = ZoneMarkers.resolve_baked(GameCfg, SceneGeometry, minimal_waters)
         assert.same(7, #snapshot.Waters)
-        assert_baked_water_invariants(snapshot)
+        local ok, info_or_err = WaterZoneInvariants.validate_snapshot(snapshot, GameCfg)
+        assert.is_true(ok, tostring(info_or_err))
+    end)
+
+    it("逻辑水域中心在边界内但半宽或半深越出本区边界时 resolve_baked 报错阻断", function()
+        local b1 = SceneGeometry.zones[1].boundary
+        local base_row = SceneWaterGeometry.zones[1][1]
+        -- 半宽越出西边界（中心仍在界内）
+        local wide_waters = { schema_version = 1, zones = {} }
+        for index = 1, #SceneWaterGeometry.zones do
+            local r = SceneWaterGeometry.zones[index][1]
+            wide_waters.zones[index] = { { r[1], r[2], r[3], r[4], r[5], r[6], r[7] } }
+        end
+        wide_waters.zones[1][1] = {
+            base_row[1], b1.West.x + 2, base_row[3], base_row[4], 10, base_row[6], base_row[7],
+        }
+        assert.error_matches(function()
+            ZoneMarkers.resolve_baked(GameCfg, SceneGeometry, wide_waters)
+        end, "区域水域越出本区边界", nil, true)
+
+        -- 半深越出北边界（中心仍在界内）
+        local deep_waters = { schema_version = 1, zones = {} }
+        for index = 1, #SceneWaterGeometry.zones do
+            local r = SceneWaterGeometry.zones[index][1]
+            deep_waters.zones[index] = { { r[1], r[2], r[3], r[4], r[5], r[6], r[7] } }
+        end
+        deep_waters.zones[1][1] = {
+            base_row[1], base_row[2], base_row[3], b1.North.z - 2, base_row[5], base_row[6], 10,
+        }
+        assert.error_matches(function()
+            ZoneMarkers.resolve_baked(GameCfg, SceneGeometry, deep_waters)
+        end, "区域水域越出本区边界", nil, true)
     end)
 end)
