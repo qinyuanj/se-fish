@@ -55,41 +55,6 @@ local function services_of(self)
   return type(self.ctx) == "table" and self.ctx.services or nil
 end
 
-local function zone_snapshot_of(self)
-  local services = services_of(self)
-  local snap = type(services) == "table" and services.zone_snapshot or nil
-  if type(snap) == "table" then return snap end
-  local coord = type(self.ctx) == "table" and self.ctx.ui_coord or nil
-  local arbiter = type(coord) == "table" and coord.interact_arbiter or nil
-  if type(arbiter) == "table" and type(arbiter.get_snapshot) == "function" then
-    return arbiter:get_snapshot()
-  end
-  return nil
-end
-
-local function query_zone_loaded(zone_loaded, zone_id)
-  if type(zone_loaded) ~= "function" or type(zone_id) ~= "string" or zone_id == "" then return true end
-  local ok, loaded = pcall(zone_loaded, zone_id) -- 宿主钓鱼区在场查询异常时按未在场降级
-  return ok and loaded == true
-end
-
-local function resolve_zone_id(pos, zones)
-  local p = read_vec3(pos)
-  if p == nil or type(zones) ~= "table" then return nil end
-  for _, zone in ipairs(GameCfg.Zones) do
-    local scene = zones[zone.Id]
-    local bounds = type(scene) == "table" and scene.Boundary or nil
-    if type(bounds) == "table"
-        and finite(bounds.MinX) and finite(bounds.MaxX)
-        and finite(bounds.MinZ) and finite(bounds.MaxZ)
-        and p.x >= bounds.MinX and p.x <= bounds.MaxX
-        and p.z >= bounds.MinZ and p.z <= bounds.MaxZ then
-      return zone.Id
-    end
-  end
-  return nil
-end
-
 local function clear_aim(self)
   if self.aim_slot:now() ~= nil then self.aim_slot:set(nil) end
   if self.aim_target:now() ~= nil then self.aim_target:set(nil) end
@@ -350,22 +315,21 @@ end
 ---@return boolean
 function Behavior.is_landing_indicator_ready(self, target, current_zone_id)
   local services = services_of(self)
-  local zone_loaded = type(services) == "table" and services.zone_loaded or nil
-  if type(zone_loaded) ~= "function" then return true end
+  if type(services) ~= "table" or type(services.zone_loaded) ~= "function" then return true end
   local valid_target = read_vec3(target)
   if valid_target == nil then return false end
-  local snap = zone_snapshot_of(self)
-  local zones = type(snap) == "table" and type(snap.Zones) == "table" and snap.Zones or nil
+  local snap = ViewUtil.zone_snapshot(self.ctx)
   local cur_zone = (type(current_zone_id) == "string" and current_zone_id ~= "") and current_zone_id or nil
-  if cur_zone == nil and zones ~= nil then
+  if cur_zone == nil and snap ~= nil then
     local origin_pos = self:read_player_origin()
-    cur_zone = resolve_zone_id(origin_pos, zones)
+    cur_zone = ViewUtil.resolve_zone_by_pos(origin_pos, snap)
   end
-  if cur_zone ~= nil and not query_zone_loaded(zone_loaded, cur_zone) then
+  if cur_zone ~= nil and not ViewUtil.is_zone_loaded(services, cur_zone, "MainHudItemBarAim") then
     return false
   end
-  local target_zone = zones ~= nil and resolve_zone_id(valid_target, zones) or nil
-  if target_zone ~= nil and target_zone ~= cur_zone and not query_zone_loaded(zone_loaded, target_zone) then
+  local target_zone = snap ~= nil and ViewUtil.resolve_zone_by_pos(valid_target, snap) or nil
+  if target_zone ~= nil and target_zone ~= cur_zone
+    and not ViewUtil.is_zone_loaded(services, target_zone, "MainHudItemBarAim") then
     return false
   end
   return true

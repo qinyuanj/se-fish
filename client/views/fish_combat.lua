@@ -3,6 +3,7 @@ local GameCfg = require("common.rules.game_cfg")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
+local ViewUtil = require("client.views.view_util")
 local WarnGeometry = require("client.views.fish_warning_geometry")
 
 local FishCombatView = {}
@@ -298,28 +299,12 @@ local function mount_sleep_zone(scope, ctx, item_sig)
   end, { item_sig })
 end
 
-local function resolve_zone_by_pos(pos, zone_snapshot)
-  if not is_vec3(pos) or type(zone_snapshot) ~= "table" then return nil end
-  for _, zone in ipairs(GameCfg.Zones) do
-    local scene = GameCfg.zone_scene(zone.Id, zone_snapshot)
-    local bounds = type(scene) == "table" and scene.Boundary or nil
-    if type(bounds) == "table"
-      and is_finite(bounds.MinX) and is_finite(bounds.MaxX)
-      and is_finite(bounds.MinZ) and is_finite(bounds.MaxZ)
-      and pos.x >= bounds.MinX and pos.x <= bounds.MaxX
-      and pos.z >= bounds.MinZ and pos.z <= bounds.MaxZ then
-      return zone.Id
-    end
-  end
-  return nil
-end
-
 local function non_empty_string(value)
   return type(value) == "string" and value ~= "" and value or nil
 end
 
 local function resolve_item_zone(item, zone_snapshot, fish_zones)
-  local by_pos = resolve_zone_by_pos(item.position, zone_snapshot)
+  local by_pos = ViewUtil.resolve_zone_by_pos(item.position, zone_snapshot)
   if by_pos then return by_pos end
   local explicit = non_empty_string(item.zoneId) or non_empty_string(item.zone_id)
   if explicit then return explicit end
@@ -331,19 +316,10 @@ local function resolve_item_zone(item, zone_snapshot, fish_zones)
   return type(species) == "table" and non_empty_string(species.ZoneId) or nil
 end
 
-local function is_zone_present(item, zone_loaded_fn, zone_snapshot, fish_zones)
-  if zone_loaded_fn == nil then return true end
-  local zone_id = resolve_item_zone(item, zone_snapshot, fish_zones)
-  if zone_id == nil then return true end
-  local ok, loaded = pcall(zone_loaded_fn, zone_id)
-  return ok and loaded == true
-end
-
-local function add_warnings(list, seen, source, zone_loaded_fn, zone_snapshot, fish_zones)
+local function add_warnings(list, seen, source, is_present)
   if type(source) ~= "table" then return end
   for _, row in pairs(source) do
-    if type(row) == "table" and row.id ~= nil and is_vec3(row.position)
-      and is_zone_present(row, zone_loaded_fn, zone_snapshot, fish_zones) then
+    if type(row) == "table" and row.id ~= nil and is_vec3(row.position) and is_present(row) then
       local key = tostring(row.id)
       if not seen[key] then
         seen[key] = true
@@ -357,10 +333,9 @@ end
 
 local function collect_warnings(es, store, ctx)
   local services = type(ctx) == "table" and ctx.services or nil
-  local zone_loaded_fn = type(services) == "table" and type(services.zone_loaded) == "function"
-    and services.zone_loaded or nil
-  local zone_snapshot = type(services) == "table" and services.zone_snapshot or nil
-  if zone_loaded_fn ~= nil then
+  local has_zone_gate = type(services) == "table" and type(services.zone_loaded) == "function"
+  local zone_snapshot = ViewUtil.zone_snapshot(ctx)
+  if has_zone_gate then
     if store.zone_id then es:d(store.zone_id) end
     local clock = (type(ctx) == "table" and ctx.clock) or store.clock
     if type(clock) == "table" and clock.second then es:d(clock.second) end
@@ -369,7 +344,7 @@ local function collect_warnings(es, store, ctx)
   local world_warnings = store.world_warnings and es:d(store.world_warnings)
   local combat = store.fish_combat and es:d(store.fish_combat)
   local fish_zones = nil
-  if zone_loaded_fn ~= nil and type(combat) == "table" and type(combat.list) == "table" then
+  if has_zone_gate and type(combat) == "table" and type(combat.list) == "table" then
     fish_zones = {}
     for _, row in pairs(combat.list) do
       if type(row) == "table" and row.id ~= nil then
@@ -379,14 +354,20 @@ local function collect_warnings(es, store, ctx)
     end
   end
 
+  -- 当坐标落在所有 7 个钓鱼区 Boundary 之外且无其他归区来源时放行，避免边缘海岸/浅水区误裁剪。
+  local function is_present(item)
+    if not has_zone_gate then return true end
+    local zone_id = resolve_item_zone(item, zone_snapshot, fish_zones)
+    return ViewUtil.is_zone_loaded(services, zone_id, "FishCombatView")
+  end
+
   local list, seen = {}, {}
-  add_warnings(list, seen, world_warnings, zone_loaded_fn, zone_snapshot, fish_zones)
+  add_warnings(list, seen, world_warnings, is_present)
   if type(combat) == "table" then
-    add_warnings(list, seen, combat.warnings, zone_loaded_fn, zone_snapshot, fish_zones)
+    add_warnings(list, seen, combat.warnings, is_present)
     for _, row in pairs(combat.list or {}) do
       if type(row) == "table" and row.id ~= nil and row.grounded ~= false
-        and row.phase ~= "escape" and is_vec3(row.position)
-        and is_zone_present(row, zone_loaded_fn, zone_snapshot, fish_zones) then
+        and row.phase ~= "escape" and is_vec3(row.position) and is_present(row) then
         local id, wz = tostring(row.id), row.weak_zone
         if type(wz) == "table" and is_finite(wz.range) and wz.range > 0 then
           list[#list + 1] = {

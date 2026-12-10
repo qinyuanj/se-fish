@@ -50,20 +50,6 @@ local function resolve_machine_specs(snap)
 end
 
 ---@param self LotteryInteractionHandle
----@param zone_id string
----@return boolean
-function LotteryBehavior.is_zone_loaded(self, zone_id)
-  local check = self.services.zone_loaded
-  if type(check) ~= "function" then return true end
-  local ok, loaded = pcall(check, zone_id)
-  if not ok then
-    print("[LotteryInteraction] 查询钓鱼区在场状态失败", tostring(zone_id), tostring(loaded))
-    return false
-  end
-  return loaded == true
-end
-
----@param self LotteryInteractionHandle
 ---@param stored_pos any
 ---@param stored_character any
 function LotteryBehavior.update(self, stored_pos, stored_character)
@@ -139,13 +125,12 @@ end
 ---@param self LotteryInteractionHandle
 function LotteryBehavior.sync_bubbles(self)
   if #self.machine_specs == 0 then
-    local snap = self.services.zone_snapshot or (self.arbiter and self.arbiter:get_snapshot())
-    self.machine_specs = resolve_machine_specs(snap)
+    self.machine_specs = resolve_machine_specs(ViewUtil.zone_snapshot(self.ctx, self.arbiter))
   end
   local find = self.services.find_lottery_anchor
   for _, spec in ipairs(self.machine_specs) do
     local zone_id = spec.zone_id
-    if self:is_zone_loaded(zone_id) then
+    if ViewUtil.is_zone_loaded(self.services, zone_id, "LotteryInteraction") then
       if not self.mounted_zones[zone_id] then
         local anchor = type(find) == "function" and find(spec.name) or nil
         if not anchor or not anchor.Position then
