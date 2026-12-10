@@ -38,6 +38,8 @@
 /.kimi-code/
 /.teamai/
 /.zcode/
+# .pi/ 是 Pi 的工程技能目录（teamai 下发，可重新生成）；技能内容与 .agents/skills 同源。
+/.pi/
 
 # ===== IDE =====
 .vscode/*
