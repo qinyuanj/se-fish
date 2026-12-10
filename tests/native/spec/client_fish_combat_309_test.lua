@@ -93,17 +93,20 @@ describe("活鱼血条与预警投影（#309 客户端宿主）", function()
     assert.is_true(env.writer:ingest_event("FishCombatState", {
       list = {},
       warnings = {
-        { id = "w1", fishId = "alligatorGar", kind = "bite" },
+        { id = "w1", fishId = "alligatorGar", kind = "bite", position = { x = 10, y = 2, z = 15 } },
       },
     }))
     assert.equals(1, alive_named(env, "FishWarn_"))
-    assert.is_not_nil(node_named(env, "FishWarn_w1"))
+    local warn1 = node_named(env, "FishWarn_w1")
+    assert.is_not_nil(warn1)
+    assert.is_true(warn1.Parent ~= nil and warn1.Parent.IsSceneNode == true)
     assert.is_true(env.writer:ingest_event("FishCombatState", { list = {}, warnings = {} }))
     assert.equals(0, alive_named(env, "FishWarn_"))
 
     assert.is_true(env.writer:ingest_event("FishCombatState", {
-      warnings = { { id = "w2", fishId = "fish56Boss", kind = "stomp" } },
+      warnings = { { id = "w2", fishId = "fish56Boss", kind = "stomp", position = { x = 20, y = 2, z = 25 } } },
     }))
+    assert.equals(1, alive_named(env, "FishWarn_"))
     env.root:Destroy()
     assert.equals(0, alive_named(env, "FishWarn_"))
     assert.is_false(env.view.is_alive:now())

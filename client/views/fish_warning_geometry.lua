@@ -73,4 +73,20 @@ function Geometry.warn(item, shape)
   return cone(item, pos, oy, range, yaw, fx, fz)
 end
 
+--- 弱点边界几何（头部咬击区 / 后身弱点中心与双弧边点）；缺少合法位置时返回 nil。
+function Geometry.weak_zone(row)
+  local pos = type(row) == "table" and row.position or nil
+  if not is_vec3(pos) then return end
+  local oy = pos.y + (is_finite(row.ground_offset) and row.ground_offset or 0.1)
+  local radius = pos_num(row.range, 2.5)
+  local yaw = is_finite(row.yaw) and row.yaw or 0
+  local half_deg = pos_num(row.halfAngleDeg, 90)
+  local fx, fz = math.sin(yaw), math.cos(yaw)
+  local half_rad, back_span = math.rad(half_deg), math.rad(math.max(45, 180 - half_deg) * 0.65)
+  return point(pos.x + fx * radius * 0.65, oy, pos.z + fz * radius * 0.65),
+    point(pos.x - fx * radius * 0.65, oy, pos.z - fz * radius * 0.65),
+    arc_points({}, pos.x, oy, pos.z, radius, yaw - half_rad, yaw + half_rad, 4),
+    arc_points({}, pos.x, oy, pos.z, radius, yaw + math.pi - back_span, yaw + math.pi + back_span, 2)
+end
+
 return Geometry
