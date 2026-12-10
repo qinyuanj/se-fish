@@ -1,4 +1,5 @@
 -- 活鱼战斗血条、逃跑倒计时、招式预警与弱点边界（L2 client.views）。
+local GameCfg = require("common.rules.game_cfg")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
@@ -181,17 +182,17 @@ local function warn_geometry(item)
 end
 
 local function create_world_label(scope, ctx, pos, name, text, color, scene_name)
-  local scene = is_vec3(pos) and Primitives.scene_node_at(scope, ctx, pos, scene_name or ("Scene_" .. name)) or nil
-  local res = Primitives.resolution(ctx) or { x = 1920, y = 1080 }
-  local rect = scene and LABEL_RECT or Layout.rect(Layout.snap4(res.x / 2), Layout.snap4(res.y - 108), 240, 36)
+  if not is_vec3(pos) then return nil end
+  local scene = Primitives.scene_node_at(scope, ctx, pos, scene_name or ("Scene_" .. name))
+  if scene == nil then return nil end
   local entry = {
     scene = scene,
     node = Primitives.label(scope, ctx, {
-      name = name, parent = scene, rect = rect, text = text, font_size = Tokens.FONT_SIZE.BODY, bold = true,
+      name = name, parent = scene, rect = LABEL_RECT, text = text, font_size = Tokens.FONT_SIZE.BODY, bold = true,
       color = color, outline = true, outline_color = COLOR.OUTLINE_DARK, z_order = Tokens.Z.HUD_FLASH,
     }),
   }
-  if is_vec3(pos) then update_world(entry, pos, true) end
+  update_world(entry, pos, true)
   return entry
 end
 
@@ -229,13 +230,15 @@ local function mount_warning(scope, ctx, item_sig)
   local label_entry = create_world_label(scope, ctx, geom0 and geom0.center,
     "FishWarn_" .. id, warn_text(init, geom0 and geom0.shape or resolve_shape(init)), warn_color(init), "SceneWarn_" .. id)
 
-  scope:effect("WorldWarnLabel", function(es)
-    local row = es:d(item_sig) or {}
-    local geom = warn_geometry(row)
-    label_entry.node.Text = warn_text(row, geom and geom.shape or resolve_shape(row))
-    label_entry.node.TextColor = Tokens.color(warn_color(row))
-    if geom then update_world(label_entry, geom.center, true) end
-  end, { item_sig })
+  if label_entry then
+    scope:effect("WorldWarnLabel", function(es)
+      local row = es:d(item_sig) or {}
+      local geom = warn_geometry(row)
+      label_entry.node.Text = warn_text(row, geom and geom.shape or resolve_shape(row))
+      label_entry.node.TextColor = Tokens.color(warn_color(row))
+      update_world(label_entry, geom and geom.center or nil, geom ~= nil)
+    end, { item_sig })
+  end
 
   local edge_count = scope:memo("WarnEdgeCount", function(ms)
     local geom = warn_geometry(ms:d(item_sig) or {})
@@ -255,42 +258,19 @@ local function mount_warning(scope, ctx, item_sig)
   end, { edge_count })
 end
 
-local function arc_points(cx, oy, cz, radius, start_a, end_a, steps)
-  local out = {}
-  for i = 0, steps do
-    local angle = start_a + (end_a - start_a) * (i / steps)
-    out[#out + 1] = { x = cx + math.sin(angle) * radius, y = oy, z = cz + math.cos(angle) * radius }
-  end
-  return out
-end
-
-local function weak_zone_layout(row)
-  local pos = row.position
-  if not is_vec3(pos) then return end
-  local oy = pos.y + (is_finite(row.ground_offset) and row.ground_offset or 0.1)
-  local radius = (is_finite(row.range) and row.range > 0) and row.range or 2.5
-  local yaw = is_finite(row.yaw) and row.yaw or 0
-  local half_deg = (is_finite(row.halfAngleDeg) and row.halfAngleDeg > 0) and row.halfAngleDeg or 90
-  local fx, fz = math.sin(yaw), math.cos(yaw)
-  local half_rad, back_span = math.rad(half_deg), math.rad(math.max(45, 180 - half_deg) * 0.65)
-  return { x = pos.x + fx * radius * 0.65, y = oy, z = pos.z + fz * radius * 0.65 },
-    { x = pos.x - fx * radius * 0.65, y = oy, z = pos.z - fz * radius * 0.65 },
-    arc_points(pos.x, oy, pos.z, radius, yaw - half_rad, yaw + half_rad, 4),
-    arc_points(pos.x, oy, pos.z, radius, yaw + math.pi - back_span, yaw + math.pi + back_span, 2)
-end
-
 local function mount_weak_zone(scope, ctx, item_sig)
   local init = item_sig:now() or {}
-  local head0, back0, head_pts0, back_pts0 = weak_zone_layout(init)
+  local head0, back0, head_pts0, back_pts0 = WarnGeometry.weak_zone(init)
   if not head0 then return end
   local id = tostring(init.id)
   local head_entry = create_world_label(scope, ctx, head0, "WeakZoneHead_" .. id, "头部咬击区", COLOR.DANGER)
   local back_entry = create_world_label(scope, ctx, back0, "WeakZoneBack_" .. id, "后身弱点", COLOR.REEL_FILL)
   local head_dots = create_dot_pool(scope, ctx, head_pts0, "WeakEdge_" .. id .. "_H", COLOR.DANGER)
   local back_dots = create_dot_pool(scope, ctx, back_pts0, "WeakEdge_" .. id .. "_B", COLOR.REEL_FILL)
+  if not head_entry and not back_entry and #head_dots == 0 and #back_dots == 0 then return end
 
   scope:effect("WeakZoneProjection", function(es)
-    local head_pos, back_pos, head_pts, back_pts = weak_zone_layout(es:d(item_sig) or {})
+    local head_pos, back_pos, head_pts, back_pts = WarnGeometry.weak_zone(es:d(item_sig) or {})
     update_world(head_entry, head_pos, head_pos ~= nil)
     update_world(back_entry, back_pos, back_pos ~= nil)
     update_dot_pool(head_dots, head_pts, COLOR.DANGER)
@@ -309,6 +289,7 @@ local function mount_sleep_zone(scope, ctx, item_sig)
     scope, ctx, { x = init.position.x, y = init.position.y + 1.8, z = init.position.z },
     "SleepZone_" .. tostring(init.id), safe_window_text(init), COLOR.SLEEP_ICE
   )
+  if not entry then return end
   scope:effect("SleepZoneProjection", function(es)
     local row = es:d(item_sig) or {}
     entry.node.Text = safe_window_text(row)
@@ -317,10 +298,52 @@ local function mount_sleep_zone(scope, ctx, item_sig)
   end, { item_sig })
 end
 
-local function add_warnings(list, seen, source)
+local function resolve_zone_by_pos(pos, zone_snapshot)
+  if not is_vec3(pos) or type(zone_snapshot) ~= "table" then return nil end
+  for _, zone in ipairs(GameCfg.Zones) do
+    local scene = GameCfg.zone_scene(zone.Id, zone_snapshot)
+    local bounds = type(scene) == "table" and scene.Boundary or nil
+    if type(bounds) == "table"
+      and is_finite(bounds.MinX) and is_finite(bounds.MaxX)
+      and is_finite(bounds.MinZ) and is_finite(bounds.MaxZ)
+      and pos.x >= bounds.MinX and pos.x <= bounds.MaxX
+      and pos.z >= bounds.MinZ and pos.z <= bounds.MaxZ then
+      return zone.Id
+    end
+  end
+  return nil
+end
+
+local function non_empty_string(value)
+  return type(value) == "string" and value ~= "" and value or nil
+end
+
+local function resolve_item_zone(item, zone_snapshot, fish_zones)
+  local by_pos = resolve_zone_by_pos(item.position, zone_snapshot)
+  if by_pos then return by_pos end
+  local explicit = non_empty_string(item.zoneId) or non_empty_string(item.zone_id)
+  if explicit then return explicit end
+  if fish_zones and item.id ~= nil then
+    local mapped = fish_zones[tostring(item.id)]
+    if mapped then return mapped end
+  end
+  local species = type(item.fishId) == "string" and GameCfg.Fish[item.fishId] or nil
+  return type(species) == "table" and non_empty_string(species.ZoneId) or nil
+end
+
+local function is_zone_present(item, zone_loaded_fn, zone_snapshot, fish_zones)
+  if zone_loaded_fn == nil then return true end
+  local zone_id = resolve_item_zone(item, zone_snapshot, fish_zones)
+  if zone_id == nil then return true end
+  local ok, loaded = pcall(zone_loaded_fn, zone_id)
+  return ok and loaded == true
+end
+
+local function add_warnings(list, seen, source, zone_loaded_fn, zone_snapshot, fish_zones)
   if type(source) ~= "table" then return end
   for _, row in pairs(source) do
-    if type(row) == "table" and row.id ~= nil then
+    if type(row) == "table" and row.id ~= nil and is_vec3(row.position)
+      and is_zone_present(row, zone_loaded_fn, zone_snapshot, fish_zones) then
       local key = tostring(row.id)
       if not seen[key] then
         seen[key] = true
@@ -332,15 +355,38 @@ local function add_warnings(list, seen, source)
   end
 end
 
-local function collect_warnings(es, store)
-  local list, seen = {}, {}
-  add_warnings(list, seen, store.world_warnings and es:d(store.world_warnings))
+local function collect_warnings(es, store, ctx)
+  local services = type(ctx) == "table" and ctx.services or nil
+  local zone_loaded_fn = type(services) == "table" and type(services.zone_loaded) == "function"
+    and services.zone_loaded or nil
+  local zone_snapshot = type(services) == "table" and services.zone_snapshot or nil
+  if zone_loaded_fn ~= nil then
+    if store.zone_id then es:d(store.zone_id) end
+    local clock = (type(ctx) == "table" and ctx.clock) or store.clock
+    if type(clock) == "table" and clock.second then es:d(clock.second) end
+  end
+
+  local world_warnings = store.world_warnings and es:d(store.world_warnings)
   local combat = store.fish_combat and es:d(store.fish_combat)
+  local fish_zones = nil
+  if zone_loaded_fn ~= nil and type(combat) == "table" and type(combat.list) == "table" then
+    fish_zones = {}
+    for _, row in pairs(combat.list) do
+      if type(row) == "table" and row.id ~= nil then
+        local z = resolve_item_zone(row, zone_snapshot, nil)
+        if z then fish_zones[tostring(row.id)] = z end
+      end
+    end
+  end
+
+  local list, seen = {}, {}
+  add_warnings(list, seen, world_warnings, zone_loaded_fn, zone_snapshot, fish_zones)
   if type(combat) == "table" then
-    add_warnings(list, seen, combat.warnings)
+    add_warnings(list, seen, combat.warnings, zone_loaded_fn, zone_snapshot, fish_zones)
     for _, row in pairs(combat.list or {}) do
       if type(row) == "table" and row.id ~= nil and row.grounded ~= false
-        and row.phase ~= "escape" and is_vec3(row.position) then
+        and row.phase ~= "escape" and is_vec3(row.position)
+        and is_zone_present(row, zone_loaded_fn, zone_snapshot, fish_zones) then
         local id, wz = tostring(row.id), row.weak_zone
         if type(wz) == "table" and is_finite(wz.range) and wz.range > 0 then
           list[#list + 1] = {
