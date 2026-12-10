@@ -70,6 +70,10 @@ local RULES = {
   { id = "zh_bait_dig", plain = "蚯蚓点", suggestion = "挖饵点", why = "术语对齐：Bait dig / 挖饵点" },
   { id = "zh_boss_bait_sp", plain = "BOSS 专用鱼饵", suggestion = "首领鱼饵", why = "术语对齐：Boss bait / 首领鱼饵" },
   { id = "zh_boss_bait", plain = "BOSS专用鱼饵", suggestion = "首领鱼饵", why = "术语对齐：Boss bait / 首领鱼饵" },
+  { id = "zh_water_zone_ring", plain = "水圈", suggestion = "逻辑水域", why = "术语对齐：Water zone / 逻辑水域" },
+  { id = "zh_water_zone_circle", plain = "圆圈水域", suggestion = "逻辑水域", why = "术语对齐：Water zone / 逻辑水域" },
+  { id = "zh_water_zone_marker", plain = "水域标记", suggestion = "逻辑水域", why = "术语对齐：Water zone / 逻辑水域" },
+  { id = "zh_water_body_judge", plain = "判定水面", suggestion = "视觉水体", why = "术语对齐：Water body / 视觉水体" },
 }
 
 M.RULES = RULES

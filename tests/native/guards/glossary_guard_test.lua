@@ -50,11 +50,18 @@ describe("术语防回退守卫（GLOSSARY.md）", function()
       { code = "tip.Text = '商店等级不足'", rule = "zh_stand_level" },
       { code = "label.Text = '获得 100 鱼币'", rule = "zh_coin" },
       { code = "btn.Text = '邀请加入队伍'", rule = "zh_squad" },
+      { code = "-- 水圈不承担场景射线判水", rule = "zh_water_zone_ring", suggestion = "逻辑水域" },
+      { code = "-- 圆圈水域配置仅作历史记录", rule = "zh_water_zone_circle", suggestion = "逻辑水域" },
+      { code = "-- 请勿把水域标记混入点位列表", rule = "zh_water_zone_marker", suggestion = "逻辑水域" },
+      { code = "-- 场景深水是外观，不是判定水面", rule = "zh_water_body_judge", suggestion = "视觉水体" },
     }
     for _, sample in ipairs(samples) do
       local bad = glossary.scan_source("client/views/sample.lua", sample.code)
       assert.equals(1, #bad, "应精确拦截 1 处：" .. sample.code)
       assert.equals(sample.rule, bad[1].rule)
+      if sample.suggestion then
+        assert.equals(sample.suggestion, bad[1].new_name)
+      end
     end
   end)
 
@@ -89,7 +96,7 @@ local state = {
   FishCatch = true,
   Jackpot = true,
 }
--- 中文合规文案：道具栏、举鱼、鱼竿、摊位等级、金币、小队、安全落点、濒死、首领
+-- 中文合规文案：道具栏、举鱼、鱼竿、摊位等级、金币、小队、安全落点、濒死、首领、区域标记、逻辑水域、视觉水体
 -- 英文连字符复合词：third-party / first-party 正常放行
 ]]
     assert.same({}, glossary.scan_source("common/rules/sample.lua", clean_src))
@@ -100,7 +107,7 @@ local state = {
     assert.equals("party_lower", mixed[1].rule)
 
     -- 4. */packages/、_trigger/、data/ 以及三端外文件完全放行
-    local forbidden = "local party = data.FishCoin; local s = '快捷栏 鱼币 队伍'"
+    local forbidden = "local party = data.FishCoin; local s = '快捷栏 鱼币 队伍 水圈 圆圈水域 水域标记 判定水面'"
     assert.same({}, glossary.scan_source("common/packages/spoke/party.lua", forbidden))
     assert.same({}, glossary.scan_source("server/packages/vendor/party.lua", forbidden))
     assert.same({}, glossary.scan_source("client/packages/ui/hotbar.lua", forbidden))

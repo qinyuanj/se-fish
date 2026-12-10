@@ -1,5 +1,5 @@
--- 水圈 CanQuery=true 但没有可命中几何：垂直射线只能命中鱼触发器或地板，不能依赖射线判水。
--- 改用 (x,z) 轴对齐矩形判定，pos.y <= SurfaceY 算入水。配置见 GameCfg.Water.Zones。
+-- 逻辑水域与场景实体解耦，不依赖垂直射线判水：
+-- 统一用 (x,z) 轴对齐矩形判定，pos.y <= SurfaceY 算入水。配置见 GameCfg.Water.Zones。
 local MathWaterJudge = {}
 
 local function finite(value)
