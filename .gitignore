@@ -12,7 +12,7 @@
 /.metrics/
 # 架构图视图投影（dsh-uml-viewer 按 policy.edn 本地生成，权威真源为源码与 tools/arch_policy.lua）
 /docs/uml/
-# 编辑时 API 参考存根（.emmyrc.json 已忽略、CI 零读取，sync 仍可回灌到本地查阅）
+# 编辑时 API 参考存根（EggyEditorAPI.lua 已忽略、CI 零读取，sync 仍可回灌到本地查阅）
 /EggyEditorAPI.lua
 # 试玩会话记录（不作为仓库内出货验收自动反推凭据，本地留存或贴入 Issue/PR 归档）
 /evidence/
@@ -43,17 +43,32 @@
 .vscode/*
 !.vscode/launch.json
 .idea/
+.vs/
+.history/
 *.swp
 *~
 
 # ===== 系统文件 =====
 .DS_Store
 Thumbs.db
+ehthumbs.db
 desktop.ini
 
-# ===== Python 缓存与本地虚拟环境 =====
+# ===== 本地环境配置（示例文件仍入库）=====
+.env
+.env.*
+!.env.example
+
+# ===== Python 缓存、测试产物与本地虚拟环境 =====
 __pycache__/
 *.py[co]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
 /.venv/
 /venv/
 
@@ -62,9 +77,15 @@ __pycache__/
 /build/
 /target/
 /.toolcache/
+/.cache/
+.luacheckcache
+*.tmp
+*.temp
+*.bak
+*.orig
+*.rej
 # LuaCov 根产物：覆盖率运行（busted --coverage / crapper）在仓库根产出的统计与报告。
-/luacov.stats.out
-/luacov.report.out
+/luacov.*.out
 
 # ===== 个人学习材料（game_api 课程产物，不入库）=====
 /learn/
