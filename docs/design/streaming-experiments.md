@@ -37,7 +37,7 @@ roots = [u for u in units.values() if u['Parent'] not in units]
 - 实测读取场景流式配置：`World.AOIType = 2 (OnlyStreaming)`、`World.StreamingMinRadius = 32.0`。
 - 7 个钓鱼区根 `01 鱼塘` ~ `07 火山岛` 均为根级 `ModelUnit`（`ModelStreamingMode = 1 / Atomic`），已拉开间距，外边界 `X: [-920, +304]`、`Z: [-170, +606]`。
 - 7 个外置常驻安全落点容器 `落点_01 鱼塘` ~ `落点_07 火山岛` 保持 `ModelStreamingMode = 2 (Persistent)` 且位于钓鱼区根之外。
-- 已彻底删除顶层 `World/剪影` 容器及其下 7 组共 21 个纯色几何体子单位；新增 SE 原生 `Fog`（`World/海雾`，海雾群岛风）；`World/区间海面`（`ModelStreamingMode = 2 / Persistent`）受 SE `WaterUnit` 单体 `Scale` 1000 钳位上限约束，已改为 3 × 2 共 6 块 `1000 × 40.5 × 1000`（顶面 `Y = -0.35`）无缝拼接，总覆盖 `X: [-1560, +1440]`、`Z: [-750, +1250]`。
+- 已彻底删除顶层 `World/剪影` 容器及其下 7 组共 21 个纯色几何体子单位；在 `Lighting`（光照服务）下新增 SE 原生 `Fog`（`Lighting/海雾`，海雾群岛风，已调浓至 `AtmosphericDensity=4.5 / Start=85 / End=260` 并确认保存）；`World/区间海面`（`ModelStreamingMode = 2 / Persistent`）受 SE `WaterUnit` 单体 `Scale` 1000 钳位上限约束，已改为 3 × 2 共 6 块 `1000 × 40.5 × 1000`（顶面 `Y = -0.35`）无缝拼接，总覆盖 `X: [-1560, +1440]`、`Z: [-750, +1250]`。
 
 ## 2. 客户端依赖审计（实测，静态）
 
@@ -170,7 +170,7 @@ client/views/shop.lua: 禁止 World.Zone 链式索引场景（未流入时报错
 - 客户端探针 `tests/probes/streaming_zone_ready_client.lua`：打印 `AOIType`、`StreamingMainRadius`、Lua 堆，以及每个钓鱼区根 `STREAMPROBE initial|in|out <钓鱼区> <秒>`。运行：`editor-cli exec --platform client --file tests/probes/streaming_zone_ready_client.lua --json`。
 - 服务端开船日志：`开船 <航线> 等待=X秒 到等待上限|在船乘客已就绪`。
 
-真机实测回填表（协议见主文档第 8 节，当前远景配置统一为 `World/海雾` + 6 块外扩大洋海面，无常驻剪影）：
+真机实测回填表（协议见主文档第 8 节，当前远景配置统一为 `Lighting/海雾` + 6 块外扩大洋海面，无常驻剪影）：
 
 | 机型 | 半径 | 远景方案 | 进服首帧(秒) | Lua 堆(KB) | 目的钓鱼区原生 in(秒) P50/P95 | 等待=X 秒 P95 | 到上限次数 |
 | --- | ---: | --- | ---: | ---: | --- | ---: | ---: |

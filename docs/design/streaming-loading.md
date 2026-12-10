@@ -1,7 +1,7 @@
 # 流式加载方案（7 个钓鱼区按区加载 + 海雾远景与摆渡动态等待）
 
 > 状态：PR1（客户端脚本适配 + 守卫 + 摆渡动态等待）与 PR2 / Spec #486 工程收口已全部落地：
-> - 场景已启用 `OnlyStreaming` 并拉开 7 个钓鱼区间距，彻底删除常驻剪影（`World/剪影` 7 组 21 子体），改用 SE 原生 `Fog`（`World/海雾`，海雾群岛风）+ 外扩 6 块大洋海面（`World/区间海面`）（#491，编辑态工作副本已验证，待地图负责人目视审阅确认后保存）；
+> - 场景已启用 `OnlyStreaming` 并拉开 7 个钓鱼区间距，彻底删除常驻剪影（`World/剪影` 7 组 21 子体），改用 SE 原生 `Fog`（`Lighting/海雾`，海雾群岛风）+ 外扩 6 块大洋海面（`World/区间海面`）（#491，已经地图负责人目视确认并完成保存）；
 > - 客户端 4 处门控（#487 删剪影同步接口与轮询、#488 抽奖机 3D 气泡懒挂载与清理、#489 首领世界标签去 2D 回退与跨钓鱼区预警裁剪、#490 爆炸物投掷瞄准 3D 落点指示器按钓鱼区在场门控）已全部合入；
 > - 经 #492 本机编辑器试玩探针实测确认 `AddPersistentPlayer` 当前引擎静默无实效，#493 按**路径 B** 结项（保留外置常驻安全落点 + 引擎原生渐进加载，不扩大常驻范围、不引入空转预加载逻辑）；
 > - 后续人工实测项：移动端最低配真机压测与 `Outbound.PreloadCapSec` 最终上限标定。
@@ -74,13 +74,13 @@
 
 ### 4.2 当前场景流式与远景状态（**实测**，2026-12-10 编辑器）
 
-经过扩区、流式分层与 #491 远景海雾改造，当前地图工作副本状态如下：
+经过扩区、流式分层与 #491 远景海雾改造，当前已保存地图状态如下：
 
 - `World.AOIType = 2`（`OnlyStreaming`）、`World.StreamingMinRadius = 32.0` 已启用；
 - 7 个钓鱼区根 `01 鱼塘` ~ `07 火山岛` 已升级为根级 `ModelUnit`（`ModelStreamingMode = 1 (Atomic)`）并拉开间距，整体外边界为 `X: [-920, +304]`、`Z: [-170, +606]`；
 - 已外置 7 个常驻安全落点容器 `落点_01 鱼塘` ~ `落点_07 火山岛`（`ModelStreamingMode = 2 (Persistent)`），独立于钓鱼区根之外；
 - 已彻底删除顶层 `World/剪影` 容器及其下 7 组共 21 个基础几何体子单位；
-- 已新增 SE 原生 `Fog`（`World/海雾`，海雾群岛风）并将 `World/区间海面`（`ModelStreamingMode = 2 (Persistent)`）外扩为 6 块 `1000 × 40.5 × 1000` 无缝拼接大洋海面（详见第 6.3 节）。
+- 已在 `Lighting`（光照服务）下新增 SE 原生 `Fog`（`Lighting/海雾`，海雾群岛风）并将 `World/区间海面`（`ModelStreamingMode = 2 (Persistent)`）外扩为 6 块 `1000 × 40.5 × 1000` 无缝拼接大洋海面（详见第 6.3 节）。
 
 ## 5. 客户端依赖审计与门控收口（场景组件）
 
@@ -120,8 +120,10 @@
 ### 6.1 场景树结构
 
 ```text
+Lighting
+└─ 海雾                        Fog（SE 原生海雾群岛风：必须挂于 Lighting 下才生效）
+
 World
-├─ 海雾                        Fog（SE 原生海雾群岛风：大气雾 + 贴海高度雾 + 暖阳散射）
 ├─ 区间海面                    ModelUnit，ModelStreamingMode = Persistent
 │   └─ 全局大洋_西南 / 中南 / 东南 / 西北 / 中北 / 东北（3 × 2 共 6 块 1000 × 40.5 × 1000 WaterUnit）
 ├─ 落点_01 鱼塘 … 落点_07 火山岛  ModelUnit，ModelStreamingMode = Persistent（共 7 个，位于钓鱼区根之外）
@@ -147,27 +149,28 @@ World
 
 ### 6.3 海雾与外扩大洋海面定型参数（#491 实操定型）
 
-> 说明：以下参数已在编辑器工作副本（`map_id=6aab8e60ee615830184f4963`）完成多视角试玩验证，等待地图负责人目视审阅对比截图确认后执行保存。
+> 说明：以下参数已在编辑器（`map_id=6aab8e60ee615830184f4963`）完成多视角试玩验证、经地图负责人目视确认并执行保存。SE `Fog` 须挂载于 `Lighting`（光照服务）下且 `Enabled = true` 才参与渲染（挂载于 `World` 下无效），且 `AtmosphericDensity` 有效尺度为 `> 1` 浮点浓度。
 
-**1. SE 原生 `Fog`（`World/海雾`，配合 `Lighting.SkyBackground = 205` 晴朗天空）**
+**1. SE 原生 `Fog`（`Lighting/海雾`，配合 `Lighting.SkyBackground = 205` 晴朗天空）**
 
 | 属性 | 定型值 | 作用说明 |
 | --- | --- | --- |
+| `Parent` | `Lighting` | 必须挂载在光照服务下才生效 |
 | `Enabled` | `true` | 启用雾效 |
-| `AtmosphericColor` | `RGBA(196, 226, 246, 255)` | 淡海天蓝白，与晴朗天空地平线柔和衔接 |
-| `AtmosphericBrightness` | `1.08` | 轻度提亮，避免远海偏灰暗 |
-| `AtmosphericDensity` | `0.85` | 中远景与海天交界自然渐隐 |
-| `AtmosphericStartDistance` | `145.0` | 保证本钓鱼区内部（水面、鱼群、设施）清澈通透 |
-| `AtmosphericEndDistance` | `430.0` | 跨钓鱼区与海平线外自然消隐 |
-| `HeightFogColor` | `RGBA(204, 232, 248, 255)` | 浅蓝白贴海薄雾 |
-| `HeightFogDensity` | `0.38` | 轻度贴海薄雾柔化海平线硬边 |
-| `HeightFogBeginHeight` | `-1.0` | 贴近海面（海面顶面 `Y = -0.35`） |
-| `HeightFogEndHeight` | `22.0` | 仅覆盖海面低空，不影响高空晴朗蓝天 |
-| `SunInscatterColor` | `RGBA(255, 246, 226, 255)` | 轻度暖阳大气散射 |
+| `AtmosphericColor` | `RGBA(180, 218, 245, 255)` | 清透海天淡蓝，避免惨白过曝 |
+| `AtmosphericBrightness` | `0.98` | 贴合晴朗天空亮度，不发灰不过曝 |
+| `AtmosphericDensity` | `4.5` | 中远景浓郁海雾渐隐 |
+| `AtmosphericStartDistance` | `85.0` | 保证本钓鱼区内部（水面、鱼群、设施）清澈通透 |
+| `AtmosphericEndDistance` | `260.0` | 跨钓鱼区与海平线外彻底融入海雾 |
+| `HeightFogColor` | `RGBA(182, 218, 244, 255)` | 浅蓝贴海薄雾 |
+| `HeightFogDensity` | `0.35` | 轻度贴海雾气柔化海平线，不染白近景 |
+| `HeightFogBeginHeight` | `-1.5` | 贴近海面（海面顶面 `Y = -0.35`） |
+| `HeightFogEndHeight` | `12.0` | 仅覆盖贴海低空，不影响近景与晴朗蓝天 |
+| `SunInscatterColor` | `RGBA(255, 244, 220, 255)` | 轻度暖阳大气散射 |
 | `SunInscatterExponent` | `6.0` | 柔和散射收束 |
-| `SunInscatterStartDistance` | `160.0` | 与大气雾起距协调 |
-| `SunInscatterBrightness` | `0.35` | 轻度暖光点缀 |
-| `SunInscatterAtmosphericBlend` | `0.50` | 与大气雾融合 |
+| `SunInscatterStartDistance` | `100.0` | 与大气雾起距协调 |
+| `SunInscatterBrightness` | `0.25` | 轻度暖光点缀 |
+| `SunInscatterAtmosphericBlend` | `0.45` | 与大气雾融合 |
 
 **2. 外扩全局大洋海面（`World/区间海面`，`ModelStreamingMode = Persistent`）**
 
@@ -262,7 +265,7 @@ sequenceDiagram
 | `World.StreamingMinRadius` | `32.0` | **实测**（编辑器运行态实测读取） |
 | `World.StreamingMainRadius` | `64`（引擎默认） | **推断**：钓鱼区间以摆渡通行，半径覆盖安全落点周边即可；待真机调参 |
 | 钓鱼区间水面间隙 | `≥ StreamingMainRadius + 32` | **推断** |
-| 远景与海面方案 | 删除剪影，改用 `World/海雾`（SE 原生 `Fog`）+ 6 块外扩大洋海面 | **实测**（#491 多视角试玩视觉验证通过，待确认保存） |
+| 远景与海面方案 | 删除剪影，改用 `Lighting/海雾`（SE 原生 `Fog`）+ 6 块外扩大洋海面 | **实测**（#491 多视角试玩视觉确认并已保存） |
 | 摆渡预加载口径 | **路径 B**（外置常驻安全落点 + 引擎原生渐进加载，不调 `AddPersistentPlayer`） | **实测**（#492 三组对照探针确认） |
 | 去程倒计时 | `5` 秒（底线不变） | 约束（`GameSpec.md` §8.2） |
 | `Outbound.PreloadCapSec` | 初值 `10` 秒；正式值待移动端最低配真机实测标定 | 初值来自约束；真机上限待后续人工实测 |
@@ -279,5 +282,5 @@ sequenceDiagram
 | 阶段 | 内容 | 状态 |
 | --- | --- | --- |
 | PR1 | 客户端脚本适配（`ScenePresence`、钓鱼佬外观按需查、钓鱼区根名单一来源）、摆渡动态等待与上报校验、GameSpec 与验收表同步、流式守卫及反例、客户端探针 | 已完成 |
-| PR2 / Spec #486 | 场景开启 `OnlyStreaming` 并拉开 7 个钓鱼区间距；彻底删除常驻剪影、改用 `World/海雾` + 6 块外扩大洋海面（#491）；客户端 4 处门控收口（#487/#488/#489/#490）；本机试玩探针验证并按路径 B 结项（#492/#493）；文档同步、术语统一与全仓回归（#494） | 代码与文档已完成（#491 编辑器副本待确认保存） |
+| PR2 / Spec #486 | 场景开启 `OnlyStreaming` 并拉开 7 个钓鱼区间距；彻底删除常驻剪影、改用 `Lighting/海雾` + 6 块外扩大洋海面（#491）；客户端 4 处门控收口（#487/#488/#489/#490）；本机试玩探针验证并按路径 B 结项（#492/#493）；文档同步、术语统一与全仓回归（#494） | 已完成（#491 已目视确认并保存地图） |
 | 后续真机压测 | 移动端最低配真机（iOS 13 最老档 / Android 1.5–2 GB）实测首帧、内存、原生流入 P50/P95 与 `PreloadCapSec` 最终定参 | 待人工真机实测 |

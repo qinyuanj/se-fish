@@ -3,7 +3,7 @@
 > 静态审计基线行号对应 `main@44864545`（PR1 改动前），本文已同步 PR1 与 PR2 / Spec #486（#487–#493）全部收口状态。完整分层与实验结论见 [streaming-loading.md](streaming-loading.md) 第 5 节与 [streaming-experiments.md](streaming-experiments.md)。
 
 - **审计范围**：`client/` 全目录、`common/` 中被 `client/` 调用的场景/配置模块，以及 `server/` 隐含假设、摆渡（`ferry`）全栈结算链路与 `tools/cli.lua test guards` 注册机制。
-- **最新流式上下文（Spec #486 定型）**：全图 7 个钓鱼区（`01 鱼塘` … `07 火山岛`）均为根级 `ModelUnit (Atomic)` 按钓鱼区流式加载，钓鱼区之间仅可通过摆渡（`ferry`）通行；原“常驻低模剪影”方案已废止并彻底删除（#487 / #491），改用 SE 原生 `Fog`（`World/海雾`，海雾群岛风）+ 外扩 6 块大洋海面（`World/区间海面`）；7 个外置常驻安全落点（`落点_01 鱼塘` ~ `落点_07 火山岛`）兜底防坠落；摆渡预加载经 #492 试玩实测采纳**路径 B**（#493，不引入空转 `AddPersistentPlayer` 调用）。
+- **最新流式上下文（Spec #486 定型）**：全图 7 个钓鱼区（`01 鱼塘` … `07 火山岛`）均为根级 `ModelUnit (Atomic)` 按钓鱼区流式加载，钓鱼区之间仅可通过摆渡（`ferry`）通行；原“常驻低模剪影”方案已废止并彻底删除（#487 / #491），改用 SE 原生 `Fog`（`Lighting/海雾`，海雾群岛风）+ 外扩 6 块大洋海面（`World/区间海面`）；7 个外置常驻安全落点（`落点_01 鱼塘` ~ `落点_07 火山岛`）兜底防坠落；摆渡预加载经 #492 试玩实测采纳**路径 B**（#493，不引入空转 `AddPersistentPlayer` 调用）。
 - **Spec #486 客户端收口汇总（均已完成）**：
   - **PR1**：#28/#29/C1（钓鱼佬外观改由 `client/host/scene_presence.lua` 按需查询、废除开局扫描）、#17（摆渡去程 `waiting` 阶段与 `Preloaded` 上报）、新增 `tests/native/guards/streaming_client_guard_test.lua`。
   - **#487**：移除 `ScenePresence.sync_silhouettes`、`HostAdapter` 透传与 `client/main.lua` 每 0.5 秒剪影轮询（测试：`tests/native/guards/streaming_client_guard_test.lua`、`tests/native/client_host_adapter_new_test.lua`、`tests/native/spec/client_spoke_backbone_test.lua`）。
