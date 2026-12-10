@@ -55,33 +55,38 @@ local function inside_bounds(b, p)
     return p.x > b.MinX and p.x < b.MaxX and p.z > b.MinZ and p.z < b.MaxZ
 end
 
---- 解析编辑态导出的标记行数组。
+--- 解析编辑态导出的标记行数组，同时返回是否收到完整结束标记 SCENE_EXPORT_DONE。
 --- 每行格式：ZONE|<zone_name> 或 ITEM|<zone_name>|<name>|<px>|<py>|<pz>|<sx>|<sy>|<sz>
 function M.parse_editor_lines(lines)
     local raw = { zone_counts = {}, items = {} }
+    local saw_done = false
     for _, line in ipairs(lines or {}) do
         local err_msg = line:match('SCENE_EXPORT_ERROR|(.+)$')
         if err_msg then
             error('编辑态采集阻断: ' .. err_msg, 0)
         end
-        local zname = line:match('SCENE_EXPORT_ZONE|([^\r\n]+)$')
-        if zname then
-            raw.zone_counts[zname] = (raw.zone_counts[zname] or 0) + 1
+        if line:find('SCENE_EXPORT_DONE', 1, true) then
+            saw_done = true
         else
-            local zn, name, px, py, pz, sx, sy, sz = line:match(
-                'SCENE_EXPORT_ITEM|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|\r\n]+)$'
-            )
-            if zn and name then
-                raw.items[#raw.items + 1] = {
-                    zone = zn,
-                    name = name,
-                    pos = { x = tonumber(px), y = tonumber(py), z = tonumber(pz) },
-                    size = { x = tonumber(sx), y = tonumber(sy), z = tonumber(sz) },
-                }
+            local zname = line:match('SCENE_EXPORT_ZONE|([^\r\n]+)$')
+            if zname then
+                raw.zone_counts[zname] = (raw.zone_counts[zname] or 0) + 1
+            else
+                local zn, name, px, py, pz, sx, sy, sz = line:match(
+                    'SCENE_EXPORT_ITEM|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|]+)|([^|\r\n]+)$'
+                )
+                if zn and name then
+                    raw.items[#raw.items + 1] = {
+                        zone = zn,
+                        name = name,
+                        pos = { x = tonumber(px), y = tonumber(py), z = tonumber(pz) },
+                        size = { x = tonumber(sx), y = tonumber(sy), z = tonumber(sz) },
+                    }
+                end
             end
         end
     end
-    return raw
+    return raw, saw_done
 end
 
 --- 严格校验原始场景标记并构建标准化导出结构；任意缺标记/重名/越界/非法尺寸/边界墙朝向非法或已退役实体回流直接报错。
@@ -304,16 +309,22 @@ for _, root_kind in ipairs({ "Folder", "ModelUnit" }) do
   end
 end
 
+-- 单一路径扫描全图所有后代节点，统一拦截任意单位类型的已退役 Z<n>_Water<m?> 实体回流
+for _, u in ipairs(World:GetDescendants() or {}) do
+  local n = safe_name(u)
+  if n:match("^Z%%d+_Water%%d*$") then
+    local zn = find_zone_name(u)
+    print(string.format("%%s SCENE_EXPORT_ERROR|%%s|发现已退役的Z*_Water*回流: %%s", TAG, zn, n))
+  end
+end
+
 local function emit_unit(u, unit_kind)
   local n = safe_name(u)
   if n:match("^Z%%d+_") then
+    if n:match("^Z%%d+_Water%%d*$") then return end
     local zn = find_zone_name(u)
     if unit_kind == "TriggerUnit" then
       print(string.format("%%s SCENE_EXPORT_ERROR|%%s|发现已退役的TriggerUnit回流: %%s", TAG, zn, n))
-      return
-    end
-    if n:match("^Z%%d+_Water%%d*$") then
-      print(string.format("%%s SCENE_EXPORT_ERROR|%%s|发现已退役的Z*_Water*回流: %%s", TAG, zn, n))
       return
     end
     local px, py, pz = vec3_xyz(safe_prop(u, "Position"))
@@ -328,13 +339,6 @@ local function emit_unit(u, unit_kind)
 end
 for _, u in ipairs(World:GetUnitsByUnitType("WorldUnit") or {}) do emit_unit(u, "WorldUnit") end
 for _, u in ipairs(World:GetUnitsByUnitType("TriggerUnit") or {}) do emit_unit(u, "TriggerUnit") end
-for _, u in ipairs(World:GetUnitsByUnitType("WaterUnit") or {}) do
-  local n = safe_name(u)
-  if n:match("^Z%%d+_Water%%d*$") then
-    local zn = find_zone_name(u)
-    print(string.format("%%s SCENE_EXPORT_ERROR|%%s|发现已退役的Z*_Water*回流: %%s", TAG, zn, n))
-  end
-end
 print(TAG .. " SCENE_EXPORT_DONE")
 ]=], tag)
 end
@@ -368,24 +372,16 @@ function M.fetch_from_editor(editor_instance)
     end
 
     local lines = {}
-    local saw_done = false
     for line in out2:gmatch('[^\r\n]+') do
         if line:sub(1, 1) == '>' then
-            local cleaned = line:gsub('"%s*$', '')
-            local err_msg = cleaned:match('SCENE_EXPORT_ERROR|(.+)$')
-            if err_msg then
-                error('编辑态采集阻断: ' .. err_msg, 0)
-            end
-            if cleaned:find('SCENE_EXPORT_DONE', 1, true) then
-                saw_done = true
-            end
-            lines[#lines + 1] = cleaned
+            lines[#lines + 1] = line:gsub('"%s*$', '')
         end
     end
+    local raw, saw_done = M.parse_editor_lines(lines)
     if not saw_done then
         error('编辑态采集日志未完整收到 SCENE_EXPORT_DONE 标记', 0)
     end
-    return M.parse_editor_lines(lines)
+    return raw
 end
 
 local function read_file(path)
@@ -402,14 +398,7 @@ local function write_file(path, text)
     f:close()
 end
 
-function M.run(argv, deps)
-    deps = deps or {}
-    local fetch_fn = deps.fetch_from_editor or M.fetch_from_editor
-    local read_fn = deps.read_file or read_file
-    local write_fn = deps.write_file or write_file
-    local print_fn = deps.print or print
-    local exit_fn = deps.exit or os.exit
-
+function M.run(argv)
     local check = false
     local editor_instance = nil
     local i = 1
@@ -422,7 +411,7 @@ function M.run(argv, deps)
         end
         i = i + 1
     end
-    local raw = fetch_fn(editor_instance)
+    local raw = M.fetch_from_editor(editor_instance)
     local baked = M.validate_and_build(raw)
     local geom_lua = M.render_geometry_lua(baked)
 
@@ -434,23 +423,24 @@ function M.run(argv, deps)
     end
 
     if check then
-        local cur_geom = read_fn(M.GEOMETRY_OUT)
+        local cur_geom = read_file(M.GEOMETRY_OUT)
         if cur_geom == geom_lua then
-            print_fn(string.format('只读几何导出表已同步：%d 区、%d 面边界墙、%d 个区域标记点位', #baked.zones, boundary_total, point_total))
+            print(string.format('只读几何导出表已同步：%d 区、%d 面边界墙、%d 个区域标记点位', #baked.zones, boundary_total, point_total))
             return true
         end
-        print_fn('只读几何导出表不同步：请运行 lua tools/export_scene_geometry.lua')
-        exit_fn(1)
+        print('只读几何导出表不同步：请运行 lua tools/export_scene_geometry.lua')
         return false
     end
 
-    write_fn(M.GEOMETRY_OUT, geom_lua)
-    print_fn(string.format('已导出只读几何表：%d 区、%d 面边界墙、%d 个区域标记点位 -> %s', #baked.zones, boundary_total, point_total, M.GEOMETRY_OUT))
+    write_file(M.GEOMETRY_OUT, geom_lua)
+    print(string.format('已导出只读几何表：%d 区、%d 面边界墙、%d 个区域标记点位 -> %s', #baked.zones, boundary_total, point_total, M.GEOMETRY_OUT))
     return true
 end
 
 if arg and arg[0] and arg[0]:find('export_scene_geometry', 1, true) then
-    M.run(arg)
+    if not M.run(arg) then
+        os.exit(1)
+    end
 end
 
 return M

@@ -132,9 +132,18 @@ local function boundary(markers, zoneIndex, maxFlightHeight)
     }
 end
 
+local WATER_BOUND_TOL = 1e-4
+
 local function inside(bounds, position)
     return position.x > bounds.MinX and position.x < bounds.MaxX
         and position.z > bounds.MinZ and position.z < bounds.MaxZ
+end
+
+local function box_inside(bounds, center, half_x, half_z)
+    return center.x - half_x >= bounds.MinX - WATER_BOUND_TOL
+        and center.x + half_x <= bounds.MaxX + WATER_BOUND_TOL
+        and center.z - half_z >= bounds.MinZ - WATER_BOUND_TOL
+        and center.z + half_z <= bounds.MaxZ + WATER_BOUND_TOL
 end
 
 local function copyPoint(pointValue)
@@ -224,7 +233,9 @@ local function resolveZone(markers, cfg, index, snapshot)
                 error('区域水域重叠: ' .. name .. ' / ' .. other.entity_name)
             end
         end
-        if not inside(scene.Boundary, center) then error('区域水域越出本区边界: ' .. name) end
+        if not box_inside(scene.Boundary, center, water.HalfX, water.HalfZ) then
+            error('区域水域越出本区边界: ' .. name)
+        end
         scene.Waters[#scene.Waters + 1] = water
         scene.Entities[#scene.Entities + 1] = { Name = name, role = 'Water', Position = center, State = 'observed' }
         snapshot.Waters[#snapshot.Waters + 1] = water
