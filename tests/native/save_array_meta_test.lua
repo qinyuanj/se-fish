@@ -269,7 +269,7 @@ describe('TestSaveArrayMeta', function()
     end)
 
     it('test_strip_export_is_a_deep_copy_that_drops_only_the_marker', function()
-        -- migrate 会对副本原地补齐与规范化（如 slot.n 缺省补 1、saved.bait 重建），剥离必须走深拷贝、不与入参共享子表。
+        -- migrate 会对副本重建 saved.bait 等字段，剥离必须走深拷贝、不与入参共享子表。
         local shared = { a = 1 }
         local input = { bar = { { i = 1, id = 'shrimpRod' }, __count = 1 }, p = shared, q = shared, keep = 7 }
         local out = PlayerData.strip_array_meta(input, 'save')

@@ -39,12 +39,20 @@ describe("存档 v2 直读校验与高危 #7/#8/中低危 #9 守卫", function()
   end)
   GameCfg.Debug, GameCfg.Save.QaSlot = { Enabled = false }, ""
   _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
-  local env = { values = {}, queue = {}, channels = {}, events = {}, now = 1000, players_list = {} }
-  local store = {
-   GetAsync = function(_, k) return DeepCopy.copy(env.values[k]) end,
-   SetAsync = function(_, k, v) env.values[k] = DeepCopy.copy(v) end,
-   UpdateAsync = function(_, k, fn) local nxt = fn(DeepCopy.copy(env.values[k])); if nxt ~= nil then env.values[k] = DeepCopy.copy(nxt) end; return DeepCopy.copy(nxt) end,
-  }
+  local env = { values = {}, stores = {}, queue = {}, channels = {}, events = {}, now = 1000, players_list = {} }
+  local function bucket(name)
+   env.stores[name] = env.stores[name] or {}
+   return env.stores[name]
+  end
+  local function make_store(name)
+   local vals = name == nil and env.values or bucket(name)
+   return {
+    GetAsync = function(_, k) return DeepCopy.copy(vals[k]) end,
+    SetAsync = function(_, k, v) vals[k] = DeepCopy.copy(v) end,
+    UpdateAsync = function(_, k, fn) local nxt = fn(DeepCopy.copy(vals[k])); if nxt ~= nil then vals[k] = DeepCopy.copy(nxt) end; return DeepCopy.copy(nxt) end,
+   }
+  end
+  local default_store = make_store(nil)
   local re = {
    get_re = function(_, n)
     if not env.channels[n] then
@@ -62,7 +70,11 @@ describe("存档 v2 直读校验与高危 #7/#8/中低危 #9 守卫", function()
   _G.game = {
    GetService = function(_, n)
     if n == "Task" then return { Spawn = function(_, fn) env.queue[#env.queue + 1] = fn end, Wait = function() end }
-    elseif n == "DataStoreService" then return { GetDataStore = function() return store end }
+    elseif n == "DataStoreService" then
+     return { GetDataStore = function(_, store_name)
+      if env.use_named_stores then return make_store(store_name) end
+      return default_store
+     end }
     elseif n == "World" then return { GetServerTime = function() return env.now end }
     elseif n == "Players" then return { GetPlayers = function() return env.players_list end } end
    end,
@@ -90,8 +102,8 @@ describe("存档 v2 直读校验与高危 #7/#8/中低危 #9 守卫", function()
 
   local v2 = {
    v = 2, coin = 456, up = 1, zone = "fishPond", bait = { worm = 7 },
-   bar = { { i = 1, id = "bass", k = 1.5 }, { i = 2, id = "tilapia", n = 1, m = 1.4 } },
-   bp = { { i = 1, id = "item167" } },
+   bar = { { i = 1, id = "bass", n = 1, k = 1.5 }, { i = 2, id = "tilapia", n = 1, m = 1.4 } },
+   bp = { { i = 1, id = "item167", n = 1 } },
    extra = M.defaults("fishPond"),
    meta = { epoch = 0, revision = 0, sequence = 0, floor = 0, operations = {} },
   }
@@ -125,6 +137,51 @@ describe("存档 v2 直读校验与高危 #7/#8/中低危 #9 守卫", function()
   local bar2 = d2.data.containers[ids.ItemBar]
   eq("bass", bar2[1].itemId); eq(1.5, bar2[1].cooked); eq(1.4, bar2[2].mult)
   eq("item167", d2.data.containers[ids.Backpack][1].itemId)
+ end)
+
+ it("回归：破坏性 Schema 切换后不得复用 sefish_save_v1 命名空间，历史旧档不得阻塞新档同步", function()
+  local M = require("server.rules.player_data_migration")
+  local env, uid = new_save_harness(), 9102
+  env.use_named_stores = true
+
+  -- 模拟旧命名空间 sefish_save_v1 中残留的旧 Schema v2 存档（缺少新 Schema 必填扩展字段）
+  local legacy_v2 = {
+   v = 2, coin = 88, up = 0, zone = "fishPond", bait = {}, bar = {}, bp = {},
+   extra = M.defaults("fishPond"),
+   meta = { epoch = 1, revision = 3, sequence = 0, floor = 0, operations = {} },
+  }
+  legacy_v2.extra.squad = nil
+  legacy_v2.extra.compendium = nil
+  local key = env.save:key(uid)
+  env.stores["sefish_save_v1"] = { [key] = DeepCopy.copy(legacy_v2) }
+
+  local pushed = {}
+  env.player_data.push_item_bar = function(player)
+   pushed[#pushed + 1] = player
+   return true
+  end
+
+  local p1 = make_player(uid)
+  env.player_data:on_player_added(p1)
+  env:drain()
+
+  local d1 = env.player_data:get_data_inst(p1)
+  nn(d1, "新命名空间应隔离 sefish_save_v1 历史旧档并正常进入 ready")
+  eq("ready", d1.load_state, "新命名空间应隔离 sefish_save_v1 历史旧档并正常进入 ready")
+  eq("ready", p1:GetAttribute("SaveState"))
+  eq(p1, pushed[1], "读档就绪后应向客户端推送 ItemBarState 首包以解除同步横幅")
+  assert.same(legacy_v2, env.stores["sefish_save_v1"][key], "旧命名空间历史数据应保持原样不覆盖")
+
+  -- 二次重进应从当前命名空间读回刚写入的新 Schema 存档
+  env.player_data:on_player_removing(p1); env:drain()
+  local p2 = make_player(uid)
+  env.player_data:on_player_added(p2)
+  env:drain()
+  local d2 = env.player_data:get_data_inst(p2)
+  nn(d2, "新命名空间写入的新档二次读档应成功")
+  eq("ready", d2.load_state, "新命名空间写入的新档二次读档应成功")
+  eq(p2, pushed[2], "二次读档就绪后也应推送首包")
+  env.player_data:stop()
  end)
 
  it("高危 #7：盲盒鱼类 mult=1 开图鉴不写重量；消耗品不打 m=1 且合并堆叠", function()

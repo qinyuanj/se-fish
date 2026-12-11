@@ -5,7 +5,7 @@ local slot = require('tools.qa_slot')
 
 local sample = table.concat({
   "GameCfg.Save = {",
-  "    Store = 'sefish_save_v1',",
+  "    Store = 'sefish_save_v2',",
   "    QaSlot = '',",
   "    MaxRetries = 3,",
   "}",

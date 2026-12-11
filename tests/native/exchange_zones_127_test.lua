@@ -79,7 +79,8 @@ describe("TestExchangeZones", function()
   -- 烤过的信物只售卖：按烤熟价（基础价 × 倍率 × 1.5）结金币，不再走兑换
   it("test_cooked_token_is_sold_only", function()
     local slot = give('garHead')
-    t.data.data.containers.itemBar[slot].saved = { [t.cfg.Items.CookedFlag] = true }
+    t.data.data.containers.itemBar[slot].cooked = 1.5
+    t.data.data.containers.itemBar[slot].saved = { k = 1.5 }
     assert.is_true(t.data:select_slot(slot))
     assert.is_true(feed())
     assert.are.equal(0, countItem('garHead'))
@@ -246,7 +247,8 @@ describe("TestExchangeZones", function()
     assert.are.equal(36, t.data.data.coin)
 
     local cookedSlot = give('bass', 1.99)
-    t.data.data.containers.itemBar[cookedSlot].saved = { [t.cfg.Items.CookedFlag] = true }
+    t.data.data.containers.itemBar[cookedSlot].cooked = 1.5
+    t.data.data.containers.itemBar[cookedSlot].saved = { k = 1.5 }
     assert.is_true(t.data:select_slot(cookedSlot))
     assert.is_true(feed())                      -- floor(6 × 1.99 × 1.5) = 17
     assert.are.equal(53, t.data.data.coin)
@@ -262,12 +264,12 @@ describe("TestExchangeZones", function()
   it("test_sale_price_covers_plain_items_fish_mult_and_cooking", function()
     local Items = t.cfg.Items
     assert.are.equal(3, Items.sale_price('starterRod'))
-    assert.are.equal(4, Items.sale_price('starterRod', nil, true))   -- floor(3 × 1.5)
+    assert.are.equal(4, Items.sale_price('starterRod', nil, 1.5))    -- floor(3 × 1.5)
     assert.are.equal(1, Items.sale_price('item147'))                 -- 蟹湖船票
     assert.are.equal(20, Items.sale_price('garHead'))
-    assert.are.equal(30, Items.sale_price('garHead', nil, true))
+    assert.are.equal(30, Items.sale_price('garHead', nil, 1.5))
     assert.are.equal(11, Items.sale_price('bass', 1.99))             -- 与 FishCatch.Price 同源
-    assert.are.equal(17, Items.sale_price('bass', 1.99, true))       -- floor(6 × 1.99 × 1.5)
+    assert.are.equal(17, Items.sale_price('bass', 1.99, 1.5))        -- floor(6 × 1.99 × 1.5)
     assert.are.equal(3, Items.sale_price('tilapia'))
     assert.is_nil(Items.sale_price('notAnItem'))
     assert.is_nil(Items.sale_price(nil))

@@ -96,7 +96,6 @@ local function migrate_container(packed, max)
     for key, slot in pairs(packed) do
         total = total + 1
         if not integer(key, 1, max) or type(slot) ~= 'table' then return false, '库存结构损坏' end
-        if slot.n == nil then slot.n = 1 end
         local def = GameCfg.Items.Definitions[slot.id]
         local max_stack = InventoryStack.max_stack(slot.id)
         local bad_mult = slot.m ~= nil and (type(slot.m) ~= 'number' or slot.m < 1 or slot.m > 2)

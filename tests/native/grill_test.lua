@@ -20,12 +20,11 @@ end
 
 -- 烤制倍率表示统一（取出倍率可以是 (0, 1.5] 的任意值）
 describe("烤制倍率的来源", function()
-    -- cook_rate 统一读取三种来源：顶层数值（内存格位/快照）、saved.k（读档还原）、
-    -- 旧布尔 saved.cooked（#127 之前的手工标记，等价烤熟价倍率）；非法值一律 nil
+    -- cook_rate 只读取新 Schema 数值来源：顶层 cooked 与存档 saved.k；旧布尔与非法值一律 nil
     it("test_sources", function()
         assert.same(0.75, GameCfg.Items.cook_rate({ cooked = 0.75 }))
         assert.same(1.2, GameCfg.Items.cook_rate({ saved = { k = 1.2 } }))
-        assert.same(GameCfg.Items.CookedPriceScale, GameCfg.Items.cook_rate({ saved = { cooked = true } }))
+        assert.is_nil(GameCfg.Items.cook_rate({ saved = { cooked = true } }))
         assert.is_nil(GameCfg.Items.cook_rate({}))
         assert.is_nil(GameCfg.Items.cook_rate({ cooked = 0 }))
         assert.is_nil(GameCfg.Items.cook_rate({ cooked = -1 }))
@@ -127,15 +126,14 @@ describe("吃通道传递烤制倍率", function()
         return ctx.player.last_result
     end
 
-    -- #137 审查修复：吃通道走 cook_rate 统一口径，#127 之前的旧布尔档 saved.cooked==true 按烤熟价倍率恢复
-    it("test_operate_eat_legacy_boolean_archive_passes_scale", function()
+    it("test_operate_eat_saved_k_passes_cook_rate", function()
         assert.is_true(ctx.data:add_item('carp', 1.5))
         local entry = ctx.data.data.containers[GameCfg.Items.ContainerId.ItemBar][1]
-        entry.saved = { [GameCfg.Items.CookedFlag] = true }
+        entry.saved = { k = GameCfg.Items.CookedPriceScale }
         operate({ action = 'Operate', op = 'eat', slot = 1 })
         operate({ action = 'Operate', op = 'eat', slot = 1 })
         assert.same(1, #ctx.eaten)
-        assert.same(GameCfg.Items.CookedPriceScale, ctx.eaten[1].rate, '旧布尔档按烤熟价倍率恢复')
+        assert.same(GameCfg.Items.CookedPriceScale, ctx.eaten[1].rate, 'saved.k 烤制倍率按数值恢复')
     end)
 
     it("test_operate_eat_passes_cook_rate", function()
@@ -263,6 +261,9 @@ describe("烤过物品的抽奖资格", function()
         local ok, reason = LotteryEligibility.check({ itemId = 'item47', count = 1, mult = 1.2, cooked = 0.75 })
         assert.is_false(ok)
         assert.same('cooked', reason)
+        local ok_saved, reason_saved = LotteryEligibility.check({ itemId = 'item47', count = 1, mult = 1.2, saved = { k = 0.75 } })
+        assert.is_false(ok_saved)
+        assert.same('cooked', reason_saved)
     end)
 
     it("test_uncooked_premium_still_eligible", function()
@@ -271,18 +272,14 @@ describe("烤过物品的抽奖资格", function()
 end)
 
 describe("烤鱼的售价", function()
-    -- 旧布尔标记仍是烤熟价 ×1.5
-    it("test_legacy_boolean_keeps_cooked_scale", function()
-        assert.same(30, GameCfg.Items.sale_price('garHead', nil, true))  -- floor(20 × 1 × 1.5)
-        assert.same(18, GameCfg.Items.sale_price('bass', 2, true))
-        assert.same(12, GameCfg.Items.sale_price('bass', 2))             -- 未烤原价
-    end)
-
-    -- 取出倍率直接定价：价格 = 基础价 × 个体倍率 × 烤制倍率（#137）
+    -- 取出倍率直接定价：价格 = 基础价 × 个体倍率 × 烤制倍率（仅认正有限数值，非数值按未烤原价）
     it("test_numeric_rate_prices", function()
+        assert.same(12, GameCfg.Items.sale_price('bass', 2))             -- 未烤原价
+        assert.same(12, GameCfg.Items.sale_price('bass', 2, true))       -- 旧布尔不再放大倍率
         assert.same(25, GameCfg.Items.sale_price('garHead', nil, 1.25))  -- floor(20 × 1 × 1.25)
         assert.same(10, GameCfg.Items.sale_price('garHead', nil, 0.5))   -- 下降段取出也值钱
         assert.same(9, GameCfg.Items.sale_price('bass', 2, 0.75))        -- floor(6 × 2 × 0.75)
         assert.same(18, GameCfg.Items.sale_price('bass', 2, 1.5))        -- floor(6 × 2 × 1.5)
+        assert.same(30, GameCfg.Items.sale_price('garHead', nil, 1.5))   -- floor(20 × 1 × 1.5)
     end)
 end)

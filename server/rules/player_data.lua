@@ -187,7 +187,7 @@ function PlayerData:apply_save(snapshot)
     local function unpack(packed, containerId)
         local items = {}
         for _, slot in ipairs(packed) do
-            items[slot.i] = { itemId = slot.id, count = slot.n or 1, mult = slot.m, cooked = slot.k,
+            items[slot.i] = { itemId = slot.id, count = slot.n, mult = slot.m, cooked = slot.k,
                 containerId = containerId, saved = DeepCopy.copy(slot) }
         end
         return items
