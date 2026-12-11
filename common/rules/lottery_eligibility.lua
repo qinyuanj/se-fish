@@ -32,20 +32,19 @@ local function cooked_number(value)
     return type(value) == 'number' and value == value and value > 0 and value < math.huge
 end
 
--- 快照 saved 里的 cooked 标记：返回标记与是否合法（非表或非布尔标记算损坏）。
-local function saved_flag(saved)
+-- 快照 saved 里的烤熟度 saved.k：返回数值与是否合法（非表或非法熟度算损坏）。
+local function saved_cooked(saved)
     if saved == nil then return nil, true end
     if type(saved) ~= 'table' then return nil, false end
-    local flag = saved[GameCfg.Items.CookedFlag]
-    if flag ~= nil and type(flag) ~= 'boolean' then return nil, false end
-    return flag, true
+    if not cooked_number(saved.k) then return nil, false end
+    return saved.k, true
 end
 
 local function cookedState(entry)
     if not cooked_number(entry.cooked) then return nil end
-    local flag, ok = saved_flag(entry.saved)
+    local saved_rate, ok = saved_cooked(entry.saved)
     if not ok then return nil end
-    return entry.cooked ~= nil or flag == true
+    return entry.cooked ~= nil or saved_rate ~= nil
 end
 
 -- 物品表判定：未知 / 非极品 / 已烤 各给一个原因，全部通过返回 nil。

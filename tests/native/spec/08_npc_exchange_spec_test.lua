@@ -20,7 +20,7 @@ R0();S"normalRod";ok(F().ok and cn()==I.sale_price"normalRod" and C"normalRod"==
 B()[1]={itemId="item137",count=1};ok(sl(1) and F().ok and C"item137"==0)
 R0();ok(ad(TL) and ad(TL) and ad(GH));x.selected_slot=nil;ok(x.containers[BG][1].itemId==GH and F().reason=="nothing" and C(ST)==0 and cn()==0)
 R0();x.Bait.worm=4;S(EH);ok(d:select_bait"worm");r=F();ex(r,EH,DK);ok(not r.coins and cn()==0 and C(DK)==1 and x.Bait.worm==4)
-R0();S(GH);B()[1].saved={[I.CookedFlag]=true};r=F();ok(r.ok and not r.exchange and C(ST)==0 and cn()==I.sale_price(GH,nil,true) and #G.Content.Exchanges==7)
+R0();S(GH);B()[1].cooked=1.5;B()[1].saved={k=1.5};r=F();ok(r.ok and not r.exchange and C(ST)==0 and cn()==I.sale_price(GH,nil,1.5) and #G.Content.Exchanges==7)
 for z,ch in ipairs(G.Content.Exchanges) do local a,b,c,e=ch.EliteToken,ch.BossBait,ch.BossToken,ch.Result;st(z);ck(a,b)
 if z<7 then ck(c,e) else R0();S(c,2);r=F();ok(r.ok and C(c)==1 and c=="item112" and e=="achievement.final" and r.achievement=="final" and d.extra.achievements.final and sl(2) and F().reason=="already-completed" and C"item112"==1) end end
 R0();st(1);S(GH);while ad(TL) do end;ok(F().ok and C(GH)==0 and C(ST)==1 and b1()==ST)

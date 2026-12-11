@@ -148,7 +148,7 @@ GameCfg.Loot = {
 }
 
 GameCfg.Save = {
-    Store = 'sefish_save_v1',
+    Store = 'sefish_save_v2',
     KeyPrefix = 'u',
     QaSlot = '',
     MaxRetries = 3,
@@ -207,7 +207,6 @@ GameCfg.Blindbox = economy.Blindbox
 GameCfg.Ferry = economy.Ferry
 GameCfg.Grill = economy.Grill
 
-GameCfg.Items.CookedFlag = 'cooked'
 GameCfg.Items.CookedPriceScale = 1.5
 GameCfg.Items.PotionType = '属性道具'
 function GameCfg.Items.is_potion(item_or_def)
@@ -220,17 +219,13 @@ function GameCfg.Items.cook_rate(entry)
     local rate = entry.cooked
     if type(rate) ~= 'number' and type(entry.saved) == 'table' then
         rate = entry.saved.k
-        if type(rate) ~= 'number' and entry.saved[GameCfg.Items.CookedFlag] == true then
-            rate = GameCfg.Items.CookedPriceScale
-        end
     end
     if type(rate) ~= 'number' or rate <= 0 or rate ~= rate or rate >= math.huge then return nil end
     return rate
 end
 
 function GameCfg.Items.sale_price(itemId, mult, cooked)
-    local rate = cooked == true and GameCfg.Items.CookedPriceScale
-        or (type(cooked) == 'number' and cooked or nil)
+    local rate = type(cooked) == 'number' and cooked > 0 and cooked == cooked and cooked < math.huge and cooked or nil
     local species = type(itemId) == 'string' and GameCfg.Fish[itemId]
     if species then
         local fish_cooked = rate and FishCatch.cooked_price(species, mult, rate)

@@ -51,7 +51,7 @@ describe("抽奖机界面（#312 RootView 宿主）", function()
     for _, entry in ipairs({
       { itemId = "carp", count = 1 },
       { itemId = "item7", count = 1, cooked = 1 },
-      { itemId = "item31", count = 1, saved = { cooked = true } },
+      { itemId = "item31", count = 1, saved = { k = 1.5 } },
     }) do
       env:bar({ selectedSlot = 1, slots = { entry } })
       assert.is_false(env:child("BtnLotteryDraw").TouchEnabled)

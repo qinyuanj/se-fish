@@ -135,7 +135,7 @@ describe("P4 消耗品堆叠与存档兼容（ADR-0048）", function()
     assert.equals(1, data:item_count("duck"))
   end)
 
-  it("旧存档缺省 n 平滑迁移为 1，消耗品堆叠存档可往返，鱼类 n>1 仍被拒绝", function()
+  it("新 Schema 缺失 n 被拒绝，消耗品堆叠存档可往返，鱼类 n>1 仍被拒绝", function()
     local data = PlayerData.new(make_player(103))
     data:init()
     assert.is_true(data:grant_item("item167", 25))
@@ -150,20 +150,15 @@ describe("P4 消耗品堆叠与存档兼容（ADR-0048）", function()
     assert.equals(25, snap.slots[1].count)
     assert.equals(1, snap.slots[2].count)
 
-    -- 旧存档未写 n 字段，平滑视作 1
-    local legacy = data:serialize()
-    legacy.bar[1].n = nil
-    legacy.bar[2].n = nil
-    local loaded_legacy = PlayerData.new(make_player(103))
-    loaded_legacy:init()
-    assert.is_true(loaded_legacy:apply_save(legacy))
-    assert.equals(1, loaded_legacy:get_item_bar_snapshot().slots[1].count)
-    assert.equals(1, loaded_legacy:get_item_bar_snapshot().slots[2].count)
+    -- 缺少 n 的旧档直接拒绝
+    local missing_n = data:serialize()
+    missing_n.bar[1].n = nil
+    assert.is_false(loaded:is_valid_save(missing_n))
 
     -- 不可堆叠鱼类 n=2 拒绝
     local corrupt = data:serialize()
     corrupt.bar[2].n = 2
-    assert.is_false(loaded_legacy:is_valid_save(corrupt))
+    assert.is_false(loaded:is_valid_save(corrupt))
   end)
 
   it("PlayerProjection 稳定下发每格 count（缺省兜底 1）", function()

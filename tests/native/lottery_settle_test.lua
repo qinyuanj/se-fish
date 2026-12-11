@@ -95,7 +95,7 @@ describe("抽奖机服务端原子结算（#312 ServerRuntime 宿主）", functi
     assert.is_true(world.data:add_item("carp"))
     assert.is_true(world.data:add_item("item7", nil, 1.5))
     assert.is_true(world.data:add_item("item31"))
-    world.data.data.containers[ITEM_BAR][3].saved = { cooked = true }
+    world.data.data.containers[ITEM_BAR][3].saved = { k = 1.5 }
     world:persist_ready()
     for slot, reason in ipairs({ "not-premium", "cooked", "cooked" }) do
       world:lottery_draw(slot, slot)
