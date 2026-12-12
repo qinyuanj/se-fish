@@ -430,15 +430,15 @@ function TreeBehavior.dispose(self)
 end
 
 function TreeBehavior.is_disposed(self)
-  return self.tree.is_detached == true
+  return self.tree ~= nil and self.tree.is_detached == true
 end
 
 function TreeBehavior.is_faulted(self)
-  return self.tree.fault ~= nil
+  return self.tree ~= nil and self.tree.fault ~= nil
 end
 
 function TreeBehavior.fault(self)
-  return self.tree.fault
+  return self.tree and self.tree.fault or nil
 end
 
 --- 持久化快照回写进 Stage 1，仅变更项触发下游重算。
@@ -574,18 +574,18 @@ function Player.spawn(opts)
   }
   handle.tree_env = env
 
+  -- 行为表在建树前挂到 handle，确保 mount_root 同步回调与首帧事件均可安全访问 TreeBehavior。
+  for name, method in pairs(TreeBehavior) do
+    handle[name] = method
+  end
+
   local services = opts.logger and { logger = opts.logger } or nil
   local root = Effect.new("PlayerRoot:" .. tostring(player.UserId), function(s)
     PlayerAssembly.mount_root(env, s)
   end)
   handle.tree = SpokeTree.spawn("Player:" .. tostring(player.UserId), root, services)
 
-  -- 行为表整体挂到 instance：方法名/参数/返回同拆分前，调用方仍按 tree:method(...) 调用。
-  for name, method in pairs(TreeBehavior) do
-    handle[name] = method
-  end
-
-  -- 离场终镜像由 PlayerLife 在树构建期间挂接：先暂存，方法装好后立即补执行。
+  -- 离场终镜像由 PlayerLife 在树构建期间挂接，建树返回后立即补执行。
   if type(handle._life_finish) == "function" then
     local finish = handle._life_finish
     handle._life_finish = nil
