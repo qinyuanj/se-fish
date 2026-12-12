@@ -15,7 +15,7 @@ return {
         { number = 11, itemName = '香肠', itemKey = 'sausage', description = '香咸可口的香肠，虾子们也喜欢它。', minStandLevel = 2, page = '钓具', price = 2, purchaseLimit = 0, source = '商店表!R12' },
         { number = 12, itemName = '钓虾竿', itemKey = 'shrimpRod', description = '专业钓虾用的竿子，买一根吧。', minStandLevel = 2, page = '钓具', price = 12, purchaseLimit = 0, source = '商店表!R13' },
         { number = 13, itemName = '蚯蚓', itemKey = 'worm', description = '满地都能捡到的小肉条，你真的要买它吗？', minStandLevel = 1, page = '钓具', price = 1, purchaseLimit = 0, source = '商店表!R14' },
-        { number = 14, itemName = '新手鱼竿', itemKey = 'starterRod', description = '下水是捞不到鱼的，你必须买它。', minStandLevel = 1, page = '钓具', price = 5, purchaseLimit = 0, source = '商店表!R15' },
+        { number = 14, itemName = '新手鱼竿', itemKey = 'starterRod', description = '下水是捞不到鱼的，新手入坑必备的第一把鱼竿。', minStandLevel = 1, page = '钓具', price = 5, purchaseLimit = 0, source = '商店表!R15' },
         { number = 15, itemName = '炸药', itemKey = 'item145', description = '150伤害。拿起它，丢出去，boom！就这么简单。', minStandLevel = 6, page = '武器', price = 100, purchaseLimit = 0, source = '商店表!R16' },
         { number = 16, itemName = '手雷', itemKey = 'item144', description = '100伤害。拿起它，丢出去，𠳐！就这么简单。', minStandLevel = 4, page = '武器', price = 50, purchaseLimit = 0, source = '商店表!R17' },
         { number = 17, itemName = '鞭炮', itemKey = 'item143', description = '50伤害。拿起它，丢出去，嘣！就这么简单。', minStandLevel = 2, page = '武器', price = 24, purchaseLimit = 0, source = '商店表!R18' },

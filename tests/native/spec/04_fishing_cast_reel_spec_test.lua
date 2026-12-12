@@ -20,7 +20,7 @@ it('4-01/4-02/4-03/4-04/4-05/4-08/4-09/4-10/4-12/4-27',function()
   A(ls().phase=='landed' and wb()==b0-1 and #tr>n0 and tr[#tr].anim==GC.Casting.LandedAnimation and au'LandedFish_'==1);D()
   local sn=R'tests.support.zone_fixtures'.snapshot(GC);sn.Casting={['fishPond.water']={},WaterCircle2={}}
   e=H.new{zone_snapshot=sn,bait_count=2};b0=wb();e:cast();A(wb()==b0-1);e:hook();s=ls();A(s.phase=='idle' and s.result.reason=='noFish' and wb()==b0-1 and au'CastLine_'==0);D()
-  for _,c in ipairs{{W,2,nil},{'item126',1,'fish56Boss'}} do e=H.new{bait=c[1],bait_count=c[2]};e:cast();e:hook();s=ls();if c[3] then A(s.fishId==c[3]) end A(rp()==50);e:advance(1);A(rp()==45);e:click(s.reelSession,1,1);A(rp()==50);D() end
+  for _,c in ipairs{{W,2,nil,60},{'item126',1,'fish56Boss',50}} do e=H.new{bait=c[1],bait_count=c[2]};e:cast();e:hook();s=ls();if c[3] then A(s.fishId==c[3]) end A(rp()==50);e:advance(1);A(rp()==45);e:click(s.reelSession,1,1);A(rp()==c[4]);D() end
   e=RVH.new();e:hook('s1',1);local br,pn=e:child'ReelBar',e:child'ReelPanel'
   A(br.TouchEnabled~=true and pn.SwallowTouchEnabled==true and not Eui.click(br))
   e.clock:advance(0.1);A(#e.sent==0 and math.abs(49.5-br.Percent)<=0.05)

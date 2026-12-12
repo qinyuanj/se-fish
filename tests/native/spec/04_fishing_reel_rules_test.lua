@@ -18,7 +18,7 @@ describe("条款 4：收线进度规则", function()
     local session = start()
     assert.are.equal(50, env:reel_replies()[1].progress)
     env:click(session, 1, 1)
-    assert.are.equal(55, env:reel_replies()[#env:reel_replies()].progress)
+    assert.are.equal(65, env:reel_replies()[#env:reel_replies()].progress)
   end)
 
   it("test_reel_decays_five_each_second", function()

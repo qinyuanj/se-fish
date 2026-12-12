@@ -295,22 +295,14 @@ describe("Spoke 统一菜单背包页视图（已下线旧 MainHudBackpackView�
     assert.equals("ItemBarAction", sent[1].name)
     assert.same({ action = "MoveToItemBar", value = 2, swap_if_full = true }, sent[1].payload)
 
-    -- 背包内点击「吃」(BtnBackpackUse)：先 MoveToItemBar，收到回执并跨冷却后发 SelectSlot，再发 Operate(eat)
+    -- ADR-0050：背包内点击「吃」(BtnBackpackUse) 单步直发 Operate(eat, container="backpack")
     assert.is_true(Eui.click(env.nodes.BtnBackpackUse))
     assert.equals(2, #sent)
-    assert.same({ action = "MoveToItemBar", value = 2, swap_if_full = true }, sent[2].payload)
-
-    env.writer:ingest_event("ItemBarResult", { ok = true, action = "MoveToItemBar", from_slot = 2, to_slot = 2 })
-    env.writer:advance_clock(0.15)
-    assert.equals(3, #sent)
-    assert.same({ action = "SelectSlot", value = 2 }, sent[3].payload)
-
-    env.writer:advance_clock(0.15)
-    assert.equals(4, #sent)
-    assert.equals("ItemBarAction", sent[4].name)
-    assert.equals("Operate", sent[4].payload.action)
-    assert.equals("eat", sent[4].payload.op)
-    assert.equals(2, sent[4].payload.slot)
+    assert.equals("ItemBarAction", sent[2].name)
+    assert.equals("Operate", sent[2].payload.action)
+    assert.equals("eat", sent[2].payload.op)
+    assert.equals("backpack", sent[2].payload.container)
+    assert.equals(2, sent[2].payload.slot)
 
     env.view:dispose()
   end)

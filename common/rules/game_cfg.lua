@@ -85,7 +85,7 @@ GameCfg.Vitals = {
     ReviveDelaySec = 5,
     ReviveGraceSec = 2,
     FlashPeriodSec = 0.5,
-    WarnIntervalSec = 5,
+    WarnIntervalSec = 15,
     WarnText = '我要饿死了！',
     HealthRing = 'official://image/30013',
     HungerRing = 'official://image/30013',
@@ -278,11 +278,39 @@ GameCfg.Reel = {
     Initial = 50,
     DecayPerSec = 5,
     ClickGain = 5,
+    FastClickGain = 15,
     GraceSec = 0.18,
     Tolerance = 5,
     ChaseSec = 0.18,
     PendingTimeoutSec = 1,
 }
+
+--- 按鱼种品级解析收线参数：普通/极品鱼采用快收增益（+15%），精英/首领维持拉锯增益（+5%）。
+---@param fish_id string?
+---@param click_gain_override number?
+---@return table
+function GameCfg.reel_cfg_for_fish(fish_id, click_gain_override)
+    local base = GameCfg.Reel
+    local gain = click_gain_override
+    if type(gain) ~= 'number' or gain <= 0 then
+        local species = type(fish_id) == 'string' and GameCfg.Fish and GameCfg.Fish[fish_id] or nil
+        local fast = species ~= nil and (species.Tier == 'normal' or species.Tier == 'rare')
+        gain = fast and (base.FastClickGain or 15) or base.ClickGain
+    end
+    if gain == base.ClickGain then
+        return base
+    end
+    return {
+        Initial = base.Initial,
+        DecayPerSec = base.DecayPerSec,
+        ClickGain = gain,
+        FastClickGain = base.FastClickGain,
+        GraceSec = base.GraceSec,
+        Tolerance = base.Tolerance,
+        ChaseSec = base.ChaseSec,
+        PendingTimeoutSec = base.PendingTimeoutSec,
+    }
+end
 
 require('common.cfg.fish_custom_assets').apply(GameCfg)
 GameCfg.PlaceholderAssets = PlaceholderAssets

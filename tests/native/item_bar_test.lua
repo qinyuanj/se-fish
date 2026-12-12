@@ -60,8 +60,8 @@ describe("道具栏与鱼饵栏", function()
         assert.same('bass', other:get_item_bar_snapshot().backpack[1].itemId)
         assert.is_true(other:add_item('duck'))
         assert.same('duck', other:get_item_bar_snapshot().backpack[2].itemId)
-        -- #124 起背包鸭子仍可展示，但 bait 只列道具栏可挂数；转入后才出现在快照 bait 表
-        assert.is_nil(other:get_item_bar_snapshot().bait.duck)
+        -- ADR-0050 起背包首领饵直接并入快照 bait 表支持直挂，转入道具栏后总数不变
+        assert.same(1, other:get_item_bar_snapshot().bait.duck)
         assert.is_true(other:move_slot('backpack', 2, 'itemBar', 1))
         assert.same(1, other:get_item_bar_snapshot().bait.duck)
     end)

@@ -229,7 +229,6 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       assert.equals(10, big_limit)
       for i = 1, big_limit do
         env:spawn_and_pickup(donor, POTION_BIG)
-        assert.same({ ok = true, op = "eat", held = true }, env:operate(donor, "eat", 1))
         assert.same(
           { ok = true, op = "eat", held = false, itemId = POTION_BIG, action = "potion" },
           env:operate(donor, "eat", 1)
@@ -254,15 +253,13 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       assert.equals(POTION_SPEED, donor_bar.backpack[2].itemId)
 
       -- 吃掉道具栏槽位 1 的鱼获腾出空位，将背包槽位 1 的第 11 瓶变大药水转入道具栏槽位 1
-      assert.same({ ok = true, op = "eat", held = true }, env:operate(donor, "eat", 1))
       assert.is_true(env:operate(donor, "eat", 1).ok)
       env:fire_item_bar(donor, { action = "MoveToItemBar", value = 1 })
       donor_bar = env:last_item_state(donor)
       assert.equals(POTION_BIG, donor_bar.slots[1].itemId)
       assert.is_nil(donor_bar.backpack[1])
 
-      -- 1) 条款 2-10：赠送者手持并尝试使用槽位 1 的第 11 瓶变大药水 -> 拒绝 potion-capped，不消耗且仍留在槽位 1
-      assert.same({ ok = true, op = "eat", held = true }, env:operate(donor, "eat", 1))
+      -- 1) 条款 2-10：赠送者尝试使用槽位 1 的第 11 瓶变大药水 -> 拒绝 potion-capped，不消耗且仍留在槽位 1
       assert.same({ ok = false, reason = "potion-capped" }, env:operate(donor, "eat", 1))
       donor_bar = env:last_item_state(donor)
       assert.equals(POTION_BIG, donor_bar.slots[1].itemId)
@@ -332,14 +329,12 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       assert.same({ x = 1, y = 1, z = 1 }, receiver.Character:GetScale())
 
       -- 接收者吃掉槽位 1 鱼获腾位，将背包变大药水转入道具栏并公开食用 -> 血量上限 360、体型缩放 1.2x
-      assert.same({ ok = true, op = "eat", held = true }, env:operate(receiver, "eat", 1))
       assert.is_true(env:operate(receiver, "eat", 1).ok)
       env:fire_item_bar(receiver, { action = "MoveToItemBar", value = 1 })
       receiver_bar = env:last_item_state(receiver)
       assert.equals(POTION_BIG, receiver_bar.slots[1].itemId)
       assert.is_nil(receiver_bar.backpack[1])
 
-      assert.same({ ok = true, op = "eat", held = true }, env:operate(receiver, "eat", 1))
       assert.same(
         { ok = true, op = "eat", held = false, itemId = POTION_BIG, action = "potion" },
         env:operate(receiver, "eat", 1)
@@ -362,7 +357,6 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       assert.equals(POTION_SPEED, donor_bar.slots[1].itemId)
       assert.is_nil(donor_bar.backpack[2])
 
-      assert.same({ ok = true, op = "discard", held = true }, env:operate(donor, "discard", 1))
       local speed_drop_res = env:operate(donor, "discard", 1)
       assert.is_true(speed_drop_res.ok)
       assert.equals("discard", speed_drop_res.op)
@@ -379,7 +373,6 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
 
       env:fire_item_bar(receiver, { action = "Pickup", value = speed_loots[1].id })
       assert.equals(POTION_SPEED, env:last_item_state(receiver).slots[1].itemId)
-      assert.same({ ok = true, op = "eat", held = true }, env:operate(receiver, "eat", 1))
       assert.same(
         { ok = true, op = "eat", held = false, itemId = POTION_SPEED, action = "potion" },
         env:operate(receiver, "eat", 1)
@@ -404,9 +397,7 @@ describe("玩家属性规则 2-10 与 2-11：药水上限保护与经道具栏�
       }))
       local speed_loot_id = env:last_loot_list()[1].id
 
-      assert.same({ ok = true, op = "discard", held = true }, env:operate(p1, "discard", 1))
-
-      -- 开启异步延迟写档，模拟确认丢弃的 Save:execute 尚在飞行中
+      -- 开启异步延迟写档，模拟丢弃的 Save:execute 尚在飞行中
       env.deferred_tasks = {}
       env:fire_item_bar(p1, {
         action = "Operate",

@@ -26,21 +26,25 @@ local function has_plain_bait(tree, item_id)
   return (bait[item_id] or 0) >= 1
 end
 
-local function item_bar_item_count(tree, item_id)
-  local bar = tree.states.item_bar:now() or {}
+local function container_item_count(container, item_id)
   local total = 0
-  for _, entry in pairs(bar) do
-    if type(entry) == "table" and entry.itemId == item_id then
+  for _, entry in pairs(container or {}) do
+    if type(entry) == "table" and entry.itemId == item_id and (entry.count or 1) > 0 then
       total = total + (entry.count or 1)
     end
   end
   return total
 end
 
+local function boss_bait_total(tree, item_id)
+  return container_item_count(tree.states.item_bar:now(), item_id)
+    + container_item_count(tree.states.backpack:now(), item_id)
+end
+
 local function has_bait(tree, item_id)
   if has_plain_bait(tree, item_id) then return true end
   local boss_bait = GameCfg.Casting.BossBait
-  return boss_bait ~= nil and boss_bait[item_id] ~= nil and item_bar_item_count(tree, item_id) >= 1
+  return boss_bait ~= nil and boss_bait[item_id] ~= nil and boss_bait_total(tree, item_id) >= 1
 end
 
 local function valid_action_value(action, value, tree)
@@ -67,12 +71,10 @@ local function tree_select_slot(tree, slot)
   Spoke.batch(function()
     if should_select then
       tree:set_selected_slot(slot)
-      tree:set_selected_weapon(nil)
       tree:set_held({ kind = "slot", id = entry.itemId, slot = slot })
     else
       tree:set_selected_slot(nil)
-      if held.kind == "weapon" then tree:set_selected_weapon(nil) end
-      tree:set_held(nil)
+      if held.kind == "slot" then tree:set_held(nil) end
     end
   end)
   return true
@@ -133,20 +135,28 @@ function PlayerInventoryActions.consume_selected_bait(tree)
   if not item_id then return true, nil end
   local boss_bait = GameCfg.Casting.BossBait
   if boss_bait and boss_bait[item_id] then
-    local bar_cap = tree_capacities(tree)
+    local bar_cap, pack_cap = tree_capacities(tree)
     local bar = DeepCopy.copy(tree.states.item_bar:now() or {})
+    local pack = DeepCopy.copy(tree.states.backpack:now() or {})
     for slot = 1, bar_cap do
       local entry = bar[slot]
       if type(entry) == "table" and entry.itemId == item_id and (entry.count or 1) >= 1 then
         Spoke.batch(function()
           decrement_bar_slot(tree, bar, slot, 1)
-          local left = 0
-          for s = 1, bar_cap do
-            local e = bar[s]
-            if type(e) == "table" and e.itemId == item_id and (e.count or 1) >= 1 then
-              left = left + (e.count or 1)
-            end
-          end
+          local left = container_item_count(bar, item_id) + container_item_count(pack, item_id)
+          if left < 1 then tree:set_selected_bait(nil) end
+        end)
+        return true, item_id
+      end
+    end
+    for slot = 1, pack_cap do
+      local entry = pack[slot]
+      if type(entry) == "table" and entry.itemId == item_id and (entry.count or 1) >= 1 then
+        Spoke.batch(function()
+          local cur = entry.count or 1
+          if cur > 1 then entry.count = cur - 1 else pack[slot] = nil end
+          tree:set_backpack(pack)
+          local left = container_item_count(bar, item_id) + container_item_count(pack, item_id)
           if left < 1 then tree:set_selected_bait(nil) end
         end)
         return true, item_id

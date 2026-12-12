@@ -66,8 +66,8 @@ local function count_item_in_bar(container, item_id)
   return total
 end
 
--- 首领饵不占饵料表：数量按道具栏现有堆叠回填，堆不起来就不列出（保持原排序遍历口径）。
-local function boss_bait_counts(item_bar, boss_bait)
+-- 首领饵不占饵料表：数量合并道具栏与背包现有库存回填（ADR-0050 支持直接挂背包内首领饵）。
+local function boss_bait_counts(item_bar, backpack, boss_bait)
   local totals = {}
   if type(boss_bait) ~= "table" then
     return totals
@@ -78,7 +78,7 @@ local function boss_bait_counts(item_bar, boss_bait)
   end
   table.sort(bosses)
   for _, item_id in ipairs(bosses) do
-    local total = count_item_in_bar(item_bar, item_id)
+    local total = count_item_in_bar(item_bar, item_id) + count_item_in_bar(backpack, item_id)
     if total >= 1 then
       totals[item_id] = total
     end
@@ -98,7 +98,7 @@ end
 function PlayerProjection.build_item_bar_snapshot(values)
   local bait_out = copy_bait(values.bait)
   local boss_bait = GameCfg.Casting and GameCfg.Casting.BossBait
-  for item_id, total in pairs(boss_bait_counts(values.item_bar, boss_bait)) do
+  for item_id, total in pairs(boss_bait_counts(values.item_bar, values.backpack, boss_bait)) do
     bait_out[item_id] = total
   end
 

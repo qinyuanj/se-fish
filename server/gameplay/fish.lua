@@ -365,9 +365,6 @@ function Mgr:spawn_landed(player, catch, position)
     local body = fish.carrier.body
     if body and body.OnLiftedBegin then
         fish.conns = { body.OnLiftedBegin:Connect(function(liftunit) self:on_lifted(fish, liftunit) end) }
-        if body.OnLiftedEnd then
-            fish.conns[#fish.conns + 1] = body.OnLiftedEnd:Connect(function() self:release(fish, 'liftEnd') end)
-        end
     end
     if not self:request_lift(fish) then
         print('[Fish] 上岸抓举首次请求未受理', player.UserId, 'fish=' .. tostring(fish.Id))

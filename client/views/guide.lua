@@ -12,7 +12,7 @@ local ViewUtil = require("client.views.view_util")
 
 local GuideView = {}
 
-local SUMMARY_MAX_CHARS = 14
+local SUMMARY_MAX_CHARS = 25
 
 local function single_line_summary(text)
   local first_line = tostring(text or ""):match("^([^\r\n]+)") or ""

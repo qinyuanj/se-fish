@@ -7,7 +7,7 @@ function M.build()
       DownedSec = 15,
       DeadSec = 30,
       ReviveHealthPercent = 10,
-      ReviveHungerPercent = 10,
+      ReviveHungerPercent = 50,
       WeakSec = 60,
       WeakSpeedScale = 0.5,
       AdrenalineItemId = 'item171',

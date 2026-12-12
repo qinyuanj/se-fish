@@ -15,12 +15,12 @@ local ItemDetailPopover = require("client.views.item_detail_popover")
 local MainHudBackpackDetail = {}
 
 local BTN_H, BTN_GAP = 44, 8
-local USE_STEP_COOLDOWN_SEC = (GameCfg.Items.ActionCooldownSec or 0.12) + 0.02
-local USE_TIMEOUT_SEC = 3.0
 
 local SPLIT_ERROR_HINTS = {
   full = "背包已满，无法拆分",
   ["cannot-act"] = "当前无法操作",
+  ["cannot-eat"] = "当前无需或无法使用该物品",
+  ["potion-capped"] = "该药水已达使用上限，可丢弃给其他玩家",
   ["save-busy"] = "存档同步中，请稍后再试",
   save_paused = "存档同步中，请稍后再试",
   cooldown = "操作太快，请稍后再试",
@@ -46,23 +46,18 @@ local function has_free_backpack_slot(state)
   return false
 end
 
-local function read_now(handle)
-  local clk = type(handle.ctx) == "table" and handle.ctx.clock or nil
-  if type(clk) == "table" and type(clk.now) == "function" then
-    local val = clk.now()
-    if type(val) == "number" then return val end
-  end
-  return nil
-end
-
-local function emit_eat_operate(handle, slot)
+local function emit_eat_operate(handle, slot, container)
+  local payload = { op = "eat", slot = slot }
+  if container ~= nil then payload.container = container end
   local services = type(handle.ctx) == "table" and handle.ctx.services or nil
   if type(services) == "table" and type(services.send_hud_operate) == "function" then
-    services.send_hud_operate({ op = "eat", slot = slot })
+    services.send_hud_operate(payload)
     return
   end
   handle.use_op_seq = (handle.use_op_seq or 0) + 1
-  handle.send_item_bar({ action = "Operate", op = "eat", slot = slot, seq = handle.use_op_seq })
+  handle.send_item_bar({
+    action = "Operate", op = "eat", container = container, slot = slot, seq = handle.use_op_seq,
+  })
 end
 
 local function is_usable_item(def)
@@ -130,53 +125,11 @@ function Behavior.on_use_clicked(self)
     return
   end
   self.armed_drop = nil
-  local now = read_now(self)
-  self.pending_use = {
-    stage = "move",
-    from_slot = idx,
-    item_id = entry.itemId,
-    target_slot = nil,
-    started_at = now,
-    last_sent_at = now,
-  }
-  self.send_item_bar({ action = "MoveToItemBar", value = idx, swap_if_full = true })
+  self.pending_use = nil
+  emit_eat_operate(self, idx, "backpack")
 end
 
-function Behavior.advance_pending_use(self)
-  local p = self.pending_use
-  if p == nil then return end
-  local now = read_now(self)
-  if now ~= nil and p.started_at ~= nil and (now - p.started_at) > USE_TIMEOUT_SEC then
-    self.pending_use = nil
-    return
-  end
-  if now ~= nil and p.last_sent_at ~= nil and (now - p.last_sent_at) < USE_STEP_COOLDOWN_SEC then
-    return
-  end
-  if p.stage == "select" and type(p.target_slot) == "number" then
-    local state = self.ctx.store.item_bar:now()
-    local held = type(state) == "table" and type(state.held) == "table" and state.held or nil
-    if held ~= nil and held.kind == "slot" and held.slot == p.target_slot then
-      p.stage = "eat"
-    else
-      p.last_sent_at = now
-      p.stage = "eat"
-      self.send_item_bar({ action = "SelectSlot", value = p.target_slot })
-      return
-    end
-  end
-  if p.stage == "eat" and type(p.target_slot) == "number" then
-    local target_slot = p.target_slot
-    self.pending_use = nil
-    emit_eat_operate(self, target_slot)
-  end
-end
-
-function Behavior.tick_pending_use(self)
-  if self.pending_use ~= nil then
-    self:advance_pending_use()
-  end
-end
+function Behavior.tick_pending_use(_self) end
 
 function Behavior.on_server_event(self, event)
   if type(event) ~= "table" or event.channel ~= Protocol.S2C.ItemBarResult or type(event.payload) ~= "table" then
@@ -187,16 +140,9 @@ function Behavior.on_server_event(self, event)
     ViewUtil.notify(self.ctx, SPLIT_ERROR_HINTS[result.reason] or "拆分失败")
     return
   end
-  local p = self.pending_use
-  if p ~= nil and result.action == "MoveToItemBar" and p.stage == "move" then
-    if result.ok ~= true or type(result.to_slot) ~= "number" then
-      self.pending_use = nil
-      ViewUtil.notify(self.ctx, result.reason == "full" and "道具栏已满，无法使用" or "当前无法使用该物品")
-      return
-    end
-    p.target_slot = result.to_slot
-    p.stage = "select"
-    self:advance_pending_use()
+  if (result.action == "Operate" or result.op == "eat") and result.ok == false then
+    local hint = SPLIT_ERROR_HINTS[result.reason]
+    if hint ~= nil then ViewUtil.notify(self.ctx, hint) end
   end
 end
 

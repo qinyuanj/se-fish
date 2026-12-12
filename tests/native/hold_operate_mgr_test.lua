@@ -123,7 +123,7 @@ describe("持有操作的服务端分发", function()
         assert.same(before, ctx.data:get_item_bar_snapshot())
     end)
 
-    -- 首次切手持不消费，再次经 Vitals 吃掉（直改 vs 持久草稿）
+    -- ADR-0050：一次点击直接经 Vitals 吃掉（含背包直吃；直改 vs 持久草稿）
     it("test_operate_eat_first_hold_then_eat", function()
         local entries = {
             { name = 'direct', persistent = false },
@@ -150,18 +150,14 @@ describe("持有操作的服务端分发", function()
             assert.is_true(ctx.data:add_item('carp', 1.37))
             local first = operate({ action = 'Operate', op = 'eat', slot = 1, seq = 1 })
             if entry.persistent then assert.same({ 'operate:eat' }, resolvedKinds) end
-            assert.same({ ok = true, op = 'eat', held = true }, first)
-            assert.same(eatenBefore, #ctx.eaten)
-            assert.same({ kind = 'slot', id = 'carp', slot = 1 }, ctx.data:get_item_bar_snapshot().held)
-            local second = operate({ action = 'Operate', op = 'eat', slot = 1, seq = 2 })
-            assert.same({ ok = true, op = 'eat', held = false, itemId = 'carp' }, second)
+            assert.same({ ok = true, op = 'eat', held = false, itemId = 'carp' }, first)
             assert.same(eatenBefore + 1, #ctx.eaten)
             assert.same('carp', ctx.eaten[#ctx.eaten].itemId)
             assert.is_nil(ctx.data:get_item_bar_snapshot().held.kind)
             assert.is_nil(ctx.data:get_item_bar_snapshot().slots[1])
             -- 吃完再点：格已空，明确拒绝
-            local third = operate({ action = 'Operate', op = 'eat', slot = 1, seq = 3 })
-            assert.same({ ok = false, reason = 'empty' }, third)
+            local second = operate({ action = 'Operate', op = 'eat', slot = 1, seq = 2 })
+            assert.same({ ok = false, reason = 'empty' }, second)
             assert.same(eatenBefore + 1, #ctx.eaten)
             Mgr.Save = nil
         end
@@ -193,11 +189,10 @@ describe("持有操作的服务端分发", function()
             end,
         }
         assert.is_true(ctx.data:add_item('carp', 1.37))
-        operate({ action = 'Operate', op = 'eat', slot = 1, seq = 1 })
-        assert.is_true(operate({ action = 'Operate', op = 'eat', slot = 1, seq = 2 }).ok)
+        assert.is_true(operate({ action = 'Operate', op = 'eat', slot = 1, seq = 1 }).ok)
         assert.same(1, #ctx.eaten)
         -- 同 seq 重放：原结果回包，不再吃
-        local replayed = operate({ action = 'Operate', op = 'eat', slot = 1, seq = 2 })
+        local replayed = operate({ action = 'Operate', op = 'eat', slot = 1, seq = 1 })
         assert.same({ ok = true, op = 'eat', held = false, itemId = 'carp' }, replayed)
         assert.same(1, #ctx.eaten)
         Mgr.Save = nil
@@ -207,15 +202,12 @@ describe("持有操作的服务端分发", function()
     it("test_operate_potion_counts_and_caps", function()
         assert.is_true(ctx.data:add_item('item167', 1.5))
         local first = operate({ action = 'Operate', op = 'eat', slot = 1 })
-        assert.same({ ok = true, op = 'eat', held = true }, first)
-        local second = operate({ action = 'Operate', op = 'eat', slot = 1 })
-        assert.same({ ok = true, op = 'eat', held = false, itemId = 'item167', action = 'potion' }, second)
+        assert.same({ ok = true, op = 'eat', held = false, itemId = 'item167', action = 'potion' }, first)
         assert.same(1, ctx.data:potion_count('item167'))
         assert.is_nil(ctx.data:get_item_bar_snapshot().slots[1])
         -- 到上限后拒绝且不扣格（再造一格药水）
         assert.is_true(ctx.data:add_item('item167', 1.5))
         ctx.data.extra.growth.potions.item167 = GameCfg.Items.PotionLimits.item167
-        operate({ action = 'Operate', op = 'eat', slot = 1 })
         local capped = operate({ action = 'Operate', op = 'eat', slot = 1 })
         assert.same({ ok = false, op = 'eat', reason = 'potion-capped' }, capped)
         assert.same('item167', ctx.data:get_item_bar_snapshot().slots[1].itemId)
@@ -274,14 +266,16 @@ describe("持有操作的服务端分发", function()
         assert.is_nil(after_potion.held.kind)
     end)
 
-    -- 换一个槽目标是先切手持：旧手持取消，新槽手持，仍不消费。
+    -- ADR-0050：不同槽位及背包槽位均一步直接食用消费
     it("test_operate_switch_target_resets_hold", function()
         assert.is_true(ctx.data:add_item('carp', 1.37))
         assert.is_true(ctx.data:add_item('bass', 1.99))
-        operate({ action = 'Operate', op = 'eat', slot = 1 })
+        assert.is_true(ctx.data:add_item('tilapia', 1.25))
         local switched = operate({ action = 'Operate', op = 'eat', slot = 2 })
-        assert.same({ ok = true, op = 'eat', held = true }, switched)
-        assert.same({ kind = 'slot', id = 'bass', slot = 2 }, ctx.data:get_item_bar_snapshot().held)
-        assert.same(0, #ctx.eaten)
+        assert.same({ ok = true, op = 'eat', held = false, itemId = 'bass' }, switched)
+        assert.same(1, #ctx.eaten)
+        local from_bag = operate({ action = 'Operate', op = 'eat', container = 'backpack', slot = 1 })
+        assert.same({ ok = true, op = 'eat', held = false, itemId = 'tilapia' }, from_bag)
+        assert.same(2, #ctx.eaten)
     end)
 end)

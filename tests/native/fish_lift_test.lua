@@ -92,7 +92,7 @@ describe('TestFishLift', function()
 
     it('test_held_info_keeps_species_and_multiplier_and_pushes_state', function()
         local fish = env:land(env.player, 'goldfish', 1.85)
-        assert.is_nil(env.mgr:held_info(env.player))
+        assert.same({ fishId = 'goldfish', mult = 1.85 }, env.mgr:held_info(env.player))
         fish.carrier.body.OnLiftedBegin:Fire(env.player.Character)
         assert.same({ fishId = 'goldfish', mult = 1.85 }, env.mgr:held_info(env.player))
         assert.same(env.player, env.pushed[#env.pushed])

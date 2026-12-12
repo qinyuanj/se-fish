@@ -51,20 +51,14 @@ describe("持有与操作的数据层规则", function()
         end
     end)
 
-    -- 首领饵必须在道具栏选中才能用：背包里的饵不算持有。
+    -- ADR-0050：背包里的首领饵可直接选中与扣减；若道具栏同时也有则优先扣道具栏。
     it("test_boss_bait_must_be_selected_in_item_bar_before_use", function()
         while ctx.data:add_item('carp', 1.37) do end
         assert.is_true(ctx.data:discard_slot(1))
         assert.is_true(ctx.data:move_slot('backpack', 1, 'itemBar', 1))
         assert.is_true(ctx.data:grant_item('duck', 1))
         assert.same('duck', ctx.data:get_item_bar_snapshot().backpack[1].itemId)
-        assert.is_false(ctx.data:select_bait('duck'))
-        assert.is_false(ctx.data:has_bait('duck'))
-        local ok, bait = ctx.data:consume_selected_bait()
-        assert.is_true(ok)
-        assert.is_nil(bait)
-        assert.same(1, ctx.data:item_count('duck'))
-        assert.is_true(ctx.data:move_slot('backpack', 1, 'itemBar', 1))
+        assert.is_true(ctx.data:has_bait('duck'))
         assert.is_true(ctx.data:select_bait('duck'))
         local ok, bait = ctx.data:consume_selected_bait()
         assert.is_true(ok)

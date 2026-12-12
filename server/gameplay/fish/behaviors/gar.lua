@@ -16,9 +16,18 @@ local function write_linear_velocity(fish, body, operation, x, y, z)
     return ok
 end
 
+local function stop_movement(mgr, fish, body, operation)
+    if mgr.ai then
+        mgr.ai:custom(fish)
+        pcall(function() body.LinearVelocity = Vector3.New(0, 0, 0) end) -- AnimatedUnit 非物理刚体静默归零
+        return true
+    end
+    return write_linear_velocity(fish, body, operation, 0, 0, 0)
+end
+
 -- 停速写入成功返回 false；写失败则收咬取消，并告诉调用方本帧到此为止（返回 true）。
 local function stop_or_cancel_bite(mgr, fish, body, operation)
-    if write_linear_velocity(fish, body, operation, 0, 0, 0) then
+    if stop_movement(mgr, fish, body, operation) then
         return false
     end
     mgr:end_bite(fish, 'cancel')
@@ -69,8 +78,7 @@ end
 
 -- 无目标：交回宿主 AI 决策，并原地停速。
 local function idle(mgr, fish, body)
-    if mgr.ai then mgr.ai:custom(fish) end
-    write_linear_velocity(fish, body, '无目标停速', 0, 0, 0)
+    stop_movement(mgr, fish, body, '无目标停速')
     if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle') end
 end
 
@@ -98,7 +106,7 @@ local function chase(mgr, fish, now, pos, params, body)
         run_toward(mgr, fish, target, pos, tpos, params, body)
         return
     end
-    if not write_linear_velocity(fish, body, '锁定前停速', 0, 0, 0) then
+    if not stop_movement(mgr, fish, body, '锁定前停速') then
         return
     end
     mgr:lock_bite(fish, target, pos, tpos, now, params)

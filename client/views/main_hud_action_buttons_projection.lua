@@ -193,11 +193,13 @@ function ProjectionBehavior.project(self, es)
   local special_item = es:d(store.special_item)
   local hud_visible = es:d(store.hud_visible) ~= false
   local occluded = self.backpack_open ~= nil and es:d(self.backpack_open) == true
+  local survival = store.survival and es:d(store.survival) or nil
+  local downed_or_dead = type(survival) == "table" and survival.phase ~= nil and survival.phase ~= "alive"
   local layout = es:d(self.layout_sig) or MainHudLayout.from_resolution(self.resolution, ViewUtil.item_bar_slots(item_bar, true))
   local reel_flag = self.reel_active_sig ~= nil and (es:d(self.reel_active_sig) == true) or self.is_reel_active_fn(cast) == true
 
   self:place_buttons(layout)
-  if occluded or not hud_visible then self:hide_buttons(); return end
+  if occluded or not hud_visible or downed_or_dead then self:hide_buttons(); return end
   self:project_action(item_bar, cast, special_item, reel_flag)
 end
 

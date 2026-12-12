@@ -300,10 +300,12 @@ function LifeActions.advance_alive_second(self, now)
   if sec > env.last_hunger_sec then
     local elapsed = math.min(sec - env.last_hunger_sec, vitals_cfg.MaxCatchUpSec)
     env.last_hunger_sec = sec
+    local story_state = tree.story and tree.story.States and env.player and tree.story.States[env.player.UserId] or nil
+    local reading_story = type(story_state) == "table" and story_state.phase == "started"
     local damage = 0
     if lock_hunger ~= nil then
       if states.hunger:now() ~= lock_hunger then states.hunger:set(lock_hunger) end
-    else
+    elseif not reading_story then
       local hunger
       hunger, damage = Vitals.advance(states.hunger:now(), elapsed, vitals_cfg)
       if hunger ~= states.hunger:now() then states.hunger:set(hunger) end

@@ -399,14 +399,19 @@ function AttackView.mount(scope, ctx, options)
     reloading = State.new("AttackView.reloading", false),
   }, AttackBehavior)
 
-  local active = scope:memo("AttackVisible", function(ms)
-    return ms:d(ctx.store.hud_visible) ~= false
-  end)
+  local function is_alive_hud(ms)
+    if ms:d(ctx.store.hud_visible) == false then return false end
+    if backpack_open ~= nil and ms:d(backpack_open) == true then return false end
+    local survival = ctx.store.survival and ms:d(ctx.store.survival) or nil
+    if type(survival) == "table" and survival.phase ~= nil and survival.phase ~= "alive" then return false end
+    return true
+  end
+
+  local active = scope:memo("AttackVisible", is_alive_hud)
   scope:phase("AttackButton", active, function(ps) self:mount_control(ps) end)
 
   local ranged_active = scope:memo("RangedHudVisible", function(ms)
-    if ms:d(ctx.store.hud_visible) == false then return false end
-    if backpack_open ~= nil and ms:d(backpack_open) == true then return false end
+    if not is_alive_hud(ms) then return false end
     return is_gun(ViewUtil.equipped_weapon(ms:d(ctx.store.item_bar)))
   end)
   scope:phase("RangedAmmoHud", ranged_active, function(ps) self:mount_ranged_hud(ps) end)

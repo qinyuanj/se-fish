@@ -88,6 +88,25 @@ local function settle_purchase(draft, goods, count)
   if not draft:spend_coin(total_price, function() draft:grant_item(item_id, amount) end, "shop:" .. item_id) then
     return nil, "coin"
   end
+  local def = GameCfg.Items.Definitions[item_id]
+  if type(def) == "table" then
+    if def.Type == "鱼竿" and type(def.Level) == "number" and draft.data.selected_slot == nil then
+      local bar = draft.data.containers[GameCfg.Items.ContainerId.ItemBar] or {}
+      for slot = 1, draft:item_bar_capacity() do
+        local entry = bar[slot]
+        if type(entry) == "table" and entry.itemId == item_id and (entry.count or 0) > 0 then
+          draft:select_slot(slot)
+          break
+        end
+      end
+    elseif (def.Type == "近战武器" or def.Type == "远程武器") and draft.data.selected_weapon == nil then
+      draft.data.selected_weapon = item_id
+      local held = draft.extra and draft.extra.inventory and draft.extra.inventory.selection and draft.extra.inventory.selection.held
+      if type(held) == "table" and held.kind == nil and draft.data.selected_slot == nil then
+        held.kind, held.id, held.slot = "weapon", item_id, nil
+      end
+    end
+  end
   draft:note_purchase(goods.Number, amount)
   return {
     ok = true, itemId = item_id, number = goods.Number, name = goods.Name,
