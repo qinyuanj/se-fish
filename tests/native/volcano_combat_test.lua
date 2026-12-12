@@ -143,19 +143,63 @@ describe('TestVolcanoCombat', function()
         assert.is_true(env.player.Character.Controller.Health > 0)
     end)
 
-    -- 携带不能推迟落地甩头；预警到期后必须清掉，不能带入水中才结算。
-    it('test_head_warning_expires_at_landing_deadline_even_during_carry', function()
+    -- 跃击叼人成功后立即进入携带，不再排程原地甩头（避免鱼游走后在原空地幽灵结算）。
+    it('test_grab_success_skips_ghost_head_warning_and_damage', function()
         env.player.Character.Controller.Health = 5000
+        local landing = env.player.Character.Position
+        local controller = { Health = 1000 }
+        function controller:TakeDamage(amount) self.Health = math.max(0, self.Health - amount) end
+        local peer = { UserId = 3804, SetAttribute = function() end,
+            Character = { Controller = controller, Position = env.vec(landing.x, landing.y, landing.z) } }
+        env.players[2] = peer
+        env.lifeHost:add(peer)
+        controller.Health = 1000
+
         local fish = env:drop('fish55Elite')
         env:advance(15.1)
         env.now = 17.7
         env.mgr:update()
         assert.is_not_nil(fish.Carry)
+        assert.is_nil(fish.Aquatic.head_at)
+        for _, notice in ipairs(env.notices) do
+            assert.is_not.same('mosasaurHead', notice.move)
+        end
+        assert.same(1000 - Cfg.Ability.Aquatic.LeapDamage, controller.Health)
+        env:advance(18.6)
+        assert.same(1000 - Cfg.Ability.Aquatic.LeapDamage, controller.Health)
+
+        env.lifeHost.runtime:on_player_removing(peer)
+        env.players[2] = nil
+    end)
+
+    -- 跃击未叼到人但目标仍在场时，原地正常排程 mosasaurHead 并在到期后结算清空。
+    it('test_missed_grab_schedules_and_clears_head_warning', function()
+        env.player.Character.Controller.Health = 5000
+        local landing = env.player.Character.Position
+        local controller = { Health = 1000 }
+        function controller:TakeDamage(amount) self.Health = math.max(0, self.Health - amount) end
+        local peer = { UserId = 3805, SetAttribute = function() end,
+            Character = { Controller = controller, Position = env.vec(landing.x, landing.y, landing.z) } }
+        env.players[2] = peer
+        env.lifeHost:add(peer)
+        controller.Health = 1000
+
+        local fish = env:drop('fish55Elite')
+        env:advance(15.1)
+        env.player.Character.Position = env.vec(landing.x + 4, landing.y, landing.z)
+        env.now = 17.7
+        env.mgr:update()
+        assert.is_nil(fish.Carry)
+        assert.is_not_nil(fish.Aquatic.head_at)
         assert.same('mosasaurHead', env.notices[#env.notices].move)
         env.now = 18.6
         env.mgr:update()
         assert.same('clear', env.notices[#env.notices].kind)
         assert.same('head', env.notices[#env.notices].reason)
+        assert.same(1000 - Cfg.Ability.Aquatic.LeapDamage - Cfg.Ability.Aquatic.HeadDamage, controller.Health)
+
+        env.lifeHost.runtime:on_player_removing(peer)
+        env.players[2] = nil
     end)
 
     -- 致命叼人不能留下携带态与挂点；玩家死亡要取消预警。

@@ -101,7 +101,8 @@ describe('第 12 节 阶段与复合组（沧龙 / 哥斯拉）', function()
         assert.same(35, leap.Damage.Value)
         assert.same(35, head.Damage.Value)
         assert.same(2.5, head.Range)
-        local peer = joinPeer(env.player.Character.Position) -- 落点旁：吃砸击与甩头，不被叼走
+        local landing = env.player.Character.Position
+        local peer = joinPeer(env.vec(landing.x, landing.y, landing.z)) -- 落点旁：吃砸击与甩头，不被叼走
         env:advance(15.1)
         local warning = noticesBy('mosasaurLeap')[1]
         assert.is_not_nil(warning, '15 秒没有跃起预警')
@@ -109,14 +110,17 @@ describe('第 12 节 阶段与复合组（沧龙 / 哥斯拉）', function()
         assert.same(Cfg.Ability.Aquatic.LeapWindupSec + Cfg.Ability.Aquatic.LeapSec, warning.duration)
         assert.is_nil(warning.damage, '预警载荷带了伤害：客户端不得承担结算')
         assert.is_true(require('common.rules.gar_bite_notice').valid(warning))
+        -- 主目标在滞空期移出抓捕距离（> 2.5m）但仍在砸击范围（<= 5m）内：避免被叼走，触发落地原地甩头
+        env.player.Character.Position = env.vec(landing.x + 3.5, landing.y, landing.z)
         env:advance(17.6) -- 15.0 起手 + 1.0 预警 + 1.5 滞空
-        assert.same(100000 - leap.Damage.Value - 300, health(), '砸击与咬中没有各结算一次')
+        assert.is_nil(fish.Carry, '主目标已走出抓捕距离不应被叼走')
+        assert.same(100000 - leap.Damage.Value, health(), '砸击未命中主目标')
         assert.same(100000 - leap.Damage.Value, peer.Character.Controller.Health)
         assert.is_not_nil(noticesBy('mosasaurHead')[1], '落地后没有甩头预警')
         local headWarning = noticesBy('mosasaurHead')[1]
         assert.same(head.Range, headWarning.range)
         assert.same(head.Warning.WindupSec, headWarning.duration)
-        env:advance(18.45) -- 甩头 0.8 秒起手到期，早于携带段第一次 1 秒接触
+        env:advance(18.45) -- 甩头 0.8 秒起手到期
         assert.same(100000 - leap.Damage.Value - head.Damage.Value,
             peer.Character.Controller.Health, '落地甩头没有结算')
         assert.is_not_nil(fish.Aquatic, '甩头结算后水域态丢失')

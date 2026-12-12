@@ -74,7 +74,7 @@ function BossAquatic.update_aquatic(self, fish, now)
                 local damage = fish.Phase and game_cfg.Ability.BossPhase.Thresholds[1].BiteDamage or aquatic_cfg.GrabDamage
                 self:grab_player(fish, leap.Target, now, damage)
             end
-            if not leap_still_valid(self, fish, state, phase) or not self:is_target_valid(leap.Target, p) then return end
+            if not leap_still_valid(self, fish, state, phase) or fish.Carry ~= nil or not self:is_target_valid(leap.Target, p) then return end
             state.head_at, state.head_center = now + aquatic_cfg.HeadWindupSec, { x = p.x, y = p.y, z = p.z }
             local n = GarBiteNotice.lock(fish.Id, p, 0, 1, aquatic_cfg.HeadRadius, 180, aquatic_cfg.HeadWindupSec)
             n.shape, n.move = 'circle', 'mosasaurHead'

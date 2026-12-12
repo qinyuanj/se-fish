@@ -136,4 +136,55 @@ describe("crap2_09_flight_path", function()
     assert.near(131.6, state.next_dive_at, 1e-9)
     assert.are.equal(10, state.pos.y)
   end)
+
+  it("target_cruise_orbits_target_smoothly_without_overhead_overshoot_jitter", function()
+    local wide = {
+      MinX = -60, MaxX = 60, MinZ = -60, MaxZ = 60,
+      bottom_y = -10, top_y = 60, ground_y = 0, ceiling_y = 20,
+    }
+    local target = { x = 0, y = 0, z = 0 }
+    local state = Fly.new(wide, FlightCfg, { CruiseHeight = 12, DiveIntervalSec = math.huge, Speed = 20 },
+      { x = 0, y = 12, z = 0 }, 100)
+    Fly.set_target(state, target)
+
+    local dt = 1 / 30
+    local now = 100
+    local prev_vx, prev_vz = nil, nil
+    local min_dist, max_dist = math.huge, 0
+    for frame = 1, 600 do
+      now = now + dt
+      Fly.step(state, now, dt)
+      if frame >= 60 then
+        local dx, dz = state.pos.x - target.x, state.pos.z - target.z
+        local dist = math.sqrt(dx * dx + dz * dz)
+        min_dist = math.min(min_dist, dist)
+        max_dist = math.max(max_dist, dist)
+        assert.is_true(dist >= 5 and dist <= 12, '第 ' .. frame .. ' 帧水平距离越界：' .. tostring(dist))
+        local spd = math.sqrt(state.vel.x * state.vel.x + state.vel.z * state.vel.z)
+        assert.is_true(spd > 1, '第 ' .. frame .. ' 帧盘旋水平速率异常：' .. tostring(spd))
+        if prev_vx ~= nil then
+          local prev_spd = math.sqrt(prev_vx * prev_vx + prev_vz * prev_vz)
+          local cos_sim = (prev_vx * state.vel.x + prev_vz * state.vel.z) / (prev_spd * spd)
+          assert.is_true(cos_sim > 0.9, '第 ' .. frame .. ' 帧出现方向抖动，cos=' .. tostring(cos_sim))
+        end
+        prev_vx, prev_vz = state.vel.x, state.vel.z
+      end
+    end
+    assert.is_true(min_dist >= 9.5 and max_dist <= 10.5,
+      string.format('默认盘旋半径应稳定在 10m 附近，实际 [%.3f, %.3f]', min_dist, max_dist))
+
+    -- 支持 TargetOrbitRadius 覆盖，并在贴边目标时把盘旋点钳位在围栏内不触发撞墙钳制
+    local custom = Fly.new(wide, FlightCfg,
+      { CruiseHeight = 12, DiveIntervalSec = math.huge, Speed = 20, TargetOrbitRadius = 7 },
+      { x = 58, y = 12, z = 0 }, 100)
+    Fly.set_target(custom, { x = 58, y = 0, z = 0 })
+    local custom_now = 100
+    for _ = 1, 180 do
+      custom_now = custom_now + dt
+      Fly.step(custom, custom_now, dt)
+      assert.is_true(custom.pos.x >= wide.MinX and custom.pos.x <= wide.MaxX)
+      assert.is_true(custom.pos.z >= wide.MinZ and custom.pos.z <= wide.MaxZ)
+    end
+    assert.are.equal(0, custom.stats.clamps)
+  end)
 end)

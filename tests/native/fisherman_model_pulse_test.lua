@@ -242,4 +242,22 @@ describe("钓鱼佬模型按区脉冲", function()
     }, notices)
     root:Destroy()
   end)
+
+  it("终局通关后重复交付信物返回 already-completed 时提示且不触发模型脉冲", function()
+    local store, writer = ClientStore.new({ initial_now = 1000 })
+    local notices = {}
+    local shared = { last_feed_index = 7 }
+    local unit = model(1)
+    local root = Eui.node({ Name = "UIRoot" })
+    RootView.mount(root, store, {
+      hud = { FishermanView.presentation_spec({ shared = shared, models = { [7] = { unit = unit, baseScale = base(1) } } }) },
+      services = { notify = function(text) notices[#notices + 1] = text end },
+      create_node = function(kind, props) return Eui.node({ Kind = kind, Name = props and props.Name }) end,
+    })
+    writer:ingest_event("InteractResult", { ok = false, reason = "already-completed" })
+    assert.same({ "通关成就已达成，不会重复消耗信物" }, notices)
+    writer:advance_clock(1 / 60)
+    assert.same({ x = 1, y = 1, z = 1 }, unit.Scale)
+    root:Destroy()
+  end)
 end)
