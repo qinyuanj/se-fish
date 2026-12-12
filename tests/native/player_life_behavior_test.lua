@@ -1,8 +1,10 @@
 -- PlayerLife 行为钉（CRAP 收尾轮次）：钉住即将被结构拆分的公开行为，
 -- 重点补现有 spec 未触达的拒绝/失败分支。只走 Player 公开方法与引擎替身。
 local LifeHost = require("tests.support.life_host")
+local Player = require("server.gameplay.player")
 local PlayerData = require("server.rules.player_data")
 local GameCfg = require("common.rules.game_cfg")
+local SpokeClock = require("common.rules.spoke_clock")
 
 local function boot(opts)
   opts = opts or {}
@@ -262,5 +264,50 @@ describe("PlayerLife 行为钉", function()
     down(tree, player)
     assert.is_true(tree:handle_survival_action({ action = "FullRevive", mode = "ad", seq = 1 }, true))
     assert.equals("unavailable", last_result(host_local).value.reason)
+  end)
+
+  it("建树挂载窗口内触发 on_second 时 TreeBehavior 已就绪且不抛 nil 异常", function()
+    local clock = SpokeClock.new(100)
+    local player = LifeHost.player(19, 0, 0)
+    local data = PlayerData.new(player)
+    data:init()
+    data.load_state = "ready"
+    data.Player = player
+
+    local observed = {}
+    local errors = {}
+    local tree = Player.spawn({
+      player = player,
+      data = data,
+      clock = clock,
+      logger = {
+        error = function(_, ...)
+          errors[#errors + 1] = table.concat({ ... }, " ")
+        end,
+      },
+      mounts = {
+        survival = function(_, handle)
+          observed.tree_before_return = handle.tree
+          observed.hunger_before = handle.states.hunger:now()
+          clock:advance(1)
+          observed.hunger_after = handle.states.hunger:now()
+          observed.disposed = handle:is_disposed()
+          observed.faulted = handle:is_faulted()
+          observed.fault = handle:fault()
+        end,
+      },
+    })
+
+    assert.is_nil(tree:fault())
+    assert.is_nil(observed.tree_before_return)
+    assert.is_false(observed.disposed)
+    assert.is_false(observed.faulted)
+    assert.is_nil(observed.fault)
+    assert.is_true(observed.hunger_after < observed.hunger_before)
+    assert.same({}, errors)
+    assert.is_false(tree:is_disposed())
+    assert.is_false(tree:is_faulted())
+    tree:dispose()
+    assert.is_true(tree:is_disposed())
   end)
 end)
