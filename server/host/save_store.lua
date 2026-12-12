@@ -141,7 +141,34 @@ function SaveStore.note_write(host, userId, snapshot, reason)
         'bytes=' .. ledger.bytes, 'writes=' .. ledger.writes, 'ops=' .. ledger.operation_count)
 end
 
---- 进图完成后若保存落点曾触发修正，则把角色传送回安全出生/落点。
+local function finite_number(value)
+    return type(value) == 'number' and value == value and math.abs(value) < math.huge
+end
+
+local function read_character_position(character)
+    if not character then return nil end
+    local ok, pos = pcall(function() -- 兼容无 Position 或已销毁角色对象
+        if character.GetPosition then return character:GetPosition() end
+        return character.Position
+    end)
+    if not ok or pos == nil then return nil end
+    local x, y, z
+    local ok_xyz = pcall(function() -- 兼容非常规向量对象
+        x, y, z = pos.x, pos.y, pos.z
+    end)
+    if not ok_xyz or not finite_number(x) or not finite_number(y) or not finite_number(z) then
+        return nil
+    end
+    return { x = x, y = y, z = z }
+end
+
+local function inside_boundary(pos, bounds)
+    if not pos or type(bounds) ~= 'table' then return false end
+    return pos.x > bounds.MinX and pos.x < bounds.MaxX
+        and pos.z > bounds.MinZ and pos.z < bounds.MaxZ
+end
+
+--- 进图完成后恢复存档区域安全落点（修正越界落点，或把出生在 Z1 的跨区存档角色传回对应区域）。
 ---@param host SaveHost
 ---@param userId any
 ---@param player any
@@ -149,9 +176,25 @@ end
 ---@param session table
 function SaveStore.restore_landing(host, userId, player, data, session)
     if not host:is_current(userId, session, data) then return end
-    local point, corrected = data:resolve_safe_spot(host.zone_snapshot)
-    if not corrected or not point then return end
+    local snap = host.zone_snapshot or data.zone_snapshot
+    local point, corrected = data:resolve_safe_spot(snap)
+    if not point then return end
+    local game_cfg = host and host.game_cfg or GameCfg
+    local home_zone = game_cfg.Ferry and game_cfg.Ferry.HomeZone or 'fishPond'
+    local zone = data.data and data.data.Zone or home_zone
+    local scene = game_cfg.zone_scene and game_cfg.zone_scene(zone, snap) or nil
+    local boundary = scene and scene.Boundary or nil
+
+    local function needs_teleport(character)
+        if corrected then return true end
+        if zone == home_zone then return false end
+        local cur = read_character_position(character)
+        if boundary then return not inside_boundary(cur, boundary) end
+        return true
+    end
+
     local function teleport(character)
+        if not needs_teleport(character) then return end
         local ok, err = pcall(function()
             local pos = Vector3.New(point.x, point.y, point.z)
             if character.SetPosition then character:SetPosition(pos) else character.Position = pos end
@@ -159,6 +202,7 @@ function SaveStore.restore_landing(host, userId, player, data, session)
         if not ok then print('[SaveHost] 安全落点恢复失败', userId, tostring(err)) end
     end
     if player.Character then teleport(player.Character) return end
+    if not corrected and zone == home_zone then return end
     if not player.CharacterAdded then return end
     ---@type Connection?
     local connection

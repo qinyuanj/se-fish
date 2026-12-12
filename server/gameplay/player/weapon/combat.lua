@@ -18,6 +18,7 @@ local damage_scale = WeaponShared.damage_scale
 local forward_of = WeaponShared.forward_of
 local play_anim = WeaponShared.play_anim
 local radial_damage = WeaponShared.radial_damage
+local carrier_envelope_radius = WeaponShared.carrier_envelope_radius
 
 --- 查找近战挥砍技能索引。
 ---@param opts table<string, any>
@@ -28,21 +29,6 @@ function PlayerWeaponCombat.melee_index(opts)
     if entry.AnchorBehavior == "melee_hit" then return entry.Index end
   end
   return nil
-end
-
-local function carrier_envelope_radius(carrier)
-  local body = type(carrier) == "table" and carrier.body or nil
-  local max_s = 1.0
-  if body ~= nil then
-    local ok_s, sc = EngineRead.read_field(body, "Scale", "PlayerWeapon.carrier_scale")
-    if ok_s and sc ~= nil then
-      local ok_v, v = EngineRead.read_vec3(sc, "PlayerWeapon.carrier_scale")
-      if ok_v and v then
-        max_s = math.max(max_s, v.x or 1, v.z or 1)
-      end
-    end
-  end
-  return math.min(2.4, math.max(0.8, max_s * 0.65))
 end
 
 local function scan_ray_fish_envelope(opts, origin, dir, max_dist)

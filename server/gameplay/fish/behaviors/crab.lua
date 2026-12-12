@@ -59,7 +59,7 @@ local function step_jab_move(mgr, fish, now, pos, params, move)
     mgr:end_move(fish, 'jab-end')
 end
 
--- 起手乱刺：不在咬距就先追，冷却未到就等。
+-- 起手乱刺：不在咬距就持续追击（含冷却期间），已在咬距内再等冷却结束后起招。
 local function begin_jab(mgr, fish, now, pos, params, dt)
     local target, tp = mgr:choose_target(fish, pos, params)
     if not target then
@@ -67,11 +67,11 @@ local function begin_jab(mgr, fish, now, pos, params, dt)
         if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle', now) end
         return
     end
-    if now < (fish.JabAt or 0) then return end
     if not FishBehaviorKit.within_bite(pos, tp, params) then
         FishBehaviorKit.chase_step(mgr, fish, pos, tp, dt, params, '帝王蟹', nil, true)
         return
     end
+    if now < (fish.JabAt or 0) then return end
     fish.JabAt = now + params.JabIntervalSec
     mgr:start_move(fish, 'jab', pos, target, tp, now,
         FishBehaviorKit.boss_windup(fish, 'jab') + params.JabStepSec * params.JabsPerSide * 2, params.BiteRange)
@@ -118,13 +118,31 @@ local function step_pinch_move(mgr, fish, now, pos, params, move)
     mgr:end_move(fish, 'pinch-end')
 end
 
--- 冲锋：windup 结束后只判定一次，目标仍在冲锋范围才扣血。
+-- 冲锋：windup 结束后沿锁定朝向推进冲程并按经过路径只判定一次命中。
 local function step_charge_move(mgr, fish, now, pos, params, move)
-    if not move.hit_done and now >= move.at + FishBehaviorKit.boss_windup(fish, 'charge') then
-        local target, tp = mgr:choose_target(fish, pos, params)
-        if target and tp and (tp.x - pos.x)^2 + (tp.z - pos.z)^2 <= params.ChargeRange^2 then
-            move.hit_done = true
-            mgr:hit(fish, target, params.ChargeDamage, 'charge')
+    local windup = FishBehaviorKit.boss_windup(fish, 'charge')
+    local dash_start = move.at + windup
+    if now >= dash_start then
+        if not move.dash_from then
+            move.dash_from = { x = pos.x, y = pos.y, z = pos.z }
+        end
+        local facing = fish.facing or { x = 0, z = 1 }
+        local max_dist = params.ChargeDistance or 8
+        local dash_speed = params.ChargeSpeed or (mgr:speed(fish) * 1.4)
+        local progress = math.min(max_dist, math.max(0, (now - dash_start) * dash_speed))
+        if progress > 0 then
+            WorldQuery.set_position(fish.carrier.body, Vector3.New(
+                move.dash_from.x + facing.x * progress, pos.y,
+                move.dash_from.z + facing.z * progress))
+        end
+        if not move.hit_done then
+            local actual = FishBehaviorKit.read_position(fish.carrier.body) or pos
+            local target, tp = mgr:choose_target(fish, actual, params)
+            if target and tp and FishBehaviorKit.segment_distance_sq(
+                    tp.x, tp.z, pos.x, pos.z, actual.x, actual.z) <= params.ChargeRange ^ 2 then
+                move.hit_done = true
+                mgr:hit(fish, target, params.ChargeDamage, 'charge')
+            end
         end
     end
     if now < move.strike_at - 1e-9 then return end
@@ -154,14 +172,17 @@ local function advance_boss_move(mgr, fish, now, pos, params, move)
     if move.Name == 'spin' then step_spin_move(mgr, fish, now, pos, params, move) return end
 end
 
--- 按优先级起特殊技：旋转 → 冲锋 → 夹击；返回 true 表示本帧已起招。
+-- 按优先级起特殊技：旋转 → 冲锋 → 夹击；特殊技带起手距离门控避免远距原地空放。
 local function start_boss_move(mgr, fish, now, pos, params, target, tp)
-    if now >= (fish.SpecialAt or math.huge) then
+    local dist_sq = FishBehaviorKit.distance_sq(pos, tp)
+    local spin_engage = params.SpinEngageRange or (math.max(params.SpinRadius or 3, params.BiteRange or 2.5) + 1.5)
+    if now >= (fish.SpecialAt or math.huge) and dist_sq <= spin_engage * spin_engage then
         fish.SpecialAt = now + params.SpinSec
         mgr:start_move(fish, 'spin', pos, target, tp, now, params.SpinDurationSec, params.SpinRadius)
         return true
     end
-    if now >= (fish.ChargeAt or math.huge) then
+    local charge_engage = params.ChargeEngageRange or (math.max(params.ChargeRange or 2.5, params.BiteRange or 2.5) + 8)
+    if now >= (fish.ChargeAt or math.huge) and dist_sq <= charge_engage * charge_engage then
         fish.ChargeAt = now + params.ChargeSec
         mgr:start_move(fish, 'charge', pos, target, tp, now, params.ChargeWindowSec, params.ChargeRange)
         return true

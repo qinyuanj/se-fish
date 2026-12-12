@@ -1,5 +1,7 @@
 -- 玩家近战挥砍行为（纯 Lua 回调形态，替代 AnchorStart/AnchorEnd 锚点脚本）。
 local EngineRead = require("common.host.engine_read")
+local FishCustomAssets = require("common.cfg.fish_custom_assets")
+local GameCfg = require("common.rules.game_cfg")
 local BodyRead = require("server.host.body_read")
 local SwingRegistry = require("server.rules.swing_registry")
 
@@ -248,9 +250,28 @@ local function has_persistent_held_weapon(owner, player)
 	return false
 end
 
+local function official_mesh_scale_of(carrier, body)
+	local fish_id = type(carrier) == "table" and carrier.fish_id or nil
+	if type(fish_id) == "string" and fish_id ~= "" and FishCustomAssets.get_species_asset(fish_id) == nil then
+		local species = GameCfg.Fish and GameCfg.Fish[fish_id] or nil
+		if species ~= nil then
+			local os = FishCustomAssets.official_mesh_scale(species)
+			if type(os) == "number" and os > 0 and os < 1 then return os end
+		end
+	end
+	if body ~= nil then
+		local ok_m, mesh = pcall(function() return body.RenderMeshId end) -- 静默探测官方占位网格 ID，避免无此字段单位刷错
+		if ok_m and type(mesh) == "string" and mesh ~= "" then
+			local os = FishCustomAssets.OfficialFishScale and FishCustomAssets.OfficialFishScale[mesh] or nil
+			if type(os) == "number" and os > 0 and os < 1 then return os end
+		end
+	end
+	return 1.0
+end
+
 local function carrier_hit_radius(carrier)
 	local body = type(carrier) == "table" and carrier.body or nil
-	local max_s = 1.0
+	local max_s, half_size = 1.0, 0.0
 	if body ~= nil then
 		local ok, sc = EngineRead.read_field(body, "Scale", { context = "melee_hit.Scale" })
 		if ok and sc ~= nil then
@@ -260,8 +281,17 @@ local function carrier_hit_radius(carrier)
 				if v.z > max_s then max_s = v.z end
 			end
 		end
+		local ok_sz, sz = pcall(function() return body.Size end) -- 静默探测引擎包围尺寸，避免无 Size 属性单位刷错
+		if ok_sz and sz ~= nil then
+			local ok_sv, sv = EngineRead.read_vec3(sz, { context = "melee_hit.SizeVec" })
+			if ok_sv and sv then
+				local span = math.max(sv.x or 0, sv.z or 0)
+				if span > 0 then half_size = span * 0.5 end
+			end
+		end
 	end
-	return math.min(2.4, math.max(0.8, max_s * 0.65))
+	local effective_scale = max_s / official_mesh_scale_of(carrier, body)
+	return math.min(2.6, math.max(0.8, math.max(effective_scale * 0.65, half_size)))
 end
 
 local function scan_fallback_fish_hits(owner, hit)
