@@ -179,6 +179,14 @@ describe("client/store 拆分后的边界行为（切片 12）", function()
     assert.is_not_nil(store.world_warnings:now()["5"])
     writer:step_clock(5, 106)
     assert.is_nil(store.world_warnings:now()["5"])
+
+    -- 负值空战预警透传合法有限 ownerFishId，非有限值则忽略
+    assert.is_true(writer:ingest_event("GarBiteNotice", lock_payload(-1, { ownerFishId = 42, move = "airDive" })))
+    assert.equals(42, store.world_warnings:now()["-1"].ownerFishId)
+    for _, bad_owner in ipairs({ 0 / 0, math.huge, -math.huge, "42" }) do
+      assert.is_true(writer:ingest_event("GarBiteNotice", lock_payload(-2, { ownerFishId = bad_owner })))
+      assert.is_nil(store.world_warnings:now()["-2"].ownerFishId)
+    end
   end)
 
   it("商店回执：同编号购买累加、升级等级只涨不跌、金币非有限数不写", function()

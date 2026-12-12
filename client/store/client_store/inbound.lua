@@ -269,6 +269,7 @@ local function apply_gar_bite_notice(states, _, payload, now)
     local function str(v) return type(v) == "string" and v or nil end
     next_map[key] = {
       id = payload.fishId, fishId = payload.fishId, kind = "lock",
+      ownerFishId = Number.is_finite_number(payload.ownerFishId) and payload.ownerFishId or nil,
       position = ClientStoreSanitize.clone_vec3(payload.position), yaw = payload.yaw, range = payload.range,
       halfAngleDeg = ClientStoreSanitize.finite_or(payload.halfAngleDeg), duration = payload.duration,
       shape = str(payload.shape), width = ClientStoreSanitize.finite_or(payload.width),

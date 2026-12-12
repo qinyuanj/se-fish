@@ -103,7 +103,13 @@ local function updateCruise(state, dt, now, events)
     local target = state.Target
     local dx, dz
     if target then
-        dx, dz = target.x - state.pos.x, target.z - state.pos.z
+        state.Angle = state.Angle + (state.profile.TurnRate or 0.6) * dt
+        local orbit_r = (not isBadNumber(state.profile.TargetOrbitRadius) and state.profile.TargetOrbitRadius > 0)
+            and state.profile.TargetOrbitRadius or math.min(state.Radius or 10, 10)
+        local b = state.bounds
+        local tx = math.max(b.MinX, math.min(b.MaxX, target.x + math.cos(state.Angle) * orbit_r))
+        local tz = math.max(b.MinZ, math.min(b.MaxZ, target.z + math.sin(state.Angle) * orbit_r))
+        dx, dz = tx - state.pos.x, tz - state.pos.z
     else
         state.Angle = state.Angle + (state.profile.TurnRate or 0.2) * dt
         dx = state.Center.x + math.cos(state.Angle) * state.Radius - state.pos.x
@@ -111,7 +117,8 @@ local function updateCruise(state, dt, now, events)
     end
     local length = math.sqrt(dx * dx + dz * dz)
     if length > 1e-6 then
-        state.vel.x, state.vel.z = dx / length * speed, dz / length * speed
+        local move_speed = (dt > 0 and length < speed * dt) and (length / dt) or speed
+        state.vel.x, state.vel.z = dx / length * move_speed, dz / length * move_speed
     else
         state.vel.x, state.vel.z = 0, 0
     end

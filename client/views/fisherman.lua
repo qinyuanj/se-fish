@@ -410,7 +410,8 @@ local function notify_feeding_result(ctx, result)
       end
     end
   elseif result.reason == "nothing" then text = "未选中可喂食物品"
-  elseif result.reason == "full" then text = "交付失败：产物需要背包空位" end
+  elseif result.reason == "full" then text = "交付失败：产物需要背包空位"
+  elseif result.reason == "already-completed" then text = "通关成就已达成，不会重复消耗信物" end
   if text then ViewUtil.notify(ctx, text) end
 end
 
