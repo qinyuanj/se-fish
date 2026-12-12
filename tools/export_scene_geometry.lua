@@ -365,7 +365,9 @@ function M.fetch_from_editor(editor_instance)
 
     local argv2 = { edcli }
     if inst and inst ~= '' then argv2[#argv2 + 1] = '--editor-instance'; argv2[#argv2 + 1] = inst end
-    argv2[#argv2 + 1] = 'log'; argv2[#argv2 + 1] = 'grep'; argv2[#argv2 + 1] = tag:sub(2, -2); argv2[#argv2 + 1] = '--max-matches'; argv2[#argv2 + 1] = '1000'
+    argv2[#argv2 + 1] = 'log'; argv2[#argv2 + 1] = 'grep'; argv2[#argv2 + 1] = tag:sub(2, -2)
+    argv2[#argv2 + 1] = '--context'; argv2[#argv2 + 1] = '0'
+    argv2[#argv2 + 1] = '--max-matches'; argv2[#argv2 + 1] = '1000'
     local code2, out2 = seam.capture({ argv = argv2 })
     if code2 ~= 0 then
         error('读取编辑态采集日志失败 (exit=' .. tostring(code2) .. '): ' .. tostring(out2), 0)
