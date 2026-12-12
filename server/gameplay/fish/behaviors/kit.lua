@@ -1,6 +1,7 @@
 local GameCfg = require('common.rules.game_cfg')
 local Number = require('common.rules.number')
 local BossMoves = require('common.cfg.boss_moves')
+local WorldQuery = require('server.host.world_query')
 
 local FishBehaviorKit = {}
 
@@ -57,7 +58,7 @@ function FishBehaviorKit.segment_distance_sq(px, pz, ax, az, bx, bz)
 end
 
 function FishBehaviorKit.begin_combat_frame(fish, now)
-    fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0)
+    WorldQuery.set_velocity(fish.carrier.body, Vector3.New(0, 0, 0))
     ---@type number
     local dt = math.max(0, now - (fish.combat_step_at or now))
     fish.combat_step_at = now
@@ -89,12 +90,10 @@ end
 
 -- 把目标点写回载体；写入被引擎拒绝时只记日志，不向上抛
 local function apply_body_step(body, fish, pos, fx, fz, step, label, plain_id)
-    local moved, err = pcall(function()
-        body.Position = step_position(pos, fx, fz, step)
-    end)
+    local moved, reason = WorldQuery.set_position(body, step_position(pos, fx, fz, step))
     if not moved then
         print('[Fish] ' .. label .. '追击位移失败',
-            plain_id and fish.Id or ('fish=' .. tostring(fish.Id)), tostring(err))
+            plain_id and fish.Id or ('fish=' .. tostring(fish.Id)), tostring(reason))
     end
     return moved
 end

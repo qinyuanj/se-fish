@@ -100,8 +100,8 @@ function CombatBehavior.face(_, fish, fx, fz, params)
     fish.facing = { x = fx, z = fz }
     if not Quaternion then return end
     local yaw = math.atan(fx, fz) + ((params and params.ModelYawOffset) or 0)
-    local ok, err = pcall(function() fish.carrier.body.Rotation = Quaternion.FromEulerAngles(0, yaw, 0) end)
-    if not ok then print('[Fish] 首领转向失败', 'fish=' .. tostring(fish.Id), tostring(err)) end
+    local ok, reason = WorldQuery.set_rotation(fish.carrier.body, Quaternion.FromEulerAngles(0, yaw, 0))
+    if not ok then print('[Fish] 首领转向失败', 'fish=' .. tostring(fish.Id), tostring(reason)) end
 end
 
 function CombatBehavior.end_bite(self, fish, reason)
@@ -168,7 +168,7 @@ function CombatBehavior.stun_fish(self, fish, now, params)
     if self.ai then self.ai:custom(fish) end
     self:end_move(fish, 'stun')
     fish.State, fish.wake_at, fish.MoveName = 'stunned', now + params.StunSec, nil
-    fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0)
+    WorldQuery.set_velocity(fish.carrier.body, Vector3.New(0, 0, 0))
     if self.set_anim_state then self:set_anim_state(fish, 'stun', now) end
     self:publish_combat(fish)
     print('[Fish] 眩晕', fish.fish_id, 'wakeAt=' .. tostring(fish.wake_at))
@@ -188,14 +188,12 @@ function CombatBehavior.advance_jump(self, fish, now, _pos, params)
     local move = fish.Move
     local dest = move.destination or move.Center
     local progress = math.min(1, math.max(0, (now - move.at) / params.JumpSec))
-    local ok, err = pcall(function()
-        body.Position = Vector3.New(
-            move.Center.x + (dest.x - move.Center.x) * progress,
-            move.Center.y + math.sin(progress * math.pi) * params.JumpHeight,
-            move.Center.z + (dest.z - move.Center.z) * progress)
-    end)
+    local ok, reason = WorldQuery.set_position(body, Vector3.New(
+        move.Center.x + (dest.x - move.Center.x) * progress,
+        move.Center.y + math.sin(progress * math.pi) * params.JumpHeight,
+        move.Center.z + (dest.z - move.Center.z) * progress))
     if not ok then
-        print('[Fish] 高跃位移失败', 'fish=' .. tostring(fish.Id), tostring(err))
+        print('[Fish] 高跃位移失败', 'fish=' .. tostring(fish.Id), tostring(reason))
         self:end_move(fish, 'cancel')
         return
     end
@@ -214,8 +212,8 @@ local function ground_escape_body(fish, body, pos, readPosition)
     local moveName = fish.Move and fish.Move.Name
     if moveName ~= 'dive' and moveName ~= 'jump' then return pos end
     local ground = fish.Move.Center.y
-    local ok, err = pcall(function() body.Position = Vector3.New(pos.x, ground, pos.z) end)
-    if not ok then print('[Fish] 腾空逃脱落地失败', fish.Id, tostring(err)) end
+    local ok, reason = WorldQuery.set_position(body, Vector3.New(pos.x, ground, pos.z))
+    if not ok then print('[Fish] 腾空逃脱落地失败', fish.Id, tostring(reason)) end
     return readPosition(body) or pos
 end
 
@@ -242,7 +240,7 @@ local function begin_escape(self, fish, body, pos, now, readPosition)
     fish.wake_at, fish.MoveName = nil, nil
     self:set_state(fish, self.State.escaping)
     fish.straight_escape = true
-    if fish.combat_rotation then body.Rotation = fish.combat_rotation end
+    if fish.combat_rotation then WorldQuery.set_rotation(body, fish.combat_rotation) end
     self:set_heading(fish, env.towardWater(pos, self.zone_snapshot))
     print('[Fish] 精英开始逃脱', fish.fish_id, 'fish=' .. tostring(fish.Id))
     self:publish_combat(fish)

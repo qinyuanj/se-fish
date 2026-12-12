@@ -1,6 +1,7 @@
 local BossMoves = require('common.cfg.boss_moves')
 local GarBiteNotice = require('common.rules.gar_bite_notice')
 local FishBehaviorKit = require('server.gameplay.fish.behaviors.kit')
+local WorldQuery = require('server.host.world_query')
 
 ---@class EelWarning
 ---@field Range number
@@ -25,8 +26,8 @@ local function flail(fish, now, params)
     local combat_rotation = fish.combat_rotation
     ---@cast combat_rotation table?
     if combat_rotation and Quaternion then
-        fish.carrier.body.Rotation = combat_rotation * Quaternion.FromEulerAngles(0,
-            math.sin((now - fish.attack_at) * math.pi * 2 * params.FlailHz) * params.FlailRadians, 0)
+        WorldQuery.set_rotation(fish.carrier.body, combat_rotation * Quaternion.FromEulerAngles(0,
+            math.sin((now - fish.attack_at) * math.pi * 2 * params.FlailHz) * params.FlailRadians, 0))
     end
 end
 
@@ -42,7 +43,7 @@ end
 local function wake_up(mgr, fish, body, now)
     if fish.State ~= mgr.State.sleeping then return false end
     if now < fish.wake_at then return true end
-    if fish.combat_rotation then body.Rotation = fish.combat_rotation end
+    if fish.combat_rotation then WorldQuery.set_rotation(body, fish.combat_rotation) end
     mgr:set_state(fish, mgr.State.Combat)
     fish.wake_at = nil
     fish.discharges = 0
@@ -59,7 +60,7 @@ local function try_sleep(mgr, fish, body, now, params, attacking, done)
     local combat_rotation = fish.combat_rotation
     ---@cast combat_rotation table?
     if combat_rotation and Quaternion then
-        body.Rotation = combat_rotation * Quaternion.FromEulerAngles(0, 0, params.SleepRollRadians)
+        WorldQuery.set_rotation(body, combat_rotation * Quaternion.FromEulerAngles(0, 0, params.SleepRollRadians))
     end
     mgr:set_state(fish, mgr.State.sleeping)
     fish.wake_at = now + params.SleepSec
@@ -123,9 +124,9 @@ end
 local function step(mgr, fish, now, _pos, params)
     local body = fish.carrier.body
     if not fish.drop_fall then
-        body.Position = fish.combat_position
+        WorldQuery.set_position(body, fish.combat_position)
     end
-    body.LinearVelocity = Vector3.New(0, 0, 0)
+    WorldQuery.set_velocity(body, Vector3.New(0, 0, 0))
     if wake_up(mgr, fish, body, now) then return end
     local attacking = fish.State == mgr.State.attacking
     local done = fish.discharges or 0

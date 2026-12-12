@@ -816,6 +816,42 @@ describe("三端源码守卫", function()
     end)
     assert.is_true(checked > 0, "未从技能文件与探针提取到三端模块或路径引用，扫描口径失效")
   end)
+
+  it("test_fish_gameplay_forbids_direct_linear_velocity_assignment", function()
+    local function find_direct_velocity_writes(code)
+      local hits, ln = {}, 0
+      for line in (code .. "\n"):gmatch("([^\n]*)\n") do
+        ln = ln + 1
+        if (line .. " "):find("%.LinearVelocity%s*=[^=]") then
+          hits[#hits + 1] = ln
+        end
+      end
+      return hits
+    end
+
+    assert.same({ 1, 2 }, find_direct_velocity_writes(Arch.code_only(
+      "body.LinearVelocity = Vector3.New(0, 0, 0)\nfish.carrier.body.LinearVelocity=vel"
+    )))
+    assert.same({}, find_direct_velocity_writes(Arch.code_only(
+      "-- body.LinearVelocity = Vector3.New(0, 0, 0)\n"
+      .. "local v = body.LinearVelocity\n"
+      .. "if body.LinearVelocity == nil then end\n"
+      .. 'local msg = "body.LinearVelocity = 0"\n'
+      .. "WorldQuery.set_velocity(body, Vector3.New(0, 0, 0))"
+    )))
+
+    local scanned = 0
+    scan(business_files(), function(path)
+      if not path:match("^server/gameplay/fish/") then return {} end
+      scanned = scanned + 1
+      local out = {}
+      for _, ln in ipairs(find_direct_velocity_writes(code_only_of(path))) do
+        out[#out + 1] = path .. ":" .. ln .. " 禁止直接赋值 .LinearVelocity，请改用 WorldQuery.set_velocity"
+      end
+      return out
+    end)
+    assert.is_true(scanned > 0, "未扫到 server/gameplay/fish/ 源码文件，扫描口径失效")
+  end)
 end)
 
 local function seam_label_violation(src)

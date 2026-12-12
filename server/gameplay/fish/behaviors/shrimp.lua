@@ -1,4 +1,5 @@
 local FishBehaviorKit = require('server.gameplay.fish.behaviors.kit')
+local WorldQuery = require('server.host.world_query')
 
 local ShrimpBehaviors = {}
 
@@ -12,7 +13,7 @@ end
 -- 眩晕/睡眠中：清零速度；未到唤醒时间返回 nil（本帧结束）。
 local function resume_from_stun(mgr, fish, now, params, dt)
     if fish.State ~= 'stunned' and fish.State ~= mgr.State.sleeping then return dt end
-    fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0)
+    WorldQuery.set_velocity(fish.carrier.body, Vector3.New(0, 0, 0))
     if now < (fish.wake_at or math.huge) then return nil end
     fish.State, fish.wake_at = mgr.State.Combat, nil
     fish.ActiveUntil, fish.combo = now + (params.ActiveSec or params.SpecialSec), 0
@@ -57,9 +58,9 @@ local function run_dive(mgr, fish, now, params, move)
     local body = fish.carrier.body
     local progress = math.min(1, math.max(0, (now - move.at) / params.DiveSec))
     local dest = move.destination or move.Center
-    body.Position = Vector3.New(move.Center.x + (dest.x - move.Center.x) * progress,
+    WorldQuery.set_position(body, Vector3.New(move.Center.x + (dest.x - move.Center.x) * progress,
         move.Center.y + math.sin(progress * math.pi) * params.DiveHeight,
-        move.Center.z + (dest.z - move.Center.z) * progress)
+        move.Center.z + (dest.z - move.Center.z) * progress))
     if now < move.strike_at then return end
     mgr:end_move(fish, 'dive-end')
     for _, player in ipairs(mgr:players()) do
@@ -78,11 +79,11 @@ local function strike_damage(mgr, fish, cp, params, move)
     local applied = mgr:hit(fish, move.Target, damage, move.Name)
     if not applied or move.Name ~= 'tail' then return end
     local f = fish.facing or { x = 0, z = 1 }
-    local ok, err = pcall(function()
-        move.Target.Character.Position = Vector3.New(cp.x + f.x * params.KnockHorizontal,
-            cp.y + params.KnockUp, cp.z + f.z * params.KnockHorizontal)
-    end)
-    if not ok then print('[Fish] 尾刺击飞失败', fish.Id, tostring(err)) end
+    local ok, reason = WorldQuery.set_position(move.Target.Character, Vector3.New(
+        cp.x + f.x * params.KnockHorizontal,
+        cp.y + params.KnockUp,
+        cp.z + f.z * params.KnockHorizontal))
+    if not ok then print('[Fish] 尾刺击飞失败', fish.Id, tostring(reason)) end
 end
 
 -- 近战招式：判定目标是否还在咬合范围，按出招时机结算；返回 true 表示本帧结束。
@@ -103,7 +104,7 @@ end
 
 -- 招式推进：rain / dive 各自收尾，近战走判定；返回 true 表示本帧结束。
 local function run_move(mgr, fish, now, pos, params, move)
-    fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0)
+    WorldQuery.set_velocity(fish.carrier.body, Vector3.New(0, 0, 0))
     if move.Name == 'rain' then
         run_rain(mgr, fish, now, pos, params, move)
         return true
@@ -128,11 +129,10 @@ local function chase_target(mgr, fish, pos, params, dt, target, tp)
     local distance = math.sqrt((tp.x - pos.x)^2 + (tp.z - pos.z)^2)
     ---@type number
     local step_distance = math.min(mgr:speed(fish) * dt, math.max(0, distance - params.BiteRange))
-    body.LinearVelocity = Vector3.New(0, 0, 0)
-    local moved, err = pcall(function()
-        body.Position = Vector3.New(pos.x + (fx or 0) * step_distance, pos.y, pos.z + (fz or 0) * step_distance)
-    end)
-    if not moved then print('[Fish] 虾池追击位移失败', fish.Id, tostring(err)) end
+    WorldQuery.set_velocity(body, Vector3.New(0, 0, 0))
+    local moved, reason = WorldQuery.set_position(body, Vector3.New(
+        pos.x + (fx or 0) * step_distance, pos.y, pos.z + (fz or 0) * step_distance))
+    if not moved then print('[Fish] 虾池追击位移失败', fish.Id, tostring(reason)) end
 end
 
 -- 没有招式时：无目标就停住，已贴脸就起新招，否则追过去。
@@ -141,12 +141,12 @@ local function approach_target(combat, mgr, fish, now, pos, params, dt)
     local target, tp = mgr:choose_target(fish, pos, params)
     if not target then
         if mgr.ai then mgr.ai:custom(fish) end
-        body.LinearVelocity = Vector3.New(0, 0, 0)
+        WorldQuery.set_velocity(body, Vector3.New(0, 0, 0))
         if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle', now) end
         return
     end
     if FishBehaviorKit.within_bite(pos, tp, params) then
-        body.LinearVelocity = Vector3.New(0, 0, 0)
+        WorldQuery.set_velocity(body, Vector3.New(0, 0, 0))
         local name = combat == 'dragon' and 'peck' or ((fish.combo or 0) == 2 and 'tail' or 'claw')
         mgr:start_move(fish, name, pos, target, tp, now, params.BiteCooldownSec, params.BiteRange)
         return

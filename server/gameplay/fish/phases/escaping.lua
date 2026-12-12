@@ -134,10 +134,11 @@ function EscapingBehavior.set_heading(self, fish, x, z)
         fish.applied_speed = speed
         return started
     end
-    local ok, err = pcall(function() fish.carrier.body.LinearVelocity = Vector3.New(x * speed, 0, z * speed) end)
+    local ok, reason = self.escaping_env.world_query.set_velocity(
+        fish.carrier.body, Vector3.New(x * speed, 0, z * speed))
     if not ok then
-        print("[Fish] 逃跑速度写入失败", fish.Id, tostring(err))
-        return false, tostring(err)
+        print("[Fish] 逃跑速度写入失败", fish.Id, tostring(reason))
+        return false, tostring(reason)
     end
     fish.applied_speed = speed
     return true

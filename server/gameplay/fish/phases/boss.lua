@@ -109,7 +109,7 @@ function BossBehavior.update_boss_phase(self, fish, now, pos)
             self:start_aquatic(fish, now)
         else
             local p = fish.combat_position
-            fish.carrier.body.Position = Vector3.New(p.x, p.y, p.z)
+            WorldQuery.set_position(fish.carrier.body, Vector3.New(p.x, p.y, p.z))
             carrier_host:sync_position(fish.carrier, Vector3.New(p.x, p.y, p.z))
         end
         self:publish_combat(fish)
