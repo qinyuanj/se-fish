@@ -185,6 +185,12 @@ function FishingBehavior.begin_cast(self, payload)
 
   local bait_ok, bait_id = self:consume_bait()
   if not bait_ok then self:publish("baitUnavailable"); return false end
+  if type(tree.set_held) == "function" then
+    local held = tree.states and tree.states.held and tree.states.held:now() or nil
+    if type(held) ~= "table" or held.kind ~= "slot" or held.slot ~= slot then
+      tree:set_held({ kind = "slot", id = entry.itemId, slot = slot })
+    end
+  end
 
   self.next_cast_id = self.next_cast_id + 1
   self.session = {
@@ -229,11 +235,15 @@ function FishingBehavior.hook_now(self)
   })
   receiver:set_session(session.reelSession)
   local t_now = now_of(tree)
+  local reel_cfg = GameCfg.reel_cfg_for_fish(fish_id)
   self.active_reel = {
     id = session.reelSession, receiver = receiver,
-    progress = ReelProgress.new(t_now, GameCfg.Reel), lastReport = t_now,
+    progress = ReelProgress.new(t_now, reel_cfg), lastReport = t_now,
   }
-  self:fire_reel({ action = "started", session = self.active_reel.id, progress = self.active_reel.progress.Progress })
+  self:fire_reel({
+    action = "started", session = self.active_reel.id,
+    progress = self.active_reel.progress.Progress, clickGain = reel_cfg.ClickGain,
+  })
   self:publish()
 end
 

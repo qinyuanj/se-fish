@@ -193,7 +193,7 @@ function DialogueBoxView.mount(scope, ctx, opts)
   local panel = Primitives.image(scope, ctx, {
     name = panel_name,
     parent = ctx.root_node,
-    rect = Layout.bottom_center(res.x, 24, box_w, box_h),
+    rect = Layout.bottom_center(res.x, opts.bottom_offset or 176, box_w, box_h),
     image = Tokens.ASSET.BLOCK,
     color = Tokens.COLOR.MODAL_BG,
     opacity = Tokens.OPACITY.SOLID,

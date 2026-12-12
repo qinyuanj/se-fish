@@ -21,6 +21,7 @@ local defaults = Migration.defaults
 ---@field touched boolean?
 ---@field zone_snapshot table?
 ---@field item_bar_item_count fun(self: PlayerData, itemId: string): integer
+---@field item_count fun(self: PlayerData, itemId: string): integer
 ---@field weapon_count fun(self: PlayerData, itemId: string): integer
 ---@field consume_item_bar_item fun(self: PlayerData, itemId: string): boolean
 ---@field change_coin fun(self: PlayerData, delta: number, apply?: function, reason?: string): boolean
@@ -136,7 +137,16 @@ function PlayerData:complete_load(snapshot)
         return false
     end
     self:init()
-    if snapshot then self:apply_save(snapshot) end
+    if snapshot then
+        self:apply_save(snapshot)
+    else
+        local bar = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
+        local first = bar and bar[1]
+        local def = first and GameCfg.Items.Definitions[first.itemId]
+        if def and def.Type == '鱼竿' and type(def.Level) == 'number' and self.data.selected_slot == nil then
+            self:select_slot(1)
+        end
+    end
     self.load_state = 'ready'
     return true
 end
@@ -242,7 +252,7 @@ function PlayerData:get_item_bar_snapshot()
     for itemId in pairs(GameCfg.Casting.BossBait or {}) do bosses[#bosses + 1] = itemId end
     table.sort(bosses)
     for _, itemId in ipairs(bosses) do
-        local count = self:item_bar_item_count(itemId)
+        local count = self:item_count(itemId)
         if count >= 1 then bait[itemId] = count end
     end
     return {
@@ -292,16 +302,14 @@ function PlayerData:select_slot(index)
     local held_conflict = held.kind ~= 'slot' or held.slot ~= index
     local should_select = (held_conflict or self.data.selected_slot ~= index) and entry and (entry.count or 0) > 0
     if should_select then
-        -- 选中即手持：同步选中槽位与手持状态，并与武器装备互斥
+        -- 选中即手持：同步选中槽位与手持状态，保留武器栏已装备武器以便攻击键一键切出
         self.data.selected_slot = index
-        self.data.selected_weapon = nil
         set_held_slot_state(self, index, entry)
     else
         self.data.selected_slot = nil
-        if held.kind == 'weapon' then
-            self.data.selected_weapon = nil
+        if held.kind == 'slot' then
+            clear_held_state(self)
         end
-        clear_held_state(self)
     end
     return true
 end
@@ -365,7 +373,6 @@ function PlayerData:restore_slot(index)
     local entry = self.data.containers[GameCfg.Items.ContainerId.ItemBar][index]
     if not entry or entry.count < 1 or entry.itemId ~= GameCfg.Items.Id.StarterRod then return false end
     self.data.selected_slot = index
-    self.data.selected_weapon = nil
     set_held_slot_state(self, index, entry)
     return true
 end
@@ -379,7 +386,7 @@ function PlayerData:has_bait(itemId)
     if not self.inited or type(itemId) ~= 'string' then return false end
     if has_bait(self.data, itemId) then return true end
     local bossBait = GameCfg.Casting.BossBait
-    return bossBait ~= nil and bossBait[itemId] ~= nil and self:item_bar_item_count(itemId) >= 1
+    return bossBait ~= nil and bossBait[itemId] ~= nil and self:item_count(itemId) >= 1
 end
 
 function PlayerData:select_bait(itemId)
@@ -391,50 +398,6 @@ function PlayerData:select_bait(itemId)
     if type(itemId) ~= 'string' or not self:has_bait(itemId) then return false end
     self.data.selected_bait = itemId
     return true
-end
-
-function PlayerData:eat_bait(itemId)
-    if not self.inited or type(itemId) ~= 'string' or not has_bait(self.data, itemId) then return false end
-    self:update_data(function(data)
-        data.Bait[itemId] = data.Bait[itemId] - 1
-    end, true)
-    return true
-end
-
-function PlayerData:eat_slot(index)
-    if not self.inited or type(index) ~= 'number' or index ~= self.data.selected_slot then return nil end
-    local items = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
-    local entry = items[index]
-    local definition = entry and (entry.count or 1) > 0 and GameCfg.Items.Definitions[entry.itemId]
-    if not entry or not definition or type(definition.EatPercent) ~= 'number' then return nil end
-    local item_id = entry.itemId
-    self:update_data(function(data)
-        local current = entry.count or 1
-        if current > 1 then entry.count = current - 1 else data.containers[GameCfg.Items.ContainerId.ItemBar][index] = nil end
-    end, true)
-    return item_id
-end
-
-function PlayerData:consume_selected_bait()
-    if not self.inited then return false, nil end
-    local itemId = self.data.selected_bait
-    if not itemId then return true, nil end
-    local bossBait = GameCfg.Casting.BossBait
-    if bossBait and bossBait[itemId] then
-        if self:consume_item_bar_item(itemId) then return true, itemId end
-        self.data.selected_bait = nil
-        self:publish_item_bar()
-        return false, nil
-    end
-    if not has_bait(self.data, itemId) then
-        self.data.selected_bait = nil
-        self:publish_item_bar()
-        return false, nil
-    end
-    self:update_data(function(data)
-        data.Bait[itemId] = data.Bait[itemId] - 1
-    end, true)
-    return true, itemId
 end
 
 function PlayerData:set_zone(zone)

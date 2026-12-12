@@ -95,6 +95,7 @@ local function replace_or_reset_body(self, env, fish, position)
     local _, world = env.world_query.get_world(self.World)
     if body then
         env.world_query.set_unit_parent(body, world)
+        pcall(function() body.PhysicsActive = true; body.CanCollide = true end) -- 兼容假载体测试桩恢复碰撞
         if position then
             env.world_query.set_position(body, Vector3.New(position.x, position.y, position.z))
         end

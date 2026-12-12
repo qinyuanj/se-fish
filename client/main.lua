@@ -15,7 +15,7 @@ local MainHudItemBarView = require("client.views.main_hud_item_bar"); local Main
 local SurvivalOverlayView = require("client.views.survival_overlay"); local GroundLootView = require("client.views.ground_loot")
 local FishCombatView = require("client.views.fish_combat"); local GrillView = require("client.views.grill"); local LotteryView = require("client.views.lottery")
 local BlindboxView = require("client.views.blindbox"); local PlatformShopView = require("client.views.platform_shop")
-local FerryView = require("client.views.ferry")
+local FerryView = require("client.views.ferry"); local FacilitySignpostView = require("client.views.facility_signpost")
 local ReelOverlayView = require("client.views.reel_overlay"); local CastSourceView = require("client.views.cast_source"); local ShopView = require("client.views.shop")
 local FishermanView = require("client.views.fisherman"); local CompendiumView = require("client.views.compendium"); local GuideView = require("client.views.guide")
 local MessageView = require("client.views.message"); local StoryView = require("client.views.story"); local GMView = require("client.views.gm")
@@ -295,6 +295,7 @@ Task:Spawn(function()
             squad_invite = SquadView.invite_bubble_spec(squad_invite_view_state),
             ground_loot = GroundLootView.bubble_spec({ send = host_services.send_item_bar }),
             ferry = FerryView.legs_spec({ zone_snapshot = zone_snapshot }),
+            facility_signpost = FacilitySignpostView.bubble_spec({ zone_snapshot = zone_snapshot }),
             fish_combat = FishCombatView.bar_spec(),
             fish_warning = FishCombatView.warning_spec(),
         },

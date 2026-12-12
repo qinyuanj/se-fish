@@ -474,6 +474,58 @@ function Methods:restore_item(spec, preferred_container, preferred_slot)
     return true, placed_container, placed_slot
 end
 
+local function has_raw_bait(data, itemId)
+    local count = data.Bait[itemId]
+    return type(count) == 'number' and count >= 1
+end
+
+function Methods:eat_bait(itemId)
+    if not self.inited or type(itemId) ~= 'string' or not has_raw_bait(self.data, itemId) then return false end
+    self:update_data(function(data)
+        data.Bait[itemId] = data.Bait[itemId] - 1
+    end, true)
+    return true
+end
+
+function Methods:eat_slot(index, containerId)
+    local cid = containerId or GameCfg.Items.ContainerId.ItemBar
+    local is_bar = cid == GameCfg.Items.ContainerId.ItemBar
+    if not self.inited or type(index) ~= 'number' then return nil end
+    if is_bar and index ~= self.data.selected_slot then return nil end
+    local items = self.data.containers[cid]
+    local entry = items and items[index]
+    local definition = entry and (entry.count or 1) > 0 and GameCfg.Items.Definitions[entry.itemId]
+    if not entry or not definition or type(definition.EatPercent) ~= 'number' then return nil end
+    local item_id = entry.itemId
+    self:update_data(function(data)
+        local current = entry.count or 1
+        if current > 1 then entry.count = current - 1 else data.containers[cid][index] = nil end
+    end, true)
+    return item_id
+end
+
+function Methods:consume_selected_bait()
+    if not self.inited then return false, nil end
+    local itemId = self.data.selected_bait
+    if not itemId then return true, nil end
+    local bossBait = GameCfg.Casting.BossBait
+    if bossBait and bossBait[itemId] then
+        if self:consume_item(itemId) then return true, itemId end
+        self.data.selected_bait = nil
+        self:publish_item_bar()
+        return false, nil
+    end
+    if not has_raw_bait(self.data, itemId) then
+        self.data.selected_bait = nil
+        self:publish_item_bar()
+        return false, nil
+    end
+    self:update_data(function(data)
+        data.Bait[itemId] = data.Bait[itemId] - 1
+    end, true)
+    return true, itemId
+end
+
 function PlayerDataInventory.install(target)
     for name, fn in pairs(Methods) do
         target[name] = fn

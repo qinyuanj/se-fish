@@ -151,12 +151,8 @@ describe('TestPrizeGrowthPotion', function()
 
     local function drink(itemId)
         assert.is_true(ctx.data:add_item(itemId, 1))
-        local function operate()
-            ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player, { action = 'Operate', op = 'eat', slot = 1 })
-            return ctx.player.last_result
-        end
-        operate() -- 第一下拿起
-        return operate()
+        ctx.events.ItemBarAction.OnServerEvent:Fire(ctx.player, { action = 'Operate', op = 'eat', slot = 1 })
+        return ctx.player.last_result
     end
 
     -- 变大最多 10 个：第 10 个生效，第 11 个拒绝

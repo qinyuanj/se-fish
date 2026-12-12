@@ -30,6 +30,47 @@ function PlayerWeaponCombat.melee_index(opts)
   return nil
 end
 
+local function carrier_envelope_radius(carrier)
+  local body = type(carrier) == "table" and carrier.body or nil
+  local max_s = 1.0
+  if body ~= nil then
+    local ok_s, sc = EngineRead.read_field(body, "Scale", "PlayerWeapon.carrier_scale")
+    if ok_s and sc ~= nil then
+      local ok_v, v = EngineRead.read_vec3(sc, "PlayerWeapon.carrier_scale")
+      if ok_v and v then
+        max_s = math.max(max_s, v.x or 1, v.z or 1)
+      end
+    end
+  end
+  return math.min(2.4, math.max(0.8, max_s * 0.65))
+end
+
+local function scan_ray_fish_envelope(opts, origin, dir, max_dist)
+  local fc = opts.fish_carrier
+  local carriers = type(fc) == "table" and fc.carriers or nil
+  if type(carriers) ~= "table" then return nil, nil end
+  local best_carrier, best_t, best_pos = nil, max_dist, nil
+  for _, carrier in pairs(carriers) do
+    if type(carrier) == "table" and carrier.dead ~= true then
+      local unit = carrier.receiver or carrier.body
+      local ok_fp, fp = EngineRead.read_position(unit, "PlayerWeapon.gun_envelope")
+      if ok_fp and fp then
+        local vx, vy, vz = fp.x - origin.x, fp.y - origin.y, fp.z - origin.z
+        local t = vx * dir.x + vy * dir.y + vz * dir.z
+        if t >= 0 and t <= best_t then
+          local cx, cy, cz = origin.x + dir.x * t, origin.y + dir.y * t, origin.z + dir.z * t
+          local dx, dy, dz = fp.x - cx, fp.y - cy, fp.z - cz
+          local radius = carrier_envelope_radius(carrier)
+          if (dx * dx + dz * dz) <= (radius * radius) and math.abs(dy) <= (radius + 1.2) then
+            best_carrier, best_t, best_pos = carrier, t, { x = cx, y = cy, z = cz }
+          end
+        end
+      end
+    end
+  end
+  return best_carrier, best_pos
+end
+
 ---@param opts table<string, any>
 ---@param player any
 ---@param aim { x: number, y: number, z: number }|nil
@@ -71,7 +112,11 @@ local function gun_hit(opts, player, aim)
       else print("[PlayerWeapon] 射线检测失败", player and player.UserId, tostring(res)) end
     end
   end
-  if not hit then return nil, end_pos end
+  if not hit then
+    local env_target, env_pos = scan_ray_fish_envelope(opts, origin, dir, range)
+    if env_target then return env_target, env_pos end
+    return nil, end_pos
+  end
 
   local ok_inst, hit_inst = EngineRead.read_field(hit, "Instance", "PlayerWeapon.gun_hit")
   if not ok_inst or not hit_inst then return nil, end_pos end
@@ -80,6 +125,12 @@ local function gun_hit(opts, player, aim)
   local target = (players and type(players.GetPlayerFromCharacter) == "function") and players:GetPlayerFromCharacter(hit_inst) or nil
   if not target and opts.fish_carrier and type(opts.fish_carrier.resolve_carrier) == "function" then
     target = opts.fish_carrier:resolve_carrier(hit_inst)
+  end
+  if not target then
+    local dx, dy, dz = hit_pos.x - origin.x, hit_pos.y - origin.y, hit_pos.z - origin.z
+    local wall_dist = math.min(range, math.sqrt(dx * dx + dy * dy + dz * dz))
+    local env_target, env_pos = scan_ray_fish_envelope(opts, origin, dir, wall_dist)
+    if env_target then return env_target, env_pos end
   end
   return target, hit_pos
 end
@@ -275,6 +326,12 @@ function PlayerWeaponCombat.handle_attack(session, player, payload)
   end
   local weapon_id = equipped_weapon(session.tree)
   local guns, melee = GameCfg.Ability.Guns, GameCfg.Ability.MeleeWeapons
+  if weapon_id and (guns[weapon_id] or melee[weapon_id]) and type(session.tree.set_held) == "function" then
+    local held = session.tree.states and session.tree.states.held and session.tree.states.held:now() or nil
+    if type(held) ~= "table" or held.kind ~= "weapon" or held.id ~= weapon_id then
+      session.tree:set_held({ kind = "weapon", id = weapon_id })
+    end
+  end
   if weapon_id and guns[weapon_id] then attack_gun(session, player, weapon_id, guns[weapon_id], aim)
   elseif weapon_id and melee[weapon_id] then attack_melee(session, player, weapon_id)
   else

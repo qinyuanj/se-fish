@@ -31,6 +31,24 @@ local function slot_boss_bait_counts(state)
   return counts
 end
 
+--- 背包中存放的首领饵计数（支持直接在鱼饵栏挂饵）。
+---@param state any
+---@return table<string, integer>
+local function backpack_boss_bait_counts(state)
+  local counts = {}
+  local backpack = type(state) == "table" and state.backpack or nil
+  if type(backpack) ~= "table" then return counts end
+  for _, entry in pairs(backpack) do
+    if type(entry) == "table" and type(entry.itemId) == "string" and is_boss_bait(entry.itemId) then
+      local c = type(entry.count) == "number" and entry.count or 1
+      if c > 0 then
+        counts[entry.itemId] = (counts[entry.itemId] or 0) + math.floor(c)
+      end
+    end
+  end
+  return counts
+end
+
 --- 物品显示名；配置缺项时退回 id 字符串。
 ---@param id any
 ---@return string
@@ -39,7 +57,7 @@ function MainHudEquipCandidates.item_name(id)
   return def and def.Name or tostring(id)
 end
 
---- 某种鱼饵的库存数（服务端快照已将道具栏首领饵并入 state.bait，缺失时再回退槽位统计）；状态非法按 0。
+--- 某种鱼饵的库存数（服务端快照已将道具栏与背包首领饵并入 state.bait，缺失时回退合并统计）；状态非法按 0。
 ---@param state any
 ---@param id any
 ---@return number
@@ -49,8 +67,9 @@ function MainHudEquipCandidates.bait_stock(state, id)
   if type(raw) == "number" then return raw end
   if is_boss_bait(id) then
     local slot_counts = slot_boss_bait_counts(state)
-    local extra = slot_counts[id]
-    if type(extra) == "number" then return extra end
+    local bag_counts = backpack_boss_bait_counts(state)
+    local extra = (slot_counts[id] or 0) + (bag_counts[id] or 0)
+    if extra > 0 then return extra end
   end
   return 0
 end
@@ -144,24 +163,6 @@ local function fixed_bait_set(fixed)
   return set
 end
 
---- 背包中存放的首领饵计数（不可直接挂饵，但在鱼饵栏浮层可见并提示先转入道具栏）。
----@param state any
----@return table<string, integer>
-local function backpack_boss_bait_counts(state)
-  local counts = {}
-  local backpack = type(state) == "table" and state.backpack or nil
-  if type(backpack) ~= "table" then return counts end
-  for _, entry in pairs(backpack) do
-    if type(entry) == "table" and type(entry.itemId) == "string" and is_boss_bait(entry.itemId) then
-      local c = type(entry.count) == "number" and entry.count or 1
-      if c > 0 then
-        counts[entry.itemId] = (counts[entry.itemId] or 0) + math.floor(c)
-      end
-    end
-  end
-  return counts
-end
-
 --- 有库存的非固定鱼饵 id（合并 state.bait、道具栏与背包里的首领饵），按 id 排序。
 ---@param state any
 ---@param is_fixed table
@@ -187,7 +188,7 @@ local function dynamic_bait_ids(state, is_fixed)
   return dynamic
 end
 
---- 单个鱼饵候选条目：名称、库存、可选状态与选择回调。
+--- 单个鱼饵候选条目：名称、库存、可选状态与选择回调（背包内首领饵可直接挂饵）。
 ---@param state any
 ---@param id any
 ---@param send_action fun(action: string, value: any)
@@ -195,19 +196,6 @@ end
 local function bait_entry(state, id, send_action)
   local bait_id = id
   local count = MainHudEquipCandidates.bait_stock(state, bait_id)
-  if count <= 0 and is_boss_bait(bait_id) then
-    local bag_count = backpack_boss_bait_counts(state)[bait_id] or 0
-    if bag_count > 0 then
-      return {
-        key = bait_id,
-        name = MainHudEquipCandidates.item_name(bait_id) .. "（背包，先转入道具栏）",
-        count = bag_count,
-        enabled = false,
-        selected = false,
-        choose = function() end,
-      }
-    end
-  end
   return {
     key = bait_id,
     name = MainHudEquipCandidates.item_name(bait_id),

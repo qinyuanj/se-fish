@@ -1,4 +1,5 @@
 -- 玩家近战挥砍行为（纯 Lua 回调形态，替代 AnchorStart/AnchorEnd 锚点脚本）。
+local EngineRead = require("common.host.engine_read")
 local BodyRead = require("server.host.body_read")
 local SwingRegistry = require("server.rules.swing_registry")
 
@@ -228,6 +229,41 @@ local function process_hit(hit, target)
 	end
 end
 
+local function has_persistent_held_weapon(owner, player)
+	if not owner or not player or not player.UserId then return false end
+	local mount_name = "HeldRodMount_" .. tostring(player.UserId)
+	if type(owner.FindFirstChild) == "function" then
+		local ok, found = EngineRead.call_method(owner, "FindFirstChild", { context = "melee_hit.FindFirstChild" }, mount_name)
+		if ok and found ~= nil then return true end
+	end
+	if type(owner.GetChildren) == "function" then
+		local ok, children = EngineRead.call_method(owner, "GetChildren", { context = "melee_hit.GetChildren" })
+		if ok and type(children) == "table" then
+			for _, child in ipairs(children) do
+				local ok_n, cname = EngineRead.read_field(child, "Name", { context = "melee_hit.ChildName" })
+				if ok_n and cname == mount_name then return true end
+			end
+		end
+	end
+	return false
+end
+
+local function carrier_hit_radius(carrier)
+	local body = type(carrier) == "table" and carrier.body or nil
+	local max_s = 1.0
+	if body ~= nil then
+		local ok, sc = EngineRead.read_field(body, "Scale", { context = "melee_hit.Scale" })
+		if ok and sc ~= nil then
+			local ok_v, v = EngineRead.read_vec3(sc, { context = "melee_hit.ScaleVec" })
+			if ok_v and v then
+				if v.x > max_s then max_s = v.x end
+				if v.z > max_s then max_s = v.z end
+			end
+		end
+	end
+	return math.min(2.4, math.max(0.8, max_s * 0.65))
+end
+
 local function scan_fallback_fish_hits(owner, hit)
 	local fc = M.services.FishCarrier
 	local carriers = fc and fc.carriers
@@ -235,7 +271,7 @@ local function scan_fallback_fish_hits(owner, hit)
 	local op = read_unit_position_safe(owner)
 	if not op then return end
 	local fwd_x, fwd_z = read_forward_xz(owner)
-	local max_range = (hit.range or 2.0) + 0.8
+	local base_range = hit.range or 2.0
 	for _, carrier in pairs(carriers) do
 		if type(carrier) == "table" and carrier.dead ~= true and not hit.hit_carriers[carrier] then
 			local recv, body = carrier.receiver, carrier.body
@@ -244,13 +280,16 @@ local function scan_fallback_fish_hits(owner, hit)
 			if not already then
 				local fp = read_unit_position_safe(recv) or read_unit_position_safe(body)
 				if fp then
+					local body_radius = carrier_hit_radius(carrier)
+					local max_range = base_range + body_radius
+					local max_dy = math.max(2.6, body_radius + 1.6)
 					local dx, dz = fp.x - op.x, fp.z - op.z
 					local dist_xz = math.sqrt(dx * dx + dz * dz)
-					if dist_xz <= max_range and math.abs(fp.y - op.y) <= 2.6 then
-						local in_sector = dist_xz <= 1.2
+					if dist_xz <= max_range and math.abs(fp.y - op.y) <= max_dy then
+						local in_sector = dist_xz <= math.max(1.2, body_radius * 0.85)
 						if not in_sector and dist_xz > 1e-4 then
 							local dot = (dx / dist_xz) * fwd_x + (dz / dist_xz) * fwd_z
-							in_sector = dot >= 0.15
+							in_sector = dot >= 0.0
 						end
 						if in_sector then
 							local target = (recv and recv.UnitId) and recv or body
@@ -298,9 +337,11 @@ function M.start(owner, params, services)
 		state.effect = swing.effect
 	end
 	state.hit = M.services.Vitals:new_hit(player or owner, "weapon")
-	spawn_weapon(params, owner, swing_seq, state)
+	if not has_persistent_held_weapon(owner, player) then
+		spawn_weapon(params, owner, swing_seq, state)
+	end
 	local anim_id = params.ABILITY_ANOSTATE_ANIMKEY or ""
-	if anim_id ~= "" and owner.Animator then
+	if player == nil and anim_id ~= "" and owner.Animator then
 		local ok_anim, anim_err = pcall(function()
 			local track = owner.Animator:LoadAnimation(anim_id)
 			if track then track.FilterType = 30; track.Looped = false; track:Play(0.05, 1, 1) end

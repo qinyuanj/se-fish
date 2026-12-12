@@ -104,13 +104,17 @@ end
 
 local function mount_starving_fx(ps, ctx, flash_edges, cfg, notify)
   local next_warn_at = nil
+  local logged = false
   local function update_fx()
     local now = ctx.clock.now()
     set_edges_visible(flash_edges, math.floor(now / cfg.FlashPeriodSec) % 2 == 0)
     if next_warn_at == nil or now >= next_warn_at then
       next_warn_at = now + cfg.WarnIntervalSec
       notify(cfg.WarnText)
-      print("[MainHudVitalsView] 饥饿提示", cfg.WarnText)
+      if not logged then
+        logged = true
+        print("[MainHudVitalsView] 饥饿提示", cfg.WarnText)
+      end
     end
   end
   update_fx()

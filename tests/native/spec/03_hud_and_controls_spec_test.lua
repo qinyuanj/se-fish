@@ -22,7 +22,7 @@ w:ingest_event(IB,{weapons={[W2]=1},held={kind="weapon",id=W2},slots={}});ok(F"B
 local p,rt=lk:join(1),lk.lifeHost.runtime;local d,tr,vt,q,IR,O=lk:data(p),rt:get_player_tree(1),lk.managers.Vitals,0,"ItemBarResult","Operate";vt.can_eat,vt.eat=yes,yes
 local ls,sn,A=function(c) local t=lk.sent[c];return t and t[#t] and t[#t].payload end,function() return tr:get_item_bar_snapshot() end,function(t) q=q+1;t.seq=q;lk:request("ItemBarAction",p,t) end
 d.data.containers.itemBar={};ok(d:add_item(TL));tr:apply_save_snapshot(d);tr:set_weapons{[W1]=1};A{action=O,op="eat",slot=1};local r1=ls(IR);A{action=O,op="eat",slot=1};local r2=ls(IR);A{action=O,op="attack",weapon=W1}
-ok(r1.ok and r1.held and not sn().slots[1] and r2.ok and not r2.held and sn().held.id==W1 and d:add_item"item169" and d:add_item"item170");tr:apply_save_snapshot(d)
+ok(r1.ok and not r1.held and not sn().slots[1] and not r2.ok and r2.reason=="empty" and sn().held.id==W1 and d:add_item"item169" and d:add_item"item170");tr:apply_save_snapshot(d)
 for i,ef in ipairs{"wings","godzilla"} do A{action="SelectSlot",value=i};rt.clock:step(0.05);ok(ls"SpecialItemState".effect==ef) end
 end)
 end)

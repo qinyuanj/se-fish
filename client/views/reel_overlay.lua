@@ -104,27 +104,48 @@ function ReelBehavior.set_progress(self, value)
   end
 end
 
+local function resolve_reel_cfg(self, payload)
+  local gain = type(payload) == "table" and payload.clickGain or nil
+  local cast = self.ctx and self.ctx.store and self.ctx.store.cast and self.ctx.store.cast:now() or nil
+  local fish_id = (type(payload) == "table" and payload.fishId) or (type(cast) == "table" and cast.fishId) or nil
+  if type(GameCfg.reel_cfg_for_fish) == "function" then
+    return GameCfg.reel_cfg_for_fish(fish_id, gain)
+  end
+  return GameCfg.Reel
+end
+
 --- 懒建收线显示插值；时钟缺失时返回 nil。
 ---@param self ReelOverlayHandle
 ---@param now number|nil
+---@param payload table|nil
 ---@return table|nil
-function ReelBehavior.ensure_display(self, now)
-  if self.display == nil and now ~= nil then self.display = ReelDisplay.new(now, GameCfg.Reel) end
+function ReelBehavior.ensure_display(self, now, payload)
+  local cfg = resolve_reel_cfg(self, payload)
+  if self.display == nil and now ~= nil then
+    self.display = ReelDisplay.new(now, cfg)
+  elseif self.display ~= nil and cfg ~= nil and self.display.cfg ~= cfg then
+    self.display.cfg = cfg
+  end
   return self.display
 end
 
 --- 切到新的收线会话；会话非法或已关闭时返回 false。
 ---@param self ReelOverlayHandle
 ---@param id string
+---@param payload table|nil
 ---@return boolean
-function ReelBehavior.set_session(self, id)
+function ReelBehavior.set_session(self, id, payload)
   if not valid_session(id) or self.closed:now() == id then return false end
-  if self.session == id then return true end
+  local cfg = resolve_reel_cfg(self, payload)
+  if self.session == id then
+    if self.display ~= nil and cfg ~= nil then self.display.cfg = cfg end
+    return true
+  end
   self.session = id
   self.aggregator = new_aggregator(id)
   local now = self:now_of()
-  self.display = now ~= nil and ReelDisplay.new(now, GameCfg.Reel) or nil
-  self:set_progress(GameCfg.Reel.Initial)
+  self.display = now ~= nil and ReelDisplay.new(now, cfg) or nil
+  self:set_progress(cfg.Initial)
   return true
 end
 
@@ -282,7 +303,7 @@ end
 function ReelBehavior.apply_cast_state(self, next_cast)
   if type(next_cast) ~= "table" then return end
   if next_cast.phase == "hooked" and valid_session(next_cast.reelSession) then
-    if next_cast.reelSession ~= self.closed:now() then self:set_session(next_cast.reelSession) end
+    if next_cast.reelSession ~= self.closed:now() then self:set_session(next_cast.reelSession, next_cast) end
   elseif next_cast.phase ~= "hooked" then
     self:clear(self.session, false)
   end
@@ -293,13 +314,13 @@ end
 ---@param payload any
 function ReelBehavior.apply_reel_payload(self, payload)
   if type(payload) ~= "table" or not valid_session(payload.session) then return end
-  local accepted = payload.action == "started" and (self:set_session(payload.session) == true)
+  local accepted = payload.action == "started" and (self:set_session(payload.session, payload) == true)
     or (self.session == payload.session)
   if not accepted then return end
   self.last_payload = payload
   if payload.action == "progress" or payload.action == "started" then
     local now = self:now_of()
-    local active_display = now ~= nil and self:ensure_display(now) or nil
+    local active_display = now ~= nil and self:ensure_display(now, payload) or nil
     if active_display and now ~= nil then active_display:authority(now, payload.progress, payload.q) end
   end
   self:set_progress(payload.progress)
@@ -369,7 +390,7 @@ function ReelBehavior.mount_view(self, scope, ctx)
   self.session = session
   self.aggregator = session ~= nil and new_aggregator(session) or nil
   local now = session ~= nil and self:now_of() or nil
-  self.display = now ~= nil and ReelDisplay.new(now, GameCfg.Reel) or nil
+  self.display = now ~= nil and ReelDisplay.new(now, resolve_reel_cfg(self, cast)) or nil
   local ui_coord = type(ctx) == "table" and ctx.ui_coord or nil
   self.controller = self.options.controller
     or (type(ui_coord) == "table" and ui_coord.reel)

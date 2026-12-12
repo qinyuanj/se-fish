@@ -9,6 +9,7 @@ local PlayerInventoryOps = require("server.gameplay.player.inventory.ops")
 local PlayerInventoryOperate = {}
 
 local ITEM_BAR = GameCfg.Items.ContainerId.ItemBar
+local BACKPACK = GameCfg.Items.ContainerId.Backpack
 local POTION_STATES = { item168 = "potion_big_count", item167 = "potion_speed_count" }
 local OPERATION_KINDS = { eat = true, discard = true, attack = true }
 
@@ -66,7 +67,20 @@ local function prepare_operation(op_ctx)
     end
     return true
   end
-  local bar_cap = tree_capacities(tree)
+  local bar_cap, pack_cap = tree_capacities(tree)
+  if op_ctx.container == BACKPACK then
+    if op_ctx.op ~= "eat" then
+      deny_op(op_ctx, "unknown-op")
+      return false
+    end
+    if not is_positive_int(op_ctx.slot) or op_ctx.slot > pack_cap then
+      deny_op(op_ctx, "bad-slot")
+      return false
+    end
+    local pack = tree.states.backpack:now() or {}
+    op_ctx.entry = pack[op_ctx.slot]
+    return true
+  end
   if not is_positive_int(op_ctx.slot) or op_ctx.slot > bar_cap then
     deny_op(op_ctx, "bad-slot")
     return false
@@ -80,8 +94,7 @@ local function prepare_operation(op_ctx)
     op_ctx.drop = entry and {
       itemId = entry.itemId, mult = entry.mult, cooked = entry.cooked, slot = op_ctx.slot,
     } or nil
-    local held = tree.states.held:now() or {}
-    op_ctx.will_drop = held.kind == "slot" and held.slot == op_ctx.slot
+    op_ctx.will_drop = true
   end
   return true
 end
@@ -123,6 +136,14 @@ local function ensure_slot_selected_draft(target, slot)
   end
 end
 
+local function sync_bar_slot_held(tree, bar, slot)
+  local remain = bar[slot]
+  if remain and (remain.count or 0) > 0 then
+    if tree.states.selected_slot:now() ~= slot then tree:set_selected_slot(slot) end
+    tree:set_held({ kind = "slot", id = remain.itemId, slot = slot })
+  end
+end
+
 local function draft_op_transform(op_ctx, target)
   local held = target.extra.inventory.selection.held
   if op_ctx.op == "attack" then
@@ -130,12 +151,10 @@ local function draft_op_transform(op_ctx, target)
     if not target:hold_weapon(op_ctx.weapon) then return nil, "bad-weapon" end
     return { ok = true, op = "attack", held = true }
   end
-  if held.kind ~= "slot" or held.slot ~= op_ctx.slot then
-    if not target:hold_slot(op_ctx.slot) then return nil, "empty" end
-    return { ok = true, op = op_ctx.op, held = true }
-  end
+  local cid = op_ctx.container or ITEM_BAR
   local slot = op_ctx.slot
-  local entry = target.data.containers[ITEM_BAR][slot]
+  local container = target.data.containers[cid]
+  local entry = container and container[slot]
   if not entry or (entry.count or 0) <= 0 then return nil, "empty" end
   if op_ctx.op == "discard" then
     if not op_ctx.drop_api then return nil, "drop-unavailable" end
@@ -144,6 +163,7 @@ local function draft_op_transform(op_ctx, target)
     if not is_positive_int(drop_count) or drop_count > (entry.count or 1) then
       return nil, "bad-count"
     end
+    ensure_slot_selected_draft(target, slot)
     local cooked = entry.cooked ~= nil and entry.cooked or (type(entry.saved) == "table" and entry.saved.k or nil)
     local taken = {
       itemId = entry.itemId, count = drop_count, mult = entry.mult,
@@ -158,19 +178,19 @@ local function draft_op_transform(op_ctx, target)
     local count = target.extra.growth.potions[entry.itemId] or 0
     if limit and count >= limit then return nil, "potion-capped" end
     target.extra.growth.potions[entry.itemId] = count + 1
-    ensure_slot_selected_draft(target, slot)
+    if cid == ITEM_BAR then ensure_slot_selected_draft(target, slot) end
     target:update_data(function(d)
-      local cur = d.containers[ITEM_BAR][slot]
+      local cur = d.containers[cid][slot]
       if cur and (cur.count or 1) > 1 then
         cur.count = cur.count - 1
       else
-        d.containers[ITEM_BAR][slot] = nil
+        d.containers[cid][slot] = nil
       end
     end, true)
     return { ok = true, op = "eat", held = false, itemId = entry.itemId, action = "potion" }
   end
-  ensure_slot_selected_draft(target, slot)
-  local item_id = target:eat_slot(slot)
+  if cid == ITEM_BAR then ensure_slot_selected_draft(target, slot) end
+  local item_id = target:eat_slot(slot, cid)
   if not item_id then return nil, "empty" end
   return { ok = true, op = "eat", held = false, itemId = item_id, cooked = GameCfg.Items.cook_rate(entry) }
 end
@@ -190,18 +210,32 @@ local function tree_op_transform(op_ctx, tree)
     end)
     return { ok = true, op = "attack", held = true }
   end
-  if held.kind ~= "slot" or held.slot ~= op_ctx.slot then
-    local bar = tree.states.item_bar:now() or {}
-    local entry = bar[op_ctx.slot]
-    if not entry or (entry.count or 0) <= 0 then return nil, "empty" end
-    Spoke.batch(function()
-      tree:set_selected_slot(op_ctx.slot)
-      tree:set_selected_weapon(nil)
-      tree:set_held({ kind = "slot", id = entry.itemId, slot = op_ctx.slot })
-    end)
-    return { ok = true, op = op_ctx.op, held = true }
-  end
   local slot = op_ctx.slot
+  if op_ctx.container == BACKPACK then
+    local pack = DeepCopy.copy(tree.states.backpack:now() or {})
+    local entry = pack[slot]
+    if not entry or (entry.count or 0) <= 0 then return nil, "empty" end
+    if GameCfg.Items.is_potion(entry.itemId) then
+      local limit = GameCfg.Items.PotionLimits[entry.itemId]
+      local count = tree_potion_count(tree, entry.itemId)
+      if limit and count >= limit then return nil, "potion-capped" end
+      Spoke.batch(function()
+        set_tree_potion_count(tree, entry.itemId, count + 1)
+        if (entry.count or 1) > 1 then entry.count = entry.count - 1 else pack[slot] = nil end
+        tree:set_backpack(pack)
+      end)
+      return { ok = true, op = "eat", held = false, itemId = entry.itemId, action = "potion" }
+    end
+    local def = GameCfg.Items.Definitions[entry.itemId]
+    if not def or type(def.EatPercent) ~= "number" then return nil, "cannot-eat" end
+    local cooked = GameCfg.Items.cook_rate(entry)
+    local item_id = entry.itemId
+    Spoke.batch(function()
+      if (entry.count or 1) > 1 then entry.count = entry.count - 1 else pack[slot] = nil end
+      tree:set_backpack(pack)
+    end)
+    return { ok = true, op = "eat", held = false, itemId = item_id, cooked = cooked }
+  end
   local bar = DeepCopy.copy(tree.states.item_bar:now() or {})
   local entry = bar[slot]
   if not entry or (entry.count or 0) <= 0 then return nil, "empty" end
@@ -217,7 +251,10 @@ local function tree_op_transform(op_ctx, tree)
       itemId = entry.itemId, count = drop_count, mult = entry.mult,
       cooked = cooked, saved = cooked ~= nil and { k = cooked } or nil, kind = "item",
     }
-    Spoke.batch(function() decrement_bar_slot(tree, bar, slot, drop_count) end)
+    Spoke.batch(function()
+      decrement_bar_slot(tree, bar, slot, drop_count)
+      sync_bar_slot_held(tree, bar, slot)
+    end)
     op_ctx.dropped_entry = taken
     return { ok = true, op = "discard", held = false, itemId = taken.itemId, count = drop_count }
   end
@@ -228,15 +265,17 @@ local function tree_op_transform(op_ctx, tree)
     Spoke.batch(function()
       set_tree_potion_count(tree, entry.itemId, count + 1)
       decrement_bar_slot(tree, bar, slot, 1)
-      if bar[slot] and tree.states.selected_slot:now() ~= slot then tree:set_selected_slot(slot) end
+      sync_bar_slot_held(tree, bar, slot)
     end)
     return { ok = true, op = "eat", held = false, itemId = entry.itemId, action = "potion" }
   end
+  local def = GameCfg.Items.Definitions[entry.itemId]
+  if not def or type(def.EatPercent) ~= "number" then return nil, "cannot-eat" end
   local cooked = GameCfg.Items.cook_rate(entry)
   local item_id = entry.itemId
   Spoke.batch(function()
     decrement_bar_slot(tree, bar, slot, 1)
-    if bar[slot] and tree.states.selected_slot:now() ~= slot then tree:set_selected_slot(slot) end
+    sync_bar_slot_held(tree, bar, slot)
   end)
   return { ok = true, op = "eat", held = false, itemId = item_id, cooked = cooked }
 end
@@ -286,9 +325,11 @@ local function finalize_operation(op_ctx, result)
 end
 
 function PlayerInventoryOperate.operate(scope_ctx, tree, player, payload)
+  local raw_c = payload.container
   local op_ctx = {
     scope_ctx = scope_ctx, tree = tree, player = player, data = tree.data, payload = payload,
     op = payload.op, weapon = payload.weapon, slot = payload.slot,
+    container = (raw_c == BACKPACK or raw_c == "backpack") and BACKPACK or ITEM_BAR,
   }
   if not prepare_operation(op_ctx) then return end
   local save = scope_ctx.save

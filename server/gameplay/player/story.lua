@@ -92,7 +92,7 @@ function Mgr:begin(player)
         return
     end
     if story_reuse(self, player) then return end
-    local state = { player = player, phase = 'pending', read_key = read_key }
+    local state = { player = player, phase = 'pending', read_key = read_key, started_at = EngineRead.server_time(self) }
     self.States[player.UserId] = state
     story_start(self, player, state)
 end
@@ -373,13 +373,26 @@ local function mount_read_signals(scope, player, session)
     }, function(actor, payload)
         local request = story_read_payload(payload)
         if not request then return end
-        session:complete(actor, request.read_key, 'read')
+        local st = session.States[actor.UserId]
+        local t0 = st and st.started_at or nil
+        if session:complete(actor, request.read_key, 'read') and t0 then
+            local states = session.tree and session.tree.states
+            if states and states.life_phase and states.life_phase:now() == 'alive' and states.hunger then
+                local elapsed = math.max(0, math.min(120, math.floor(EngineRead.server_time(session) - t0)))
+                if elapsed > 0 then
+                    local next_h = math.min(GameCfg.Vitals.MaxHunger, states.hunger:now() + elapsed)
+                    states.hunger:set(next_h)
+                    EngineRead.write_attribute(actor, 'Hunger', next_h, 'PlayerStory.refund_hunger')
+                end
+            end
+        end
     end)
 end
 
 function Mgr.mount(scope, player_tree, opts)
     local player = opts.player
     local session = new_session(opts)
+    session.tree = player_tree
     player_tree.story = session
     if session.service then mount_story_signals(scope, player, session) end
     mount_read_signals(scope, player, session)
