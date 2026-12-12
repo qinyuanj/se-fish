@@ -50,7 +50,7 @@ function BossAquatic.update_aquatic(self, fish, now)
     if fish.Carry then
         local w = state.Water
         p = move_toward(p, { x = w.Center.x, y = w.SurfaceY, z = w.Center.z }, speed, dt)
-        body.Position = Vector3.New(p.x, p.y, p.z)
+        WorldQuery.set_position(body, Vector3.New(p.x, p.y, p.z))
         self:update_carry(fish, now)
         if env.inWater(p, self.zone_snapshot) then self:release_carried(fish, { x = p.x, y = w.SurfaceY, z = p.z }, 'water') end
     elseif state.leap then
@@ -62,7 +62,7 @@ function BossAquatic.update_aquatic(self, fish, now)
             y = leap.Origin.y + (leap.Center.y - leap.Origin.y) * progress + aquatic_cfg.LeapHeight * math.sin(math.pi * progress),
             z = leap.Origin.z + (leap.Center.z - leap.Origin.z) * progress,
         }
-        body.Position = Vector3.New(p.x, p.y, p.z)
+        WorldQuery.set_position(body, Vector3.New(p.x, p.y, p.z))
         if progress >= 1 then
             local phase = fish.Phase and fish.Phase.Phase
             state.leap = nil
@@ -112,8 +112,8 @@ function BossAquatic.update_aquatic(self, fish, now)
         end
     end
     if not p then return end
-    body.Position = Vector3.New(p.x, p.y, p.z)
-    body.LinearVelocity = Vector3.New(0, 0, 0)
+    WorldQuery.set_position(body, Vector3.New(p.x, p.y, p.z))
+    WorldQuery.set_velocity(body, Vector3.New(0, 0, 0))
     env.carrier_host:sync_position(fish.carrier, Vector3.New(p.x, p.y, p.z))
     self:refresh_moving_combat(fish, now)
 end

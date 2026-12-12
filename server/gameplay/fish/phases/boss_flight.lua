@@ -200,11 +200,9 @@ function BossFlight.update_flying(self, fish, now)
         if speed and speed > 0 then dt = dt * self:speed(fish) / speed end
     end
     local events = self:update_air_attacks(fish, tpos, now) and {} or FlightPath.step(state, now, dt)
-    local moved, moveErr = pcall(function()
-        body.Position = Vector3.New(state.pos.x, state.pos.y, state.pos.z)
-    end)
+    local moved, move_reason = WorldQuery.set_position(body, Vector3.New(state.pos.x, state.pos.y, state.pos.z))
     if not moved then
-        print('[Fish] 飞行位置写回失败', fish.fish_id, tostring(moveErr))
+        print('[Fish] 飞行位置写回失败', fish.fish_id, tostring(move_reason))
         if self.ai then self:remove(fish); return end
     end
     env.carrier_host:sync_position(fish.carrier, Vector3.New(state.pos.x, state.pos.y, state.pos.z))

@@ -231,7 +231,7 @@ function LifecycleBehavior.ai_controlled(self, fish, now)
             if fish.Carry then self:release_carried(fish, nil, 'controlled') end
         end
         self.ai:pause(fish, true)
-        fish.carrier.body.LinearVelocity = Vector3.New(0, 0, 0)
+        self.lifecycle_env.world_query.set_velocity(fish.carrier.body, Vector3.New(0, 0, 0))
         fish.combat_step_at, fish.flight_at, fish.phase_at = now, now, now
         if self.set_anim_state then self:set_anim_state(fish, 'stun', now) end
         return true

@@ -1,5 +1,6 @@
 local GameCfg = require('common.rules.game_cfg')
 local FishBehaviorKit = require('server.gameplay.fish.behaviors.kit')
+local WorldQuery = require('server.host.world_query')
 
 local GarBehaviors = {}
 
@@ -8,10 +9,10 @@ local function init(fish)
 end
 
 local function write_linear_velocity(fish, body, operation, x, y, z)
-    local ok, err = pcall(function() body.LinearVelocity = Vector3.New(x, y, z) end)
+    local ok, reason = WorldQuery.set_velocity(body, Vector3.New(x, y, z))
     if not ok then
         print('[Fish] 鳄雀鳝' .. operation .. ' LinearVelocity 失败',
-            'fish=' .. tostring(fish.Id), tostring(err))
+            'fish=' .. tostring(fish.Id), tostring(reason))
     end
     return ok
 end
@@ -19,7 +20,7 @@ end
 local function stop_movement(mgr, fish, body, operation)
     if mgr.ai then
         mgr.ai:custom(fish)
-        pcall(function() body.LinearVelocity = Vector3.New(0, 0, 0) end) -- AnimatedUnit 非物理刚体静默归零
+        WorldQuery.set_velocity(body, Vector3.New(0, 0, 0))
         return true
     end
     return write_linear_velocity(fish, body, operation, 0, 0, 0)

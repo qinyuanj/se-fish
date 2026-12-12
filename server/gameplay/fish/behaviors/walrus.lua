@@ -1,4 +1,5 @@
 local FishBehaviorKit = require('server.gameplay.fish.behaviors.kit')
+local WorldQuery = require('server.host.world_query')
 
 local WalrusBehaviors = {}
 
@@ -12,15 +13,13 @@ local function cancel_charge_if_target_gone(mgr, fish, pos, params, move)
     if not valid then mgr:end_move(fish, 'cancel') end
 end
 
---- 沿锁定朝向推进本帧冲程；引擎拒绝写 Position 时把 pcall 的失败原样交回调用方。
+--- 沿锁定朝向推进本帧冲程；引擎拒绝写 Position 时将失败结果透传给调用方。
 local function slide_along_charge(fish, pos, params, move, now)
     local facing = fish.facing or { x = 0, z = 1 }
     local progress = math.min(params.ChargeDistance, (now - move.windup_at) * params.ChargeSpeed)
-    return pcall(function() -- 引擎拒绝写 Position 时透传失败给调用方处理
-        fish.carrier.body.Position = Vector3.New(
-            move.dash_from.x + facing.x * progress, pos.y,
-            move.dash_from.z + facing.z * progress)
-    end)
+    return WorldQuery.set_position(fish.carrier.body, Vector3.New(
+        move.dash_from.x + facing.x * progress, pos.y,
+        move.dash_from.z + facing.z * progress))
 end
 
 --- 单个玩家本帧是否被撞：已撞过 / 已不可命中 / 不在冲锋走廊内都不结算。
@@ -54,9 +53,9 @@ local function advance_charge(mgr, fish, now, pos, params)
     if not move.dash_from then
         move.dash_from = { x = pos.x, y = pos.y, z = pos.z }
     end
-    local moved, err = slide_along_charge(fish, pos, params, move, now)
+    local moved, reason = slide_along_charge(fish, pos, params, move, now)
     if not moved then
-        print('[Fish] 海象突击位移失败', 'fish=' .. tostring(fish.Id), tostring(err))
+        print('[Fish] 海象突击位移失败', 'fish=' .. tostring(fish.Id), tostring(reason))
         mgr:end_move(fish, 'cancel')
         return
     end

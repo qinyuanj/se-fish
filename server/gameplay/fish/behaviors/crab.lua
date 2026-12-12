@@ -1,5 +1,6 @@
 local GameCfg = require('common.rules.game_cfg')
 local FishBehaviorKit = require('server.gameplay.fish.behaviors.kit')
+local WorldQuery = require('server.host.world_query')
 
 local CrabBehaviors = {}
 
@@ -19,7 +20,7 @@ end
 -- 返回 true 表示本帧到此为止（仍在眩晕中）。
 local function wake_from_stun(mgr, fish, body, now)
     if fish.State ~= 'stunned' then return false end
-    body.LinearVelocity = Vector3.New(0, 0, 0)
+    WorldQuery.set_velocity(body, Vector3.New(0, 0, 0))
     if now < (fish.wake_at or math.huge) then return true end
     fish.State, fish.wake_at = mgr.State.Combat, nil
     -- 唤醒使用原始配置；普通 step 继续使用宿主合并 BossMoves 后的参数。
