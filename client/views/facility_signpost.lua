@@ -63,10 +63,12 @@ local function collect_catalog(snap)
   local boat_r = (GameCfg.Ferry and GameCfg.Ferry.Radius) or 5
   for _, route in ipairs(GameCfg.Ferry and GameCfg.Ferry.Routes or {}) do
     if route.Outbound then
-      push_item(items, seen, snap, route.Outbound.AnchorName, "去程摆渡", boat_r, 3.4)
+      push_item(items, seen, snap, route.Outbound.AnchorName, "去程摆渡",
+        route.Outbound.Radius or boat_r, 3.4)
     end
     if route.Return then
-      push_item(items, seen, snap, route.Return.AnchorName, "返程摆渡", boat_r, 3.4)
+      push_item(items, seen, snap, route.Return.AnchorName, "返程摆渡",
+        route.Return.Radius or boat_r, 3.4)
     end
   end
   return items
@@ -80,10 +82,16 @@ function FacilitySignpostView.bubble_spec(options)
       local position, character = es:d(store.position), es:d(store.local_character)
       if position == nil then return {} end
       local services = type(ctx) == "table" and ctx.services or nil
-      local zone_loaded = services and services.zone_loaded or nil
+      local has_zone_gate = type(services) == "table" and type(services.zone_loaded) == "function"
+      if has_zone_gate then
+        if store.zone_id then es:d(store.zone_id) end
+        local clock = (type(ctx) == "table" and ctx.clock) or store.clock
+        if type(clock) == "table" and clock.second then es:d(clock.second) end
+      end
       local visible = {}
       for _, entry in ipairs(catalog) do
-        local loaded = type(zone_loaded) ~= "function" or entry.zone_id == nil or zone_loaded(entry.zone_id) ~= false
+        local loaded = not has_zone_gate or entry.zone_id == nil
+          or ViewUtil.is_zone_loaded(services, entry.zone_id, "FacilitySignpostView")
         if loaded then
           local dist_sq = ViewUtil.distance_sq_xz(position, entry.position)
           if dist_sq ~= nil and dist_sq <= MAX_VIEW_RADIUS_SQ then

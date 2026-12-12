@@ -259,6 +259,15 @@ function WorldQuery.set_rotation(unit, rot)
   return true, nil
 end
 
+local function is_animated_unit(body)
+  local ok_fn, isa_fn = pcall(function() return body.IsA end) -- 静默探测 IsA 避免无方法测试桩刷错
+  if not ok_fn or type(isa_fn) ~= "function" then
+    return false
+  end
+  local ok_isa, is_anim = pcall(isa_fn, body, "AnimatedUnit") -- 静默识别无刚体速度属性的骨骼动画单位
+  return ok_isa and is_anim == true
+end
+
 --- 安全写刚体线速度与可选角速度。
 ---@param body any
 ---@param linear_vel any
@@ -267,6 +276,9 @@ end
 function WorldQuery.set_velocity(body, linear_vel, angular_vel)
   if not EngineRead.is_object(body) then
     return false, "missing-body"
+  end
+  if is_animated_unit(body) then
+    return false, "animated-unit"
   end
   if linear_vel ~= nil then
     local ok_lin, _, reason_lin = EngineRead.write_field(body, "LinearVelocity", linear_vel, "WorldQuery.set_linear_velocity")

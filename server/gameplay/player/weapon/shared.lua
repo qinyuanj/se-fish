@@ -1,5 +1,7 @@
 -- 玩家武器共用辅助（L2 server.gameplay）：引擎对象读取、朝向、动画、伤害倍率与范围结算。
 local EngineRead = require("common.host.engine_read")
+local FishCustomAssets = require("common.cfg.fish_custom_assets")
+local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local RemoteSend = require("server.host.remote_send")
@@ -188,7 +190,64 @@ function PlayerWeaponShared.play_anim(tracks, player, anim)
   return ok
 end
 
---- 水平半径内范围伤害结算（覆盖在线玩家与活鱼）。
+local function read_official_mesh_scale(carrier, body)
+  local fish_id = type(carrier) == "table" and carrier.fish_id or nil
+  if type(fish_id) == "string" and fish_id ~= "" and FishCustomAssets.get_species_asset(fish_id) == nil then
+    local species = GameCfg.Fish and GameCfg.Fish[fish_id] or nil
+    if species ~= nil then
+      local os = FishCustomAssets.official_mesh_scale(species)
+      if type(os) == "number" and os > 0 and os < 1 then return os end
+    end
+  end
+  if body ~= nil then
+    local ok_m, mesh = pcall(function() return body.RenderMeshId end) -- 静默探测官方占位网格 ID，避免无此字段单位刷错
+    if ok_m and type(mesh) == "string" and mesh ~= "" then
+      local os = FishCustomAssets.OfficialFishScale and FishCustomAssets.OfficialFishScale[mesh] or nil
+      if type(os) == "number" and os > 0 and os < 1 then return os end
+    end
+  end
+  return 1.0
+end
+
+--- 计算活鱼载体的水平命中包络半径（含官方占位网格逆缩放补偿与真实 Size 兜底）。
+---@param carrier any
+---@return number
+function PlayerWeaponShared.carrier_envelope_radius(carrier)
+  local body = type(carrier) == "table" and carrier.body or nil
+  local max_s, half_size = 1.0, 0.0
+  if body ~= nil then
+    local ok_s, sc = EngineRead.read_field(body, "Scale", "PlayerWeapon.carrier_scale")
+    if ok_s and sc ~= nil then
+      local ok_v, v = EngineRead.read_vec3(sc, "PlayerWeapon.carrier_scale")
+      if ok_v and v then
+        max_s = math.max(max_s, v.x or 1, v.z or 1)
+      end
+    end
+    local ok_sz, sz = pcall(function() return body.Size end) -- 静默探测引擎包围尺寸，避免无 Size 属性单位刷错
+    if ok_sz and sz ~= nil then
+      local ok_sv, sv = EngineRead.read_vec3(sz, "PlayerWeapon.carrier_size")
+      if ok_sv and sv then
+        local span = math.max(sv.x or 0, sv.z or 0)
+        if span > 0 then half_size = span * 0.5 end
+      end
+    end
+  end
+  local effective_scale = max_s / read_official_mesh_scale(carrier, body)
+  return math.min(2.6, math.max(0.8, math.max(effective_scale * 0.65, half_size)))
+end
+
+local function is_skipped_target(target, skip)
+  if skip == nil then return false end
+  if type(skip) == "table" and skip[1] ~= nil then
+    for _, entry in ipairs(skip) do
+      if entry == target then return true end
+    end
+    return false
+  end
+  return target == skip
+end
+
+--- 水平半径内范围伤害结算（覆盖在线玩家与活鱼，活鱼自动叠加鱼体包络半径）。
 ---@param opts table<string, any>
 ---@param center { x?: number, y?: number, z?: number }|nil
 ---@param radius number
@@ -199,10 +258,11 @@ end
 function PlayerWeaponShared.radial_damage(opts, center, radius, amount, hit, skip)
   if not hit or not center or type(opts.apply_hit) ~= "function" then return 0 end
   local damaged = 0
-  local function try_hit(target, pos)
+  local function try_hit(target, pos, extra_radius)
     if not pos then return end
     local dx, dz = (center.x or 0) - (pos.x or 0), (center.z or 0) - (pos.z or 0)
-    if math.sqrt(dx * dx + dz * dz) <= radius and opts.apply_hit(hit, target, amount) == true then
+    local reach = radius + (extra_radius or 0)
+    if math.sqrt(dx * dx + dz * dz) <= reach and opts.apply_hit(hit, target, amount) == true then
       damaged = damaged + 1
     end
   end
@@ -216,26 +276,22 @@ function PlayerWeaponShared.radial_damage(opts, center, radius, amount, hit, ski
     else list = got end
   end
   for _, target in ipairs(list) do
-    local skipped = false
-    if type(skip) == "table" and skip[1] ~= nil then
-      for _, entry in ipairs(skip) do
-        if entry == target then skipped = true; break end
-      end
-    else
-      skipped = target == skip
-    end
-    if not skipped then
+    if not is_skipped_target(target, skip) then
       local ok_pos, pos = EngineRead.read_player_position(target, "PlayerWeapon.radial_damage")
-      try_hit(target, ok_pos and pos or nil)
+      try_hit(target, ok_pos and pos or nil, 0)
     end
   end
 
   local fish = opts.fish_unit
   if fish and type(fish.Fish) == "table" then
     for _, entry in pairs(fish.Fish) do
-      local body = entry.carrier and entry.carrier.body
-      local ok_pos, pos = EngineRead.read_position(body, "PlayerWeapon.radial_damage.fish")
-      try_hit(entry.carrier, ok_pos and pos or nil)
+      local carrier = entry and entry.carrier
+      if carrier and not is_skipped_target(carrier, skip) then
+        local body = carrier.body
+        local ok_pos, pos = EngineRead.read_position(body, "PlayerWeapon.radial_damage.fish")
+        local env_r = PlayerWeaponShared.carrier_envelope_radius(carrier)
+        try_hit(carrier, ok_pos and pos or nil, env_r)
+      end
     end
   end
   return damaged

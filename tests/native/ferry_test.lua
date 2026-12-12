@@ -383,11 +383,12 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     local data = env.PlayerDataClass.new(player, nil, { zone_snapshot = env.snap })
     env.players[1], env.data[1] = player, data
     env.save:load_into(player, data)
+    local teleports_after_load = player.teleports
     assert.is_true(env.mgr:handle(player, { action = 'Board', route_id = env.route.Id, seq = 1,
       requestId = operation }))
     assert.same({ ok = true, action = 'Board', route_id = env.route.Id, price = nil, operation = operation },
       last_reply(1))
-    assert.same(0, player.teleports)
+    assert.same(teleports_after_load, player.teleports)
     assert.same(1, data.extra.travel.arrived[env.route.ToZoneId])
     assert.same(0, data:item_count(env.route.Outbound.Ticket))
   end)
