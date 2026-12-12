@@ -482,7 +482,7 @@ local function cmd_studio_test(instance, mode, arg_list)
   elseif mode == 'server-int' then
     local known = snapshot_known_runs(pid, sess)
     local code = string.format(
-      "local T = require('server.test.integration_test')\nlocal p = game:GetService('Players'):GetPlayers()[1]\nT.RunForTest(p, {}, %s)\n",
+      "game:GetService('Task'):Spawn(function()\n  local T = require('server.test.integration_test')\n  local p = game:GetService('Players'):GetPlayers()[1]\n  T.RunForTest(p, {}, %s)\nend)\n",
       suite_literal
     )
     submit_lua(pid, 'server', code)
@@ -492,7 +492,7 @@ local function cmd_studio_test(instance, mode, arg_list)
   elseif mode == 'client-int' then
     local known = snapshot_known_runs(pid, sess)
     local code = string.format(
-      "local T = require('client.test.integration_test')\nT.RunForTest({}, %s)\n",
+      "game:GetService('Task'):Spawn(function()\n  local T = require('client.test.integration_test')\n  T.RunForTest({}, %s)\nend)\n",
       suite_literal
     )
     submit_lua(pid, 'client', code)
@@ -530,7 +530,7 @@ local function cmd_studio_test(instance, mode, arg_list)
     print(exec_and_grep(pid, 'client', start_code, start_tag, 4))
     local known = snapshot_known_runs(pid, sess)
     local code = string.format(
-      "local E = require('server.test.e2e_test')\nlocal p = game:GetService('Players'):GetPlayers()[1]\nE.RunForTest(p, {}, %s)\n",
+      "game:GetService('Task'):Spawn(function()\n  local E = require('server.test.e2e_test')\n  local p = game:GetService('Players'):GetPlayers()[1]\n  E.RunForTest(p, {}, %s)\nend)\n",
       suite_literal
     )
     submit_lua(pid, 'server', code)

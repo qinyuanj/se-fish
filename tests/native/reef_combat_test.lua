@@ -174,4 +174,20 @@ describe('TestReefCombat', function()
         assert.same('stop', env.notices[#env.notices].reason)
     end)
 
+    -- 无 ThrowIntervalSec 的飞行物种（如白头鹰）进入投掷重置分支时不得抛 nil 算术错，且应重置为 math.huge。
+    it('test_eagle_without_throw_interval_resets_next_throw_to_huge_without_error', function()
+        local fish = env:drop('fish47Elite')
+        fish.NextThrowAt = env.now
+        local target_pos = env.player.Character.Position
+        local ok, err = pcall(function()
+            env.mgr:update_air_attacks(fish, target_pos, env.now)
+        end)
+        assert.is_true(ok, tostring(err))
+        assert.same(math.huge, fish.NextThrowAt)
+        assert.is_nil(fish.air_attacks.airThrow)
+        assert.same(0, #env.notices)
+        env:advance(2)
+        assert.same(300, env.player.Character.Controller.Health)
+    end)
+
 end)

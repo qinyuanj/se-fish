@@ -271,14 +271,14 @@ end
 
 local function carrier_hit_radius(carrier)
 	local body = type(carrier) == "table" and carrier.body or nil
-	local max_s, half_size = 1.0, 0.0
+	local raw_s, half_size = 1.0, 0.0
 	if body ~= nil then
 		local ok, sc = EngineRead.read_field(body, "Scale", { context = "melee_hit.Scale" })
 		if ok and sc ~= nil then
 			local ok_v, v = EngineRead.read_vec3(sc, { context = "melee_hit.ScaleVec" })
 			if ok_v and v then
-				if v.x > max_s then max_s = v.x end
-				if v.z > max_s then max_s = v.z end
+				local span_s = math.max(v.x or 0, v.z or 0)
+				if span_s > 0 then raw_s = span_s end
 			end
 		end
 		local ok_sz, sz = pcall(function() return body.Size end) -- 静默探测引擎包围尺寸，避免无 Size 属性单位刷错
@@ -290,7 +290,7 @@ local function carrier_hit_radius(carrier)
 			end
 		end
 	end
-	local effective_scale = max_s / official_mesh_scale_of(carrier, body)
+	local effective_scale = math.max(1.0, raw_s / official_mesh_scale_of(carrier, body))
 	return math.min(2.6, math.max(0.8, math.max(effective_scale * 0.65, half_size)))
 end
 

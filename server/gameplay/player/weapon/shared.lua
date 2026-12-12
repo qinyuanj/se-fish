@@ -214,13 +214,14 @@ end
 ---@return number
 function PlayerWeaponShared.carrier_envelope_radius(carrier)
   local body = type(carrier) == "table" and carrier.body or nil
-  local max_s, half_size = 1.0, 0.0
+  local raw_s, half_size = 1.0, 0.0
   if body ~= nil then
     local ok_s, sc = EngineRead.read_field(body, "Scale", "PlayerWeapon.carrier_scale")
     if ok_s and sc ~= nil then
       local ok_v, v = EngineRead.read_vec3(sc, "PlayerWeapon.carrier_scale")
       if ok_v and v then
-        max_s = math.max(max_s, v.x or 1, v.z or 1)
+        local span_s = math.max(v.x or 0, v.z or 0)
+        if span_s > 0 then raw_s = span_s end
       end
     end
     local ok_sz, sz = pcall(function() return body.Size end) -- 静默探测引擎包围尺寸，避免无 Size 属性单位刷错
@@ -232,7 +233,7 @@ function PlayerWeaponShared.carrier_envelope_radius(carrier)
       end
     end
   end
-  local effective_scale = max_s / read_official_mesh_scale(carrier, body)
+  local effective_scale = math.max(1.0, raw_s / read_official_mesh_scale(carrier, body))
   return math.min(2.6, math.max(0.8, math.max(effective_scale * 0.65, half_size)))
 end
 

@@ -471,6 +471,115 @@ describe("PR-3 任务 4：爆炸物与官方占位鱼命中包络补偿", functi
         assert.equals(1, #gun_hits)
         assert.equals(gun_dragon, gun_hits[1].target)
     end)
+
+    it("小型官方占位网格物种先除后取下限不被虚胖放大，小白龙仍保持大包络", function()
+        local small_placeholder = {
+            body = {
+                UnitId = 411,
+                Position = make_vec(0, 1, 3.0),
+                Scale = make_vec(0.45, 0.45, 0.45),
+                RenderMeshId = "official://mesh/7000552",
+            },
+            receiver = { UnitId = 412, Position = make_vec(0, 1, 3.0) },
+            dead = false,
+        }
+        local small_near = {
+            body = {
+                UnitId = 413,
+                Position = make_vec(0, 1, 2.75),
+                Scale = make_vec(0.45, 0.45, 0.45),
+                RenderMeshId = "official://mesh/7000552",
+            },
+            receiver = { UnitId = 414, Position = make_vec(0, 1, 2.75) },
+            dead = false,
+        }
+        local flying_fish = {
+            fish_id = "item83",
+            body = {
+                UnitId = 415,
+                Position = make_vec(0, 1, 3.5),
+                Scale = make_vec(0.60, 0.60, 0.60),
+            },
+            receiver = { UnitId = 416, Position = make_vec(0, 1, 3.5) },
+            dead = false,
+        }
+        local big_dragon = {
+            fish_id = "fish16Boss",
+            body = {
+                UnitId = 417,
+                Position = make_vec(0, 1, 4.2),
+                Scale = make_vec(1.95, 1.95, 1.95),
+            },
+            receiver = { UnitId = 418, Position = make_vec(0, 1, 4.2) },
+            dead = false,
+        }
+
+        assert.near(0.80, WeaponShared.carrier_envelope_radius(small_placeholder), 1e-6)
+        assert.near(1.30, WeaponShared.carrier_envelope_radius(flying_fish), 1e-6)
+        assert.is_true(WeaponShared.carrier_envelope_radius(big_dragon) > 2.2)
+
+        local owner = {
+            UnitId = 1,
+            Position = make_vec(0, 1, 0),
+            Rotation = { GetForward = function() return make_vec(0, 0, 1) end },
+        }
+        local player = { UserId = 5051, Character = owner }
+        local carriers = {
+            [411] = small_placeholder,
+            [413] = small_near,
+            [415] = flying_fish,
+            [417] = big_dragon,
+        }
+        local melee_hits = {}
+        package.loaded["server.rules.swing_registry"] = {
+            take_swing = function() return { damage = 25, range = 2.0 } end,
+        }
+        _G.game = {
+            GetService = function(_, name)
+                if name == "Players" then
+                    return { GetPlayerFromCharacter = function(_, u) return u == owner and player or nil end }
+                end
+                if name == "World" then
+                    return {
+                        CreateUnit = function(_, kind)
+                            if kind == "TriggerUnit" then
+                                return { UnitId = 997, OnTriggerEnter = new_signal(), Destroy = function() end }
+                            end
+                        end,
+                    }
+                end
+                if name == "PhysicsService" then
+                    return { GetPartsInPart = function() return {} end }
+                end
+            end,
+        }
+        local melee_hit = assert(loadfile("server/host/ability_behaviors/melee_hit.lua"))()
+        local cancel = melee_hit.start(owner, { Duration = 0.2 }, {
+            FishCarrier = {
+                carriers = carriers,
+                resolve_carrier = function(self, u)
+                    for _, c in pairs(self.carriers) do
+                        if u == c or u == c.body or u == c.receiver then return c end
+                    end
+                end,
+            },
+            Vitals = {
+                new_hit = function() return { id = 1 } end,
+                apply_hit = function(_, _, target)
+                    melee_hits[target] = true
+                    return true
+                end,
+            },
+            GM = { get_melee_damage = function(_, _, d) return d end },
+            Modifier = {},
+        })
+        if cancel then cancel() end
+
+        assert.is_nil(melee_hits[small_placeholder.receiver])
+        assert.is_true(melee_hits[small_near.receiver])
+        assert.is_nil(melee_hits[flying_fish.receiver])
+        assert.is_true(melee_hits[big_dragon.receiver])
+    end)
 end)
 
 describe("PR-3 任务 5：FacilitySignpostView 摆渡半径与流式加载自动刷新", function()

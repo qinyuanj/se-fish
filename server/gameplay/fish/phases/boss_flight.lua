@@ -136,12 +136,18 @@ function BossFlight.update_air_attacks(self, fish, targetPos, now)
     end
     if targetPos then
         if now >= (fish.NextThrowAt or math.huge) - 1e-8 then
-            fish.NextThrowAt = now + state.profile.ThrowIntervalSec
-            self:start_air_attack(fish, 'airThrow', targetPos, now)
+            local throw_interval = state.profile.ThrowIntervalSec
+            fish.NextThrowAt = now + (throw_interval or math.huge)
+            if throw_interval and throw_interval < math.huge then
+                self:start_air_attack(fish, 'airThrow', targetPos, now)
+            end
         end
         if now >= (fish.NextReefDiveAt or math.huge) - 1e-8 then
-            fish.NextReefDiveAt = now + state.profile.DiveIntervalSec
-            self:start_air_attack(fish, 'airDive', targetPos, now)
+            local dive_interval = state.profile.DiveIntervalSec
+            fish.NextReefDiveAt = now + (dive_interval or math.huge)
+            if dive_interval and dive_interval < math.huge then
+                self:start_air_attack(fish, 'airDive', targetPos, now)
+            end
         end
     end
     local dive = fish.air_attacks.airDive
