@@ -175,7 +175,7 @@ end
 ---@return table handle
 function DialogueBoxView.mount(scope, ctx, opts)
   opts = opts or {}
-  local res = Primitives.resolution(ctx, opts) or { x = 1920, y = 1080 }
+  local res = Primitives.resolution_or_default(ctx, opts)
   local box_w = Layout.snap4(math.min(1120, res.x - 96), 640)
   local box_h = BOX_H
   local panel_name = opts.name or "PanelDialogueBox"

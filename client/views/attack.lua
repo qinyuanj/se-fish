@@ -343,7 +343,7 @@ function AttackBehavior.on_damage_float(self, es)
   if now0 ~= nil and notice.started_at ~= nil and (now0 - notice.started_at) >= DAMAGE_FLOAT_DURATION_SEC then
     return
   end
-  local res = Primitives.resolution(self.ctx) or { x = 1920, y = 1080 }
+  local res = Primitives.resolution_or_default(self.ctx)
   local base_x = Layout.snap4(res.x / 2 + (((notice.seq or 0) % 5) - 2) * 28)
   local base_y = Layout.snap4(res.y * 0.62)
   local node = Primitives.label(es, self.ctx, {

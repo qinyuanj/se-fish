@@ -73,16 +73,6 @@ function Primitives.tween_fade_in(node, target_opacity, duration)
     function(n) n.Opacity = 0 end)
 end
 
---- 安全位移过渡（0.15~0.25s，override=true）；无 Tween 时直接赋值。
----@param node any
----@param x number
----@param y number
----@param duration number|nil
-function Primitives.tween_position(node, x, y, duration)
-  if node == nil then return end
-  run_tween(node, "TweenPosition", "Position", Tokens.vec2(x, y), duration or Tokens.ANIM.NORMAL)
-end
-
 local function probe(source)
   if type(source) ~= "function" then return source end
   local ok, value = pcall(source) -- 分辨率提供函数在宿主未就绪时安全降级 nil
@@ -116,6 +106,13 @@ function Primitives.resolution(ctx, options)
   local ok_y, y = pcall(function() return raw.y or raw.Y end) -- 兼容引擎 Vec2 仅暴露 y 或 Y 的属性差异
   if not ok_x or not ok_y or type(x) ~= "number" or type(y) ~= "number" or x <= 0 or y <= 0 then return nil end
   return { x = x, y = y }
+end
+
+---@param ctx table
+---@param options table|nil
+---@return { x: number, y: number }
+function Primitives.resolution_or_default(ctx, options)
+  return Primitives.resolution(ctx, options) or { x = 1920, y = 1080 }
 end
 
 local function connect_if_present(scope, ctx, signal, callback)

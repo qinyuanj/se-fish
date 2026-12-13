@@ -84,12 +84,6 @@ end
 ---@type ClientStoreHandle
 local WriterBehavior = {}
 
----@param self ClientStoreHandle
----@param flag any
-function WriterBehavior.set_connected(self, flag)
-  self.states.connected:set(flag == true)
-end
-
 local function prune_world_warnings(self)
   local cur, now = self.states.world_warnings:now(), self.clock.now()
   if type(cur) ~= "table" or not Number.is_finite_number(now) then return end

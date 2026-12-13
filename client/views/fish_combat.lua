@@ -71,7 +71,7 @@ local function has_flee(row)
 end
 
 local function bar_layout(ctx, row)
-  local res = Primitives.resolution(ctx) or { x = 1920, y = 1080 }
+  local res = Primitives.resolution_or_default(ctx)
   local count = math.max(1, row._slot_total or 1)
   local left = (res.x - (count * CARD_W + (count - 1) * CARD_GAP)) / 2 + ((row._slot_index or 1) - 1) * (CARD_W + CARD_GAP)
   local cx, top_y = Layout.snap4(left + CARD_W / 2), Layout.snap4(res.y - TOP_Y_OFF)

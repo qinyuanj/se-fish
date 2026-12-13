@@ -197,7 +197,7 @@ function ItemDetailPopover.mount(ps, ctx, spec)
   if info == nil then return nil end
 
   local close_fn = type(spec.on_close) == "function" and spec.on_close or function() end
-  local res = spec.resolution or Primitives.resolution(ctx) or { x = 1920, y = 1080 }
+  local res = spec.resolution or Primitives.resolution_or_default(ctx)
   local rows = build_action_rows(info, spec)
   local actions_h = #rows > 0 and (#rows * BTN_H + (#rows - 1) * BTN_GAP + 12) or 0
   local panel_h = Layout.snap4(148 + actions_h, 148)

@@ -269,7 +269,7 @@ function GroundLootView.aim_toggle_spec(options)
       end)
 
       scope:phase("GroundLootAimTogglePhase", has_nearby, function(ps)
-        local res = Primitives.resolution(ctx, options) or { x = 1920, y = 1080 }
+        local res = Primitives.resolution_or_default(ctx, options)
         local layout = MainHudLayout.compute({ width = res.x, height = res.y })
         local action_rect = layout.rects.item_action or Layout.rect(res.x - 416, 544, 176, 64)
         Controls.button(ps, ctx, {
@@ -302,7 +302,7 @@ function GroundLootView.aim_spec(options)
       return type(flags) == "table" and flags.aim_pickup == true
     end,
     mount = function(scope, ctx)
-      local res = Primitives.resolution(ctx, options) or { x = 1920, y = 1080 }
+      local res = Primitives.resolution_or_default(ctx, options)
       Primitives.dismiss_mask(scope, ctx, {
         name = "AimPickupMask", width = res.x, height = res.y, z_order = Tokens.Z.OVERLAY_MASK, swallow = true,
         on_click = function()

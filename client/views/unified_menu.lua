@@ -10,12 +10,29 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local Modal = require("client.views.economy_modal")
-local UnifiedMenuBackpack = require("client.views.unified_menu_backpack")
+local MainHudBackpackPanel = require("client.views.main_hud_backpack_panel")
 local CompendiumView = require("client.views.compendium")
 local BlindboxView = require("client.views.blindbox")
 local PlatformShopView = require("client.views.platform_shop")
 local SquadView = require("client.views.squad")
 local GuideView = require("client.views.guide")
+
+---@param scope table
+---@param ctx table
+---@param parent any
+---@param opts table|nil { width?, height?, pad?, top_offset?, bottom_pad?, screen_origin?, resolve_drop_target?, on_drop_resolver? }
+local function mount_backpack_content(scope, ctx, parent, opts)
+  opts = opts or {}
+  local area_w = opts.width or 960
+  local area_h = opts.height or 520
+  local pad = opts.pad or 24
+  local top_y = opts.top_offset or 8
+  local bottom_pad = opts.bottom_pad or 16
+  local content_w = Layout.snap4(math.max(320, area_w - pad * 2), 320)
+  local content_h = Layout.snap4(math.max(180, area_h - top_y - bottom_pad), 180)
+  local rect = Layout.from_top_left(area_h, pad, top_y, content_w, content_h)
+  return MainHudBackpackPanel.mount_content(scope, ctx, parent, rect, opts)
+end
 
 local State = Spoke.State
 local UnifiedMenuView = {}
@@ -158,7 +175,7 @@ function UnifiedMenuView.modal_spec(options)
       open_popup:set(nil)
     end
 
-    local res = Primitives.resolution(ctx, options) or { x = 1920, y = 1080 }
+    local res = Primitives.resolution_or_default(ctx, options)
     local panel_w, panel_h, panel_y, bottom_safe = compute_panel_geometry(res)
     local shell = Modal.shell(scope, ctx, {
       name = "PanelUnifiedMenu",
@@ -264,7 +281,7 @@ function UnifiedMenuView.modal_spec(options)
         if backpack_open ~= nil and type(backpack_open.set) == "function" then backpack_open:set(false) end
         if type(options.on_open_changed) == "function" then options.on_open_changed(false) end
       end)
-      UnifiedMenuBackpack.mount_content(ps, ctx, content, {
+      mount_backpack_content(ps, ctx, content, {
         width = panel_w, height = content_h, pad = PAD, top_offset = 8, bottom_pad = 16,
         screen_origin = content_screen_origin,
         resolve_drop_target = resolve_drop_target,

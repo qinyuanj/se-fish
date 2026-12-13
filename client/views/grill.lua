@@ -169,7 +169,7 @@ end
 ---@param ps table phase scope
 function GrillBehavior.mount_panel(self, ps)
   local ctx, shared = self.ctx, self.shared
-  local res = Primitives.resolution(ctx, self.options) or { x = 1920, y = 1080 }
+  local res = Primitives.resolution_or_default(ctx, self.options)
   local panel_w = math.min(PANEL_W, Layout.snap4(res.x - 64, 560))
   local panel = Primitives.capsule(ps, ctx, {
     name = "GrillPanel", rect = Layout.bottom_center(res.x, PANEL_BOTTOM, panel_w, PANEL_H),
