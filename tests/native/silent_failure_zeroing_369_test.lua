@@ -19,18 +19,7 @@ local PlayerBlindbox = require("server.gameplay.player.blindbox")
 local PlayerLottery = require("server.gameplay.player.lottery")
 local PlayerPlatformShop = require("server.gameplay.player.platform_shop")
 
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function() end }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function capture_prints(fn)
   local logs = {}

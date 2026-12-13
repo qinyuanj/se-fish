@@ -17,24 +17,7 @@ local ServerRuntime = require("server.runtime.server_runtime")
 local Spoke = require("common.packages.spoke.api")
 local Weapon = require("tests.support.weapon_world")
 
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return {
-        Disconnect = function()
-          for i = #handlers, 1, -1 do
-            if handlers[i] == fn then table.remove(handlers, i) end
-          end
-        end,
-      }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function vec(x, y, z)
   return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, {

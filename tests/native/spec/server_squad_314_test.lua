@@ -2,22 +2,7 @@
 local GameCfg = require("common.rules.game_cfg")
 local ServerRuntime = require("server.runtime.server_runtime")
 
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function()
-        for i, h in ipairs(handlers) do
-          if h == fn then table.remove(handlers, i) return end
-        end
-      end }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function make_player(id, x, z)
   local controller = {

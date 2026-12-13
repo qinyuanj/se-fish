@@ -11,13 +11,7 @@ local EconomyWorld = require('tests.support.economy_world')
 --   5. v1 旧档升级丢财产 / 新字段没有默认值，未知版本读档被写成空档；
 --   6. 共享世界（活鱼、地面物品）混进个人存档；存档未就绪就放行可变操作。
 local function vec(x, y, z) return { x = x, y = y, z = z } end
-local function signal()
-  local slots = {}
-  return {
-    Connect = function(_, fn) slots[#slots + 1] = fn return { Disconnect = function() end } end,
-    Fire = function(_, ...) local result for _, fn in ipairs(slots) do result = fn(...) end return result end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function new_player(userId, position)
   local player = { UserId = userId, teleports = 0 }

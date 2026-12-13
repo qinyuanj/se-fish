@@ -1,18 +1,7 @@
 local GameCfg = require("common.rules.game_cfg")
 local PlayerData = require("server.rules.player_data")
 
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function() end }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 describe("server/main.lua 宿主 CastAction 绑定不双重 check_recd 自锁", function()
   local saved_game, saved_re_new, saved_vec3, saved_color

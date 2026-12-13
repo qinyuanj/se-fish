@@ -3,20 +3,7 @@ local ModuleCache = require('tests.support.module_cache')
 
 local function vec(x, y, z) return { x = x, y = y, z = z } end
 
-local function signal()
-  local slots = {}
-  return {
-    Connect = function(_, fn)
-      slots[#slots + 1] = fn
-      return { Disconnect = function() end }
-    end,
-    Fire = function(_, ...)
-      local result
-      for _, fn in ipairs(slots) do result = fn(...) end
-      return result
-    end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function new_player(userId, x, y, z)
   local player = { UserId = userId, teleports = 0, attrs = {} }

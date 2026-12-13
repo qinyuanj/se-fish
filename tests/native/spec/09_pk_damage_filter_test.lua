@@ -11,13 +11,7 @@
 --   5. 过滤鱼攻击，安全区里的玩家不被鱼扣血。
 local function vec(x, y, z) return { x = x, y = y, z = z } end
 
-local function signal()
-  local slots = {}
-  return {
-    Connect = function(_, fn) slots[#slots + 1] = fn return { Disconnect = function() end } end,
-    Fire = function(_, ...) for _, fn in ipairs(slots) do fn(...) end end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local WIRING = {
   'bind_squad_action = function(dispatch)',

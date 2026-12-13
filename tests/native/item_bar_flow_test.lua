@@ -3,16 +3,7 @@ local GameCfg = require('common.rules.game_cfg')
 local Mgr = require('server.host.player_data_host')
 local ServerRuntime = require('server.runtime.server_runtime')
 
-local function signal()
-    local callbacks = {}
-    return {
-        Connect = function(_, fn)
-            callbacks[#callbacks + 1] = fn
-            return { Disconnect = function() end }
-        end,
-        Fire = function(_, ...) for _, fn in ipairs(callbacks) do fn(...) end end,
-    }
-end
+local signal = require("tests.support.signal_double")
 
 describe("道具栏的请求流", function()
     local ctx

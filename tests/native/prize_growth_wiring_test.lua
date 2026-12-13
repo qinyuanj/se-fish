@@ -5,18 +5,7 @@ local ClientStore = require('client.store.client_store')
 local RootView = require('client.views.root')
 local AttackView = require('client.views.attack')
 
-local function signal()
-    local callbacks = {}
-    return {
-        Connect = function(_, fn)
-            callbacks[#callbacks + 1] = fn
-            return { Disconnect = function() for i, cb in ipairs(callbacks) do
-                if cb == fn then callbacks[i] = nil end
-            end end }
-        end,
-        Fire = function(_, ...) for _, cb in ipairs(callbacks) do cb(...) end end,
-    }
-end
+local signal = require("tests.support.signal_double")
 
 local function vec(x, y, z) return { x = x, y = y, z = z } end
 

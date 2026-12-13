@@ -2,24 +2,7 @@
 local GameCfg = require("common.rules.game_cfg")
 local ServerRuntime = require("server.runtime.server_runtime")
 
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return {
-        Disconnect = function()
-          for i, h in ipairs(handlers) do
-            if h == fn then table.remove(handlers, i) return end
-          end
-        end,
-      }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 -- 控制器替身按真实引擎语义建模：初始上限是引擎默认 100，写 Health 受 MaxHealth 钳制，
 -- Dead 态静默丢弃 Health 写入，直到 Reborn 同步离开 Dead 并回满上限。

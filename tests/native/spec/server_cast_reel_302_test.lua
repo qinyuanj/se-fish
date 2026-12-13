@@ -7,23 +7,7 @@ local ZoneFixtures = require("tests.support.zone_fixtures")
 local ROD = GameCfg.Items.Id.StarterRod
 local WORM = GameCfg.Items.Id.Worm
 
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function()
-        for i, h in ipairs(handlers) do
-          if h == fn then table.remove(handlers, i) return end
-        end
-      end }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-    Count = function() return #handlers end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function make_player(id)
   local state_enabled = { EggyRoll = true, EggyRush = true }

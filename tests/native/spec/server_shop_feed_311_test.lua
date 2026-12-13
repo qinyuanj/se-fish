@@ -3,18 +3,7 @@ local GameCfg = require("common.rules.game_cfg")
 local InteractionPoints = require("server.host.interaction_points")
 local ServerRuntime = require("server.runtime.server_runtime")
 
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function() end }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs(handlers) do fn(...) end
-    end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function vec(x, y, z) return { x = x, y = y, z = z } end
 

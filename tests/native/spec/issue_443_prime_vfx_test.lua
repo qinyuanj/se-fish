@@ -9,24 +9,7 @@ local ClientStore = require('client.store.client_store')
 local RootView = require('client.views.root')
 local CastSourceView = require('client.views.cast_source')
 
-local function signal()
-  local slots = {}
-  return {
-    Connect = function(_, fn)
-      slots[#slots + 1] = fn
-      return {
-        Disconnect = function()
-          for i = #slots, 1, -1 do
-            if slots[i] == fn then table.remove(slots, i) end
-          end
-        end,
-      }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(slots) }) do fn(...) end
-    end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function vec(x, y, z)
   return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, {

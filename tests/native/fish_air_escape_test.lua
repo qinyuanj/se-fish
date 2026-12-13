@@ -9,20 +9,7 @@ local AIR_IDS = { 'item81', 'item83', 'item84', 'item85', 'item86',
     'item87', 'item89', 'item90', 'item91', 'item92' }
 local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish' }
 
-local function signal()
-    local slots = {}
-    return {
-        Connect = function(_, fn)
-            slots[fn] = true
-            return { Disconnect = function() slots[fn] = nil end }
-        end,
-        Fire = function(_, ...)
-            local copy = {}
-            for fn in pairs(slots) do copy[#copy + 1] = fn end
-            for _, fn in ipairs(copy) do if slots[fn] then fn(...) end end
-        end,
-    }
-end
+local signal = require("tests.support.signal_double")
 
 local function vec(x, y, z)
     return setmetatable({ x = x, y = y, z = z }, { __add = function(a, b)

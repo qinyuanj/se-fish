@@ -4,18 +4,7 @@ local SpokeClock = require('common.rules.spoke_clock')
 local Player = require('server.gameplay.player')
 local Mgr = require('server.host.player_data_host')
 
-local function signal()
-    local callbacks = {}
-    return {
-        Connect = function(_, fn)
-            callbacks[#callbacks + 1] = fn
-            return { Disconnect = function() for i, cb in ipairs(callbacks) do
-                if cb == fn then callbacks[i] = nil end
-            end end }
-        end,
-        Fire = function(_, ...) for _, cb in ipairs(callbacks) do cb(...) end end,
-    }
-end
+local signal = require("tests.support.signal_double")
 
 describe("持有操作的服务端分发", function()
     local ctx

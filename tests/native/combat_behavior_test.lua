@@ -13,17 +13,7 @@
 local GameCfg = require('common.rules.game_cfg')
 local ServerRuntime = require('server.runtime.server_runtime')
 
-local function signal()
-    local s = { handlers = {} }
-    function s:Connect(fn)
-        self.handlers[#self.handlers + 1] = fn
-        return { Disconnect = function() end }
-    end
-    function s:Fire(...)
-        for _, fn in ipairs(self.handlers) do fn(...) end
-    end
-    return s
-end
+local signal = require("tests.support.signal_double")
 
 local function vec(x, y, z)
     return setmetatable({ x = x, y = y, z = z }, { __add = function(a, b)

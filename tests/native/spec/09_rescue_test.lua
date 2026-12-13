@@ -14,13 +14,7 @@
 local function vec(x, y, z) return { x = x, y = y, z = z } end
 local GameCfg = require('common.rules.game_cfg')
 
-local function signal()
-  local slots = {}
-  return {
-    Connect = function(_, fn) slots[#slots + 1] = fn return { Disconnect = function() end } end,
-    Fire = function(_, ...) for _, fn in ipairs(slots) do fn(...) end end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function new_player(userId, x)
   local controller = { Health = GameCfg.Vitals.MaxHealth, MaxHealth = GameCfg.Vitals.MaxHealth,

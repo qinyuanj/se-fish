@@ -16,15 +16,7 @@ local EconomyWorld = require('tests.support.economy_world')
 
 local globalNames = { 'game', 'REUtil', 'MgrPlayerData' }
 
-local function signal()
-  local s = { handlers = {} }
-  function s:Connect(fn)
-    self.handlers[#self.handlers + 1] = fn
-    return { Disconnect = function() end }
-  end
-  function s:Fire(...) for _, fn in ipairs(self.handlers) do fn(...) end end
-  return s
-end
+local signal = require("tests.support.signal_double")
 
 describe('平台适配层（MgrPlatform）', function()
   local env
