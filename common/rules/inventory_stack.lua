@@ -1,4 +1,3 @@
--- 背包/道具栏消耗品堆叠、排序与一键卖鱼纯规则（L5，零引擎 I/O；契约见 ADR-0048）。
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 
@@ -66,7 +65,6 @@ function InventoryStack.is_rare_fish(item_id)
   return type(def) == "table" and def.Type == "极品食物"
 end
 
---- 返回物品在背包/道具栏格位中的单格堆叠上限（不含鱼类、独立鱼饵栏与武器）。
 ---@param item_id any
 ---@return integer
 function InventoryStack.max_stack(item_id)
@@ -85,7 +83,6 @@ function InventoryStack.max_stack(item_id)
   return InventoryStack.DEFAULT_MAX_STACK
 end
 
---- 判定物品（及可选实例）是否允许在格位中堆叠。
 ---@param item_id any
 ---@param entry? table
 ---@return boolean
@@ -98,17 +95,6 @@ function InventoryStack.is_stackable(item_id, entry)
   return true
 end
 
---- 判定两条格位数据是否可合并到同一格。
----@param a any
----@param b any
----@return boolean
-function InventoryStack.can_merge(a, b)
-  if type(a) ~= "table" or type(b) ~= "table" then return false end
-  if type(a.itemId) ~= "string" or a.itemId ~= b.itemId then return false end
-  return InventoryStack.is_stackable(a.itemId, a) and InventoryStack.is_stackable(b.itemId, b)
-end
-
---- 归一化格位数量：历史缺失（nil）按 1 处理；非法值返回 nil。
 ---@param raw any
 ---@param max_allowed? integer
 ---@return integer|nil
@@ -120,7 +106,6 @@ function InventoryStack.normalize_count(raw, max_allowed)
   return count
 end
 
---- 规范化容器名：兼容 "item_bar" / "itemBar" -> ItemBar，"backpack" -> Backpack。
 ---@param raw any
 ---@return string|nil
 function InventoryStack.normalize_container_id(raw)
@@ -130,7 +115,6 @@ function InventoryStack.normalize_container_id(raw)
   return nil
 end
 
---- 面向客户端的来源位置标签（"item_bar" / "backpack"）。
 ---@param container_id any
 ---@return string|nil
 function InventoryStack.source_label(container_id)
@@ -140,7 +124,6 @@ function InventoryStack.source_label(container_id)
   return nil
 end
 
---- 判定格位条目是否属于渔夫一键出售对象（仅普通鱼，严格排除稀有鱼与信物）。
 ---@param entry any
 ---@return boolean, number|nil
 function InventoryStack.is_sell_all_fish_candidate(entry)
@@ -157,7 +140,6 @@ function InventoryStack.is_sell_all_fish_candidate(entry)
   return true, price * count
 end
 
---- 判定格位条目是否属于一键出售中受保护的稀有鱼或信物（用于 kept_count 统计）。
 ---@param entry any
 ---@return boolean
 function InventoryStack.is_protected_fish_or_token(entry)
@@ -218,7 +200,6 @@ local function clone_entry(entry, container_id, count)
   }
 end
 
---- 一键整理容器：先合并同类可堆叠消耗品，再按种类/品级/价值/SourceId 稳定排序。
 ---@param items table<integer, table>
 ---@param capacity integer
 ---@param container_id string

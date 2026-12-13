@@ -10,12 +10,11 @@ local function patterns()
     return GameCfg.Lottery.Patterns
 end
 
--- 抽到的数必须是整值：抽签与选武器共用这一条判定。
 local function is_whole_number(value)
     return type(value) == 'number' and value == math.floor(value)
 end
 
-function LotteryDraw.roll_axis(rng)
+local function roll_axis(rng)
     local list = patterns()
     local total = 0
     for _, pattern in ipairs(list) do total = total + pattern.weight end
@@ -33,14 +32,13 @@ function LotteryDraw.roll_axes(rng)
     local source = rngOf(rng)
     local axes = {}
     for axis = 1, 3 do
-        local number = LotteryDraw.roll_axis(source)
+        local number = roll_axis(source)
         if not number then return nil end
         axes[axis] = number
     end
     return axes
 end
 
--- 后两条轴是否有缺失：任意一条没抽到就按未中奖处理。
 local function tail_missing(b, c)
     return b == nil or c == nil
 end
