@@ -133,21 +133,6 @@ function Methods:item_count(itemId)
     return total
 end
 
-function Methods:consume_item_bar_item(itemId)
-    if not self.inited then return false end
-    local items = self.data.containers[GameCfg.Items.ContainerId.ItemBar]
-    for index = 1, self:item_bar_capacity() do
-        local entry = items[index]
-        if entry and entry.itemId == itemId and (entry.count or 1) > 0 then
-            self:update_data(function()
-                decrement_entry(items, index, 1)
-            end, true)
-            return true
-        end
-    end
-    return false
-end
-
 function Methods:consume_item(itemId)
     if not self.inited then return false end
     for _, container in ipairs(container_pairs(self)) do

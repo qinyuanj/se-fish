@@ -1,7 +1,6 @@
 -- 玩家近战挥砍行为（纯 Lua 回调形态，替代 AnchorStart/AnchorEnd 锚点脚本）。
 local EngineRead = require("common.host.engine_read")
-local FishCustomAssets = require("common.cfg.fish_custom_assets")
-local GameCfg = require("common.rules.game_cfg")
+local FishCarrier = require("server.host.fish_carrier")
 local BodyRead = require("server.host.body_read")
 local SwingRegistry = require("server.rules.swing_registry")
 
@@ -250,50 +249,6 @@ local function has_persistent_held_weapon(owner, player)
 	return false
 end
 
-local function official_mesh_scale_of(carrier, body)
-	local fish_id = type(carrier) == "table" and carrier.fish_id or nil
-	if type(fish_id) == "string" and fish_id ~= "" and FishCustomAssets.get_species_asset(fish_id) == nil then
-		local species = GameCfg.Fish and GameCfg.Fish[fish_id] or nil
-		if species ~= nil then
-			local os = FishCustomAssets.official_mesh_scale(species)
-			if type(os) == "number" and os > 0 and os < 1 then return os end
-		end
-	end
-	if body ~= nil then
-		local ok_m, mesh = pcall(function() return body.RenderMeshId end) -- 静默探测官方占位网格 ID，避免无此字段单位刷错
-		if ok_m and type(mesh) == "string" and mesh ~= "" then
-			local os = FishCustomAssets.OfficialFishScale and FishCustomAssets.OfficialFishScale[mesh] or nil
-			if type(os) == "number" and os > 0 and os < 1 then return os end
-		end
-	end
-	return 1.0
-end
-
-local function carrier_hit_radius(carrier)
-	local body = type(carrier) == "table" and carrier.body or nil
-	local raw_s, half_size = 1.0, 0.0
-	if body ~= nil then
-		local ok, sc = EngineRead.read_field(body, "Scale", { context = "melee_hit.Scale" })
-		if ok and sc ~= nil then
-			local ok_v, v = EngineRead.read_vec3(sc, { context = "melee_hit.ScaleVec" })
-			if ok_v and v then
-				local span_s = math.max(v.x or 0, v.z or 0)
-				if span_s > 0 then raw_s = span_s end
-			end
-		end
-		local ok_sz, sz = pcall(function() return body.Size end) -- 静默探测引擎包围尺寸，避免无 Size 属性单位刷错
-		if ok_sz and sz ~= nil then
-			local ok_sv, sv = EngineRead.read_vec3(sz, { context = "melee_hit.SizeVec" })
-			if ok_sv and sv then
-				local span = math.max(sv.x or 0, sv.z or 0)
-				if span > 0 then half_size = span * 0.5 end
-			end
-		end
-	end
-	local effective_scale = math.max(1.0, raw_s / official_mesh_scale_of(carrier, body))
-	return math.min(2.6, math.max(0.8, math.max(effective_scale * 0.65, half_size)))
-end
-
 local function scan_fallback_fish_hits(owner, hit)
 	local fc = M.services.FishCarrier
 	local carriers = fc and fc.carriers
@@ -310,7 +265,7 @@ local function scan_fallback_fish_hits(owner, hit)
 			if not already then
 				local fp = read_unit_position_safe(recv) or read_unit_position_safe(body)
 				if fp then
-					local body_radius = carrier_hit_radius(carrier)
+					local body_radius = FishCarrier.hit_radius(carrier)
 					local max_range = base_range + body_radius
 					local max_dy = math.max(2.6, body_radius + 1.6)
 					local dx, dz = fp.x - op.x, fp.z - op.z

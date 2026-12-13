@@ -1,9 +1,8 @@
 -- 玩家武器共用辅助（L2 server.gameplay）：引擎对象读取、朝向、动画、伤害倍率与范围结算。
 local EngineRead = require("common.host.engine_read")
-local FishCustomAssets = require("common.cfg.fish_custom_assets")
-local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
+local FishCarrier = require("server.host.fish_carrier")
 local RemoteSend = require("server.host.remote_send")
 
 local PlayerWeaponShared = {}
@@ -190,52 +189,7 @@ function PlayerWeaponShared.play_anim(tracks, player, anim)
   return ok
 end
 
-local function read_official_mesh_scale(carrier, body)
-  local fish_id = type(carrier) == "table" and carrier.fish_id or nil
-  if type(fish_id) == "string" and fish_id ~= "" and FishCustomAssets.get_species_asset(fish_id) == nil then
-    local species = GameCfg.Fish and GameCfg.Fish[fish_id] or nil
-    if species ~= nil then
-      local os = FishCustomAssets.official_mesh_scale(species)
-      if type(os) == "number" and os > 0 and os < 1 then return os end
-    end
-  end
-  if body ~= nil then
-    local ok_m, mesh = pcall(function() return body.RenderMeshId end) -- 静默探测官方占位网格 ID，避免无此字段单位刷错
-    if ok_m and type(mesh) == "string" and mesh ~= "" then
-      local os = FishCustomAssets.OfficialFishScale and FishCustomAssets.OfficialFishScale[mesh] or nil
-      if type(os) == "number" and os > 0 and os < 1 then return os end
-    end
-  end
-  return 1.0
-end
-
---- 计算活鱼载体的水平命中包络半径（含官方占位网格逆缩放补偿与真实 Size 兜底）。
----@param carrier any
----@return number
-function PlayerWeaponShared.carrier_envelope_radius(carrier)
-  local body = type(carrier) == "table" and carrier.body or nil
-  local raw_s, half_size = 1.0, 0.0
-  if body ~= nil then
-    local ok_s, sc = EngineRead.read_field(body, "Scale", "PlayerWeapon.carrier_scale")
-    if ok_s and sc ~= nil then
-      local ok_v, v = EngineRead.read_vec3(sc, "PlayerWeapon.carrier_scale")
-      if ok_v and v then
-        local span_s = math.max(v.x or 0, v.z or 0)
-        if span_s > 0 then raw_s = span_s end
-      end
-    end
-    local ok_sz, sz = pcall(function() return body.Size end) -- 静默探测引擎包围尺寸，避免无 Size 属性单位刷错
-    if ok_sz and sz ~= nil then
-      local ok_sv, sv = EngineRead.read_vec3(sz, "PlayerWeapon.carrier_size")
-      if ok_sv and sv then
-        local span = math.max(sv.x or 0, sv.z or 0)
-        if span > 0 then half_size = span * 0.5 end
-      end
-    end
-  end
-  local effective_scale = math.max(1.0, raw_s / read_official_mesh_scale(carrier, body))
-  return math.min(2.6, math.max(0.8, math.max(effective_scale * 0.65, half_size)))
-end
+PlayerWeaponShared.carrier_envelope_radius = FishCarrier.hit_radius
 
 local function is_skipped_target(target, skip)
   if skip == nil then return false end
