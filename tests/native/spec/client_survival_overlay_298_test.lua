@@ -1,188 +1,104 @@
-
 local GameCfg = require("common.rules.game_cfg")
-local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root")
 local SurvivalOverlayView = require("client.views.survival_overlay")
 local Layout = require("client.ui.layout")
 local Tokens = require("client.ui.tokens")
 local Eui = require("tests.support.eui_double")
-
-local function mount(store, sent)
-  local root = Eui.node({ Name = "UIRoot" })
-  local view = RootView.mount(root, store, {
-    overlays = { survival = SurvivalOverlayView.spec() },
-    services = {
-      send_survival = function(payload)
-        sent[#sent + 1] = payload
-      end,
-      now = function()
-        return store.clock.now()
-      end,
-      notify = function(text)
-        sent[#sent + 1] = { notice = text }
-      end,
-      get_device_resolution = function()
-        return { x = 1920, y = 1080 }
-      end,
-    },
-    create_node = function(kind, props)
-      local node = Eui.node({
-        Kind = kind,
-        Name = props and props.Name,
-        Parent = props and props.Parent,
-        Visible = props and props.Visible,
-        Text = props and (props.Text or props.ButtonText) or "",
-        Position = props and props.Position,
-        Size = props and props.Size,
-        TouchEnabled = kind == "EUIButton",
-      })
-      for k, v in pairs(props or {}) do
-        if k ~= "Parent" then
-          node[k] = v
-        end
-      end
-      return node
-    end,
-  })
-  return root, view
-end
-
-local function child(root, name)
-  return root:FindFirstChild(name, true)
-end
+local Host = require("tests.support.client_hud_host")
 
 describe("客户端生存蒙版宿主入口（#298）", function()
-  local saved_vector, saved_color
+  Host.use_globals()
 
-  before_each(function()
-    saved_vector = rawget(_G, "Vector2")
-    saved_color = rawget(_G, "Color")
-    _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
-    _G.Color = { New = function(...) return { ... } end }
-  end)
-
-  after_each(function()
-    _G.Vector2 = saved_vector
-    _G.Color = saved_color
-  end)
+  local function mount()
+    local sent = {}
+    return Host.mount({
+      initial_now = 100,
+      sent = sent,
+      overlays = { survival = SurvivalOverlayView.spec() },
+      services = {
+        send_survival = function(payload) sent[#sent + 1] = payload end,
+        notify = function(text) sent[#sent + 1] = { notice = text } end,
+      },
+    })
+  end
 
   it("濒死、死亡与平台挂起按旧蒙版名与显隐矩阵建拆，按钮上行 SurvivalAction", function()
-    local store, writer = ClientStore.new({ initial_now = 100 })
-    local sent = {}
-    local root = mount(store, sent)
-    writer:ingest_event("SurvivalState", {
-      phase = "downed",
-      endsAt = 115,
-    })
-    local banner = child(root, "SurvivalBanner")
-    local title = child(root, "SurvivalTitle")
-    local adrenaline = child(root, "SurvivalAdrenaline")
-    local ad = child(root, "SurvivalAdRevive")
-    local paid = child(root, "SurvivalPaidRevive")
-    local weak = child(root, "SurvivalWeak")
-    assert.is_not_nil(banner)
-    assert.is_not_nil(title)
-    assert.is_nil(child(root, "SurvivalBanner_divider"))
-    assert.is_true(banner.Visible)
-    assert.is_true(title.Visible)
-    assert.is_true(adrenaline.Visible)
-    assert.is_true(ad.Visible)
-    assert.is_true(paid.Visible)
+    local env = mount()
+    env:ingest("SurvivalState", { phase = "downed", endsAt = 115 })
+    local banner, title = env:child("SurvivalBanner"), env:child("SurvivalTitle")
+    local adrenaline, ad, paid, weak = env:child("SurvivalAdrenaline"), env:child("SurvivalAdRevive"), env:child("SurvivalPaidRevive"), env:child("SurvivalWeak")
+    assert.is_nil(env:child("SurvivalBanner_divider"))
+    assert.is_true(banner.Visible and title.Visible and adrenaline.Visible and ad.Visible and paid.Visible)
     assert.is_false(weak.Visible)
-    assert.equals(GameCfg.Survival.DownedTitle .. "（" .. "15" .. " 秒）", title.Text)
-    local backdrop = child(root, "SurvivalBanner_backdrop")
-    assert.is_not_nil(backdrop)
+    assert.equals(GameCfg.Survival.DownedTitle .. "（15 秒）", title.Text)
+
+    local backdrop = env:child("SurvivalBanner_backdrop")
     assert.equals(Tokens.ASSET.MODAL_MASK, backdrop.Image)
-    assert.equals(960, backdrop.Position.x)
-    assert.equals(540, backdrop.Position.y)
+    assert.same({ x = 960, y = 540 }, { x = backdrop.Position.x, y = backdrop.Position.y })
     assert.equals("", adrenaline.ButtonText)
     assert.equals("", ad.ButtonText)
     assert.equals("", paid.ButtonText)
-    local rect_adr = Layout.rect(adrenaline.Position.x, adrenaline.Position.y, adrenaline.Size.x, adrenaline.Size.y)
-    local rect_ad = Layout.rect(ad.Position.x, ad.Position.y, ad.Size.x, ad.Size.y)
-    local rect_paid = Layout.rect(paid.Position.x, paid.Position.y, paid.Size.x, paid.Size.y)
-    assert.is_false(Layout.overlaps(rect_adr, rect_ad))
-    assert.is_false(Layout.overlaps(rect_ad, rect_paid))
-    assert.is_false(Layout.overlaps(rect_adr, rect_paid))
-    assert.is_true(adrenaline.Position.x < ad.Position.x)
-    assert.is_true(ad.Position.x < paid.Position.x)
 
-    assert.is_true(Eui.click(adrenaline))
-    assert.same({ action = "UseAdrenaline", seq = 1 }, sent[#sent])
-    assert.is_true(Eui.click(ad))
-    assert.same({ action = "FullRevive", mode = "ad", seq = 2 }, sent[#sent])
-    assert.is_true(Eui.click(paid))
-    assert.same({ action = "FullRevive", mode = "goods", seq = 3 }, sent[#sent])
+    local r_adr, r_ad, r_paid = Host.rect_of(adrenaline), Host.rect_of(ad), Host.rect_of(paid)
+    assert.is_false(Layout.overlaps(r_adr, r_ad) or Layout.overlaps(r_ad, r_paid) or Layout.overlaps(r_adr, r_paid))
+    assert.is_true(adrenaline.Position.x < ad.Position.x and ad.Position.x < paid.Position.x)
 
-    writer:ingest_event("SurvivalState", {
-      phase = "downed",
-      endsAt = 115,
-      platformPending = "goods",
-    })
+    for _, step in ipairs({
+      { btn = adrenaline, expect = { action = "UseAdrenaline", seq = 1 } },
+      { btn = ad, expect = { action = "FullRevive", mode = "ad", seq = 2 } },
+      { btn = paid, expect = { action = "FullRevive", mode = "goods", seq = 3 } },
+    }) do
+      assert.is_true(Eui.click(step.btn))
+      assert.same(step.expect, env.sent[#env.sent])
+    end
+
+    env:ingest("SurvivalState", { phase = "downed", endsAt = 115, platformPending = "goods" })
     assert.equals(GameCfg.Survival.PlatformWaitText, title.Text)
+    assert.is_false(adrenaline.Visible or ad.Visible or paid.Visible)
+
+    env:ingest("SurvivalState", { phase = "dead", endsAt = 130 })
+    assert.is_true(paid.Visible and ad.Visible)
     assert.is_false(adrenaline.Visible)
-    assert.is_false(ad.Visible)
-    assert.is_false(paid.Visible)
-
-    writer:ingest_event("SurvivalState", { phase = "dead", endsAt = 130 })
-    assert.is_true(paid.Visible)
-    assert.is_true(adrenaline and adrenaline.Visible == false)
-    assert.is_true(ad.Visible)
-    assert.is_false(Layout.overlaps(
-      Layout.rect(ad.Position.x, ad.Position.y, ad.Size.x, ad.Size.y),
-      Layout.rect(paid.Position.x, paid.Position.y, paid.Size.x, paid.Size.y)
-    ))
+    assert.is_false(Layout.overlaps(Host.rect_of(ad), Host.rect_of(paid)))
     assert.is_true(paid.Position.x > ad.Position.x)
-    assert.equals(GameCfg.Survival.DeadTitle .. "（" .. "30" .. " 秒）", title.Text)
-    assert.equals(GameCfg.Survival.CallHelpText, sent[#sent].notice)
+    assert.equals(GameCfg.Survival.DeadTitle .. "（30 秒）", title.Text)
+    assert.equals(GameCfg.Survival.CallHelpText, env.sent[#env.sent].notice)
     assert.is_true(Eui.click(paid))
-    assert.same({ action = "FullRevive", mode = "goods", seq = 4 }, sent[#sent])
+    assert.same({ action = "FullRevive", mode = "goods", seq = 4 }, env.sent[#env.sent])
 
-    writer:step_clock(1)
-    assert.equals(GameCfg.Survival.DeadTitle .. "（" .. "29" .. " 秒）", title.Text)
+    env:step(1)
+    assert.equals(GameCfg.Survival.DeadTitle .. "（29 秒）", title.Text)
 
-    writer:ingest_event("SurvivalState", { phase = "alive", weakUntil = store.clock.now() + 60 })
-    assert.is_nil(child(root, "SurvivalBanner"))
-    assert.is_not_nil(child(root, "SurvivalWeak"))
-    assert.is_true(child(root, "SurvivalWeak").Visible)
-    assert.equals(GameCfg.Survival.WeakText .. "（" .. "60" .. " 秒）", child(root, "SurvivalWeak").Text)
+    env:ingest("SurvivalState", { phase = "alive", weakUntil = env.store.clock.now() + 60 })
+    assert.is_nil(env:child("SurvivalBanner"))
+    assert.is_true(env:child("SurvivalWeak").Visible)
+    assert.equals(GameCfg.Survival.WeakText .. "（60 秒）", env:child("SurvivalWeak").Text)
 
-    writer:ingest_event("SurvivalState", { phase = "alive" })
-    assert.is_nil(child(root, "SurvivalWeak"))
-    assert.is_not_nil(adrenaline.OnClicked)
+    env:ingest("SurvivalState", { phase = "alive" })
+    assert.is_nil(env:child("SurvivalWeak"))
     assert.equals(0, adrenaline.OnClicked:Count())
   end)
 
   it("虚弱倒计时随 clock.second 超时后自动卸载覆盖相位并销毁节点", function()
-    local store, writer = ClientStore.new({ initial_now = 100 })
-    local sent = {}
-    local root = mount(store, sent)
-    writer:ingest_event("SurvivalState", { phase = "alive", weakUntil = 103 })
-    local weak = child(root, "SurvivalWeak")
-    assert.is_not_nil(weak)
+    local env = mount()
+    env:ingest("SurvivalState", { phase = "alive", weakUntil = 103 })
+    local weak = env:child("SurvivalWeak")
     assert.equals(GameCfg.Survival.WeakText .. "（3 秒）", weak.Text)
-
-    writer:advance_clock(2)
-    assert.is_not_nil(child(root, "SurvivalWeak"))
-    assert.equals(GameCfg.Survival.WeakText .. "（1 秒）", weak.Text)
-
-    writer:advance_clock(1)
+    env:advance(2)
+    assert.equals(GameCfg.Survival.WeakText .. "（1 秒）", env:child("SurvivalWeak").Text)
+    env:advance(1)
     assert.is_true(weak.Destroyed)
-    assert.is_nil(child(root, "SurvivalWeak"))
-    root:Destroy()
+    assert.is_nil(env:child("SurvivalWeak"))
+    env.root:Destroy()
   end)
 
   it("根节点销毁后蒙版子节点与点击连接零残留", function()
-    local store, writer = ClientStore.new({ initial_now = 100 })
-    local sent = {}
-    local root = mount(store, sent)
-    writer:ingest_event("SurvivalState", { phase = "downed", endsAt = 115 })
-    local adrenaline = child(root, "SurvivalAdrenaline")
+    local env = mount()
+    env:ingest("SurvivalState", { phase = "downed", endsAt = 115 })
+    local adrenaline = env:child("SurvivalAdrenaline")
     assert.is_not_nil(adrenaline)
-    root:Destroy()
-    assert.is_true(adrenaline.Destroyed)
-    assert.equals(0, adrenaline.OnClicked:Count())
-    writer:ingest_event("SurvivalState", { phase = "dead", endsAt = 140 })
-    assert.is_nil(child(root, "SurvivalBanner"))
+    env.root:Destroy()
+    env:assert_cleaned({ adrenaline }, false, "根销毁")
+    env:ingest("SurvivalState", { phase = "dead", endsAt = 140 })
+    assert.is_nil(env:child("SurvivalBanner"))
   end)
 end)

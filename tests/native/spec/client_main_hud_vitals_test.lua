@@ -5,71 +5,26 @@
 --   3. 饥饿提醒未按 WarnIntervalSec 节流，或重新进入饥饿时不立即再次提醒；
 --   4. 重连重置或根 UI 销毁后遗留动态状态区节点，或非法分辨率导致视图崩溃。
 
-local Eui = require("tests.support.eui_double")
+local Host = require("tests.support.client_hud_host")
 local GameCfg = require("common.rules.game_cfg")
 local MainHudLayout = require("client.rules.main_hud_layout")
+local Layout = require("client.ui.layout")
 local Tokens = require("client.ui.tokens")
-local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root")
 local MainHudVitalsView = require("client.views.main_hud_vitals")
 
-local function assert_at(node, rect, label)
-  assert.is_not_nil(node, label)
-  assert.same({ x = rect.x, y = rect.y }, { x = node.Position.x, y = node.Position.y }, label)
-  assert.same({ x = rect.w, y = rect.h }, { x = node.Size.x, y = node.Size.y }, label)
-end
-
-local function overlaps(a, b)
-  return math.abs(a.Position.x - b.Position.x) * 2 < a.Size.x + b.Size.x
-    and math.abs(a.Position.y - b.Position.y) * 2 < a.Size.y + b.Size.y
-end
+local FLASH_NAMES = { "FlashTop", "FlashBottom", "FlashLeft", "FlashRight" }
 
 describe("Spoke 主 HUD 1A 左上横向胶囊状态条与金币视图", function()
-  local saved_globals
-
-  before_each(function()
-    saved_globals = {
-      Vector2 = rawget(_G, "Vector2"),
-      Color = rawget(_G, "Color"),
-    }
-    _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
-    _G.Color = { New = function(...) return { ... } end }
-  end)
-
-  after_each(function()
-    _G.Vector2 = saved_globals.Vector2
-    _G.Color = saved_globals.Color
-  end)
+  Host.use_globals()
 
   local function mount_vitals(height, opts)
     opts = opts or {}
-    local store, writer = ClientStore.new({ initial_now = opts.initial_now or 100 })
-    local root_node = Eui.node({ Name = "UIRoot" })
-    local nodes = {}
-    local created = {}
     local notices = {}
-
-    local function create_node(kind, props)
-      local node = Eui.node({
-        Name = props.Name,
-        Kind = kind,
-        Parent = props.Parent,
-        Visible = props.Visible,
-        Text = props.Text,
-        TouchEnabled = props.TouchEnabled,
-      })
-      for k, v in pairs(props) do
-        if k ~= "Parent" and k ~= "Name" then
-          node[k] = v
-        end
-      end
-      nodes[node.Name] = node
-      created[#created + 1] = node
-      return node
-    end
-
-    local view = RootView.mount(root_node, store, {
-      create_node = create_node,
+    local env = Host.mount({
+      initial_now = opts.initial_now or 100,
+      height = height,
+      touch_default = false,
+      notices = notices,
       hud = {
         MainHudVitalsView.spec({
           get_resolution = function() return { x = 1920, y = height or 1080 } end,
@@ -77,28 +32,18 @@ describe("Spoke 主 HUD 1A 左上横向胶囊状态条与金币视图", function
         }),
       },
     })
-    assert.is_nil(view.root.fault)
-    return {
-      store = store,
-      writer = writer,
-      root_node = root_node,
-      view = view,
-      nodes = nodes,
-      created = created,
-      notices = notices,
-    }
+    return env
   end
 
   for _, height in ipairs({ 886, 1080, 1238, 1440 }) do
     it("多分辨率排版对齐 MainHudLayout 且横向胶囊状态条与金币胶囊零重叠_" .. height, function()
       local env = mount_vitals(height)
-      local layout = MainHudLayout.compute({ width = 1920, height = height, itemBarSlots = 8 })
-      local r = layout.rects
+      local r = MainHudLayout.compute({ width = 1920, height = height, itemBarSlots = 8 }).rects
 
-      assert_at(env.nodes.HealthBar_bg, r.HealthBar, "HealthBar_bg")
-      assert_at(env.nodes.HungerBar_bg, r.HungerBar, "HungerBar_bg")
-      assert_at(env.nodes.CoinIcon, r.coin_icon, "CoinIcon")
-      assert_at(env.nodes.CoinLabel, r.coin_label, "CoinLabel")
+      Host.assert_at(env.nodes.HealthBar_bg, r.HealthBar, "HealthBar_bg")
+      Host.assert_at(env.nodes.HungerBar_bg, r.HungerBar, "HungerBar_bg")
+      Host.assert_at(env.nodes.CoinIcon, r.coin_icon, "CoinIcon")
+      Host.assert_at(env.nodes.CoinLabel, r.coin_label, "CoinLabel")
       assert.equals(Tokens.Z.HUD_BG, env.nodes.HealthBar_bg.LocalZOrder)
       assert.equals(Tokens.Z.HUD_BG, env.nodes.CoinCapsule.LocalZOrder)
       assert.equals(Tokens.Z.HUD_CONTENT, env.nodes.CoinLabel.LocalZOrder)
@@ -114,10 +59,9 @@ describe("Spoke 主 HUD 1A 左上横向胶囊状态条与金币视图", function
         assert.is_false(label.TouchEnabled)
         assert.is_false(label.SwallowTouchEnabled)
       end
-      assert.is_false(overlaps(env.nodes.HealthBar_bg, env.nodes.HungerBar_bg))
-      assert.is_false(overlaps(env.nodes.HungerBar_bg, env.nodes.CoinCapsule))
-
-      env.view:dispose()
+      assert.is_false(Layout.overlaps(Host.rect_of(env.nodes.HealthBar_bg), Host.rect_of(env.nodes.HungerBar_bg)))
+      assert.is_false(Layout.overlaps(Host.rect_of(env.nodes.HungerBar_bg), Host.rect_of(env.nodes.CoinCapsule)))
+      env:dispose()
     end)
   end
 
@@ -134,141 +78,91 @@ describe("Spoke 主 HUD 1A 左上横向胶囊状态条与金币视图", function
     assert.equals("150", env.nodes.HealthBar_label.Text)
     assert.equals("50", env.nodes.HungerBar_label.Text)
     assert.equals("42", env.nodes.CoinLabel.Text)
-    for _, name in ipairs({ "FlashTop", "FlashBottom", "FlashLeft", "FlashRight" }) do
-      assert.is_false(env.nodes[name].Visible, name)
-    end
+    for _, name in ipairs(FLASH_NAMES) do assert.is_false(env.nodes[name].Visible, name) end
     assert.equals(0, #env.notices)
 
-    -- ItemBarState 下发新金币同步刷新
-    env.writer:ingest_event("ItemBarState", { slots = {}, coin = 388 })
+    env:ingest("ItemBarState", { slots = {}, coin = 388 })
     assert.equals("388", env.nodes.CoinLabel.Text)
 
-    -- 进入饥饿（hunger <= 0 and health > 0）：立即闪红边并触发首次提醒
+    -- 进入饥饿：闪红边并首次提醒；半周期翻转不重弹；超 WarnIntervalSec 再弹
     env.writer:update_vitals({ hunger = 0 })
-    assert.equals(1, #env.notices)
-    assert.equals(cfg.WarnText, env.notices[1])
+    assert.same({ cfg.WarnText }, env.notices)
     local expected_on_100 = math.floor(100 / cfg.FlashPeriodSec) % 2 == 0
     assert.equals(expected_on_100, env.nodes.FlashTop.Visible)
 
-    -- 半周期后红边翻转，节流窗口内不重复提醒
-    env.writer:step_clock(cfg.FlashPeriodSec, 100 + cfg.FlashPeriodSec)
+    env:step(cfg.FlashPeriodSec, 100 + cfg.FlashPeriodSec)
     assert.equals(not expected_on_100, env.nodes.FlashTop.Visible)
     assert.equals(1, #env.notices)
 
-    -- 超过 WarnIntervalSec 后再次提醒
-    env.writer:step_clock(cfg.WarnIntervalSec, 100 + cfg.FlashPeriodSec + cfg.WarnIntervalSec)
+    env:step(cfg.WarnIntervalSec, 100 + cfg.FlashPeriodSec + cfg.WarnIntervalSec)
     assert.equals(2, #env.notices)
 
-    -- 恢复饥饿：StarvingFx Phase 卸载，4 条红边立即熄灭且不再提醒
+    -- 恢复饥饿立即熄灭，再次饥饿立即提醒
     env.writer:update_vitals({ hunger = 30 })
-    for _, name in ipairs({ "FlashTop", "FlashBottom", "FlashLeft", "FlashRight" }) do
-      assert.is_false(env.nodes[name].Visible, name)
-    end
-    env.writer:step_clock(cfg.WarnIntervalSec + 1, 100 + cfg.FlashPeriodSec + cfg.WarnIntervalSec * 2 + 1)
+    for _, name in ipairs(FLASH_NAMES) do assert.is_false(env.nodes[name].Visible, name) end
+    env:step(cfg.WarnIntervalSec + 1, 100 + cfg.FlashPeriodSec + cfg.WarnIntervalSec * 2 + 1)
     assert.equals(2, #env.notices)
 
-    -- 再次饥饿：新进入 Phase 立即提醒
     env.writer:update_vitals({ hunger = 0 })
     assert.equals(3, #env.notices)
-
-    env.view:dispose()
+    env:dispose()
   end)
 
   it("濒死与死亡相位饥饿归零不闪红边、不弹饥饿提醒", function()
     local env = mount_vitals(1080, { initial_now = 100 })
     local cfg = GameCfg.Vitals
-    local flash_names = { "FlashTop", "FlashBottom", "FlashLeft", "FlashRight" }
 
     env.writer:update_vitals({ health = 1, max_health = 300, hunger = 0, max_hunger = 100 })
     assert.equals(1, #env.notices)
-    for _, name in ipairs(flash_names) do assert.is_true(env.nodes[name].Visible, name) end
+    for _, name in ipairs(FLASH_NAMES) do assert.is_true(env.nodes[name].Visible, name) end
 
-    -- 濒死相位：红边立即熄灭，暂停计时也不再加播提醒
-    env.writer:ingest_event("SurvivalState", { phase = "downed" })
-    for _, name in ipairs(flash_names) do assert.is_false(env.nodes[name].Visible, name) end
-    local before = #env.notices
-    env.writer:step_clock(cfg.WarnIntervalSec + 1, 100 + cfg.WarnIntervalSec + 1)
-    assert.equals(before, #env.notices)
+    for idx, phase in ipairs({ "downed", "dead" }) do
+      env:ingest("SurvivalState", { phase = phase })
+      for _, name in ipairs(FLASH_NAMES) do assert.is_false(env.nodes[name].Visible, name) end
+      env:step(cfg.WarnIntervalSec + 1, 100 + idx * (cfg.WarnIntervalSec + 1))
+      assert.equals(1, #env.notices)
+    end
 
-    -- 死亡相位：同样不闪红边、不提醒
-    env.writer:ingest_event("SurvivalState", { phase = "dead" })
-    env.writer:step_clock(cfg.WarnIntervalSec + 1, 100 + 2 * cfg.WarnIntervalSec + 2)
-    assert.equals(before, #env.notices)
-    for _, name in ipairs(flash_names) do assert.is_false(env.nodes[name].Visible, name) end
-
-    -- 回到存活态且仍饥饿时恢复红边与提醒
-    env.writer:ingest_event("SurvivalState", { phase = "alive" })
-    for _, name in ipairs(flash_names) do assert.is_true(env.nodes[name].Visible, name) end
-    assert.equals(before + 1, #env.notices)
-
-    env.view:dispose()
+    env:ingest("SurvivalState", { phase = "alive" })
+    for _, name in ipairs(FLASH_NAMES) do assert.is_true(env.nodes[name].Visible, name) end
+    assert.equals(2, #env.notices)
+    env:dispose()
   end)
 
   it("重连重置与销毁后全部动态节点零残留", function()
     local env = mount_vitals(1080)
-    local first_batch = {}
-    for i = 1, #env.created do first_batch[i] = env.created[i] end
+    local first_batch = env:snapshot_created()
     -- 2*(bg+fill+icon+label) + 3*(CoinCapsule+CoinIcon+CoinLabel) + 4 FlashEdges + 2 SyncBanner = 17
     assert.equals(17, #first_batch)
 
-    -- 重连重置：旧动态节点全部销毁并干净重建
     env.writer:reset_session("reconnect")
-    for _, node in ipairs(first_batch) do
-      assert.is_true(node.Destroyed, "重连后旧动态节点必须销毁: " .. tostring(node.Name))
-    end
+    env:assert_cleaned(first_batch, false, "重连后")
     assert.is_nil(env.nodes.CoinLabel.Destroyed)
     assert.equals("0", env.nodes.CoinLabel.Text)
 
-    -- dispose 视图树：全部新动态节点销毁
-    env.view:dispose()
-    for _, node in ipairs(env.created) do
-      assert.is_true(node.Destroyed, "卸载视图树后动态节点不得残留: " .. tostring(node.Name))
-    end
+    env:dispose()
+    env:assert_cleaned(env.created, false, "卸载视图树后")
   end)
 
   it("分辨率读取兼容非 1080p，非法分辨率返回 nil 且视图不崩溃", function()
-    local store, writer = ClientStore.new({ initial_now = 10 })
-    local nodes = {}
-    local view = RootView.mount(Eui.node({ Name = "ProxyRoot" }), store, {
-      services = {
-        get_device_resolution = function() return { x = 1920, y = 886 } end,
-      },
-      create_node = function(kind, props)
-        local node = Eui.node({ Name = props.Name, Kind = kind, Visible = props.Visible, Text = props.Text })
-        for k, v in pairs(props) do
-          if k ~= "Parent" and k ~= "Name" then node[k] = v end
-        end
-        nodes[node.Name] = node
-        return node
-      end,
+    local env = Host.mount({
+      initial_now = 10, root_name = "ProxyRoot", height = 886, touch_default = false,
       hud = { MainHudVitalsView.spec() },
     })
-    assert.is_nil(view.root.fault)
     local layout_886 = MainHudLayout.compute({ width = 1920, height = 886, itemBarSlots = 8 })
-    assert_at(nodes.HealthBar_bg, layout_886.rects.HealthBar, "HealthBar_bg @886")
-    assert_at(nodes.CoinIcon, layout_886.rects.coin_icon, "CoinIcon @886")
-    assert_at(nodes.CoinLabel, layout_886.rects.coin_label, "CoinLabel @886")
-    writer:set_coin(77)
-    assert.equals("77", nodes.CoinLabel.Text)
-    view:dispose()
+    Host.assert_at(env.nodes.HealthBar_bg, layout_886.rects.HealthBar, "HealthBar_bg @886")
+    Host.assert_at(env.nodes.CoinIcon, layout_886.rects.coin_icon, "CoinIcon @886")
+    Host.assert_at(env.nodes.CoinLabel, layout_886.rects.coin_label, "CoinLabel @886")
+    env.writer:set_coin(77)
+    assert.equals("77", env.nodes.CoinLabel.Text)
+    env:dispose()
 
-    local nodes_fb = {}
-    local view_fb = RootView.mount(Eui.node({ Name = "FallbackRoot" }), store, {
-      services = {
-        get_device_resolution = function() return { x = 0 / 0, y = 0 } end,
-      },
-      create_node = function(kind, props)
-        local node = Eui.node({ Name = props.Name, Kind = kind, Visible = props.Visible, Text = props.Text })
-        for k, v in pairs(props) do
-          if k ~= "Parent" and k ~= "Name" then node[k] = v end
-        end
-        nodes_fb[node.Name] = node
-        return node
-      end,
+    local env_fb = Host.mount({
+      store = env.store, writer = env.writer, root_name = "FallbackRoot", touch_default = false,
+      get_resolution = function() return { x = 0 / 0, y = 0 } end,
       hud = { MainHudVitalsView.spec() },
     })
-    assert.is_nil(view_fb.root.fault)
-    assert.is_nil(nodes_fb.HealthBar)
-    view_fb:dispose()
+    assert.is_nil(env_fb.nodes.HealthBar)
+    env_fb:dispose()
   end)
 end)
