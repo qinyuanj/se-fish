@@ -16,6 +16,7 @@
 
 local GameCfg = require('common.rules.game_cfg')
 local Host = require('tests.support.shop_feed_host')
+local ModuleCache = require('tests.support.module_cache')
 local function vec(x, y, z) return { x = x, y = y, z = z } end
 
 describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
@@ -106,7 +107,7 @@ describe('向钓鱼佬喂食换金币（PlayerFisherman）', function()
   end)
 
   it('test_fish_price_is_floor_of_base_times_mult_and_defaults_to_one', function()
-    local FishCatch = assert(loadfile('common/rules/fish_catch.lua'))()
+    local FishCatch = assert(ModuleCache.loadfile('common/rules/fish_catch.lua'))()
     assert.same(11, FishCatch.price(env.cfg.Fish.bass, 1.99))   -- 6 × 1.99 = 11.94
     assert.same(9, FishCatch.price(env.cfg.Fish.goldfish, 1.15)) -- 8 × 1.15 = 9.2
     assert.same(4, FishCatch.price(env.cfg.Fish.tilapia, 1.5))   -- 3 × 1.5 = 4.5

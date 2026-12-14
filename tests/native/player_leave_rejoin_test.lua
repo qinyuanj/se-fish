@@ -5,6 +5,7 @@
 -- it 按旧 LuaUnit 的方法名字典序注册，保持与旧套件一致的案例顺序。
 -- assertIs(state.player, p) 要求对象身份：全仓无 __eq 元方法（已检索确认），故 Lua 的 == 即身份，映射 are.equal。
 local GameCfg = require('common.rules.game_cfg')
+local ModuleCache = require('tests.support.module_cache')
 
 local signal = require("tests.support.signal_double")
 
@@ -121,8 +122,8 @@ describe('TestPlayerLeaveRejoin', function()
             StopAbility = function() end,
             CastAbility = function() return true end,
         }
-        env.save = assert(loadfile('server/host/save_host.lua'))()
-        env.data = assert(loadfile('server/host/player_data_host.lua'))()
+        env.save = assert(ModuleCache.loadfile('server/host/save_host.lua'))()
+        env.data = assert(ModuleCache.loadfile('server/host/player_data_host.lua'))()
         env.quest = {
             notify = function(_, kind, player, payload) return env.runtime:notify_quest(kind, player, payload) end,
             get_state = function(_, player) return env.data:get_data_inst(player).extra.quest end,

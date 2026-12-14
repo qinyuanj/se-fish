@@ -2,6 +2,7 @@
 local GameCfg = require('common.rules.game_cfg')
 local Mgr = require('server.host.player_data_host')
 local ServerRuntime = require('server.runtime.server_runtime')
+local ModuleCache = require('tests.support.module_cache')
 
 local signal = require("tests.support.signal_double")
 
@@ -325,7 +326,7 @@ describe("道具栏的请求流", function()
     end)
 
     it("test_send_item_bar_without_player_tree_logs_and_skips_direct_fire", function()
-        local isolated = assert(loadfile('server/host/player_data_host.lua'))()
+        local isolated = assert(ModuleCache.loadfile('server/host/player_data_host.lua'))()
         local lone = { UserId = 349, attrs = {}, CharacterAdded = signal(), CharacterRemoving = signal() }
         function lone:SetAttribute(key, value) self.attrs[key] = value end
         local logs = {}

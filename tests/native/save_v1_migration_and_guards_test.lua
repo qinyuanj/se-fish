@@ -4,6 +4,7 @@ local GameCfg = require("common.rules.game_cfg")
 local GroundLoot = require("server.gameplay.shared.ground_loot")
 local EconomyWorld = require("tests.support.economy_world")
 local Eui = require("tests.support.eui_double")
+local ModuleCache = require("tests.support.module_cache")
 
 local function eq(a, b, m) assert.equals(a, b, m) end
 local function ok(v, m) assert.is_true(v, m) end
@@ -82,7 +83,7 @@ describe("存档 v2 直读校验与高危 #7/#8/中低危 #9 守卫", function()
   }
   package.loaded["server.rules.player_data"] = nil
   env.PlayerData = require("server.rules.player_data")
-  env.save, env.player_data = assert(loadfile("server/host/save_host.lua"))(), assert(loadfile("server/host/player_data_host.lua"))()
+  env.save, env.player_data = assert(ModuleCache.loadfile("server/host/save_host.lua"))(), assert(ModuleCache.loadfile("server/host/player_data_host.lua"))()
   env.player_data.remote = re
   env.save.player_data, env.player_data.Save = env.player_data, env.save
   function env:drain() for _ = 1, 500 do if #self.queue == 0 then return end; table.remove(self.queue, 1)() end; error("Task 队列未收敛") end

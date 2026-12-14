@@ -1,4 +1,5 @@
 -- #90 迁移：电鳗技能同步装配、失败回退与施法清理（原 tests/gameplay/eel_ability_failure_test.lua）。
+local ModuleCache = require('tests.support.module_cache')
 local saved
 
 describe('TestEelAbilityFailure', function()
@@ -31,7 +32,7 @@ describe('TestEelAbilityFailure', function()
             step = function() end,
         }
         package.loaded['server.host.ability_api'] = ctx.api
-        ctx.mgr = assert(loadfile('server/host/fish_ability.lua'))()
+        ctx.mgr = assert(ModuleCache.loadfile('server/host/fish_ability.lua'))()
         ctx.fish = { Id = 1, fish_id = 'eel', carrier = { receiver = {} } }
     end)
 

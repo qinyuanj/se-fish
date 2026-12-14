@@ -4,19 +4,8 @@ local GameCfg = require('common.rules.game_cfg')
 local PlayerData = require('server.rules.player_data')
 local LotteryEligibility = require('common.rules.lottery_eligibility')
 local ShopFeedHost = require('tests.support.shop_feed_host')
-
-local function signal()
-    local handlers = {}
-    return {
-        Connect = function(_, fn)
-            handlers[#handlers + 1] = fn
-            return { Disconnect = function() for i, cb in ipairs(handlers) do
-                if cb == fn then handlers[i] = nil end
-            end end }
-        end,
-        Fire = function(_, ...) for _, cb in ipairs(handlers) do cb(...) end end,
-    }
-end
+local ModuleCache = require('tests.support.module_cache')
+local signal = require('tests.support.signal_double')
 
 -- 烤制倍率表示统一（取出倍率可以是 (0, 1.5] 的任意值）
 describe("烤制倍率的来源", function()
@@ -90,7 +79,7 @@ describe("吃通道传递烤制倍率", function()
         end }
         ctx.player = { UserId = 9102, Character = { Name = 'Eggy' },
             CharacterAdded = signal(), CharacterRemoving = signal(), SetAttribute = function() end }
-        ctx.mgr = assert(loadfile('server/host/player_data_host.lua'))()
+        ctx.mgr = assert(ModuleCache.loadfile('server/host/player_data_host.lua'))()
         ctx.mgr.remote = ctx.remote
         ctx.mgr.Vitals = { can_eat = function() return true end,
             eat = function(_, _, itemId, rate)

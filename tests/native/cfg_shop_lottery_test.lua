@@ -2,6 +2,8 @@
 --   盲盒保底两件与大奖表顺序脱钩；抽奖判奖口径与代码注释不再一致；升级组漏级/重级、背包描述与容量错位。
 -- 源行的编号/价/等级/限购/名称/权重/倍率等口径由 common/content_validation.lua 与 content_validation_test 覆盖，这里不再重列。
 -- 迁移自 tests/gameplay/cfg_shop_lottery_test.lua（#83）；案例顺序沿用旧入口的方法名字典序。
+local ModuleCache = require('tests.support.module_cache')
+
 describe("TestContentCfg", function()
   it("test_blindbox_content_table_holds_no_runtime_keys_across_gamecfg_loads", function()
     local cfgModule, contentModule = 'common.rules.game_cfg', 'common.cfg.blindbox'
@@ -27,7 +29,7 @@ describe("TestContentCfg", function()
       assert.is_false(cfg.Blindbox == content)
       assert.is_true(cfg.Blindbox.Entries == content.Entries)
       assert.is_true(cfg.Blindbox.Pity == content.Pity)
-      assert(loadfile('common/rules/game_cfg.lua'))()
+      assert(ModuleCache.loadfile('common/rules/game_cfg.lua'))()
       assert.same(before, contentKeys())
       -- 保底两件按大奖表顺序取前两名（迁移自 cfg_item_refs_test 的唯一增量）：抽奖机在 prizeItemKeys 中等概率
       -- 取一件，顺序一旦与 Entries 前两名脱钩，保底就抽到非大奖物品。
@@ -51,7 +53,7 @@ describe("TestContentCfg", function()
       assert.are_not.equal('function', type(value), '内容表不能承载运行期函数：' .. tostring(key))
     end
     local anchors = require('common.rules.game_cfg').Lottery.machine_anchors
-    assert(loadfile('common/rules/game_cfg.lua'))()
+    assert(ModuleCache.loadfile('common/rules/game_cfg.lua'))()
     local after = {}
     for key in pairs(content) do after[#after + 1] = key end
     table.sort(after)

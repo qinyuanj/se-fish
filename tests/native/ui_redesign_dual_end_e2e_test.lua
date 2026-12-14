@@ -12,6 +12,7 @@ local LootFeedView, MessageView = require("client.views.loot_feed"), require("cl
 local UnifiedMenuView, ShopView = require("client.views.unified_menu"), require("client.views.shop")
 local BlindboxView, FishermanView = require("client.views.blindbox"), require("client.views.fisherman")
 local ReelOverlayView, StoryView = require("client.views.reel_overlay"), require("client.views.story")
+local ModuleCache = require("tests.support.module_cache")
 
 local function eq(a, b, m) assert.equals(a, b, m) end
 local function ok(v, m) assert.is_true(v, m) end
@@ -146,7 +147,7 @@ describe("UI 交互重设计无头双端全链路 E2E 联调", function()
   }
   local snap = require("tests.support.zone_fixtures").snapshot(GameCfg)
   package.loaded["server.rules.player_data"] = nil
-  env.save, env.player_data, env.platform = assert(loadfile("server/host/save_host.lua"))(), assert(loadfile("server/host/player_data_host.lua"))(), assert(loadfile("server/host/platform_host.lua"))()
+  env.save, env.player_data, env.platform = assert(ModuleCache.loadfile("server/host/save_host.lua"))(), assert(ModuleCache.loadfile("server/host/player_data_host.lua"))(), assert(ModuleCache.loadfile("server/host/platform_host.lua"))()
   env.save.player_data, env.player_data.Save = env.player_data, env.save
   env.save.zone_snapshot, env.player_data.zone_snapshot = snap, snap
   env.platform.Save, env.platform.player_data, env.platform.now = env.save, env.player_data, function() return env.now end

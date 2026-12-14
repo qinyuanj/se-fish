@@ -9,15 +9,8 @@
 --   Busted 也是单进程，所以这里逐案例快照并在 after_each 原样写回 preload 与 package.loaded 的旧值
 --   （含 nil→nil），保证桩不跨案例。这不改业务行为，只把夹具的恢复补全。
 
-local function signal()
-    local s = { handlers = {} }
-    function s:Connect(fn)
-        self.handlers[#self.handlers + 1] = fn
-        return { Disconnect = function() end }
-    end
-    function s:Fire() for _, fn in ipairs(self.handlers) do fn() end end
-    return s
-end
+local ModuleCache = require('tests.support.module_cache')
+local signal = require('tests.support.signal_double')
 
 local function player(id)
     local c = { Health = 300, HealthChanged = signal(), Died = signal(), calls = 0 }
@@ -45,7 +38,7 @@ describe('TestAbilityCastGuard', function()
     -- 根 AbilityAPI 必须先跑服务端守卫，再触发已装配行为；守卫拒绝时行为完全不被调用。
     it('test_root_api_applies_server_guard_before_cast', function()
         package.loaded['server.host.ability_api'] = nil
-        local api = assert(loadfile('server/host/ability_api.lua'))()
+        local api = assert(ModuleCache.loadfile('server/host/ability_api.lua'))()
         local calls = {}
         local allowed, unit = false, {}
         assert.is_true(api.equip_slot(unit, 2, {
