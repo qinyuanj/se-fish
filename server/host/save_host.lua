@@ -23,6 +23,7 @@ local SaveOps = require('server.host.save_ops')
 ---@field slot_pinned boolean?
 ---@field store_checked boolean?
 ---@field Store any
+---@field World any
 ---@field zone_snapshot table?
 local SaveHost = {
     SpokeHost = true,
@@ -60,8 +61,10 @@ end
 
 function SaveHost:status(userId)
     local s = self:session(userId)
-    return { currentSlot = s.current, nextSlot = s.next, autosavePaused = s.paused,
-        loadState = s.State or 'pending', error = s.Error, revision = s.revision, epoch = s.epoch }
+    return {
+        currentSlot = s.current, nextSlot = s.next, autosavePaused = s.paused,
+        loadState = s.State or 'pending', error = s.Error, revision = s.revision, epoch = s.epoch,
+    }
 end
 
 function SaveHost:is_paused(userId)
@@ -84,7 +87,7 @@ function SaveHost:fail(userId, session, reason)
 end
 
 function SaveHost:after_idle(userId, fn)
-    if not self.flying[userId] and not self.pending[userId] then SaveStore.callback('AfterIdle', userId, fn) return end
+    if not self.flying[userId] and not self.pending[userId] then SaveStore.callback('AfterIdle', userId, fn); return end
     self.waiters[userId] = self.waiters[userId] or {}
     table.insert(self.waiters[userId], fn)
 end
@@ -101,28 +104,37 @@ function SaveHost:finish_save(userId)
     for _, fn in ipairs(callbacks) do SaveStore.callback('AfterIdle', userId, fn) end
 end
 
-function SaveHost:with_retry(label, fn) return SaveStore.with_retry(self, label, fn) end
-function SaveHost:load(userId) return SaveStore.load(self, userId) end
+local function forward(target, name)
+    local fn = target[name]
+    return function(self, ...) return fn(self, ...) end
+end
+
 function SaveHost.estimate_size(_self, value) return SaveStore.estimate_size(value) end
 function SaveHost.within_budget(_self, snapshot) return SaveStore.within_budget(snapshot) end
-function SaveHost:note_write(userId, snapshot, reason) return SaveStore.note_write(self, userId, snapshot, reason) end
-function SaveHost:restore_landing(userId, player, data, session) return SaveStore.restore_landing(self, userId, player, data, session) end
-function SaveHost:load_into(player, data) return SaveStore.load_into(self, player, data) end
-function SaveHost:write_job(userId, job) return SaveStore.write_job(self, userId, job) end
-function SaveHost:drain(userId) return SaveStore.drain(self, userId) end
-function SaveHost:enqueue(userId, snapshot, reason, done) return SaveStore.enqueue(self, userId, snapshot, reason, done) end
-function SaveHost:save(userId, snapshot, reason) return self:enqueue(userId, snapshot, reason) end
-function SaveHost:commit(userId, snapshot, reason) return self:enqueue(userId, snapshot, reason) end
+SaveHost.with_retry = forward(SaveStore, 'with_retry')
+SaveHost.load = forward(SaveStore, 'load')
+SaveHost.note_write = forward(SaveStore, 'note_write')
+SaveHost.restore_landing = forward(SaveStore, 'restore_landing')
+SaveHost.load_into = forward(SaveStore, 'load_into')
+SaveHost.write_job = forward(SaveStore, 'write_job')
+SaveHost.drain = forward(SaveStore, 'drain')
+SaveHost.enqueue = forward(SaveStore, 'enqueue')
 
-function SaveHost:resolve_request(player, data, kind, requestId) return SaveOps.resolve_request(self, player, data, kind, requestId) end
-function SaveHost:next_operation(player, kind) return SaveOps.next_operation(self, player, kind) end
-function SaveHost:execute(player, data, operation, transform, done) return SaveOps.execute(self, player, data, operation, transform, done) end
-function SaveHost:apply_temporary(userId, data, patch, done) return SaveOps.apply_temporary(self, userId, data, patch, done) end
-function SaveHost:save_explicit(userId, data, done) return SaveOps.save_explicit(self, userId, data, done) end
-function SaveHost:read_explicit(userId, data, done) return SaveOps.read_explicit(self, userId, data, done) end
-function SaveHost:select_next_slot(userId, slot, done) return SaveOps.select_next_slot(self, userId, slot, done) end
-function SaveHost:set_autosave_paused(userId, paused) return SaveOps.set_autosave_paused(self, userId, paused) end
-function SaveHost:reset_state(userId, data, persist, done) return SaveOps.reset_state(self, userId, data, persist, done) end
+local function enqueue_snapshot(self, userId, snapshot, reason)
+    return self:enqueue(userId, snapshot, reason)
+end
+SaveHost.save = enqueue_snapshot
+SaveHost.commit = enqueue_snapshot
+
+SaveHost.resolve_request = forward(SaveOps, 'resolve_request')
+SaveHost.next_operation = forward(SaveOps, 'next_operation')
+SaveHost.execute = forward(SaveOps, 'execute')
+SaveHost.apply_temporary = forward(SaveOps, 'apply_temporary')
+SaveHost.save_explicit = forward(SaveOps, 'save_explicit')
+SaveHost.read_explicit = forward(SaveOps, 'read_explicit')
+SaveHost.select_next_slot = forward(SaveOps, 'select_next_slot')
+SaveHost.set_autosave_paused = forward(SaveOps, 'set_autosave_paused')
+SaveHost.reset_state = forward(SaveOps, 'reset_state')
 
 function SaveHost:release_session(userId, player)
     local s = self.sessions[userId]
@@ -131,39 +143,32 @@ function SaveHost:release_session(userId, player)
     self:after_idle(userId, function() if self.sessions[userId] == s then self.sessions[userId] = nil end end)
 end
 
+local function note_safe_spot(host, player, data, context)
+    local ok, pos = EngineRead.read_player_position(player, context)
+    if data.inited and type(data.note_safe_spot) == 'function' then
+        data:note_safe_spot(ok and pos or nil, host.zone_snapshot)
+    end
+end
+
 function SaveHost:save_leaving(player, data)
     local s = self.sessions[player.UserId]
     if not s or s.Player ~= player or s.data ~= data then return end
     if data and data.inited then
-        local ok, pos = EngineRead.read_player_position(player, 'SaveHost.save_leaving')
-        if type(data.note_safe_spot) == 'function' then
-            data:note_safe_spot(ok and pos or nil, self.zone_snapshot)
-        end
+        note_safe_spot(self, player, data, 'SaveHost.save_leaving')
         self:save(player.UserId, data:serialize(), 'leave')
     end
 end
 
-local function resolve_players(host)
-    if type(host.get_players) == 'function' then
-        return host.get_players()
-    end
-    if host.player_data and type(host.player_data.active_players) == 'function' then
-        return host.player_data:active_players()
-    end
-    return nil
-end
-
 local function flush_players_save(host, reason)
     if not host.player_data then return end
-    local players = resolve_players(host)
+    local players = type(host.get_players) == 'function' and host.get_players()
+        or (type(host.player_data.active_players) == 'function' and host.player_data:active_players())
+        or nil
     if type(players) ~= 'table' then return end
     for _, player in ipairs(players) do
         local data = host.player_data:get_data_inst(player)
         if data then
-            local ok, pos = EngineRead.read_player_position(player, 'SaveHost.flush_players_save')
-            if data.inited and type(data.note_safe_spot) == 'function' then
-                data:note_safe_spot(ok and pos or nil, host.zone_snapshot)
-            end
+            note_safe_spot(host, player, data, 'SaveHost.flush_players_save')
             host:save(player.UserId, data:serialize(), reason)
         end
     end
@@ -171,12 +176,8 @@ end
 
 local function read_now(host)
     local clock = host.clock
-    if type(clock) == 'table' and type(clock.now) == 'function' then
-        return clock.now()
-    end
-    if type(clock) == 'function' then
-        return clock()
-    end
+    if type(clock) == 'table' and type(clock.now) == 'function' then return clock.now() end
+    if type(clock) == 'function' then return clock() end
     return nil
 end
 
@@ -186,7 +187,7 @@ function SaveHost:update()
     if now == nil then error('[SaveHost] clock 未注入') end
     local interval = cfg().AutosaveSec
     if not interval or interval <= 0 then return end
-    if not self.next_autosave_at then self.next_autosave_at = now + interval return end
+    if not self.next_autosave_at then self.next_autosave_at = now + interval; return end
     if now < self.next_autosave_at then return end
     self.next_autosave_at = now + interval
     flush_players_save(self, 'autosave')
@@ -213,24 +214,14 @@ function SaveHost:start()
     end
 end
 
+local RESET_NIL_KEYS = {
+    'next_autosave_at', 'counter', 'QaSlot', 'slot_pinned', 'store_checked',
+    'Store', 'World', 'player_data', 'clock', 'get_players', 'on_ready', 'zone_snapshot',
+}
+
 function SaveHost:stop()
-    self.ledger = {}
-    self.pending = {}
-    self.flying = {}
-    self.sessions = {}
-    self.waiters = {}
-    self.next_autosave_at = nil
-    self.counter = nil
-    self.QaSlot = nil
-    self.slot_pinned = nil
-    self.store_checked = nil
-    self.Store = nil
-    self.World = nil
-    self.player_data = nil
-    self.clock = nil
-    self.get_players = nil
-    self.on_ready = nil
-    self.zone_snapshot = nil
+    self.ledger, self.pending, self.flying, self.sessions, self.waiters = {}, {}, {}, {}, {}
+    for _, key in ipairs(RESET_NIL_KEYS) do self[key] = nil end
 end
 
 return SaveHost

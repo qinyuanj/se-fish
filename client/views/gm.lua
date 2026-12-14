@@ -2,7 +2,7 @@ local GameCfg = require("common.rules.game_cfg")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
-local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local Modal = require("client.views.economy_modal")
 local ViewUtil = require("client.views.view_util")
 local GmDrawerView = require("client.views.gm.drawer")
@@ -55,22 +55,13 @@ end
 ---@param self GMPanelHandle
 function GMBehavior.refresh_fish(self)
   local first = (self.fish_page - 1) * 6
-  for index, button in ipairs(self.fish_buttons) do
-    local fish_id = self.fish_ids[first + index]
-    button.Visible = fish_id ~= nil
-    Controls.set_button_enabled(button, fish_id ~= nil, "card")
-    Controls.set_button_text(button, fish_id and GameCfg.Fish[fish_id].Name or "")
-  end
-  if self.fish_page_label then
-    self.fish_page_label.Text = string.format("鱼类 %d/%d", self.fish_page, math.max(1, math.ceil(#self.fish_ids / 6)))
-  end
-end
-
----@param self GMPanelHandle
----@param index number
-function GMBehavior.next_fish(self, index)
-  local fish_id = self.fish_ids[(self.fish_page - 1) * 6 + index]
-  if fish_id then self:send({ action = "NextFish", fishId = fish_id }) end
+  local slice = {}
+  for i = 1, 6 do slice[i] = self.fish_ids[first + i] end
+  self.fish_pager.sync(
+    string.format("鱼类 %d/%d", self.fish_page, math.max(1, math.ceil(#self.fish_ids / 6))),
+    slice,
+    function(fid) return GameCfg.Fish[fid].Name end
+  )
 end
 
 ---@param self GMPanelHandle
@@ -118,31 +109,21 @@ function GMBehavior.create_nodes(self)
     color = Tokens.COLOR.TEXT_GOLD_DARK, align_x = 0, align_y = 1, z_order = 2,
   })
 
-  Controls.button(scope, ctx, {
-    name = "BtnGMFishPrev", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD, 132, 136, 40),
-    text = "上一页鱼", variant = "blue", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-    on_click = function() self:prev_fish_page() end,
-  })
-  self.fish_page_label = Primitives.label(scope, ctx, {
-    name = "LabelGMFishPage", parent = panel, rect = Layout.from_top_left(PANEL_H, 180, 132, 160, 40),
-    text = "", font_size = Tokens.FONT_SIZE.CAPTION, bold = true, color = Tokens.COLOR.TEXT_DARK,
-    align_x = 1, align_y = 1, z_order = 2,
-  })
-  Controls.button(scope, ctx, {
-    name = "BtnGMFishNext", parent = panel, rect = Layout.from_top_left(PANEL_H, 352, 132, 136, 40),
-    text = "下一页鱼", variant = "blue", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-    on_click = function() self:next_fish_page() end,
-  })
-
   self.fish_ids = gm_fish_ids()
-  for index = 1, 6 do
-    self.fish_buttons[index] = Controls.button(scope, ctx, {
-      name = "BtnGMNextFish_" .. tostring(index), parent = panel,
-      rect = Layout.grid_cell(PANEL_H, PAD, 184, 6, index, 156, 44, 8, 8),
-      text = "", variant = "card", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-      on_click = function() self:next_fish(index) end,
-    })
-  end
+  self.fish_pager = Widgets.paged_grid(scope, ctx, {
+    parent = panel, font_size = Tokens.FONT_SIZE.CAPTION, nav_variant = "blue",
+    prev_name = "BtnGMFishPrev", next_name = "BtnGMFishNext", page_name = "LabelGMFishPage",
+    prev_text = "上一页鱼", next_text = "下一页鱼", page_text = "", page_color = Tokens.COLOR.TEXT_DARK,
+    prev_rect = Layout.from_top_left(PANEL_H, PAD, 132, 136, 40),
+    page_rect = Layout.from_top_left(PANEL_H, 180, 132, 160, 40),
+    next_rect = Layout.from_top_left(PANEL_H, 352, 132, 136, 40),
+    slot_count = 6, slot_name_prefix = "BtnGMNextFish_",
+    slot_rect_fn = function(i) return Layout.grid_cell(PANEL_H, PAD, 184, 6, i, 156, 44, 8, 8) end,
+    on_prev = function() self:prev_fish_page() end,
+    on_next = function() self:next_fish_page() end,
+    on_slot = function(fid) self:send({ action = "NextFish", fishId = fid }) end,
+  })
+  self.fish_buttons, self.fish_page_label = self.fish_pager.buttons, self.fish_pager.page_label
   self:refresh_fish()
 
   for index, field in ipairs(GM_INPUT_FIELDS) do
@@ -156,21 +137,16 @@ function GMBehavior.create_nodes(self)
     self.inputs[field] = input
   end
 
-  local function add_action(idx, name, text, variant, on_click)
-    Controls.button(scope, ctx, {
-      name = name, parent = panel, rect = Layout.grid_cell(PANEL_H, PAD, 356, 5, idx, 184, 56, 12, 16),
-      text = text, variant = variant, font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2, on_click = on_click,
-    })
-  end
+  local action_items = {}
   for index, action in ipairs(GM_ACTIONS) do
-    add_action(index, action[1], action[2], "surface", function() self:send(action[3]) end)
+    action_items[index] = { name = action[1], text = action[2], variant = "surface", on_click = function() self:send(action[3]) end }
   end
-  add_action(#GM_ACTIONS + 1, "BtnGMApplyState", "应用状态补丁", "gold", function()
-    self:send(self:state_payload("ApplyState"))
-  end)
-  add_action(#GM_ACTIONS + 2, "BtnGMSelectNamedSlot", "应用下次进图槽", "blue", function()
-    self:send(self:state_payload("SelectSaveSlot"))
-  end)
+  action_items[#action_items + 1] = { name = "BtnGMApplyState", text = "应用状态补丁", variant = "gold", on_click = function() self:send(self:state_payload("ApplyState")) end }
+  action_items[#action_items + 1] = { name = "BtnGMSelectNamedSlot", text = "应用下次进图槽", variant = "blue", on_click = function() self:send(self:state_payload("SelectSaveSlot")) end }
+  Widgets.button_grid(scope, ctx, {
+    parent = panel, items = action_items, font_size = Tokens.FONT_SIZE.CAPTION,
+    rect_fn = function(i) return Layout.grid_cell(PANEL_H, PAD, 356, 5, i, 184, 56, 12, 16) end,
+  })
 end
 
 ---@param self GMPanelHandle

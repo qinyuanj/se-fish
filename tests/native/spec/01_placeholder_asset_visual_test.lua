@@ -19,13 +19,7 @@ local GameCfg = require('common.rules.game_cfg')
 local PlaceholderAssets = require('common.cfg.placeholder_assets')
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
 
-local function signal()
-  local slots = {}
-  return {
-    Connect = function(_, fn) slots[#slots + 1] = fn return { Disconnect = function() end } end,
-    Fire = function(_, ...) for _, fn in ipairs(slots) do fn(...) end end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function vec(x, y, z)
   return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, {

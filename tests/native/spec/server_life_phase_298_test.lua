@@ -1,264 +1,35 @@
 
 local GameCfg = require("common.rules.game_cfg")
-local ServerRuntime = require("server.runtime.server_runtime")
-
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return {
-        Disconnect = function()
-          for i, h in ipairs(handlers) do
-            if h == fn then table.remove(handlers, i) return end
-          end
-        end,
-      }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-  }
-end
-
--- 控制器替身按真实引擎语义建模：初始上限是引擎默认 100，写 Health 受 MaxHealth 钳制，
--- Dead 态静默丢弃 Health 写入，直到 Reborn 同步离开 Dead 并回满上限。
-local ENGINE_DEFAULT_MAX_HEALTH = 100
+local Host = require("tests.support.server_runtime_host")
 
 local function make_controller()
-  local state = {
-    health = ENGINE_DEFAULT_MAX_HEALTH,
-    max_health = ENGINE_DEFAULT_MAX_HEALTH,
-    walk_speed = 16,
-    jump_power = 23,
-    dead = false,
-    reborns = 0,
-  }
-  local signals = { HealthChanged = signal(), Died = signal(), OnReborn = signal() }
-  local api = {
-    HealthChanged = signals.HealthChanged,
-    Died = signals.Died,
-    OnReborn = signals.OnReborn,
-  }
-  local set_health
-  function api.TakeDamage(_, amount)
-    set_health(state.health - amount)
-  end
-  function api.GetState()
-    return state.dead and "Dead" or "Idle"
-  end
-  function api.Reborn()
-    state.reborns = state.reborns + 1
-    state.dead = false
-    state.health = state.max_health
-    signals.OnReborn:Fire()
-  end
-  set_health = function(value)
-    if state.dead then return end
-    local clamped = math.max(0, math.min(value, state.max_health))
-    if clamped == state.health then return end
-    state.health = clamped
-    signals.HealthChanged:Fire(state.health)
-    if state.health <= 0 then
-      state.dead = true
-      signals.Died:Fire()
-    end
-  end
-  return setmetatable({}, {
-    __index = function(_, key)
-      if key == "Health" then return state.health end
-      if key == "MaxHealth" then return state.max_health end
-      if key == "WalkSpeed" then return state.walk_speed end
-      if key == "JumpPower" then return state.jump_power end
-      if key == "reborns" then return state.reborns end
-      return api[key]
-    end,
-    __newindex = function(_, key, value)
-      if key == "Health" then
-        set_health(value)
-      elseif key == "MaxHealth" then
-        state.max_health = value
-        if state.health > value then state.health = value end
-      elseif key == "WalkSpeed" then
-        state.walk_speed = value
-      elseif key == "JumpPower" then
-        state.jump_power = value
-      elseif type(value) == "function" then
-        api[key] = value
-      end
-    end,
-  })
+  return Host.controller({ strict_engine = true })
 end
 
 local function make_player(id, x, z)
-  local controller = make_controller()
-  local player = {
-    UserId = id,
-    Name = "p" .. tostring(id),
-    attrs = {},
-    CharacterAdded = signal(),
-    Character = {
-      Controller = controller,
-      Position = { x = x or 0, y = 0, z = z or 0 },
-      Size = { y = 2 },
-    },
-  }
-  function player:SetAttribute(key, value)
-    self.attrs[key] = value
-  end
-  function player:GetAttribute(key)
-    return self.attrs[key]
-  end
-  return player
+  return Host.player(id, { x = x, z = z, strict_engine = true })
 end
 
 local function make_data(player, overrides)
-  overrides = overrides or {}
-  local containers = {
-    [GameCfg.Items.ContainerId.ItemBar] = overrides.item_bar or {},
-    [GameCfg.Items.ContainerId.Backpack] = overrides.backpack or {},
-  }
-  return {
-    Player = player,
-    inited = true,
-    load_state = "ready",
-    data = {
-      coin = overrides.coin or 0,
-      Zone = overrides.zone or "fishPond",
-      containers = containers,
-      selected_slot = overrides.selected_slot,
-    },
-    extra = {
-      growth = { potions = {}, upgrades = {} },
-      survival = {
-        health = overrides.health or GameCfg.Vitals.MaxHealth,
-        hunger = overrides.hunger or GameCfg.Vitals.MaxHunger,
-        downed = overrides.downed == true,
-        dead = overrides.dead == true,
-        weakRemaining = overrides.weak_remaining or 0,
-        downedRemaining = overrides.downed_remaining or 0,
-        deadRemaining = overrides.dead_remaining or 0,
-      },
-    },
-    item_count = function(self, item_id)
-      local total = 0
-      for _, container in pairs(self.data.containers) do
-        for _, entry in pairs(container) do
-          if entry.itemId == item_id and (entry.count or 0) > 0 then
-            total = total + entry.count
-          end
-        end
-      end
-      return total
-    end,
-    consume_item = function(self, item_id)
-      for _, container in pairs(self.data.containers) do
-        for _, entry in pairs(container) do
-          if entry.itemId == item_id and (entry.count or 0) > 0 then
-            entry.count = entry.count - 1
-            return true
-          end
-        end
-      end
-      return false
-    end,
-  }
-end
-
-local function make_re()
-  local events = {}
-  local function event(name)
-    events[name] = events[name] or {
-      clients = {},
-      OnServerEvent = signal(),
-      FireClient = function(self, player, payload)
-        self.clients[#self.clients + 1] = { player = player, value = payload }
-      end,
-      FireAllClients = function(self, payload)
-        self.clients[#self.clients + 1] = { player = "all", value = payload }
-      end,
-    }
-    return events[name]
-  end
-  return {
-    events = events,
-    util = {
-      get_re = function(_, name) return event(name) end,
-      check_recd = function() return false end,
-    },
-  }
+  return Host.ready_data(player, overrides)
 end
 
 local function make_save(data)
-  local seq = 0
-  return {
-    resolve_request = function(_, player, current, kind, request_id)
-      if current ~= data or type(request_id) ~= "number" then return nil, "invalid" end
-      seq = seq + 1
-      return {
-        id = tostring(player.UserId) .. ":" .. tostring(seq),
-        sequence = seq,
-        kind = kind,
-        request_key = kind .. ":" .. tostring(request_id),
-      }, "new"
-    end,
-    execute = function(_, _, current, operation, transform, done)
-      if current ~= data then return false, "invalid" end
-      local ok, result, reason = pcall(transform, data)
-      if not ok or type(result) ~= "table" then
-        done(false, ok and reason or tostring(result))
-        return true
-      end
-      done(true, result)
-      return true
-    end,
-  }
+  return Host.save_stub({ expected_data = data })
 end
 
-local function phases_of(events, player)
+local function phases_of(remote, player)
   local out = {}
-  local sent = events.SurvivalState and events.SurvivalState.clients or {}
-  for _, row in ipairs(sent) do
-    if row.player == player then out[#out + 1] = row.value.phase end
+  for _, value in ipairs(remote:client_values("SurvivalState", player)) do
+    out[#out + 1] = value.phase
   end
   return out
 end
 
-local function last_state(events, player)
-  local sent = events.SurvivalState and events.SurvivalState.clients or {}
-  local found
-  for _, row in ipairs(sent) do
-    if row.player == player then found = row.value end
-  end
-  return found
-end
-
-local function join(runtime, player, data)
-  runtime:on_player_added(player)
-  return runtime:on_save_ready(player, data)
-end
-
 describe("玩家生命双层相位宿主入口（#298）", function()
-  local runtime, events, player, other, data
+  local env, runtime, remote, events, player, other, data
 
   local function boot(overrides, other_overrides, runtime_opts)
-    events = make_re().events
-    local re = {
-      get_re = function(_, name)
-        events[name] = events[name] or {
-          clients = {},
-          OnServerEvent = signal(),
-          FireClient = function(self, target, payload)
-            self.clients[#self.clients + 1] = { player = target, value = payload }
-          end,
-          FireAllClients = function(self, payload)
-            self.clients[#self.clients + 1] = { player = "all", value = payload }
-          end,
-        }
-        return events[name]
-      end,
-      check_recd = function() return false end,
-    }
     player = make_player(1, 0, 0)
     other = make_player(2, 1, 0)
     data = make_data(player, overrides)
@@ -266,14 +37,6 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     local opts = {
       damage_filter = function() return true end,
       bait_spots = { Enabled = false },
-      initial_now = 100,
-      remote = re,
-      player_data = {
-        get_data_inst = function(_, target)
-          if target == player then return data end
-          if target == other then return other_data end
-        end,
-      },
       save = make_save(data),
       platform = {
         pending = nil,
@@ -296,16 +59,15 @@ describe("玩家生命双层相位宿主入口（#298）", function()
       },
     }
     for key, value in pairs(runtime_opts or {}) do opts[key] = value end
-    runtime = ServerRuntime.new(opts)
-    runtime:start()
-    runtime:mark_started()
-    join(runtime, player, data)
-    join(runtime, other, other_data)
+    env = Host.start({ initial_now = 100, runtime_opts = opts })
+    runtime, remote, events = env.runtime, env.remote, env.events
+    env:add(player, data)
+    env:add(other, other_data)
   end
 
   after_each(function()
-    if runtime then runtime:shutdown() end
-    runtime = nil
+    if env then env:shutdown() end
+    env, runtime, remote, events = nil, nil, nil, nil
   end)
 
   it("alive 期间按 1 Hz 扣饥饿，归零后才按 5/秒扣血，同一秒不重复结算", function()
@@ -520,12 +282,13 @@ describe("玩家生命双层相位宿主入口（#298）", function()
 
     assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 999))
     assert.is_true(other_tree:begin_rescue(player))
-    local before_phases = #phases_of(events, player)
+    local before_phases = #phases_of(remote, player)
     runtime.clock:advance(15)
     assert.equals("dead", tree.states.life_phase:now())
+    local all_phases = phases_of(remote, player)
     local after = {}
-    for i = before_phases + 1, #phases_of(events, player) do
-      after[#after + 1] = phases_of(events, player)[i]
+    for i = before_phases + 1, #all_phases do
+      after[#after + 1] = all_phases[i]
     end
     assert.same({ "dead" }, after)
   end)
@@ -558,6 +321,7 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     assert.equals(0, mark.deadRemaining)
     runtime:on_player_removing(player)
 
+    env:shutdown()
     local rejoined = make_player(1, 0, 0)
     local restored = make_data(rejoined, {
       downed = true,
@@ -566,36 +330,26 @@ describe("玩家生命双层相位宿主入口（#298）", function()
       health = 1,
     })
     local calls = 0
-    runtime = ServerRuntime.new({
-      bait_spots = { Enabled = false },
+    env = Host.start({
       initial_now = 200,
-      remote = {
-        get_re = function(_, name)
-          events[name] = events[name] or { clients = {}, OnServerEvent = signal(),
-            FireClient = function(self, target, payload)
-              self.clients[#self.clients + 1] = { player = target, value = payload }
-            end }
-          return events[name]
-        end,
-        check_recd = function() return false end,
-      },
-      player_data = { get_data_inst = function() return restored end },
-      save = {
-        resolve_request = function()
-          calls = calls + 1
-          return { id = "1:1", sequence = 1, kind = "survival:recover" }, "new"
-        end,
-        execute = function(_, _, current, _, transform, done)
-          transform(current)
-          done(true, { ok = true })
-          return true
-        end,
+      remote = remote,
+      runtime_opts = {
+        bait_spots = { Enabled = false },
+        save = {
+          resolve_request = function()
+            calls = calls + 1
+            return { id = "1:1", sequence = 1, kind = "survival:recover" }, "new"
+          end,
+          execute = function(_, _, current, _, transform, done)
+            transform(current)
+            done(true, { ok = true })
+            return true
+          end,
+        },
       },
     })
-    runtime:start()
-    runtime:mark_started()
-    join(runtime, rejoined, restored)
-    local again = runtime:get_player_tree(rejoined.UserId)
+    runtime = env.runtime
+    local _, again = env:add(rejoined, restored)
     assert.equals(1, calls)
     assert.is_false(restored.extra.survival.downed)
     assert.is_false(restored.extra.survival.dead)
@@ -618,18 +372,15 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     assert.equals(20, data.extra.survival.weakRemaining)
     assert.is_false(data.extra.survival.downed)
     runtime:on_player_removing(player)
+    env:shutdown()
     local rejoined = make_player(3, 0, 0)
     local restored = make_data(rejoined, { weak_remaining = 20, health = 30, hunger = 30 })
-    runtime = ServerRuntime.new({
-      bait_spots = { Enabled = false },
+    env = Host.start({
       initial_now = 300,
-      player_data = { get_data_inst = function() return restored end },
-      save = make_save(restored),
+      runtime_opts = { bait_spots = { Enabled = false }, save = make_save(restored) },
     })
-    runtime:start()
-    runtime:mark_started()
-    join(runtime, rejoined, restored)
-    local again = runtime:get_player_tree(rejoined.UserId)
+    runtime = env.runtime
+    local _, again = env:add(rejoined, restored)
     assert.equals("alive", again.states.life_phase:now())
     assert.is_true(again:get_modifier_remaining("weak") <= 20)
     assert.is_true(again:get_modifier_remaining("weak") > 19)
@@ -640,7 +391,7 @@ describe("玩家生命双层相位宿主入口（#298）", function()
     boot()
     local tree = runtime:get_player_tree(player.UserId)
     assert.is_true(tree:apply_hit(tree:new_hit(other, "fishAttack"), player, 999))
-    local state = last_state(events, player)
+    local state = env:last("SurvivalState", player)
     assert.equals("downed", state.phase)
     assert.equals(100 + GameCfg.Survival.DownedSec, state.endsAt)
     events.SurvivalAction.OnServerEvent:Fire(player, { action = "UseAdrenaline", seq = 7 })

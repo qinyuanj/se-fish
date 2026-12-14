@@ -219,18 +219,6 @@ end
 
 ---@param self table
 ---@param target any
----@param kind string
----@return integer
-function EntityEffectsBehavior.get_stacks(self, target, kind)
-  local env = self.store_env
-  local key = resolve_entity_owner(target)
-  local record = key and env.records[key]
-  local st = record and record.effects[kind]
-  return st and st.stacks or 0
-end
-
----@param self table
----@param target any
 ---@return boolean
 function EntityEffectsBehavior.is_controlled(self, target)
   return self:get_remaining(target, "paralyze") > 0

@@ -244,13 +244,6 @@ function AbilityAPI.clear_unit(unit)
 	units[unit] = nil
 end
 
-function AbilityAPI.is_in_cast(unit, ability_index)
-	if unit == nil then return false end
-	local slots = units[unit]
-	local state = slots and slots[ability_index]
-	return type(state) == "table" and state.in_cast == true
-end
-
 function AbilityAPI.step(now)
 	local current = now or now_sec()
 	for _, slots in pairs(units) do

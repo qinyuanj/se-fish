@@ -3,6 +3,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local Modal = require("client.views.economy_modal")
 local ViewUtil = require("client.views.view_util")
 
@@ -81,22 +82,19 @@ function BlindboxBehavior.create_content_nodes(self)
     align_x = 1, align_y = 1, z_order = 2,
   })
 
-  local btn_y = top_y + 56
-  local btn_w = Layout.snap4(math.min(296, math.floor((content_w - 48) / 2)), 200)
-  local gap = 48
+  local btn_y, gap = top_y + 56, 48
+  local btn_w = Layout.snap4(math.min(296, math.floor((content_w - gap) / 2)), 200)
   local start_x = Layout.snap4((area_w - (btn_w * 2 + gap)) / 2)
-  self.single = Controls.button(scope, ctx, {
-    name = "BtnBlindboxSingle", parent = parent, rect = Layout.from_top_left(area_h, start_x, btn_y, btn_w, 64),
-    text = string.format("单抽（%d金豆）", GameCfg.Platform.Goods.blindboxSingle.beans),
-    variant = "blue", font_size = Tokens.FONT_SIZE.BUTTON, z_order = 2,
-    on_click = function() self:draw(1) end,
+  local draw_btns = Widgets.button_grid(scope, ctx, {
+    parent = parent, font_size = Tokens.FONT_SIZE.BUTTON,
+    items = {
+      { key = "single", name = "BtnBlindboxSingle", text = string.format("单抽（%d金豆）", GameCfg.Platform.Goods.blindboxSingle.beans), variant = "blue", on_click = function() self:draw(1) end },
+      { key = "ten", name = "BtnBlindboxTen", text = string.format("十连（%d金豆）", GameCfg.Platform.Goods.blindboxTen.beans), variant = "gold", on_click = function() self:draw(10) end },
+    },
+    key_of = function(it) return it.key end,
+    rect_fn = function(i) return Layout.from_top_left(area_h, start_x + (i - 1) * (btn_w + gap), btn_y, btn_w, 64) end,
   })
-  self.ten = Controls.button(scope, ctx, {
-    name = "BtnBlindboxTen", parent = parent, rect = Layout.from_top_left(area_h, start_x + btn_w + gap, btn_y, btn_w, 64),
-    text = string.format("十连（%d金豆）", GameCfg.Platform.Goods.blindboxTen.beans),
-    variant = "gold", font_size = Tokens.FONT_SIZE.BUTTON, z_order = 2,
-    on_click = function() self:draw(10) end,
-  })
+  self.single, self.ten = draw_btns.single, draw_btns.ten
 
   local result_top = btn_y + 80
   local result_h = Layout.snap4(math.max(120, area_h - result_top - bottom_pad), 120)
@@ -282,22 +280,13 @@ local function mount(scope, ctx)
 end
 
 function BlindboxView.entry_spec()
-  return {
-    name = "BlindboxEntry",
-    mount = function(scope, ctx)
-      local services = ctx.services or {}
-      local rect = type(services.hud_entry_rect) == "function" and services.hud_entry_rect("BlindboxEntry") or nil
-      local btn = Controls.button(scope, ctx, {
-        name = "BtnBlindboxEntry", parent = ctx.root_node, rect = rect or Layout.rect(100, 160, 112, 48),
-        text = GameCfg.Blindbox.HintText, variant = "hud", font_size = Tokens.FONT_SIZE.BODY, z_order = Tokens.Z.HUD_CONTENT,
-        on_click = function()
-          if type(services.open_modal) == "function" then services.open_modal("blindbox") end
-          if type(services.request_blindbox_state) == "function" then services.request_blindbox_state() end
-        end,
-      })
-      if rect then Layout.apply(btn, rect) end
+  return Widgets.hud_entry_spec({
+    name = "BlindboxEntry", entry_key = "BlindboxEntry", button_name = "BtnBlindboxEntry",
+    text = GameCfg.Blindbox.HintText, default_rect = Layout.rect(100, 160, 112, 48), modal_id = "blindbox",
+    after_open = function(services)
+      if type(services.request_blindbox_state) == "function" then services.request_blindbox_state() end
     end,
-  }
+  })
 end
 
 function BlindboxView.modal_spec()

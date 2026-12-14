@@ -8,18 +8,13 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local Model = require("client.views.loot_feed_model")
 
 local LootFeedView = {}
 
-local ROW_H = 48
-local ROW_GAP = 8
-local COMPACT_ROW_H = 36
-local COMPACT_ROW_GAP = 4
-local ICON_SIZE = 24
-local UNDO_BTN_W = 104
-local UNDO_BTN_H = 44
-local COMPACT_UNDO_BTN_H = 32
+local ROW_H, ROW_GAP, COMPACT_ROW_H, COMPACT_ROW_GAP = 48, 8, 36, 4
+local ICON_SIZE, UNDO_BTN_W, UNDO_BTN_H, COMPACT_UNDO_BTN_H = 24, 104, 44, 32
 local UNDO_PENDING_TIMEOUT_SEC = 1.5
 
 local UNDO_FAIL_HINTS = {
@@ -46,14 +41,6 @@ LootFeedView.mark_picked_up = Model.mark_picked_up
 LootFeedView.mark_undone = Model.mark_undone
 LootFeedView.diff_inventory = Model.diff_inventory
 
-local function resolve_clock(ctx)
-  if type(ctx) ~= "table" then return nil end
-  if type(ctx.store) == "table" and type(ctx.store.clock) == "table" then
-    return ctx.store.clock
-  end
-  return ctx.clock
-end
-
 local function compute_opacity(remaining)
   if remaining <= 0 then return 0 end
   if remaining < Model.FADE_OUT_SEC then
@@ -77,15 +64,8 @@ end
 ---@return table controller
 function LootFeedView.mount(scope, ctx, options)
   options = options or {}
-  local resolution = ViewUtil.get_resolution(ctx, options)
-    or Primitives.resolution(ctx, options)
-    or { x = 1920, y = 1080 }
-  local layout = MainHudLayout.compute({
-    width = resolution.x,
-    height = resolution.y,
-    itemBarSlots = 0,
-    reeling = false,
-  })
+  local resolution = ViewUtil.get_resolution(ctx, options) or Primitives.resolution_or_default(ctx, options)
+  local layout = MainHudLayout.compute({ width = resolution.x, height = resolution.y, itemBarSlots = 0, reeling = false })
   local feed_rect = layout.rects.loot_feed or Layout.from_bottom_left(20, 388, 360, 168)
   local row_w = Layout.snap4(feed_rect.w, 240)
   local compact_rows = feed_rect.h < (ROW_H * Model.MAX_VISIBLE + ROW_GAP * (Model.MAX_VISIBLE - 1))
@@ -94,35 +74,21 @@ function LootFeedView.mount(scope, ctx, options)
   local undo_btn_h = compact_rows and COMPACT_UNDO_BTN_H or UNDO_BTN_H
   local label_h = math.max(24, row_h - 8)
   local label_fs = compact_rows and Tokens.FONT_SIZE.MICRO or Tokens.FONT_SIZE.CAPTION
-  local max_fit = math.max(1, math.floor((feed_rect.h + row_gap) / (row_h + row_gap)))
   local state = Model.new_state(options)
-  local slot_count = math.min(state.max_visible, max_fit)
+  local slot_count = math.min(state.max_visible, math.max(1, math.floor((feed_rect.h + row_gap) / (row_h + row_gap))))
 
   local container = Primitives.container(scope, ctx, {
-    name = "LootFeedContainer",
-    parent = ctx.root_node,
-    rect = feed_rect,
-    z_order = Tokens.Z.HUD_CONTENT,
-    visible = true,
-    touch = false,
-    swallow = false,
+    name = "LootFeedContainer", parent = ctx.root_node, rect = feed_rect,
+    z_order = Tokens.Z.HUD_CONTENT, visible = true, touch = false, swallow = false,
   })
   if type(ctx.store) == "table" and ctx.store.active_modal ~= nil then
     scope:effect("LootFeedZOrderSync", function(es)
-      -- 模态打开（如统一菜单背包页）时抬升至遮罩之上确保左下撤销条可点；常态回落 HUD 层避让左侧 GM 抽屉
-      local modal_open = es:d(ctx.store.active_modal) ~= nil
-      container.LocalZOrder = modal_open and Tokens.Z.LOOT_FEED or Tokens.Z.HUD_CONTENT
+      container.LocalZOrder = es:d(ctx.store.active_modal) ~= nil and Tokens.Z.LOOT_FEED or Tokens.Z.HUD_CONTENT
     end)
   end
 
-  local clock = resolve_clock(ctx)
-  local function read_now()
-    if type(clock) == "table" and type(clock.now) == "function" then
-      local val = clock.now()
-      if type(val) == "number" then return val end
-    end
-    return 0
-  end
+  local clock = FacilityAnchor.optional_clock(ctx)
+  local function read_now() return FacilityAnchor.read_clock(clock, 0) end
 
   local label_left = 12 + ICON_SIZE + 8
   local gain_label_w = Layout.snap4(row_w - label_left - 12, 80)
@@ -132,21 +98,13 @@ function LootFeedView.mount(scope, ctx, options)
   local render
 
   local function handle_undo(slot_index)
-    local slot = slots[slot_index]
-    ---@type table|nil
-    local entry = slot and slot.bound_entry or nil
+    local entry = slots[slot_index] and slots[slot_index].bound_entry or nil
     if entry == nil or entry.kind ~= "discard" or entry.picked_up or entry.undone or entry.undo_pending then return end
     local cb = options.on_undo_discard or (ctx.services and ctx.services.undo_discard)
     local async_mode = type(ctx.store) == "table" and ctx.store.on_server_event ~= nil
-    if async_mode then
-      entry.undo_pending = true
-      entry.undo_sent_at = read_now()
-    end
+    if async_mode then entry.undo_pending, entry.undo_sent_at = true, read_now() end
     if type(cb) == "function" and cb(entry) == false then
-      if async_mode then
-        entry.undo_pending = false
-        entry.undo_sent_at = nil
-      end
+      if async_mode then entry.undo_pending, entry.undo_sent_at = false, nil end
       return
     end
     if not async_mode then Model.mark_undone(state, entry.id) end
@@ -156,47 +114,21 @@ function LootFeedView.mount(scope, ctx, options)
   for i = 1, slot_count do
     local row_y = row_h / 2 + (i - 1) * (row_h + row_gap)
     local bg = Primitives.strip(scope, ctx, {
-      name = "LootFeedRow_" .. tostring(i),
-      parent = container,
-      rect = Layout.rect(row_w / 2, row_y, row_w, row_h),
-      color = Tokens.COLOR.HUD_STRIP,
-      opacity = Tokens.OPACITY.HUD_STRIP,
-      z_order = 1,
-      visible = false,
+      name = "LootFeedRow_" .. tostring(i), parent = container, rect = Layout.rect(row_w / 2, row_y, row_w, row_h),
+      color = Tokens.COLOR.HUD_STRIP, opacity = Tokens.OPACITY.HUD_STRIP, z_order = 1, visible = false,
     })
     local icon = Primitives.image(scope, ctx, {
-      name = "LootFeedIcon_" .. tostring(i),
-      parent = bg,
-      rect = Layout.rect(12 + ICON_SIZE / 2, row_h / 2, ICON_SIZE, ICON_SIZE),
-      image = Tokens.ASSET.CIRCLE,
-      color = Tokens.COLOR.TEXT_GOLD,
-      z_order = 1,
-      touch = false,
-      swallow = false,
+      name = "LootFeedIcon_" .. tostring(i), parent = bg, rect = Layout.rect(12 + ICON_SIZE / 2, row_h / 2, ICON_SIZE, ICON_SIZE),
+      image = Tokens.ASSET.CIRCLE, color = Tokens.COLOR.TEXT_GOLD, z_order = 1, touch = false, swallow = false,
     })
     local label = Primitives.label(scope, ctx, {
-      name = "LootFeedLabel_" .. tostring(i),
-      parent = bg,
-      rect = Layout.rect(label_left + gain_label_w / 2, row_h / 2, gain_label_w, label_h),
-      text = "",
-      font_size = label_fs,
-      bold = true,
-      color = Tokens.COLOR.WHITE,
-      outline = true,
-      outline_color = Tokens.COLOR.OUTLINE_DARK,
-      align_x = 0,
-      align_y = 1,
-      z_order = 2,
+      name = "LootFeedLabel_" .. tostring(i), parent = bg, rect = Layout.rect(label_left + gain_label_w / 2, row_h / 2, gain_label_w, label_h),
+      text = "", font_size = label_fs, bold = true, color = Tokens.COLOR.WHITE,
+      outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_x = 0, align_y = 1, z_order = 2,
     })
     local undo_btn = Controls.button(scope, ctx, {
-      name = "BtnLootFeedUndo_" .. tostring(i),
-      parent = bg,
-      rect = Layout.rect(row_w - 4 - UNDO_BTN_W / 2, row_h / 2, UNDO_BTN_W, undo_btn_h),
-      text = "撤销",
-      variant = "hud_gold",
-      font_size = label_fs,
-      z_order = 3,
-      visible = false,
+      name = "BtnLootFeedUndo_" .. tostring(i), parent = bg, rect = Layout.rect(row_w - 4 - UNDO_BTN_W / 2, row_h / 2, UNDO_BTN_W, undo_btn_h),
+      text = "撤销", variant = "hud_gold", font_size = label_fs, z_order = 3, visible = false,
       on_click = function() handle_undo(i) end,
     })
     slots[i] = { bg = bg, icon = icon, label = label, undo_btn = undo_btn, bound_entry = nil, last_id = nil }
@@ -207,50 +139,34 @@ function LootFeedView.mount(scope, ctx, options)
     for _, row in ipairs(state.entries) do
       if row.kind == "discard" and row.undo_pending == true
           and type(row.undo_sent_at) == "number" and (now - row.undo_sent_at) >= UNDO_PENDING_TIMEOUT_SEC then
-        row.undo_pending = false
-        row.undo_sent_at = nil
+        row.undo_pending, row.undo_sent_at = false, nil
       end
     end
     Model.prune(state, now)
     local start_idx = math.max(1, #state.entries - slot_count + 1)
     for i = 1, slot_count do
       local slot = slots[i]
+      local entry = slot ~= nil and state.entries[start_idx + i - 1] or nil
       if slot ~= nil then
-        local entry = state.entries[start_idx + i - 1]
         slot.bound_entry = entry
         if entry == nil then
-          slot.bg.Visible = false
-          slot.undo_btn.Visible = false
-          slot.label.Text = ""
-          slot.last_id = nil
+          slot.bg.Visible, slot.undo_btn.Visible, slot.label.Text, slot.last_id = false, false, "", nil
         else
           local is_new = slot.last_id ~= entry.id
           slot.last_id = entry.id
-          slot.bg.Visible = true
-          slot.icon.Image = entry.icon
-          slot.icon.Color = Tokens.color(entry.icon_color)
+          slot.bg.Visible, slot.icon.Image, slot.icon.Color = true, entry.icon, Tokens.color(entry.icon_color)
           slot.label.Text = format_row_text(entry, now)
           local is_discard = entry.kind == "discard"
           local lw = is_discard and discard_label_w or gain_label_w
           Layout.apply(slot.label, Layout.rect(label_left + lw / 2, row_h / 2, lw, label_h))
           slot.undo_btn.Visible = is_discard
           if is_discard then
-            if entry.picked_up then
-              Controls.set_button_enabled(slot.undo_btn, false)
-              Controls.set_button_text(slot.undo_btn, "已被拾取")
-            elseif entry.undo_pending then
-              Controls.set_button_enabled(slot.undo_btn, false)
-              Controls.set_button_text(slot.undo_btn, "撤销中")
-            else
-              Controls.set_button_enabled(slot.undo_btn, true, "hud_gold")
-              Controls.set_button_text(slot.undo_btn, "撤销")
-            end
+            local can_undo = not entry.picked_up and not entry.undo_pending
+            Controls.set_button_enabled(slot.undo_btn, can_undo, can_undo and "hud_gold" or nil)
+            Controls.set_button_text(slot.undo_btn, entry.picked_up and "已被拾取" or (entry.undo_pending and "撤销中" or "撤销"))
           end
-          if is_new then
-            Primitives.tween_fade_in(slot.bg, Tokens.OPACITY.HUD_STRIP, Tokens.ANIM.FAST)
-          else
-            slot.bg.Opacity = compute_opacity(entry.expires_at - now)
-          end
+          if is_new then Primitives.tween_fade_in(slot.bg, Tokens.OPACITY.HUD_STRIP, Tokens.ANIM.FAST)
+          else slot.bg.Opacity = compute_opacity(entry.expires_at - now) end
         end
       end
     end

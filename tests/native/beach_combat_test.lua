@@ -223,4 +223,41 @@ describe('TestBeachCombat', function()
         assert.same({}, damages, '挪到身后的目标不得被冲锋撞到')
         assert.near(params.ChargeDistance, fish.carrier.body.Position.z - bp.z, 1e-6)
     end)
+
+    it('突击节拍到点没有可命中目标时不起手也不消耗节拍', function()
+        local fish = drop(env, 'fish39Elite', 2)
+        local beat = fish.ChargeAt
+        assert.is_not.is_nil(beat, '精英海象没有突击节拍')
+        env.player.Character.Controller.Health = 0 -- 唯一目标倒在节拍之前：候选为空
+
+        for t = 0.5, 39.5, 0.5 do env.now = t env.mgr:update() end
+        env.now = beat
+        env.mgr:update()
+        assert.is_nil(fish.Move, '没有可命中目标时不得起手突击')
+        assert.are.equal(beat, fish.ChargeAt, '空转消耗了突击节拍，目标恢复后要再等一整轮')
+
+        env.player.Character.Controller.Health = 9000
+        local p = fish.carrier.body.Position
+        env.player.Character.Position = vec(p.x, 2, p.z + 2)
+        env.now = beat + 0.1
+        env.mgr:update()
+        assert.are.equal('charge', fish.Move and fish.Move.Name, '目标恢复可命中后没有在下一帧起手')
+    end)
+
+    it('冲锋途中目标倒下不再结算伤害，照常走到收招帧', function()
+        local fish, damages = drop(env, 'fish39Elite', 20)
+        local move, bp = startCharge(env, fish)
+        for i = #damages, 1, -1 do damages[i] = nil end -- 起手前的甩头伤害不参与冲锋断言
+        env.player.Character.Position = vec(bp.x, 2, bp.z + 10) -- 冲锋走廊正中间
+
+        env.now = move.windup_at + 0.2 -- 冲程 4 米，还没走到人身上
+        env.mgr:update()
+        assert.same({}, damages, '没走到人身上就结算了伤害')
+
+        env.player.Character.Controller.Health = 0 -- 走廊上倒下
+        env.now = move.strike_at + 0.1 -- 冲程已覆盖整条走廊
+        env.mgr:update()
+        assert.is_nil(fish.Move, '冲锋走完没有照常收招')
+        assert.same({}, damages, '倒下后整段冲锋都在补结算伤害')
+    end)
 end)

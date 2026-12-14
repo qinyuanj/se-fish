@@ -19,37 +19,15 @@ local function create_world(ctx, kind, props)
   return nil
 end
 
---- 取这条抛竿对应的鱼配置；状态不是表或没有 fishId 时返回 nil。
-local function reef_fish(state)
-  if type(state) ~= "table" then return nil end
-  if not state.fishId then return nil end
-  return GameCfg.Fish[state.fishId]
-end
-
---- 收线是否仍在进行：没有 reel 服务或服务没有 active 方法时一律算进行中。
-local function reel_busy(ctx, state)
-  local reel = ctx.ui_coord and ctx.ui_coord.reel
-  if not reel then return true end
-  if type(reel.active) ~= "function" then return true end
-  return reel.active(state and state.reelSession)
-end
-
---- 相位与鱼配置是否够资格挂来源：必须在上钩相位且鱼属于礁石岛。
-local function hook_ready(state, fish)
-  if type(state) ~= "table" then return false end
-  return state.phase == "hooked" and fish ~= nil and fish.ZoneId == "reefIsland"
-end
-
---- 上钩点位是否可读：castId 是数字且 hookPosition 是合法三维向量。
-local function hook_position_ok(state)
-  if type(state.castId) ~= "number" then return false end
-  return ViewUtil.read_vec3(state.hookPosition) ~= nil
-end
-
---- 本帧是否该显示礁石抛竿来源：能显示就返回鱼配置，否则 nil。
 local function resolve_reef_hook(state, ctx)
-  local fish = reef_fish(state)
-  if not reel_busy(ctx, state) or not hook_ready(state, fish) or not hook_position_ok(state) then return nil end
+  if type(state) ~= "table" or not state.fishId or state.phase ~= "hooked"
+    or type(state.castId) ~= "number" or ViewUtil.read_vec3(state.hookPosition) == nil then
+    return nil
+  end
+  local fish = GameCfg.Fish[state.fishId]
+  if fish == nil or fish.ZoneId ~= "reefIsland" then return nil end
+  local reel = ctx.ui_coord and ctx.ui_coord.reel
+  if reel and type(reel.active) == "function" and not reel.active(state.reelSession) then return nil end
   return fish
 end
 
@@ -133,33 +111,6 @@ function CastSourceBehavior.sync(self, state)
   end
 end
 
---- 读角色当前世界坐标；读不到时三个分量都是 nil。
-local function target_vec(target)
-  local ok, pos = EngineRead.read_position(target, "CastSourceView.on_frame")
-  return ViewUtil.read_vec3(ok and pos or nil)
-end
-
---- 读上钩点位；状态不是表时返回 nil。
-local function hook_vec(state)
-  if type(state) ~= "table" then return nil end
-  return ViewUtil.read_vec3(state.hookPosition)
-end
-
---- 收线进度：没有进度来源或读数不是数字时按 50（即 t=0）处理。
-local function reel_progress(reel)
-  if type(reel) ~= "table" then return 50 end
-  if type(reel.progress) ~= "function" then return 50 end
-  local progress = tonumber(reel.progress())
-  if progress == nil then return 50 end
-  return progress
-end
-
---- 收线进度换算成 0..1 的插值比例：50 以下算 0，100 算 1。
-local function lerp_factor(progress)
-  return math.min(1, math.max(0, (progress - 50) / 50))
-end
-
---- 写钓线位置：起点跟角色手部、终点跟来源；任一写失败返回 false。
 local function write_line(self, dx, dy, dz, p)
   local ok_pos, line_pos = EngineRead.new_vector3(dx, dy + 1, dz, "CastSourceView.on_frame")
   if not ok_pos then return false end
@@ -167,78 +118,42 @@ local function write_line(self, dx, dy, dz, p)
   return EngineRead.write_field(self.line, "EndPosition", p, "CastSourceView.on_frame")
 end
 
---- 位置没写全就整体收场：打印失败原因并清掉来源与钓线。
-local function frame_written(self, ok_body, ok_line)
-  if ok_body and ok_line then return end
-  print("[CastSourceView] 更新来源失败")
-  self:clear()
-end
-
 --- 逐帧把来源单位从入水点插值到角色手上，钓线跟随；写失败就清掉。
 ---@param self CastSourceHandle
 function CastSourceBehavior.on_frame(self)
   local ctx = self.ctx
   if not self.body or not self.current then return end
-  local target = self:character()
+  local ok_pos, pos = EngineRead.read_position(self:character(), "CastSourceView.on_frame")
+  local dx, dy, dz = ViewUtil.read_vec3(ok_pos and pos or nil)
   local state = ctx.store.cast:now()
-  local dx, dy, dz = target_vec(target)
-  local ox, oy, oz = hook_vec(state)
+  local ox, oy, oz = ViewUtil.read_vec3(type(state) == "table" and state.hookPosition or nil)
   if dx == nil or ox == nil then return end
-  local t = lerp_factor(reel_progress(ctx.ui_coord and ctx.ui_coord.reel))
-  local ok_v, p = EngineRead.new_vector3(
-    ox + (dx - ox) * t,
-    oy + (dy + 2 - oy) * t,
-    oz + (dz - oz) * t,
-    "CastSourceView.on_frame"
-  )
-  if not ok_v then
-    self:clear()
-    return
-  end
+  local reel = ctx.ui_coord and ctx.ui_coord.reel
+  local raw_p = (type(reel) == "table" and type(reel.progress) == "function") and tonumber(reel.progress()) or 50
+  local t = math.min(1, math.max(0, ((raw_p or 50) - 50) / 50))
+  local ok_v, p = EngineRead.new_vector3(ox + (dx - ox) * t, oy + (dy + 2 - oy) * t, oz + (dz - oz) * t, "CastSourceView.on_frame")
+  if not ok_v then self:clear(); return end
   local ok_b = EngineRead.write_field(self.body, "Position", p, "CastSourceView.on_frame")
-  local ok_l = true
-  if self.line then ok_l = write_line(self, dx, dy, dz, p) end
-  frame_written(self, ok_b, ok_l)
+  local ok_l = (not self.line) or write_line(self, dx, dy, dz, p)
+  if not (ok_b and ok_l) then print("[CastSourceView] 更新来源失败"); self:clear() end
 end
 
---- 激活期内接同步投影、逐帧插值与清理。
----@param self CastSourceHandle
----@param ps table phase scope
 function CastSourceBehavior.mount_phase(self, ps)
   local ctx = self.ctx
-  ps:effect("CastSourceSync", function(es)
-    self:sync(es:d(ctx.store.cast))
-  end)
+  ps:effect("CastSourceSync", function(es) self:sync(es:d(ctx.store.cast)) end)
   ps:subscribe(ctx.clock.on_frame, function() self:on_frame() end)
   ps:on_cleanup(function() self:clear() end)
 end
 
---- 挂载抛竿来源：造句柄、注册可见性 memo 与激活 phase。
----@param scope table
----@param ctx table
 local function mount(scope, ctx)
   ---@type CastSourceHandle
-  local self = {
-    scope = scope,
-    ctx = ctx,
-    body = nil,
-    line = nil,
-    current = nil,
-  }
-  for name, method in pairs(CastSourceBehavior) do self[name] = method end
-
-  local active = scope:memo("CastSourceActive", function(ms)
-    return resolve_reef_hook(ms:d(ctx.store.cast), ctx) ~= nil
-  end)
-
+  local self = ViewUtil.merge_methods({ scope = scope, ctx = ctx, body = nil, line = nil, current = nil }, CastSourceBehavior)
+  local active = scope:memo("CastSourceActive", function(ms) return resolve_reef_hook(ms:d(ctx.store.cast), ctx) ~= nil end)
   scope:phase("CastSourceActivePhase", active, function(ps) self:mount_phase(ps) end)
 end
 
 function CastSourceView.spec()
-  return {
-    name = "CastSource",
-    mount = mount,
-  }
+  return ViewUtil.hud_spec("CastSource", mount)
 end
 
 return CastSourceView

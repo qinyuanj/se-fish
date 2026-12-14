@@ -150,15 +150,6 @@ function PlatformHost:show_ad(player, adKey, purpose, onResult)
     return openFlow(self, player, { kind = 'ad', ad = adKey, purpose = purpose }, onResult)
 end
 
-function PlatformHost:cancel_flow(player)
-    if not self:has_flow(player) then return false end
-    print('[PlatformHost] flow 被业务取消', player.UserId)
-    local flow = self.flows[player.UserId]
-    self.flows[player.UserId] = nil
-    notifyFlow(self, player, flow, false)
-    return true
-end
-
 function PlatformHost:open_coin_flow(player, key, onResult)
     if not GameCfg.platform_coin_offer(key) or type(onResult) ~= 'function' then return false end
     return openFlow(self, player, { kind = 'coin', coin = key, purpose = 'coinpage' }, onResult)

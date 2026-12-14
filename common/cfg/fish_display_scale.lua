@@ -1,5 +1,5 @@
--- 鱼类展示缩放、官方占位鱼归一、Calibration 透传与极品特效缩放联动（L6 common.cfg）。
--- 纯表与纯函数，不依赖高层模块，也不反向依赖 fish_custom_assets；由 fish_custom_assets 装配并统一对外导出。
+-- 鱼类展示缩放、官方占位鱼归一、Calibration 透传与极品特效缩放联动（L5 common.cfg）。
+-- 纯表与纯函数，不反向依赖 fish_custom_assets；由 fish_custom_assets 装配并统一对外导出。
 
 ---@class ContextVisualResult
 ---@field mesh string
@@ -12,46 +12,42 @@
 
 local M = {}
 
-local function is_finite(value)
-    return type(value) == 'number' and value == value
-        and value ~= math.huge and value ~= -math.huge
+local function is_finite(v)
+    return type(v) == 'number' and v == v and v ~= math.huge and v ~= -math.huge
 end
 
-local function is_positive_finite(value)
-    return is_finite(value) and value > 0
+local function is_pos(v)
+    return is_finite(v) and v > 0
 end
 
-local function clamp_scale(value, max_scale)
-    if not is_positive_finite(value) then return max_scale end
-    if value > max_scale then return max_scale end
-    return value
+local function clamp_scale(v, max_scale)
+    return (not is_pos(v) or v > max_scale) and max_scale or v
 end
 
 local function species_body_factor(species)
     local weight = species and species.BaseWeight
-    if not is_positive_finite(weight) or weight <= 10 then return 1 end
+    if not is_pos(weight) or weight <= 10 then return 1 end
     return 1 + math.log(weight / 10, 10) * 0.22
 end
 
 local function mild_mult_factor(mult)
-    if not is_positive_finite(mult) then return 1 end
-    return 1 + (mult - 1) * 0.4
+    return is_pos(mult) and (1 + (mult - 1) * 0.4) or 1
+end
+
+local function make_visual(mesh, sx, sy, sz, is_custom, yaw_offset, color)
+    return {
+        mesh = mesh, sx = sx, sy = sy, sz = sz,
+        is_custom = is_custom, yaw_offset = yaw_offset, color = color,
+    }
 end
 
 -- 活体与展示静态体统一缩放真源（醒目大件档；物种条目可按需覆盖）
 M.Scale = {
-    LiveScale = 2.0,
-    LiveEliteScale = 2.4,
-    LiveBossScale = 2.8,
-    LiveMaxScale = 3.5,
-    HeldScale = 1.60,
-    HeldMaxScale = 2.80,
-    GroundScale = 1.10,
-    GroundMaxScale = 2.60,
-    GrillScale = 1.10,
-    GrillMaxScale = 2.60,
-    PreviewScale = 1.60,
-    PreviewMaxScale = 2.70,
+    LiveScale = 2.0, LiveEliteScale = 2.4, LiveBossScale = 2.8, LiveMaxScale = 3.5,
+    HeldScale = 1.60, HeldMaxScale = 2.80,
+    GroundScale = 1.10, GroundMaxScale = 2.60,
+    GrillScale = 1.10, GrillMaxScale = 2.60,
+    PreviewScale = 1.60, PreviewMaxScale = 2.70,
 }
 
 -- 实测官方占位鱼网格归一基线（7000546 长轴 5.19m、7000552 长轴 2.60m、50227 s9_翼龙翼展偏大）
@@ -62,15 +58,14 @@ M.OfficialFishScale = {
 }
 
 local CONTEXT_SCALE = {
-    held = { field = 'HeldScale', default_key = 'HeldScale', max_key = 'HeldMaxScale', fallback = 0.70 },
-    ground = { field = 'GroundScale', default_key = 'GroundScale', max_key = 'GroundMaxScale', fallback = 0.70 },
-    grill = { field = 'GrillScale', default_key = 'GrillScale', max_key = 'GrillMaxScale', fallback = 1.00 },
-    preview = { field = 'PreviewScale', default_key = 'PreviewScale', max_key = 'PreviewMaxScale', fallback = 1.50 },
+    held = { field = 'HeldScale', max_key = 'HeldMaxScale', fallback = 0.70 },
+    ground = { field = 'GroundScale', max_key = 'GroundMaxScale', fallback = 0.70 },
+    grill = { field = 'GrillScale', max_key = 'GrillMaxScale', fallback = 1.00 },
+    preview = { field = 'PreviewScale', max_key = 'PreviewMaxScale', fallback = 1.50 },
 }
 
 local DEFAULT_FALLBACK_MESH = 'official://mesh/7000571'
-local PRIME_VFX_MIN_SCALE = 0.35
-local PRIME_VFX_MAX_SCALE = 3.5
+local PRIME_VFX_MIN_SCALE, PRIME_VFX_MAX_SCALE = 0.35, 3.5
 
 --- 将物种条目 Calibration.Scale（数字或 {x,y,z}）叠乘到三轴缩放，缺省原样返回。
 ---@param entry table?
@@ -81,14 +76,11 @@ local PRIME_VFX_MAX_SCALE = 3.5
 function M.apply_calibration_scale(entry, sx, sy, sz)
     local cal = entry and entry.Calibration and entry.Calibration.Scale
     if type(cal) == 'table' then
-        local cx = is_positive_finite(cal.x) and cal.x or 1
-        local cy = is_positive_finite(cal.y) and cal.y or 1
-        local cz = is_positive_finite(cal.z) and cal.z or 1
-        return sx * cx, sy * cy, sz * cz
+        return sx * (is_pos(cal.x) and cal.x or 1),
+            sy * (is_pos(cal.y) and cal.y or 1),
+            sz * (is_pos(cal.z) and cal.z or 1)
     end
-    if type(cal) == 'number' and is_positive_finite(cal) then
-        return sx * cal, sy * cal, sz * cal
-    end
+    if type(cal) == 'number' and is_pos(cal) then return sx * cal, sy * cal, sz * cal end
     return sx, sy, sz
 end
 
@@ -96,15 +88,13 @@ end
 ---@param entry table?
 ---@return number
 function M.calibration_yaw(entry)
-    local raw = entry and entry.Calibration and entry.Calibration.YawOffset
-    local yaw = tonumber(raw)
+    local yaw = tonumber(entry and entry.Calibration and entry.Calibration.YawOffset)
     return (type(yaw) == 'number' and is_finite(yaw)) and yaw or 0
 end
 
 --- 创建绑定到宿主资产解析器的展示缩放函数集，供 fish_custom_assets 静态重导出。
 ---@param host table
 function M.bind(host)
-    --- 按物种表或网格 URI 取官方占位鱼归一缩放基线，未命中返回 1。
     ---@param species_or_mesh string|number|table|nil
     ---@return number
     local function official_mesh_scale(species_or_mesh)
@@ -113,7 +103,15 @@ function M.bind(host)
         return (mesh and M.OfficialFishScale[mesh]) or 1
     end
 
-    --- 计算手持 / 地面 / 烧烤架 / 预览等展示静态体的三轴缩放（返回 sx, sy, sz）。
+    local function compute_scaled(entry, species, mesh_key, mult, scale_field, default_scale, max_scale)
+        local raw_base = entry and entry[scale_field] or nil
+        local base = is_pos(raw_base) and raw_base or default_scale
+        local official = entry == nil and official_mesh_scale(mesh_key) or 1
+        local factor = base * mild_mult_factor(mult) * species_body_factor(species) * official
+        local clamped = clamp_scale(factor, entry == nil and (max_scale * official) or max_scale)
+        return M.apply_calibration_scale(entry, clamped, clamped, clamped)
+    end
+
     ---@param entry table?
     ---@param species table?
     ---@param mult number?
@@ -122,16 +120,9 @@ function M.bind(host)
     ---@param max_scale number
     ---@return number, number, number
     local function resolve_display_scale(entry, species, mult, scale_field, default_scale, max_scale)
-        local raw_base = entry and entry[scale_field] or nil
-        local base = is_positive_finite(raw_base) and raw_base or default_scale
-        local official = entry == nil and official_mesh_scale(species) or 1
-        local factor = base * mild_mult_factor(mult) * species_body_factor(species) * official
-        local effective_max = entry == nil and (max_scale * official) or max_scale
-        local clamped = clamp_scale(factor, effective_max)
-        return M.apply_calibration_scale(entry, clamped, clamped, clamped)
+        return compute_scaled(entry, species, species, mult, scale_field, default_scale, max_scale)
     end
 
-    --- 统一解析展示上下文视觉（支持自定义整鱼、官方占位整鱼与非整鱼物品）。
     ---@param item_id string?
     ---@param species table?
     ---@param item_def table?
@@ -140,60 +131,32 @@ function M.bind(host)
     ---@return ContextVisualResult
     local function resolve_context_visual(item_id, species, item_def, context, mult)
         local ctx = CONTEXT_SCALE[context] or CONTEXT_SCALE.ground
-        local default_scale = M.Scale[ctx.default_key]
-        local max_scale = M.Scale[ctx.max_key]
+        local default_scale, max_scale = M.Scale[ctx.field], M.Scale[ctx.max_key]
         local entry = host.get_species_asset(species or item_id)
         if entry then
             local sx, sy, sz = resolve_display_scale(entry, species, mult, ctx.field, default_scale, max_scale)
-            return {
-                mesh = entry.Mesh,
-                sx = sx,
-                sy = sy,
-                sz = sz,
-                is_custom = true,
-                yaw_offset = M.calibration_yaw(entry),
-                color = nil,
-            }
+            return make_visual(entry.Mesh, sx, sy, sz, true, M.calibration_yaw(entry), nil)
         end
         local visual = type(item_def) == 'table' and item_def.Visual or nil
         if type(species) == 'table' then
             local mesh = host.resolve_mesh(species) or (visual and visual.Mesh) or DEFAULT_FALLBACK_MESH
             local sx, sy, sz = resolve_display_scale(nil, species, mult, ctx.field, default_scale, max_scale)
             local is_custom = host.is_custom_mesh(mesh)
-            return {
-                mesh = mesh,
-                sx = sx,
-                sy = sy,
-                sz = sz,
-                is_custom = is_custom,
-                yaw_offset = 0,
-                color = (not is_custom) and species.VisualColor or nil,
-            }
+            return make_visual(mesh, sx, sy, sz, is_custom, 0, (not is_custom) and species.VisualColor or nil)
         end
         local mesh = (visual and visual.Mesh) or DEFAULT_FALLBACK_MESH
         local vs = visual and visual.Scale
-        local sx, sy, sz
-        if type(vs) == 'table' and is_positive_finite(vs.x) and is_positive_finite(vs.y) and is_positive_finite(vs.z) then
+        local sx, sy, sz = ctx.fallback, ctx.fallback, ctx.fallback
+        if type(vs) == 'table' and is_pos(vs.x) and is_pos(vs.y) and is_pos(vs.z) then
             sx, sy, sz = vs.x, vs.y, vs.z
-        elseif type(vs) == 'number' and is_positive_finite(vs) then
+        elseif type(vs) == 'number' and is_pos(vs) then
             sx, sy, sz = vs, vs, vs
-        else
-            sx, sy, sz = ctx.fallback, ctx.fallback, ctx.fallback
         end
         local is_custom = host.is_custom_mesh(mesh)
-        return {
-            mesh = mesh,
-            sx = sx,
-            sy = sy,
-            sz = sz,
-            is_custom = is_custom,
-            yaw_offset = 0,
-            color = (not is_custom and type(item_def) == 'table') and item_def.IconColor or nil,
-        }
+        return make_visual(mesh, sx, sy, sz, is_custom, 0,
+            (not is_custom and type(item_def) == 'table') and item_def.IconColor or nil)
     end
 
-    --- 计算活体鱼（水中/陆地/战斗/举起）的三轴缩放：按品级基线 + 体重/个体倍率曲线，
-    --- 官方占位鱼同步按 OfficialFishScale 归一，Calibration.Scale 独立叠乘。
     ---@param species_or_id table|string|nil
     ---@param mult? number
     ---@return number, number, number
@@ -203,16 +166,9 @@ function M.bind(host)
         local tier = species and species.Tier or nil
         local default_scale = tier == 'boss' and M.Scale.LiveBossScale
             or (tier == 'elite' and M.Scale.LiveEliteScale or M.Scale.LiveScale)
-        local raw_base = entry and entry.LiveScale or nil
-        local base = is_positive_finite(raw_base) and raw_base or default_scale
-        local official = entry == nil and official_mesh_scale(species_or_id) or 1
-        local factor = base * mild_mult_factor(mult) * species_body_factor(species) * official
-        local effective_max = entry == nil and (M.Scale.LiveMaxScale * official) or M.Scale.LiveMaxScale
-        local clamped = clamp_scale(factor, effective_max)
-        return M.apply_calibration_scale(entry, clamped, clamped, clamped)
+        return compute_scaled(entry, species, species_or_id, mult, 'LiveScale', default_scale, M.Scale.LiveMaxScale)
     end
 
-    --- 根据载体当前缩放联动计算极品金色特效缩放，钳位在 [0.35, 3.5]。
     ---@param context 'live'|'ground'
     ---@param sx number?
     ---@param sy number?
@@ -221,30 +177,22 @@ function M.bind(host)
     local function resolve_prime_vfx_scale(context, sx, sy, sz)
         local is_ground = context == 'ground'
         local base_vfx = is_ground and host.PrimeVfx.GroundScale or host.PrimeVfx.LiveScale
-        local ref_carrier = is_ground and M.Scale.GroundScale or 1
-        local ax = is_positive_finite(sx) and sx or ref_carrier
-        local ay = is_positive_finite(sy) and sy or ref_carrier
-        local az = is_positive_finite(sz) and sz or ref_carrier
-        local ratio = ((ax + ay + az) / 3) / ref_carrier
-        local scaled = base_vfx * ratio
-        if scaled < PRIME_VFX_MIN_SCALE then return PRIME_VFX_MIN_SCALE end
-        if scaled > PRIME_VFX_MAX_SCALE then return PRIME_VFX_MAX_SCALE end
-        return scaled
+        local ref = is_ground and M.Scale.GroundScale or 1
+        local ax, ay, az = is_pos(sx) and sx or ref, is_pos(sy) and sy or ref, is_pos(sz) and sz or ref
+        local scaled = base_vfx * (((ax + ay + az) / 3) / ref)
+        return math.max(PRIME_VFX_MIN_SCALE, math.min(PRIME_VFX_MAX_SCALE, scaled))
     end
 
-    --- 构造极品金色 EffectUnit 的纯数据参数表（调用方负责把 Scale 包装为 Vector3）。
     ---@param name string
     ---@param position any
     ---@param scale? number
     ---@return { Name: string, Position: any, EffectId: string, Duration: number, ForceLoop: boolean, Scale: { x: number, y: number, z: number } }
     local function build_prime_vfx_props(name, position, scale)
-        local s = (type(scale) == 'number' and is_positive_finite(scale)) and scale or host.PrimeVfx.LiveScale
+        local s = (type(scale) == 'number' and is_pos(scale)) and scale or host.PrimeVfx.LiveScale
+        local vfx = host.PrimeVfx
         return {
-            Name = name,
-            Position = position,
-            EffectId = host.PrimeVfx.EffectId,
-            Duration = host.PrimeVfx.Duration,
-            ForceLoop = host.PrimeVfx.ForceLoop,
+            Name = name, Position = position, EffectId = vfx.EffectId,
+            Duration = vfx.Duration, ForceLoop = vfx.ForceLoop,
             Scale = { x = s, y = s, z = s },
         }
     end

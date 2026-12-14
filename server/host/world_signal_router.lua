@@ -37,31 +37,6 @@ function WorldSignalRouter.bind_player(scope, signal, player, fn)
   end)
 end
 
-function WorldSignalRouter.bind_world(scope, signal, owner, fn)
-  if not signal then return end
-  local slot = bound_world_signals[signal]
-  if not slot then
-    ---@type { owner: any, fn: (fun(...))?, connection: any }
-    local entry = { owner = nil, fn = nil }
-    local connection = signal:Connect(function(...)
-      if entry.owner ~= nil and entry.fn ~= nil then
-        entry.fn(...)
-      end
-    end)
-    entry.connection = connection
-    bound_world_signals[signal] = entry
-    slot = entry
-  end
-  slot.owner = owner
-  slot.fn = fn
-  scope:on_cleanup(function()
-    if slot.owner == owner then
-      slot.owner = nil
-      slot.fn = nil
-    end
-  end)
-end
-
 local function check_cooldown(router, remote, actor, channel, duration)
   if not duration then return false end
   if router and type(router.check_recd) == "function" then

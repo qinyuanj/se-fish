@@ -1,47 +1,43 @@
 local BossMoves = require('common.cfg.boss_moves')
 
--- 电鳗战斗与技能共用同一配置表，保证 FishCombat 与 FishAbilities 单一真源。
--- 每次放电 = 一次技能施法（复用挥砍预设，CastSec 是单次施法窗口，须小于放电间隔，否则下一次会被 InCast 拒绝）。
+-- 电鳗战斗与技能共用同一配置表（CastSec 须小于放电间隔，否则下一次会被 InCast 拒绝）。
 local EelAbilityCfg = {
-    Index = 0,
-    AnchorBehavior = "eel_discharge",
-    Radius = 5,
-    Damage = 10,
-    DischargeCount = 5,
-    DischargeIntervalSec = 1,
-    CastSec = 0.5,
-    SleepSec = 10,
-    SleepRollRadians = math.pi / 2,
-    FlailRadians = 0.45,
-    FlailHz = 8,
+    Index = 0, AnchorBehavior = "eel_discharge", Radius = 5, Damage = 10,
+    DischargeCount = 5, DischargeIntervalSec = 1, CastSec = 0.5, SleepSec = 10,
+    SleepRollRadians = math.pi / 2, FlailRadians = 0.45, FlailHz = 8,
 }
 
--- 编辑器不认包内 ---@export_prefab_type 自定义预设类型；锚点壳会在 Parent=World 时提前执行。
--- change-asset-value 不覆盖壳内已声明属性；AnchorAttributes 须在挂接前 SetAttribute（含 melee_hit 的 Duration > 0）。
--- data/OfficialAsset.lua 的 motion 段 ID 不是运行时 ID（同名「钓鱼」那里是 20880，运行时是 24450），不要从那里取。
+-- 运行时动画 ID（勿从 data/OfficialAsset.lua motion 段取；Throw 取 26646，目录投掷类 25860/26649-26651 运行时长度为 0）
 local AttackAnim = {
-    Fist = 'official://animation/24318',
-    Knuckle = 'official://animation/24315',
-    Dagger = 'official://animation/24287',
-    Axe = 'official://animation/24358',
-    Pistol = 'official://animation/24322',
-    Rifle = 'official://animation/24323',
-    Auto = 'official://animation/24324',
-    Rocket = 'official://animation/24325',
-    Throw = 'official://animation/26646',    -- 攻击（目录里的投掷类 25860、26649–26651 运行时加载长度为 0，试玩实测不播）
+    Fist = 'official://animation/24318', Knuckle = 'official://animation/24315',
+    Dagger = 'official://animation/24287', Axe = 'official://animation/24358',
+    Pistol = 'official://animation/24322', Rifle = 'official://animation/24323',
+    Auto = 'official://animation/24324', Rocket = 'official://animation/24325',
+    Throw = 'official://animation/26646',
 }
+
+local function melee(dmg, interval, range, anim, effect_kind)
+    return { Damage = dmg, IntervalSec = interval, Range = range, Anim = anim, Effect = effect_kind and { Kind = effect_kind } or nil }
+end
+local function dagger(dmg, effect_kind) return melee(dmg, 0.5, 3, AttackAnim.Dagger, effect_kind) end
+local function axe(dmg, effect_kind) return melee(dmg, 1.0, 4, AttackAnim.Axe, effect_kind) end
+---@return table<string, any>
+local function gun(dmg, interval, mag, anim, extra)
+    ---@type table<string, any>
+    local row = { Damage = dmg, IntervalSec = interval, Magazine = mag, Anim = anim }
+    if extra then for k, v in pairs(extra) do row[k] = v end end
+    return row
+end
+
+local ROCKET_SPLASH = { Damage = 100, Radius = 5 }
+local m_leap, m_head = BossMoves.get('mosasaur', 'leap'), BossMoves.get('mosasaur', 'head')
+local m_bite, m_contact = BossMoves.get('mosasaur', 'bite'), BossMoves.get('mosasaur', 'contact')
 
 local Ability = {
-    -- 每次放电 = 一次技能施法（CastSec 是单次施法窗口，须小于放电间隔，否则下一次会被 in-cast 拒绝）；
-    FishAbilities = {
-        eel = EelAbilityCfg,
-    },
+    FishAbilities = { eel = EelAbilityCfg },
     InitialAbilities = {
         {
-            Index = 0,
-            AnchorBehavior = "melee_hit",
-            CdSec = 0,
-            CastSec = 0.3,
+            Index = 0, AnchorBehavior = "melee_hit", CdSec = 0, CastSec = 0.3,
             AnchorAttributes = {
                 Duration = 0.3,
                 ABILITY_ANOSTATE_HITBOX_OFFSET = { x = 0, y = 1, z = 2 },
@@ -51,41 +47,27 @@ local Ability = {
             },
         },
     },
-    Unarmed = { Damage = 5, IntervalSec = 0.5, Range = 2, Anim = AttackAnim.Fist },
+    Unarmed = melee(5, 0.5, 2, AttackAnim.Fist),
     MeleeWeapons = {
-        item134 = { Damage = 10, IntervalSec = 0.5, Range = 2, Anim = AttackAnim.Knuckle },
-        item135 = { Damage = 15, IntervalSec = 0.5, Range = 3, Anim = AttackAnim.Dagger },
-        item136 = { Damage = 40, IntervalSec = 1.0, Range = 4, Anim = AttackAnim.Axe },
-        item152 = { Damage = 15, IntervalSec = 0.5, Range = 3, Anim = AttackAnim.Dagger,
-                    Effect = { Kind = 'poison' } },
-        item153 = { Damage = 18, IntervalSec = 0.5, Range = 3, Anim = AttackAnim.Dagger },
-        item154 = { Damage = 18, IntervalSec = 0.5, Range = 3, Anim = AttackAnim.Dagger },
-        item155 = { Damage = 18, IntervalSec = 0.5, Range = 3, Anim = AttackAnim.Dagger },
-        item156 = { Damage = 18, IntervalSec = 0.5, Range = 3, Anim = AttackAnim.Dagger },
-        item157 = { Damage = 52, IntervalSec = 1.0, Range = 4, Anim = AttackAnim.Axe },
-        item158 = { Damage = 52, IntervalSec = 1.0, Range = 4, Anim = AttackAnim.Axe },
-        item159 = { Damage = 40, IntervalSec = 1.0, Range = 4, Anim = AttackAnim.Axe,
-                    Effect = { Kind = 'burn' } },
-        item160 = { Damage = 60, IntervalSec = 1.0, Range = 4, Anim = AttackAnim.Axe },
-        item161 = { Damage = 68, IntervalSec = 1.0, Range = 4, Anim = AttackAnim.Axe },
+        item134 = melee(10, 0.5, 2, AttackAnim.Knuckle),
+        item135 = dagger(15), item152 = dagger(15, 'poison'),
+        item153 = dagger(18), item154 = dagger(18), item155 = dagger(18), item156 = dagger(18),
+        item136 = axe(40), item157 = axe(52), item158 = axe(52), item159 = axe(40, 'burn'),
+        item160 = axe(60), item161 = axe(68),
     },
     GunShared = { ReloadSec = 2, Range = 30, ActionCooldownSec = 0.1 },
     Guns = {
-        item137 = { Damage = 10, IntervalSec = 1.0, Magazine = 10, Anim = AttackAnim.Pistol },
-        item138 = { Damage = 20, Pellets = 5, SpreadDeg = 12, IntervalSec = 1.5, Magazine = 2, Anim = AttackAnim.Rifle },
-        item139 = { Damage = 13, IntervalSec = 0.15, Magazine = 30, Auto = true, Anim = AttackAnim.Auto },
-        item140 = { Damage = 20, IntervalSec = 0.2, Magazine = 30, Auto = true, Anim = AttackAnim.Auto },
-        item141 = { Damage = 200, IntervalSec = 1.5, Magazine = 5, Anim = AttackAnim.Rifle },
-        item142 = { Damage = 500, IntervalSec = 2.0, Magazine = 1, Anim = AttackAnim.Rocket,
-                    Splash = { Damage = 100, Radius = 5 } },
-        item162 = { Damage = 15, IntervalSec = 1.0, Magazine = 15, Anim = AttackAnim.Pistol },
-        item163 = { Damage = 10, IntervalSec = 1.0, Magazine = 10, Anim = AttackAnim.Pistol,
-                    Effect = { Kind = 'frost' } },
-        item164 = { Damage = 10, IntervalSec = 1.0, Magazine = 10, Anim = AttackAnim.Pistol,
-                    Effect = { Kind = 'paralyze' } },
-        item165 = { Damage = 30, IntervalSec = 0.2, Magazine = 30, Auto = true, Anim = AttackAnim.Auto },
-        item166 = { Damage = 500, IntervalSec = 1.0, Magazine = 10, Auto = true, Anim = AttackAnim.Rocket,
-                    Splash = { Damage = 100, Radius = 5 } },
+        item137 = gun(10, 1.0, 10, AttackAnim.Pistol),
+        item138 = gun(20, 1.5, 2, AttackAnim.Rifle, { Pellets = 5, SpreadDeg = 12 }),
+        item139 = gun(13, 0.15, 30, AttackAnim.Auto, { Auto = true }),
+        item140 = gun(20, 0.2, 30, AttackAnim.Auto, { Auto = true }),
+        item141 = gun(200, 1.5, 5, AttackAnim.Rifle),
+        item142 = gun(500, 2.0, 1, AttackAnim.Rocket, { Splash = ROCKET_SPLASH }),
+        item162 = gun(15, 1.0, 15, AttackAnim.Pistol),
+        item163 = gun(10, 1.0, 10, AttackAnim.Pistol, { Effect = { Kind = 'frost' } }),
+        item164 = gun(10, 1.0, 10, AttackAnim.Pistol, { Effect = { Kind = 'paralyze' } }),
+        item165 = gun(30, 0.2, 30, AttackAnim.Auto, { Auto = true }),
+        item166 = gun(500, 1.0, 10, AttackAnim.Rocket, { Auto = true, Splash = ROCKET_SPLASH }),
     },
     StatusEffects = {
         poison = { MaxStacks = 5, TickSec = 1, DamagePerStack = 1, DurationSec = 3 },
@@ -94,47 +76,23 @@ local Ability = {
         paralyze = { DurationSec = 0.5, Stackable = false },
     },
     SpeedPotion = { Item = 'item167', StepPercent = 10, MaxPotions = 20, MaxFactor = 3 },
-    -- 角色基础移速：BaseController 默认 WalkSpeed 7.0（editor-cli manual BaseController.mdx 已核实）；
-    -- 运行时以角色入图时捕获的控制器速度为准（MgrAbility:capture_base_speed），此值仅为兜底。
+    -- BaseController 默认 WalkSpeed 7.0；运行时以入图捕获速度为准，此值为兜底。
     MoveSpeed = { Base = 7 },
-    Explosives = {
-        item143 = { Damage = 50 },
-        item144 = { Damage = 100 },
-        item145 = { Damage = 150 },
-    },
+    Explosives = { item143 = { Damage = 50 }, item144 = { Damage = 100 }, item145 = { Damage = 150 } },
     Throw = {
-        Range = 20,
-        ExplosionRadius = 5,
-        FishMin = 3, FishMax = 5,
-        FishRodLevel = 1,
-        FishTtlSec = 60,
-        FlightSec = 0.8,
-        ArcHeight = 3,
-        LongPressSec = 0.35,
-        Anim = AttackAnim.Throw,
+        Range = 20, ExplosionRadius = 5, FishMin = 3, FishMax = 5, FishRodLevel = 1,
+        FishTtlSec = 60, FlightSec = 0.8, ArcHeight = 3, LongPressSec = 0.35, Anim = AttackAnim.Throw,
     },
     BodyScale = {
         Base = 1, Step = 0.2, Max = 3, MaxPotions = 10,
         HealthBase = 300, HealthStepPercent = 20, HealthMax = 900,
-        CapsuleHeight = 2, CameraDistance = 13, InteractRange = 2,
-        PotionItem = 'item168',
+        CapsuleHeight = 2, CameraDistance = 13, InteractRange = 2, PotionItem = 'item168',
     },
     Flight = {
-        MaxHeight = 20, MaxStepSec = 0.25, DriftTolerance = 4,
-        Speed = 20,
-        CruiseHeight = 12,
-        DiveSpeed = 30,
-        ClimbSpeed = 8,
-        DiveSec = 3,
-        DiveIntervalSec = 20,
-        DiveDamage = 30,
-        LeapHeight = 8,
-        LeapSec = 1.5,
-        AggroRange = 60,
-        DiveRadius = 5,
-        ReefDiveWarnSec = 1, ReefDiveSec = 0.8,
-        ThrowFlightSec = 1.2,
-        ThrowMesh = 'official://mesh/9000228',
+        MaxHeight = 20, MaxStepSec = 0.25, DriftTolerance = 4, Speed = 20, CruiseHeight = 12,
+        DiveSpeed = 30, ClimbSpeed = 8, DiveSec = 3, DiveIntervalSec = 20, DiveDamage = 30,
+        LeapHeight = 8, LeapSec = 1.5, AggroRange = 60, DiveRadius = 5,
+        ReefDiveWarnSec = 1, ReefDiveSec = 0.8, ThrowFlightSec = 1.2, ThrowMesh = 'official://mesh/9000228',
         Species = {
             fish47Elite = { CruiseHeight = 12, DiveIntervalSec = 20, DiveDamage = 30 },
             fish48Boss = { CruiseHeight = 15, DiveIntervalSec = 20, DiveDamage = 260,
@@ -144,36 +102,17 @@ local Ability = {
         FallbackBounds = nil,
     },
     Carry = {
-        Socket = 'LiftSocket',
-        Offset = { x = 0, y = 1.6, z = 2.0 },
-        HostHalfHeight = 1.2,
-        CarriedHalfHeight = 1.0,
-        GrabRange = 2.5,
-        GrabDamage = 300,
-        FollowTolerance = 3,
-        DropHeight = 1.5, DropForward = 2,
-        MaxCarrySec = 20,
-        ContactIntervalSec = 1, ContactDamage = 150,
-        FallDamage = 0,
+        Socket = 'LiftSocket', Offset = { x = 0, y = 1.6, z = 2.0 },
+        HostHalfHeight = 1.2, CarriedHalfHeight = 1.0, GrabRange = 2.5, GrabDamage = 300,
+        FollowTolerance = 3, DropHeight = 1.5, DropForward = 2, MaxCarrySec = 20,
+        ContactIntervalSec = 1, ContactDamage = 150, FallDamage = 0,
     },
-    Aquatic = (function()
-        local leap = BossMoves.get('mosasaur', 'leap')
-        local head = BossMoves.get('mosasaur', 'head')
-        local bite = BossMoves.get('mosasaur', 'bite')
-        local contact = BossMoves.get('mosasaur', 'contact')
-        return {
-            LeapIntervalSec = leap.Schedule.Sec,
-            LeapWindupSec = 1, LeapSec = 1.5, LeapHeight = 8,
-            LeapRadius = leap.Range,
-            LeapDamage = leap.Damage.Value,
-            HeadRadius = head.Range,
-            HeadWindupSec = head.Warning.WindupSec,
-            HeadDamage = head.Damage.Value,
-            GrabDamage = bite.Damage.Value,
-            ContactDamage = contact.Damage.Value,
-            ContactRange = contact.Range,
-        }
-    end)(),
+    Aquatic = {
+        LeapIntervalSec = m_leap.Schedule.Sec, LeapWindupSec = 1, LeapSec = 1.5, LeapHeight = 8,
+        LeapRadius = m_leap.Range, LeapDamage = m_leap.Damage.Value,
+        HeadRadius = m_head.Range, HeadWindupSec = m_head.Warning.WindupSec, HeadDamage = m_head.Damage.Value,
+        GrabDamage = m_bite.Damage.Value, ContactDamage = m_contact.Damage.Value, ContactRange = m_contact.Range,
+    },
     BossPhase = {
         Thresholds = BossMoves.Phases.godzilla.Thresholds,
         AttackSets = BossMoves.Phases.godzilla.AttackSets,
@@ -182,25 +121,14 @@ local Ability = {
         Chase = { BiteRange = 4, BiteCooldownSec = 2 },
     },
     SpecialItem = {
-        Items = { item169 = 'wings', item170 = 'godzilla' },
-        ReLimitSec = 0.1,
+        Items = { item169 = 'wings', item170 = 'godzilla' }, ReLimitSec = 0.1,
         Wings = {
-            ClimbSpeed = 8,
-            DescendSpeed = 3,
-            MaxStepSec = 0.25,
-            LandEpsilon = 0.05,
-            AppearanceAssetId = nil,
-            Socket = 'Spine',
-            Offset = { x = 0, y = 0, z = 0 },
+            ClimbSpeed = 8, DescendSpeed = 3, MaxStepSec = 0.25, LandEpsilon = 0.05,
+            AppearanceAssetId = nil, Socket = 'Spine', Offset = { x = 0, y = 0, z = 0 },
         },
         Godzilla = {
             AppearanceAssetId = nil,
-            Breath = {
-                DurationSec = 3, Range = 30, TotalDamage = 1000,
-                TickSec = 0.25,
-                Width = 3,
-                CooldownSec = 20,
-            },
+            Breath = { DurationSec = 3, Range = 30, TotalDamage = 1000, TickSec = 0.25, Width = 3, CooldownSec = 20 },
         },
     },
 }

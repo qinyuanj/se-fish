@@ -1,10 +1,10 @@
 local GameCfg = require("common.rules.game_cfg")
-local ClientHostAdapter = require("client.host.host_adapter")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 
 local LotteryInteraction = {}
@@ -55,14 +55,12 @@ end
 function LotteryBehavior.update(self, stored_pos, stored_character)
   local current = self:resolve_character(stored_character)
   local pos = stored_pos or (current and current.Position or nil)
-  local radius = ClientHostAdapter.interaction_radius(current, GameCfg.Lottery.Radius)
-  local radius_sq = radius * radius
   local in_range_machine = nil
   for _, spec in ipairs(self.machine_specs) do
     local bubble = self.bubbles[spec.zone_id]
     if bubble ~= nil then
-      local dist_sq = pos ~= nil and ViewUtil.distance_sq_xz(pos, bubble.center) or nil
-      local in_range = dist_sq ~= nil and dist_sq <= radius_sq
+      local in_range = pos ~= nil and bubble.center ~= nil
+        and FacilityAnchor.in_range(pos, current, bubble.center, GameCfg.Lottery.Radius)
       if in_range then in_range_machine = bubble end
       local near = in_range and (not self.arbiter or self.arbiter:is_exclusive(pos, current, bubble.name))
       if bubble.near ~= near then

@@ -13,6 +13,7 @@
 -- it 按旧 LuaUnit 的方法名字典序注册，保持与旧套件一致的案例顺序。
 -- 夹具必须恢复三样：共享配置（GameCfg.Debug / Save.QaSlot，槽位由 helper 建基线、
 local GameCfg = require('common.rules.game_cfg')
+local ModuleCache = require('tests.support.module_cache')
 
 -- 假 DataStore：内存表 + 可注入失败次数与 CAS 冲突次数
 local function fakeStore(env)
@@ -89,7 +90,7 @@ describe('TestSave', function()
             end,
             BindToClose = function(_, cb) env.boundClose = cb end,
         }
-        env.save = assert(loadfile('server/host/save_host.lua'))()
+        env.save = assert(ModuleCache.loadfile('server/host/save_host.lua'))()
         env.save.clock = { now = function() return env.now end }
         env.save.get_players = function() return env.players end
         env.syncs = 0
@@ -97,7 +98,7 @@ describe('TestSave', function()
             send_item_bar = function() env.syncs = env.syncs + 1 end,
             get_data_inst = function(_, p) return env.dataInsts[p] end,
         }
-        local PlayerData = assert(loadfile('server/rules/player_data.lua'))()
+        local PlayerData = assert(ModuleCache.loadfile('server/rules/player_data.lua'))()
         env.new_data = function(userId)
             local p = { UserId = userId, SetAttribute = function() end }
             local data = PlayerData.new(p)
@@ -123,7 +124,7 @@ describe('TestSave', function()
         assert.same('u1', env.save:key(1))
         env.cfg.Save.QaSlot = 'qa-first'
         assert.same('u1', env.save:key(1)) -- 本局内修改配置不改变写入目标
-        local another = assert(loadfile('server/host/save_host.lua'))()
+        local another = assert(ModuleCache.loadfile('server/host/save_host.lua'))()
         assert.same('u1:qa:qa-first', another:key(1))
         env.cfg.Save.QaSlot = 'qa-second'
         assert.same('u1:qa:qa-first', another:key(1))
@@ -234,7 +235,7 @@ describe('TestSave', function()
 
     it('test_invalid_qa_slot_fails_before_any_key_is_used', function()
         env.cfg.Save.QaSlot = false
-        local another = assert(loadfile('server/host/save_host.lua'))()
+        local another = assert(ModuleCache.loadfile('server/host/save_host.lua'))()
         assert.has_error(function() another:key(1) end)
         env.cfg.Save.QaSlot = '../unsafe'
         assert.has_error(function() another:key(1) end)

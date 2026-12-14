@@ -3,8 +3,8 @@ local GameCfg = require("common.rules.game_cfg")
 local Spoke = require("common.packages.spoke.api")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
-local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 
 local State = Spoke.State
 local RescueView = {}
@@ -95,79 +95,43 @@ local function collect_squad_targets(shared, squad, position)
 end
 
 function RescueView.driver_spec(shared, config)
-  local mode, driver_name = config.mode, config.name
-  local source_key = "rescue:" .. tostring(mode)
-  local arbiter_kind = mode == "squad" and "squad_rescue" or "rescue"
-  return {
-    name = driver_name,
-    mount = function(scope, ctx)
-      local watch_active = State.new(driver_name .. ".watch_active", false)
-      local arbiter = ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
-      local function refresh()
-        local position = ctx.store.position:now()
-        local list, has_downed
-        if mode == "squad" then
-          list, has_downed = collect_squad_targets(shared, ctx.store.squad:now(), position)
-        else
-          list, has_downed = collect_world_targets(shared, position)
-        end
-        shared.rows:set(list)
-        local candidates = {}
-        for _, row in ipairs(list or {}) do
-          candidates[#candidates + 1] = {
-            id = tostring(row.userId),
-            position = row.position,
-            radius = GameCfg.Rescue.Range,
-            kind = arbiter_kind,
-          }
-        end
-        if arbiter then arbiter:set_source(source_key, candidates) end
-        if watch_active:now() ~= has_downed then watch_active:set(has_downed) end
-      end
-
-      scope:effect(driver_name .. "Sync", function(es)
-        if mode == "squad" then es:d(ctx.store.squad) end
-        es:d(ctx.store.position); es:d(ctx.clock.second)
-        refresh()
-      end)
-      scope:phase(driver_name .. "WatchPhase", watch_active, function(ps)
-        ps:subscribe(ctx.clock.on_frame, refresh)
-      end)
-      scope:on_cleanup(function()
-        if arbiter then arbiter:clear_source(source_key) end
-      end)
+  local mode = config.mode
+  return FacilityAnchor.arbiter_driver_spec(shared, {
+    name = config.name,
+    source_key = "rescue:" .. tostring(mode),
+    arbiter_kind = mode == "squad" and "squad_rescue" or "rescue",
+    range = GameCfg.Rescue.Range,
+    collect = function(st, ctx)
+      local position = ctx.store.position:now()
+      if mode == "squad" then return collect_squad_targets(st, ctx.store.squad:now(), position) end
+      return collect_world_targets(st, position)
     end,
-  }
+    watch_deps = function(es, ctx)
+      if mode == "squad" then es:d(ctx.store.squad) end
+      es:d(ctx.store.position); es:d(ctx.clock.second)
+    end,
+  })
 end
 
 function RescueView.bubble_spec(shared, config)
   local key_prefix = config.key_prefix or ""
-  local fail_label = config.fail_label or "抢救按钮创建失败"
   local source_key = config.arbiter_source or "rescue:world"
   return {
-    items = function(es, store, ctx)
-      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
-      if arbiter then arbiter:watch(es) end
-      local rows = es:d(shared.rows)
-      local position, character = es:d(store.position), es:d(store.local_character)
-      if position == nil or type(rows) ~= "table" or #rows == 0 then return {} end
-      local winners = {}
-      for _, row in ipairs(rows) do
-        if not arbiter or arbiter:is_winner(source_key, tostring(row.userId), position, character) then
-          winners[#winners + 1] = row
-        end
-      end
-      return winners
-    end,
+    items = FacilityAnchor.arbiter_bubble_items(shared, source_key),
     key_of = function(row) return key_prefix .. tostring(row.userId) end,
     mount = function(scope, ctx, item_signal)
       local row = item_signal:now()
-      local node = ViewUtil.create_anchor_scene_node(
-        scope, ctx, row, GameCfg.Rescue.BubbleHeight, config.scene_kind, config.scene_prefix .. tostring(row.userId)
-      )
-      local ok, err = pcall(function()
-        Controls.button(scope, ctx, {
-          name = config.button_prefix .. tostring(row.userId), parent = node, rect = Layout.rect(72, 24, 144, 48),
+      local uid_str = tostring(row.userId)
+      FacilityAnchor.mount_safe_bubble(scope, ctx, {
+        entry = row,
+        height = GameCfg.Rescue.BubbleHeight,
+        scene_kind = config.scene_kind,
+        scene_name = config.scene_prefix .. uid_str,
+        log_tag = config.log_tag,
+        fail_label = config.fail_label or "抢救按钮创建失败",
+        cleanup_context = "RescueView.bubble_spec.cleanup",
+        button_opts = {
+          name = config.button_prefix .. uid_str, rect = Layout.rect(72, 24, 144, 48),
           text = GameCfg.Rescue.PromptText, variant = "hud_gold", font_size = Tokens.FONT_SIZE.BODY,
           z_order = Tokens.Z.HUD_CONTENT,
           on_click = function()
@@ -180,12 +144,8 @@ function RescueView.bubble_spec(shared, config)
               seq = type(services.next_seq) == "function" and services.next_seq() or 1,
             })
           end,
-        })
-      end)
-      if not ok then
-        if node ~= nil then EngineRead.destroy_unit(node, "RescueView.bubble_spec.cleanup") end
-        print(config.log_tag .. " " .. fail_label, tostring(err))
-      end
+        },
+      })
     end,
   }
 end

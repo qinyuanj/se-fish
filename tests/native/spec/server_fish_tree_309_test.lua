@@ -1,134 +1,24 @@
 
 local GameCfg = require("common.rules.game_cfg")
-local ServerRuntime = require("server.runtime.server_runtime")
-
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function() end }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-  }
-end
+local ZoneFixtures = require("tests.support.zone_fixtures")
+local Host = require("tests.support.server_runtime_host")
 
 local function make_player(id, x, z)
-  local controller = {
-    Health = GameCfg.Vitals.MaxHealth,
-    MaxHealth = GameCfg.Vitals.MaxHealth,
-    WalkSpeed = 16,
-    HealthChanged = signal(),
-    Died = signal(),
-  }
-  function controller:TakeDamage(amount)
-    self.Health = math.max(0, self.Health - amount)
-    self.HealthChanged:Fire(self.Health)
-    if self.Health <= 0 then self.Died:Fire() end
-  end
-  local player = {
-    UserId = id,
-    Name = "p" .. tostring(id),
-    attrs = {},
-    CharacterAdded = signal(),
-    CharacterRemoving = signal(),
-    SetAttribute = function(self, key, value) self.attrs[key] = value end,
-    GetAttribute = function(self, key) return self.attrs[key] end,
-    Character = {
-      Controller = controller,
-      Position = { x = x or 10, y = 2, z = z or -20 },
-      Size = { y = 2 },
-      Rotation = { GetForward = function() return { x = 0, y = 0, z = 1 } end },
-    },
-  }
-  function controller:Lift(body)
-    if body and body.OnLiftedBegin then body.OnLiftedBegin:Fire(player.Character) end
-  end
-  return player
-end
-
-local function make_data(player)
-  return {
-    Player = player,
-    inited = true,
-    load_state = "ready",
-    data = {
-      coin = 0,
-      Zone = "fishPond",
-      weapons = {},
-      containers = {
-        [GameCfg.Items.ContainerId.ItemBar] = {},
-        [GameCfg.Items.ContainerId.Backpack] = {},
-      },
-    },
-    extra = {
-      growth = { potions = {}, upgrades = {} },
-      inventory = { selection = { held = {} } },
-      survival = { health = GameCfg.Vitals.MaxHealth, hunger = GameCfg.Vitals.MaxHunger },
-    },
-  }
+  return Host.player(id, { x = x or 10, y = 2, z = z or -20, lift = true })
 end
 
 local function ensure_engine()
-  if rawget(_G, "Quaternion") == nil then
-    _G.Quaternion = { FromEulerAngles = function()
-      return { GetForward = function() return { x = 0, y = 0, z = 1 } end }
-    end }
-  end
-  if rawget(_G, "Color") == nil then
-    _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
+  for key, value in pairs(Host.engine_globals({ "Quaternion", "Color" })) do
+    if rawget(_G, key) == nil then rawset(_G, key, value) end
   end
 end
 
 local function boot(overrides)
   ensure_engine()
-  local units = {}
-  local seq = 0
   local ai = { started = {}, stopped = {} }
   local options = {
-    initial_now = 1000,
-    zone_snapshot = require("tests.support.zone_fixtures").snapshot(GameCfg),
-    remote = {
-      get_re = function()
-        return {
-          OnServerEvent = signal(),
-          FireClient = function() end,
-          FireAllClients = function() end,
-        }
-      end,
-      check_recd = function() return false end,
-    },
+    zone_snapshot = ZoneFixtures.snapshot(GameCfg),
     player_data = { get_data_inst = function() return nil end },
-    create_unit = function(_, props)
-      seq = seq + 1
-      local unit = {
-        UnitId = seq,
-        Name = props and props.Name,
-        Position = props and props.Position or { x = 10, y = 2, z = -18 },
-        Rotation = { GetForward = function() return { x = 0, y = 0, z = 1 } end },
-        Destroyed = false,
-        Destroy = function(self) self.Destroyed = true end,
-        AddNoCollisionPairWithUnit = function() end,
-        OnLiftedBegin = signal(),
-        OnLiftedEnd = signal(),
-      }
-      if props and props.EnableController then
-        unit.Controller = {
-          Health = 300,
-          MaxHealth = 300,
-          HealthChanged = signal(),
-          Died = signal(),
-          TakeDamage = function(self, amount)
-            self.Health = math.max(0, self.Health - amount)
-            self.HealthChanged:Fire(self.Health)
-          end,
-        }
-      end
-      units[#units + 1] = unit
-      return unit
-    end,
     ai = {
       start = function(_, fish_id)
         ai.started[#ai.started + 1] = fish_id
@@ -141,10 +31,13 @@ local function boot(overrides)
     },
   }
   for key, value in pairs(overrides or {}) do options[key] = value end
-  local runtime = ServerRuntime.new(options)
-  runtime:start()
-  runtime:mark_started()
-  return runtime, units, ai
+  local env = Host.start({
+    initial_now = 1000,
+    remote = options.remote,
+    unit_opts = { lift_signals = true },
+    runtime_opts = options,
+  })
+  return env.runtime, env.created, ai
 end
 
 local function alive_units(units)
@@ -156,7 +49,7 @@ local function alive_units(units)
 end
 
 local function join(runtime, player)
-  local data = make_data(player)
+  local data = Host.ready_data(player)
   runtime:on_player_added(player)
   runtime:on_save_ready(player, data)
   return runtime:get_player_tree(player.UserId)
@@ -352,18 +245,11 @@ describe("活鱼树宿主入口（#309）", function()
   it("经 Fish 直接上岸的活鱼同步发布且空闲帧不重复发空表，同时驱动 FishCarrier:Update", function()
     local broadcasts, carrier_updates = {}, 0
     local runtime = boot({
-      remote = {
-        get_re = function(_, name)
-          return {
-            OnServerEvent = signal(),
-            FireClient = function() end,
-            FireAllClients = function(_, payload)
-              if name == "FishCombatState" then broadcasts[#broadcasts + 1] = payload end
-            end,
-          }
+      remote = Host.remote({
+        on_broadcast = function(name, payload)
+          if name == "FishCombatState" then broadcasts[#broadcasts + 1] = payload end
         end,
-        check_recd = function() return false end,
-      },
+      }),
       fish_carrier = {
         update = function() carrier_updates = carrier_updates + 1 end,
       },

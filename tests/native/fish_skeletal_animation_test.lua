@@ -1,175 +1,17 @@
 -- #439：活体鱼载体分流（A/B 组 AnimatedUnit vs C 组/占位 WorldUnit）与骨骼语义动画行为测试。
 -- 使用假世界 + 假时钟（SpokeClock），不引入任何生产侧测试接口。
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
-local SpokeClock = require('common.rules.spoke_clock')
-local MgrFishCarrier = require('server.host.fish_carrier')
 local FishAnimation = require('server.host.fish_animation')
-local Fish = require('server.gameplay.fish')
+local PoseFixture = require('tests.support.fish_pose_fixture')
 
-local function new_signal()
-    local slots = {}
-    local signal = {}
-    function signal:Connect(fn)
-        slots[#slots + 1] = fn
-        return {
-            Disconnect = function()
-                for i, f in ipairs(slots) do
-                    if f == fn then slots[i] = nil end
-                end
-            end,
-        }
-    end
-    function signal:Fire(...)
-        for _, fn in ipairs(slots) do fn(...) end
-    end
-    return signal
-end
-
-local function new_vec3(x, y, z)
-    return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, {
-        __add = function(a, b) return new_vec3(a.x + b.x, a.y + b.y, a.z + b.z) end,
-    })
-end
-
-local function new_fake_world(opts)
-    opts = opts or {}
-    local next_id = 500
-    local world = { Created = {} }
-    function world:CreateUnit(unit_type, values)
-        values = values or {}
-        next_id = next_id + 1
-        local unit = {
-            UnitId = next_id,
-            UnitType = unit_type,
-            Name = values.Name,
-            Parent = values.Parent,
-            Position = values.Position or new_vec3(0, 0, 0),
-            Rotation = values.Rotation,
-            Visible = values.Visible,
-            EnableController = values.EnableController,
-            BodyType = values.BodyType,
-            PhysicsActive = values.PhysicsActive,
-            Liftable = values.Liftable,
-            RenderMeshId = values.RenderMeshId,
-            NoCollidePairs = {},
-            AnimCalls = {},
-            OnLiftedBegin = new_signal(),
-            OnLiftedEnd = new_signal(),
-        }
-        for key, value in pairs(values) do
-            if unit[key] == nil then unit[key] = value end
-        end
-        unit.SetPosition = function(_, pos) unit.Position = pos end
-        unit.Destroy = function() unit.Destroyed = true end
-        unit.AddNoCollisionPairWithUnit = function(_, other)
-            unit.NoCollidePairs[#unit.NoCollidePairs + 1] = other
-        end
-        if not opts.no_play_animation then
-            unit.PlayAnimation = function(_, clip, anim_opts)
-                if opts.play_throws then
-                    error(opts.play_throws)
-                end
-                unit.AnimCalls[#unit.AnimCalls + 1] = {
-                    clip = clip,
-                    looped = anim_opts and anim_opts.looped,
-                    speed = anim_opts and anim_opts.speed,
-                }
-            end
-        end
-        if values.EnableController then
-            local health_changed = new_signal()
-            local died = new_signal()
-            unit.Controller = {
-                Health = 100,
-                MaxHealth = 100,
-                HealthChanged = health_changed,
-                Died = died,
-                TakeDamage = function(self, damage)
-                    self.Health = math.max(0, self.Health - damage)
-                    health_changed:Fire(self.Health)
-                    if self.Health <= 0 then died:Fire() end
-                end,
-            }
-        end
-        world.Created[#world.Created + 1] = unit
-        return unit
-    end
-    return world
-end
-
-local QuatMeta
-local function make_quat(x, y, z, w, rx, ry, rz)
-    local q = { x = x, y = y, z = z, w = w, Pitch = rx, Yaw = ry, Roll = rz }
-    function q:GetForward() return new_vec3(0, 0, 1) end
-    function q:GetPitch() return self.Pitch end
-    function q:GetYaw() return self.Yaw end
-    function q:GetRoll() return self.Roll end
-    return setmetatable(q, QuatMeta)
-end
-
-local function quat_from_euler(rx, ry, rz)
-    rx, ry, rz = rx or 0, ry or 0, rz or 0
-    local hx, hy, hz = rx * 0.5, ry * 0.5, rz * 0.5
-    local cx, sx = math.cos(hx), math.sin(hx)
-    local cy, sy = math.cos(hy), math.sin(hy)
-    local cz, sz = math.cos(hz), math.sin(hz)
-    return make_quat(
-        cy * sx * cz + sy * cx * sz,
-        sy * cx * cz - cy * sx * sz,
-        cy * cx * sz - sy * sx * cz,
-        cy * cx * cz + sy * sx * sz,
-        rx, ry, rz
-    )
-end
-
-QuatMeta = {
-    __mul = function(a, b)
-        local nx = a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y
-        local ny = a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x
-        local nz = a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w
-        local nw = a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
-        local sin_x = math.max(-1, math.min(1, 2 * (nw * nx - ny * nz)))
-        local rx = math.asin(sin_x)
-        local ry = math.atan(2 * (nw * ny + nx * nz), 1 - 2 * (nx * nx + ny * ny))
-        local rz = math.atan(2 * (nw * nz + nx * ny), 1 - 2 * (nx * nx + nz * nz))
-        return make_quat(nx, ny, nz, nw, rx, ry, rz)
-    end,
-}
-
-local function with_fake_engine(world, fn)
-    local saved = {
-        game = rawget(_G, 'game'),
-        Vector3 = rawget(_G, 'Vector3'),
-        Quaternion = rawget(_G, 'Quaternion'),
-        Color = rawget(_G, 'Color'),
-    }
-    rawset(_G, 'game', {
-        GetService = function(_, name)
-            if name == 'World' then return world end
-            return nil
-        end,
-    })
-    rawset(_G, 'Vector3', { New = function(x, y, z) return new_vec3(x, y, z) end })
-    rawset(_G, 'Quaternion', { FromEulerAngles = quat_from_euler })
-    rawset(_G, 'Color', { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end })
-    local results = { pcall(fn) }
-    for key, value in pairs(saved) do rawset(_G, key, value) end
-    if not results[1] then error(results[2]) end
-    return table.unpack(results, 2)
-end
-
-local function fresh_carrier_host()
-    MgrFishCarrier.carriers = {}
-    MgrFishCarrier.subscribers = {}
-    FishAnimation.records = {}
-    return MgrFishCarrier
-end
+local new_vec3 = PoseFixture.vec3
+local new_fake_world = PoseFixture.new_fake_world
+local with_fake_engine = PoseFixture.with_fake_engine
+local fresh_carrier_host = PoseFixture.reset_hosts
 
 describe('FishSkeletalAnimation (#439)', function()
     after_each(function()
-        FishAnimation.records = {}
-        MgrFishCarrier.carriers = {}
-        MgrFishCarrier.subscribers = {}
+        fresh_carrier_host()
     end)
 
     describe('载体分流（A/B 组 AnimatedUnit vs C 组与官方占位 WorldUnit）', function()
@@ -446,25 +288,7 @@ describe('FishSkeletalAnimation (#439)', function()
 
     describe('玩法阶段流转驱动语义态（Fish 集成）', function()
         it('钓起待举 -> 举起 -> 放下逃脱 -> 移除 全链路按语义态驱动动画', function()
-            fresh_carrier_host()
-            local world = new_fake_world()
-            local clock = SpokeClock.new(10.0)
-            local tree = Fish.new({ clock = clock })
-            tree.World = world
-            tree.CreateUnit = function(kind, props) return world:CreateUnit(kind, props) end
-
-            local player = {
-                UserId = 1,
-                Character = {
-                    Position = new_vec3(0, 1, 0),
-                    Rotation = { GetForward = function() return new_vec3(0, 0, 1) end },
-                    Controller = {
-                        Health = 100,
-                        Lift = function() end,
-                    },
-                },
-            }
-            tree.players = function() return { player } end
+            local world, clock, tree, player = PoseFixture.new_fish_harness({ now = 10.0, user_id = 1 })
 
             with_fake_engine(world, function()
                 local fish = tree:spawn_landed(player, { fishId = 'tilapia', mult = 1 }, new_vec3(2, 1, 2))
@@ -500,24 +324,7 @@ describe('FishSkeletalAnimation (#439)', function()
         end)
 
         it('战斗鱼起招触发攻击动画、眩晕切 stun 且移除后清理', function()
-            fresh_carrier_host()
-            local world = new_fake_world()
-            local clock = SpokeClock.new(20.0)
-            local tree = Fish.new({ clock = clock })
-            tree.World = world
-            tree.CreateUnit = function(kind, props) return world:CreateUnit(kind, props) end
-            tree.publish_bite = function() end
-            tree.combat_publisher = function() end
-
-            local player = {
-                UserId = 2,
-                Character = {
-                    Position = new_vec3(0, 1, 0),
-                    Rotation = { GetForward = function() return new_vec3(0, 0, 1) end },
-                    Controller = { Health = 100, Lift = function() end },
-                },
-            }
-            tree.players = function() return { player } end
+            local world, clock, tree, player = PoseFixture.new_fish_harness({ now = 20.0, user_id = 2, combat = true })
 
             with_fake_engine(world, function()
                 local fish = tree:spawn_landed(player, { fishId = 'fish15Elite', mult = 1 }, new_vec3(2, 1, 2))

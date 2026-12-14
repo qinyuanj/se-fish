@@ -559,18 +559,7 @@ describe("服务端旧进度玩法的公开宿主等价迁移（#315）", functi
     local story = GameCfg.Story
     local savedStoryId = story.StoryId
     story.StoryId = "T-opening"
-    local function signal()
-      local handlers = {}
-      return {
-        Connect = function(_, fn)
-          handlers[#handlers + 1] = fn
-          return { Disconnect = function() end }
-        end,
-        Fire = function(_, ...)
-          for _, fn in ipairs(handlers) do fn(...) end
-        end,
-      }
-    end
+    local signal = require("tests.support.signal_double")
     local starts = {}
     local service = {
       StartStory = function(_, player, storyId) starts[#starts + 1] = { player = player, storyId = storyId } end,

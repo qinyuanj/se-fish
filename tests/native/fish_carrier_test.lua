@@ -24,28 +24,7 @@ end
 
 -- ===== 假引擎 =====
 
-local function newSignal()
-  local slots = {}
-  local signal = {}
-  function signal:Connect(fn)
-    slots[#slots + 1] = fn
-    return {
-      Disconnect = function()
-        for i, f in ipairs(slots) do
-          if f == fn then
-            slots[i] = nil
-          end
-        end
-      end,
-    }
-  end
-  function signal:Fire(...)
-    for _, fn in ipairs(slots) do
-      fn(...)
-    end
-  end
-  return signal
-end
+local newSignal = require('tests.support.signal_double')
 
 local function newVector3(x, y, z)
   return setmetatable({ x = x or 0, y = y or 0, z = z or 0 }, {

@@ -8,35 +8,22 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 
 local ItemDetailPopover = {}
 
-local POPOVER_W = 336
-local PAD = Tokens.SPACE.LG
-local BTN_H = 44
-local BTN_GAP = 8
+local POPOVER_W, PAD, BTN_H, BTN_GAP = 336, Tokens.SPACE.LG, 44, 8
 local INNER_W = POPOVER_W - PAD * 2
 
 local function default_desc(def)
-  if type(def.SourceDescription) == "string" and def.SourceDescription ~= "" then
-    return def.SourceDescription
-  end
-  if type(def.Description) == "string" and def.Description ~= "" then
-    return def.Description
-  end
+  if type(def.SourceDescription) == "string" and def.SourceDescription ~= "" then return def.SourceDescription end
+  if type(def.Description) == "string" and def.Description ~= "" then return def.Description end
   if type(def.EatPercent) == "number" then
-    local sign = def.EatPercent >= 0 and "+" or ""
-    return string.format("食用后饱食度 %s%d%%", sign, def.EatPercent)
+    return string.format("食用后饱食度 %s%d%%", def.EatPercent >= 0 and "+" or "", def.EatPercent)
   end
-  if type(def.Level) == "number" then
-    return string.format("Lv.%d 钓鱼竿，抛竿即可垂钓", def.Level)
-  end
-  if def.BossBait == true then
-    return "首领鱼饵，可在鱼饵槽挂载使用"
-  end
-  if def.Type == "鱼饵" then
-    return "钓鱼消耗鱼饵"
-  end
+  if type(def.Level) == "number" then return string.format("Lv.%d 钓鱼竿，抛竿即可垂钓", def.Level) end
+  if def.BossBait == true then return "首领鱼饵，可在鱼饵槽挂载使用" end
+  if def.Type == "鱼饵" then return "钓鱼消耗鱼饵" end
   return def.Type or "物品"
 end
 
@@ -58,37 +45,19 @@ function ItemDetailPopover.build_info(item_id, entry, count_override)
   local count = InventoryStack.normalize_count(raw_count) or (type(raw_count) == "number" and math.max(0, math.floor(raw_count)) or 1)
   local mult = type(entry) == "table" and type(entry.mult) == "number" and entry.mult or nil
   local price = GameCfg.Items.sale_price(id, mult, cook_rate)
-  local stackable = InventoryStack.is_stackable(id, entry)
-  local protected = InventoryStack.is_token(id) or InventoryStack.is_rare_fish(id)
 
   local meta = {}
-  if type(def.Type) == "string" and def.Type ~= "" then
-    meta[#meta + 1] = def.Type
-  end
-  if mult ~= nil then
-    meta[#meta + 1] = string.format("倍率 %.2gx", mult)
-  end
-  if count > 1 then
-    meta[#meta + 1] = "×" .. tostring(count)
-  end
-  if type(price) == "number" and price > 0 then
-    meta[#meta + 1] = string.format("售价 %d 金币", price)
-  end
+  if type(def.Type) == "string" and def.Type ~= "" then meta[#meta + 1] = def.Type end
+  if mult ~= nil then meta[#meta + 1] = string.format("倍率 %.2gx", mult) end
+  if count > 1 then meta[#meta + 1] = "×" .. tostring(count) end
+  if type(price) == "number" and price > 0 then meta[#meta + 1] = string.format("售价 %d 金币", price) end
 
   return {
-    item_id = id,
-    name = name,
-    type_text = def.Type or "",
-    meta_text = table.concat(meta, " · "),
-    desc_text = default_desc(def),
-    price = price,
-    count = count,
-    mult = mult,
-    stackable = stackable,
-    protected = protected,
-    icon = def.Icon,
-    icon_color = def.IconColor,
-    def = def,
+    item_id = id, name = name, type_text = def.Type or "", meta_text = table.concat(meta, " · "),
+    desc_text = default_desc(def), price = price, count = count, mult = mult,
+    stackable = InventoryStack.is_stackable(id, entry),
+    protected = InventoryStack.is_token(id) or InventoryStack.is_rare_fish(id),
+    icon = def.Icon, icon_color = def.IconColor, def = def,
   }
 end
 
@@ -110,34 +79,18 @@ end
 local function build_action_rows(info, spec)
   local rows = {}
   if spec.container == nil or spec.slot == nil then return rows end
-  local is_stack_multi = info.count > 1 and info.stackable
-
+  local multi = info.count > 1 and info.stackable
   local row1 = {}
   if spec.container == "item_bar" and spec.can_move_to_backpack then
     row1[#row1 + 1] = { id = "to_backpack", name = "BtnItemDetailToBackpack", text = "放回背包", variant = "hud" }
   end
-  if is_stack_multi then
-    row1[#row1 + 1] = { id = "split", name = "BtnItemDetailSplit", text = "拆分", variant = "hud_gold" }
-  end
+  if multi then row1[#row1 + 1] = { id = "split", name = "BtnItemDetailSplit", text = "拆分", variant = "hud_gold" } end
   if #row1 > 0 then rows[#rows + 1] = row1 end
-
   local row2 = {
-    {
-      id = "discard_one",
-      name = "BtnItemDetailDiscard",
-      text = is_stack_multi and "丢 1 件" or "丢弃",
-      variant = "danger",
-      protected = info.protected,
-    },
+    { id = "discard_one", name = "BtnItemDetailDiscard", text = multi and "丢 1 件" or "丢弃", variant = "danger", protected = info.protected },
   }
-  if is_stack_multi then
-    row2[#row2 + 1] = {
-      id = "discard_all",
-      name = "BtnItemDetailDiscardAll",
-      text = "全部丢弃",
-      variant = "danger",
-      protected = info.protected,
-    }
+  if multi then
+    row2[#row2 + 1] = { id = "discard_all", name = "BtnItemDetailDiscardAll", text = "全部丢弃", variant = "danger", protected = info.protected }
   end
   rows[#rows + 1] = row2
   return rows
@@ -145,43 +98,17 @@ end
 
 local function dispatch_action(action_id, info, spec, close_fn)
   local send = spec.send_item_bar
-  if type(send) ~= "function" then
-    close_fn()
-    return
-  end
+  if type(send) ~= "function" then close_fn(); return end
   if action_id == "to_backpack" then
     if type(spec.backpack_empty_slot) == "number" then
-      send({
-        action = "MoveSlot",
-        from = GameCfg.Items.ContainerId.ItemBar,
-        index = spec.slot,
-        target = GameCfg.Items.ContainerId.Backpack,
-        slot = spec.backpack_empty_slot,
-      })
+      send({ action = "MoveSlot", from = GameCfg.Items.ContainerId.ItemBar, index = spec.slot, target = GameCfg.Items.ContainerId.Backpack, slot = spec.backpack_empty_slot })
     end
   elseif action_id == "split" then
-    send({
-      action = "SplitStack",
-      container = spec.container,
-      slot = spec.slot,
-      count = math.max(1, math.floor(info.count / 2)),
-    })
+    send({ action = "SplitStack", container = spec.container, slot = spec.slot, count = math.max(1, math.floor(info.count / 2)) })
   elseif action_id == "discard_one" then
-    send({
-      action = "Drop",
-      container = spec.container,
-      index = spec.slot,
-      slot = spec.slot,
-      count = 1,
-    })
+    send({ action = "Drop", container = spec.container, index = spec.slot, slot = spec.slot, count = 1 })
   elseif action_id == "discard_all" then
-    send({
-      action = "Drop",
-      container = spec.container,
-      index = spec.slot,
-      slot = spec.slot,
-      all = true,
-    })
+    send({ action = "Drop", container = spec.container, index = spec.slot, slot = spec.slot, all = true })
   end
   close_fn()
 end
@@ -189,7 +116,7 @@ end
 --- 挂载长按详情浮窗（应在 Spoke Phase 作用域内调用，退出 Phase 自动销毁）。
 ---@param ps table EffectBuilder
 ---@param ctx table RootView 上下文
----@param spec table { anchor_rect?, resolution?, item_id?, entry?, count?, container?, slot?, can_move_to_backpack?, backpack_empty_slot?, send_item_bar?, on_close? }
+---@param spec table
 ---@return table|nil
 function ItemDetailPopover.mount(ps, ctx, spec)
   if type(spec) ~= "table" then return nil end
@@ -197,90 +124,37 @@ function ItemDetailPopover.mount(ps, ctx, spec)
   if info == nil then return nil end
 
   local close_fn = type(spec.on_close) == "function" and spec.on_close or function() end
-  local res = spec.resolution or Primitives.resolution(ctx) or { x = 1920, y = 1080 }
+  local res = spec.resolution or Primitives.resolution_or_default(ctx)
   local rows = build_action_rows(info, spec)
   local actions_h = #rows > 0 and (#rows * BTN_H + (#rows - 1) * BTN_GAP + 12) or 0
   local panel_h = Layout.snap4(148 + actions_h, 148)
-  local rect = compute_popover_rect(spec.anchor_rect, res, panel_h)
 
   Primitives.dismiss_mask(ps, ctx, {
-    name = "ItemDetailDismiss",
-    width = res.x,
-    height = res.y,
-    z_order = spec.z_mask or Tokens.Z.POPOVER_MASK,
-    on_click = close_fn,
+    name = "ItemDetailDismiss", width = res.x, height = res.y,
+    z_order = spec.z_mask or Tokens.Z.POPOVER_MASK, on_click = close_fn,
   })
   local panel = Primitives.hud_panel(ps, ctx, {
-    name = "ItemDetailPopover",
-    parent = ctx.root_node,
-    rect = rect,
-    opacity = Tokens.OPACITY.HUD_SURFACE,
-    z_order = spec.z_panel or Tokens.Z.POPOVER_PANEL,
-    touch = true,
-    swallow = true,
+    name = "ItemDetailPopover", parent = ctx.root_node, rect = compute_popover_rect(spec.anchor_rect, res, panel_h),
+    opacity = Tokens.OPACITY.HUD_SURFACE, z_order = spec.z_panel or Tokens.Z.POPOVER_PANEL, touch = true, swallow = true,
   })
   Primitives.tween_fade_in(panel, Tokens.OPACITY.HUD_SURFACE, Tokens.ANIM.FAST)
 
-  Primitives.label(ps, ctx, {
-    name = "ItemDetailTitle",
-    parent = panel,
-    rect = Layout.from_top_left(panel_h, PAD, 12, INNER_W, 32),
-    text = info.name,
-    font_size = Tokens.FONT_SIZE.BODY,
-    bold = true,
-    color = Tokens.COLOR.TEXT_GOLD,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_DARK,
-    align_x = 0,
-    align_y = 1,
-    z_order = 2,
-  })
-  Primitives.label(ps, ctx, {
-    name = "ItemDetailMeta",
-    parent = panel,
-    rect = Layout.from_top_left(panel_h, PAD, 48, INNER_W, 24),
-    text = info.meta_text,
-    font_size = Tokens.FONT_SIZE.MICRO,
-    bold = false,
-    color = Tokens.COLOR.TEXT_SOFT_WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_DARK,
-    align_x = 0,
-    align_y = 1,
-    z_order = 2,
-  })
-  Primitives.label(ps, ctx, {
-    name = "ItemDetailDesc",
-    parent = panel,
-    rect = Layout.from_top_left(panel_h, PAD, 76, INNER_W, 56),
-    text = info.desc_text,
-    font_size = Tokens.FONT_SIZE.MICRO,
-    bold = false,
-    color = Tokens.COLOR.WHITE,
-    outline = true,
-    outline_color = Tokens.COLOR.OUTLINE_DARK,
-    align_x = 0,
-    align_y = 0,
-    z_order = 2,
-  })
+  Widgets.labels(ps, ctx, panel, panel_h, {
+    { name = "ItemDetailTitle", left = PAD, top = 12, w = INNER_W, h = 32, text = info.name, font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_GOLD, align_y = 1 },
+    { name = "ItemDetailMeta", left = PAD, top = 48, w = INNER_W, h = 24, text = info.meta_text, color = Tokens.COLOR.TEXT_SOFT_WHITE, align_y = 1 },
+    { name = "ItemDetailDesc", left = PAD, top = 76, w = INNER_W, h = 56, text = info.desc_text, color = Tokens.COLOR.WHITE, align_y = 0 },
+  }, { font_size = Tokens.FONT_SIZE.MICRO, bold = false, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_x = 0, z_order = 2 })
 
-  local armed_id = nil
-  local buttons = {}
+  local armed_id, buttons = nil, {}
   for row_i, row in ipairs(rows) do
-    local col_count = #row
-    local btn_w = Layout.snap4((INNER_W - (col_count - 1) * BTN_GAP) / col_count, 88)
+    local btn_w = Layout.snap4((INNER_W - (#row - 1) * BTN_GAP) / #row, 88)
     local top_y = 140 + (row_i - 1) * (BTN_H + BTN_GAP)
     for col_i, btn_spec in ipairs(row) do
-      local left_x = PAD + (col_i - 1) * (btn_w + BTN_GAP)
-      local btn_node = nil
+      local btn_node
       btn_node = Controls.button(ps, ctx, {
-        name = btn_spec.name,
-        parent = panel,
-        rect = Layout.from_top_left(panel_h, left_x, top_y, btn_w, BTN_H),
-        text = btn_spec.text,
-        variant = btn_spec.variant,
-        font_size = Tokens.FONT_SIZE.CAPTION,
-        z_order = 3,
+        name = btn_spec.name, parent = panel,
+        rect = Layout.from_top_left(panel_h, PAD + (col_i - 1) * (btn_w + BTN_GAP), top_y, btn_w, BTN_H),
+        text = btn_spec.text, variant = btn_spec.variant, font_size = Tokens.FONT_SIZE.CAPTION, z_order = 3,
         on_click = function()
           if btn_spec.protected and armed_id ~= btn_spec.id then
             armed_id = btn_spec.id
@@ -293,7 +167,6 @@ function ItemDetailPopover.mount(ps, ctx, spec)
       buttons[btn_spec.id] = btn_node
     end
   end
-
   return { panel = panel, info = info, buttons = buttons }
 end
 

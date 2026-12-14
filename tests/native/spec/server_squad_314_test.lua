@@ -1,117 +1,45 @@
 
 local GameCfg = require("common.rules.game_cfg")
-local ServerRuntime = require("server.runtime.server_runtime")
-
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function()
-        for i, h in ipairs(handlers) do
-          if h == fn then table.remove(handlers, i) return end
-        end
-      end }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-  }
-end
+local Host = require("tests.support.server_runtime_host")
 
 local function make_player(id, x, z)
-  local controller = {
-    Health = GameCfg.Vitals.MaxHealth, MaxHealth = GameCfg.Vitals.MaxHealth, WalkSpeed = 16,
-    HealthChanged = signal(), Died = signal(), OnReborn = signal(),
-  }
-  function controller:TakeDamage(amount)
-    self.Health = math.max(0, self.Health - amount)
-    self.HealthChanged:Fire(self.Health)
-    if self.Health <= 0 then self.Died:Fire() end
-  end
-  function controller:Reborn() self.Health = self.MaxHealth self.OnReborn:Fire() end
-  local player = {
-    UserId = id, Name = "玩家" .. tostring(id), attrs = {}, CharacterAdded = signal(),
-    Character = { Controller = controller, Position = { x = x or 100, y = 0, z = z or 0 }, Size = { y = 2 } },
-  }
-  function player:SetAttribute(key, value) self.attrs[key] = value end
-  function player:GetAttribute(key) return self.attrs[key] end
-  return player
+  return Host.player(id, { name = "玩家" .. tostring(id), x = x or 100, z = z or 0 })
 end
 
 local function make_data(player, saved_squad)
-  return {
-    Player = player, inited = true, load_state = "ready",
-    data = { coin = 0, Zone = "shrimpPond", containers = {} },
-    extra = {
-      growth = { potions = {}, upgrades = {} },
-      survival = { health = GameCfg.Vitals.MaxHealth, hunger = GameCfg.Vitals.MaxHunger },
-      squad = saved_squad,
-    },
-  }
-end
-
-local function make_save()
-  local seq = 0
-  return {
-    resolve_request = function(_, player, _, kind, request_id)
-      if type(request_id) ~= "number" then return nil end
-      seq = seq + 1
-      return { id = tostring(player.UserId) .. ":" .. seq, sequence = seq, kind = kind,
-        request_key = kind .. ":" .. tostring(request_id) }, "new"
-    end,
-    execute = function(_, _, _, _, transform, done)
-      local ok, result, reason = pcall(transform)
-      if not ok or type(result) ~= "table" then done(false, ok and reason or tostring(result))
-      else done(true, result) end
-      return true
-    end,
-  }
+  return Host.ready_data(player, { zone = "shrimpPond", squad = saved_squad })
 end
 
 local function boot(ids, options)
   options = options or {}
-  local ctx = { players = {}, data = {}, events = {}, printed = {} }
-  local function event(name)
-    ctx.events[name] = ctx.events[name] or {
-      clients = {}, OnServerEvent = signal(),
-      FireClient = function(self, player, payload)
-        self.clients[#self.clients + 1] = { player = player, value = payload }
-      end,
-      FireAllClients = function(self, payload)
-        self.clients[#self.clients + 1] = { player = "all", value = payload }
-      end,
-    }
-    return ctx.events[name]
-  end
-  local re = { get_re = function(_, name) return event(name) end, check_recd = function() return false end }
-  ctx.re = re
+  local ctx = { players = {}, data = {}, printed = {} }
+  local re = Host.remote()
+  ctx.re, ctx.events = re, re.events
   for _, id in ipairs(ids or { 1, 2 }) do
     local player = make_player(id, 100 + id, 0)
     ctx.players[id] = player
     ctx.data[id] = make_data(player, options.saved and options.saved[id] or nil)
   end
-  ctx.runtime = ServerRuntime.new({
-    initial_now = 100, remote = re,
-    player_data = { get_data_inst = function(_, player)
-      if ctx.fail_read == player.UserId then error(ctx.fail_reason or "squad-save-unavailable") end
-      return ctx.data[player.UserId]
-    end },
-    save = make_save(), bait_spots = { Enabled = false },
-    session_epoch = options.session_epoch or "session-314",
-    logger = { error = function(_, message) ctx.printed[#ctx.printed + 1] = message end },
-    bind_squad_action = function(dispatch)
-      event("SquadAction").OnServerEvent:Connect(function(player, payload) dispatch(player, payload) end)
-    end,
-    bind_squad_state_request = function(dispatch)
-      event("SquadStateRequest").OnServerEvent:Connect(function(player) dispatch(player) end)
-    end,
-    bind_interact_action = function(dispatch)
-      event("InteractAction").OnServerEvent:Connect(function(player, payload) dispatch(player, payload) end)
-    end,
+  local env = Host.start({
+    initial_now = 100,
+    remote = re,
+    player_data = {
+      get_data_inst = function(_, player)
+        if ctx.fail_read == player.UserId then error(ctx.fail_reason or "squad-save-unavailable") end
+        return ctx.data[player.UserId]
+      end,
+    },
+    runtime_opts = {
+      save = Host.save_stub(),
+      bait_spots = { Enabled = false },
+      session_epoch = options.session_epoch or "session-314",
+      logger = { error = function(_, message) ctx.printed[#ctx.printed + 1] = message end },
+      bind_squad_action = re:bind("SquadAction"),
+      bind_squad_state_request = re:bind("SquadStateRequest"),
+      bind_interact_action = re:bind("InteractAction"),
+    },
   })
-  ctx.runtime:start()
-  ctx.runtime:mark_started()
+  ctx.runtime = env.runtime
   function ctx:join(id)
     local player = self.players[id]
     self.runtime:on_player_added(player)
@@ -121,26 +49,14 @@ local function boot(ids, options)
   function ctx:action(id, action, fields)
     local payload = { action = action }
     for key, value in pairs(fields or {}) do payload[key] = value end
-    self.events.SquadAction.OnServerEvent:Fire(self.players[id], payload)
+    re:fire("SquadAction", self.players[id], payload)
   end
   function ctx:make_squad(a, b)
     self:action(a, "Invite", { targetUserId = b })
     self:action(b, "Accept", { fromUserId = a })
   end
-  function ctx:state(id)
-    local found
-    for _, row in ipairs(self.events.SquadState and self.events.SquadState.clients or {}) do
-      if row.player == self.players[id] then found = row.value end
-    end
-    return found
-  end
-  function ctx:result(id)
-    local found
-    for _, row in ipairs(self.events.SquadResult and self.events.SquadResult.clients or {}) do
-      if row.player == self.players[id] then found = row.value end
-    end
-    return found
-  end
+  function ctx:state(id) return re:last_client("SquadState", self.players[id]) end
+  function ctx:result(id) return re:last_client("SquadResult", self.players[id]) end
   function ctx:member(id, member_id)
     local state = self:state(id)
     for _, row in ipairs(state and state.members or {}) do
@@ -369,25 +285,12 @@ describe("全局小队服务端宿主入口（#314）", function()
     local SharedWorld = require("server.gameplay.shared.shared_world")
     local SpokeClock = require("common.rules.spoke_clock")
     local clock = SpokeClock.new(100)
-    local events = {}
-    local function channel(name)
-      events[name] = events[name] or {
-        clients = {},
-        FireClient = function(self, player, payload)
-          self.clients[#self.clients + 1] = { player = player, value = payload }
-        end,
-      }
-      return events[name]
-    end
     local p1 = make_player(701, 100, 0)
     local p2 = make_player(702, 101, 0)
-    local datas = {
-      [701] = make_data(p1),
-      [702] = make_data(p2),
-    }
+    local datas = { [701] = make_data(p1), [702] = make_data(p2) }
     local world = SharedWorld.spawn({
       clock = clock,
-      remote = { get_re = function(_, name) return channel(name) end },
+      remote = Host.remote(),
       player_data = { get_data_inst = function(_, player) return datas[player.UserId] end },
       session_epoch = "userdata-squad-test",
     })

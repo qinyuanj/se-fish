@@ -18,16 +18,7 @@ local ZoneFixtures = require('tests.support.zone_fixtures')
 local FISH = 'carp'      -- 普通鱼获：可烤
 local NOT_FISH = 'item126' -- 核废料桶：不是鱼获
 
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function() end }
-    end,
-    Fire = function(_, ...) for _, fn in ipairs(handlers) do fn(...) end end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 describe('条款 10：烧烤倍率与会话规则', function()
   local ctx

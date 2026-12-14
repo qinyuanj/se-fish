@@ -12,79 +12,11 @@ local GameCfg = require("common.rules.game_cfg")
 local SpokeClock = require("common.rules.spoke_clock")
 local spoke = require("common.packages.spoke.api")
 local LambdaEpoch = spoke.LambdaEpoch
+local Host = require("tests.support.server_runtime_host")
 
-local function make_signal()
-  local handlers = {}
-  return {
-    handlers = handlers,
-    Connect = function(self, fn)
-      self.handlers[#self.handlers + 1] = fn
-      local active = true
-      return {
-        Disconnect = function()
-          if not active then return end
-          active = false
-          for i, h in ipairs(self.handlers) do
-            if h == fn then
-              table.remove(self.handlers, i)
-              return
-            end
-          end
-        end,
-      }
-    end,
-    Fire = function(self, ...)
-      for _, fn in ipairs({ table.unpack(self.handlers) }) do
-        fn(...)
-      end
-    end,
-  }
-end
-
-local function make_ready_data(player, overrides)
-  overrides = overrides or {}
-  local data = {
-    Player = player,
-    inited = overrides.inited ~= false,
-    load_state = overrides.load_state or "ready",
-    data = {
-      coin = overrides.coin or 50,
-      Zone = overrides.zone or "fishPond",
-      selected_slot = overrides.selected_slot or 1,
-    },
-    extra = {
-      growth = {
-        potions = {
-          item168 = overrides.body_potions or 0,
-          item167 = overrides.speed_potions or 0,
-        },
-      },
-      survival = {
-        health = overrides.health or GameCfg.Vitals.MaxHealth,
-        hunger = overrides.hunger or GameCfg.Vitals.MaxHunger,
-        downed = overrides.downed or false,
-        dead = overrides.dead or false,
-        weakRemaining = overrides.weak_remaining or 0,
-        downedRemaining = overrides.downed_remaining or 0,
-        deadRemaining = overrides.dead_remaining or 0,
-      },
-    },
-  }
-  return data
-end
-
-local function silent_logger()
-  local entries = {}
-  return {
-    entries = entries,
-    error = function(_, message)
-      entries[#entries + 1] = message
-    end,
-    info = function(_, message)
-      entries[#entries + 1] = message
-    end,
-  }
-end
+local make_signal = Host.signal
+local make_ready_data = Host.ready_data
+local silent_logger = Host.silent_logger
 
 describe("服务端 Spoke 主干：SharedWorld", function()
   it("以 Auto SpokeTree 挂载 7 个钓鱼区子域骨架与全局小队 Dock，并在 dispose 时逆序清理且不再响应时钟", function()
@@ -392,7 +324,7 @@ describe("服务端 Spoke 主干：Player 因果顺序、双层相位与逆序�
       logger = silent_logger(),
       on_leave_finalize = function(self_tree)
         events[#events + 1] = "step1:finalize:alive=" .. tostring(self_tree.session_alive:now())
-          .. ":handlers=" .. tostring(#local_signal.handlers)
+          .. ":handlers=" .. tostring(local_signal:Count())
           .. ":destroyed=" .. tostring(#destroyed_units)
       end,
       mounts = {
@@ -432,7 +364,7 @@ describe("服务端 Spoke 主干：Player 因果顺序、双层相位与逆序�
 
     local_signal:Fire()
     assert.equals(1, signal_hits)
-    assert.equals(1, #local_signal.handlers)
+    assert.equals(1, local_signal:Count())
 
     -- Step 1: session_alive = false 触发离场终镜像，此时资源与信号仍活着尚未被 dispose 拆掉
     pt:begin_leave()
@@ -445,7 +377,7 @@ describe("服务端 Spoke 主干：Player 因果顺序、双层相位与逆序�
     -- Step 2: 同步 dispose 按逆序拆除全部在场资源与信号连接
     pt:dispose()
     assert.is_true(pt:is_disposed())
-    assert.equals(0, #local_signal.handlers)
+    assert.equals(0, local_signal:Count())
     assert.same({ "TempSpecialProp" }, destroyed_units)
     assert.same({
       "step1:finalize:alive=false:handlers=1:destroyed=0",
@@ -464,13 +396,7 @@ end)
 
 describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅栏与树级故障隔离", function()
   local function make_player(user_id)
-    return {
-      UserId = user_id,
-      attrs = {},
-      SetAttribute = function(self, key, value)
-        self.attrs[key] = value
-      end,
-    }
+    return Host.player(user_id, { character = false })
   end
 
   it("SharedWorld 全局唯一启动，且玩家仅在存档就绪与服务启动后才生成专属 Player", function()
@@ -614,7 +540,7 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
         -- Step 1 终镜像：把最新金币写入 data，并确认此时树内信号尚未被 Step 2 拆掉
         timeline[#timeline + 1] = "step1:finalize:" .. tostring(player.tag)
           .. ":alive=" .. tostring(player_tree.session_alive:now())
-          .. ":handlers=" .. tostring(#local_sig.handlers)
+          .. ":handlers=" .. tostring(local_sig:Count())
         data.data.coin = 999
       end,
       on_player_removing = function(player, was_active)
@@ -622,7 +548,7 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
         timeline[#timeline + 1] = "step3:serialize:" .. tostring(player.tag)
           .. ":active=" .. tostring(was_active)
           .. ":coin=" .. tostring(data and data.data.coin or -1)
-          .. ":handlers=" .. tostring(#local_sig.handlers)
+          .. ":handlers=" .. tostring(local_sig:Count())
         -- 模拟异步写档：尚未落入 store，等 pending_drain_done 执行时才真正落盘
         player.pending_write_coin = data and data.data.coin
       end,
@@ -651,7 +577,7 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
     rt:on_save_ready(a1, d1)
     local pt_a1 = rt:get_player_tree(4001)
     assert.is_not_nil(pt_a1)
-    assert.equals(1, #local_sig.handlers)
+    assert.equals(1, local_sig:Count())
     local_sig:Fire()
     assert.equals(1, sig_hits)
 
@@ -683,7 +609,7 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
     resume()
 
     assert.is_true(pt_a1:is_disposed())
-    assert.equals(0, #local_sig.handlers)
+    assert.equals(0, local_sig:Count())
     assert.is_nil(rt:get_player_tree(4001))
     -- 异步写盘尚未排空，A2 依然处于阻塞等待状态，未提前读旧档
     assert.is_nil(a2.loaded_coin)
@@ -816,151 +742,39 @@ describe("服务端 Spoke 主干：ServerRuntime 离场三步协议、排空栅�
 end)
 
 describe("服务端入口接线：server/main.lua 宿主测试双端到端集成", function()
-  local saved
-  local runtime
-
-  before_each(function()
-    saved = {
-      game = rawget(_G, "game"),
-      REUtil = rawget(_G, "REUtil"),
-      reutil = package.loaded["common.host.re_util"],
-      MgrUtil = rawget(_G, "MgrUtil"),
-      MgrPlayerData = rawget(_G, "MgrPlayerData"),
-      Vector3 = rawget(_G, "Vector3"),
-      Color = rawget(_G, "Color"),
-      RemoteEvent = rawget(_G, "RemoteEvent"),
-      Debug = GameCfg.Debug,
-      slot = GameCfg.Save.QaSlot,
-    }
-    GameCfg.Debug = { Enabled = false }
-    GameCfg.Save.QaSlot = ""
-    _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
-    _G.Color = { New = function(...) return { ... } end }
-    _G.RemoteEvent = { New = function()
-      return { OnServerEvent = make_signal(), OnClientEvent = make_signal(), FireServer = function() end,
-        FireClient = function() end }
-    end }
-    runtime = nil
-  end)
+  local env
 
   after_each(function()
-    if runtime and runtime.shutdown then
-      runtime:shutdown()
-    end
-    _G.game = saved.game
-    _G.REUtil = saved.REUtil
-    package.loaded["common.host.re_util"] = saved.reutil
-    _G.MgrUtil = saved.MgrUtil
-    _G.MgrPlayerData = saved.MgrPlayerData
-    _G.Vector3 = saved.Vector3
-    _G.Color = saved.Color
-    _G.RemoteEvent = saved.RemoteEvent
-    GameCfg.Debug = saved.Debug
-    GameCfg.Save.QaSlot = saved.slot
-    saved = nil
-    runtime = nil
+    if env then env:restore() end
+    env = nil
   end)
 
   it("真实 server/main.lua 启动唯一 SharedWorld、Heartbeat 驱动 SpokeClock、存档就绪生成 Player 并执行离场三步协议与重进排空", function()
-    local now = 100
-    local tasks, values, errors, mgrs = {}, {}, {}, {}
-    local remote_events = {}
     local order = {}
-    local players_service = {
-      PlayerAdded = make_signal(),
-      PlayerRemoving = make_signal(),
-      GetPlayers = function() return {} end,
-      GetPlayerFromCharacter = function() return nil end,
-    }
-    local heartbeat = make_signal()
-    local store = {
-      GetAsync = function(_, key) return values[key] end,
-      UpdateAsync = function(_, key, transform)
-        local value = transform(values[key])
-        if value then values[key] = value end
-        return value
-      end,
-    }
-    local function make_dummy_unit()
-      local u = { attrs = {}, destroyed = false }
-      function u:Destroy() self.destroyed = true end
-      function u:SetAttribute(k, v) self.attrs[k] = v end
-      function u:GetAttribute(k) return self.attrs[k] end
-      function u:FindFirstChild() return nil end
-      return u
-    end
-
-    _G.game = {
-      BindToClose = function() end,
-      GetService = function(_, name)
-        if name == "Task" then
-          return {
-            Spawn = function(_, fn) tasks[#tasks + 1] = fn end,
-            Wait = function() end,
-          }
-        end
-        if name == "Players" then return players_service end
-        if name == "RunService" then return { Heartbeat = heartbeat, IsServer = function() return true end, IsClient = function() return false end } end
-        if name == "World" then
-          return {
-            GetServerTime = function() return now end,
-            CreateUnit = function() return make_dummy_unit() end,
-            CreateAsset = function() return { make_dummy_unit() } end,
-          }
-        end
-        if name == "DataStoreService" then return { GetDataStore = function() return store end } end
-      end,
-    }
-    local remote_util = {
-      get_re = function(_, name)
-        if not remote_events[name] then
-          remote_events[name] = { OnServerEvent = make_signal(), FireClient = function() end }
-        end
-        return remote_events[name]
-      end,
-    }
-
-    local ability_api_stub = {
-      AddAbility = function() return { SetAttribute = function() end } end,
-      StopAbility = function() end,
-      CastAbility = function() return true end,
-    }
-
-    mgrs.SaveHost = assert(loadfile("server/host/save_host.lua"))()
-    mgrs.PlayerDataHost = assert(loadfile("server/host/player_data_host.lua"))()
-    mgrs.PlatformHost = {}
-    mgrs.FishAbility = { start = function() end, update = function() end }
-    _G.REUtil = remote_util
-    package.loaded["common.host.re_util"] = remote_util
-
-    local sandbox = setmetatable({
-      print = function(...)
-        local parts = { ... }
-        if parts[1] == "[server.main]" then
-          errors[#errors + 1] = parts
-        end
-      end,
-      require = function(path)
-        if path == "common.host.re_util" then return remote_util end
-        if path == "server.MgrUtil" then return { Start = function() end } end
-        if path == "common.rules.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
-        if path == "server.host.save_host" then return mgrs.SaveHost end
-        if path == "server.host.player_data_host" then return mgrs.PlayerDataHost end
-        if path == "server.host.platform_host" then return mgrs.PlatformHost end
-        if path == "server.host.fish_ability" then return mgrs.FishAbility end
-        return require(path)
-      end,
-    }, { __index = _G })
-
-    runtime = assert(loadfile("server/main.lua", "t", sandbox))()
+    local save_host, pd_host
+    env = Host.boot_main({
+      now = 100,
+      debug = { Enabled = false },
+      modules = {
+        ["server.host.fish_ability"] = { start = function() end, update = function() end },
+      },
+      sandbox_modules = {
+        ["server.host.save_host"] = true,
+        ["server.host.player_data_host"] = true,
+      },
+    })
+    save_host = env.mgrs.save_host
+    pd_host = env.mgrs.player_data_host
+    assert.is_not_nil(save_host)
+    local runtime = env.runtime
     assert.is_not_nil(runtime, "server/main.lua 应返回服务端 Spoke Runtime 句柄")
 
     local world = runtime:get_world()
     assert.is_not_nil(world)
     assert.equals(7, #world.zone_list)
     assert.is_not_nil(world.ferry)
-    assert.is_not_nil(remote_events.FerryAction)
-    assert.equals(1, #remote_events.FerryAction.OnServerEvent.handlers)
+    assert.is_not_nil(env.events.FerryAction)
+    assert.equals(1, env.events.FerryAction.OnServerEvent:Count())
     assert.equals(100, runtime.clock.now())
 
     -- Heartbeat 每帧驱动 SpokeClock，SharedWorld 正常接收 1 Hz 推进
@@ -970,32 +784,18 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
         world_sec_ticks = world_sec_ticks + 1
       end)
     end)
-    now = 101
-    heartbeat:Fire(1)
+    env:tick(1)
     assert.equals(1, world_sec_ticks)
     assert.equals(101, runtime.clock.now())
 
-    local function make_host_player(uid)
-      local c = { Health = 300, MaxHealth = 300, HealthChanged = make_signal(), Died = make_signal(), OnReborn = make_signal() }
-      local character = { Controller = c, SetScale = function() end }
-      local p = { UserId = uid, attrs = {}, CharacterAdded = make_signal(), CharacterRemoving = make_signal(), Character = character }
-      function p:SetAttribute(k, v) self.attrs[k] = v end
-      return p
-    end
-
     local function drain()
-      local steps = 0
-      while #tasks > 0 do
-        steps = steps + 1
-        assert(steps < 100, "异步任务未收敛")
-        table.remove(tasks, 1)()
-      end
-      assert.same({}, errors)
+      env:drain()
+      assert.same({}, env.errors)
     end
 
     -- 玩家入场：存档尚未读完前不得生成 Player
-    local p1 = make_host_player(6001)
-    players_service.PlayerAdded:Fire(p1)
+    local p1 = Host.player(6001)
+    env.players_service.PlayerAdded:Fire(p1)
     assert.equals("pending", p1.attrs.SaveState)
     assert.is_nil(runtime:get_player_tree(6001))
 
@@ -1014,19 +814,19 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
         order[#order + 1] = "dispose_cleanup:6001"
       end)
     end)
-    assert.equals(1, #local_sig.handlers)
+    assert.equals(1, local_sig:Count())
 
     -- 变更金币并触发离场 + 同账号立即重进
-    mgrs.PlayerDataHost:get_data_inst(p1):add_coin(42)
-    players_service.PlayerRemoving:Fire(p1)
-    local p2 = make_host_player(6001)
-    players_service.PlayerAdded:Fire(p2)
+    pd_host:get_data_inst(p1):add_coin(42)
+    env.players_service.PlayerRemoving:Fire(p1)
+    local p2 = Host.player(6001)
+    env.players_service.PlayerAdded:Fire(p2)
 
     -- 离场异步写档未排空前，p2 必须保持 pending 且无新 Player
     assert.equals("pending", p2.attrs.SaveState)
     assert.is_nil(runtime:get_player_tree(6001))
     assert.is_true(pt1:is_disposed())
-    assert.equals(0, #local_sig.handlers)
+    assert.equals(0, local_sig:Count())
 
     -- 验证 Step 1（BeforeLeave 终镜像）严格先于 Step 2（dispose 逆序清理）
     local idx = {}
@@ -1040,7 +840,7 @@ describe("服务端入口接线：server/main.lua 宿主测试双端到端集成
     assert.is_not_nil(pt2)
     assert.are_not.equal(pt1, pt2)
     assert.equals(42, pt2.states.coin:now())
-    assert.equals(42, mgrs.PlayerDataHost:get_data_inst(p2).data.coin)
+    assert.equals(42, pd_host:get_data_inst(p2).data.coin)
   end)
 end)
 

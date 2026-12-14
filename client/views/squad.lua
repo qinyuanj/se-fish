@@ -5,7 +5,9 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local RescueView = require("client.views.rescue")
 local SquadMenuPanel = require("client.views.squad_menu_panel")
 
@@ -155,32 +157,26 @@ function SquadView.hud_spec()
       invite.TouchEnabled = true
       invite.SwallowTouchEnabled = true
 
-      local text = Primitives.label(scope, ctx, {
-        name = "SquadInviteText", parent = invite,
-        rect = Layout.from_top_left(hud.InviteHeight, 16, 8, hud.InviteWidth - 32, 28),
-        text = "", font_size = Tokens.FONT_SIZE.CAPTION, bold = true,
-        color = Tokens.COLOR.WHITE, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1,
-      })
-      local countdown = Primitives.label(scope, ctx, {
-        name = "SquadInviteCountdown", parent = invite,
-        rect = Layout.from_top_left(hud.InviteHeight, 16, 40, hud.InviteWidth - 32, 24),
-        text = "", font_size = Tokens.FONT_SIZE.MICRO, bold = false,
-        color = Tokens.COLOR.TEXT_GOLD, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1,
-      })
+      local invite_labels = Widgets.labels(scope, ctx, invite, hud.InviteHeight, {
+        { key = "text", name = "SquadInviteText", left = 16, top = 8, w = hud.InviteWidth - 32, h = 28, font_size = Tokens.FONT_SIZE.CAPTION, bold = true, color = Tokens.COLOR.WHITE },
+        { key = "countdown", name = "SquadInviteCountdown", left = 16, top = 40, w = hud.InviteWidth - 32, h = 24, font_size = Tokens.FONT_SIZE.MICRO, bold = false, color = Tokens.COLOR.TEXT_GOLD },
+      }, { outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1 })
+      local text, countdown = invite_labels.text, invite_labels.countdown
 
       local btn_slots = Layout.centered_row(
         hud.InviteWidth, hud.InviteButtonY, 2, hud.InviteButtonWidth, hud.InviteButtonHeight, hud.InviteButtonGap
       )
-      local accept = Controls.button(scope, ctx, {
-        name = "SquadInviteAccept", parent = invite, rect = btn_slots[1],
-        text = hud.AcceptText, variant = "gold", font_size = Tokens.FONT_SIZE.CAPTION,
-        z_order = 2, touch = false, on_click = function() squad_send(send, "Accept") end,
+      local invite_btns = Widgets.button_grid(scope, ctx, {
+        parent = invite,
+        items = {
+          { key = "accept", name = "SquadInviteAccept", text = hud.AcceptText, variant = "gold", on_click = function() squad_send(send, "Accept") end },
+          { key = "decline", name = "SquadInviteDecline", text = hud.DeclineText, variant = "blue", on_click = function() squad_send(send, "Decline") end },
+        },
+        key_of = function(it) return it.key end,
+        rect_fn = function(i) return btn_slots[i] end,
+        font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2, touch = false,
       })
-      local decline = Controls.button(scope, ctx, {
-        name = "SquadInviteDecline", parent = invite, rect = btn_slots[2],
-        text = hud.DeclineText, variant = "blue", font_size = Tokens.FONT_SIZE.CAPTION,
-        z_order = 2, touch = false, on_click = function() squad_send(send, "Decline") end,
-      })
+      local accept, decline = invite_btns.accept, invite_btns.decline
 
       scope:subscribe(ctx.store.on_server_event, function(event) notice_from_event(ctx, event) end)
 
@@ -238,18 +234,11 @@ function SquadView.member_spec()
         name = "SquadMember" .. uid, parent = panel,
         rect = Layout.from_top_left(total_h, 0, 0, row_w, row_h), z_order = 1, visible = true,
       })
-      local name = Primitives.label(scope, ctx, {
-        name = "SquadMemberName" .. uid, parent = row,
-        rect = Layout.from_top_left(row_h, 12, 4, 116, 24),
-        text = "", font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.WHITE,
-        outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_x = 0, align_y = 1, z_order = 1,
-      })
-      local health_text = Primitives.label(scope, ctx, {
-        name = "SquadHealthText" .. uid, parent = row,
-        rect = Layout.from_top_right(row_w, row_h, 12, 4, 88, 24),
-        text = "", font_size = Tokens.FONT_SIZE.MICRO, bold = false, color = Tokens.COLOR.TEXT_SOFT_WHITE,
-        outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_x = 2, align_y = 1, z_order = 1,
-      })
+      local ml = Widgets.labels(scope, ctx, row, row_h, {
+        { key = "name", name = "SquadMemberName" .. uid, left = 12, top = 4, w = 116, h = 24, bold = true, color = Tokens.COLOR.WHITE, align_x = 0 },
+        { key = "hp", name = "SquadHealthText" .. uid, right = 12, top = 4, w = 88, h = 24, bold = false, color = Tokens.COLOR.TEXT_SOFT_WHITE, align_x = 2 },
+      }, { parent_w = row_w, font_size = Tokens.FONT_SIZE.MICRO, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_y = 1, z_order = 1 })
+      local name, health_text = ml.name, ml.hp
       local bar_bg = Primitives.image(scope, ctx, {
         name = "SquadHealthBar" .. uid, parent = row,
         rect = Layout.from_top_left(row_h, 12, 32, bar_w, bar_h),
@@ -354,83 +343,52 @@ function SquadView.invite_state(options)
 end
 
 function SquadView.invite_driver_spec(shared)
-  return {
+  return FacilityAnchor.arbiter_driver_spec(shared, {
     name = "SquadInviteDriver",
-    mount = function(scope, ctx)
-      local watch_active = RescueView.create_flag_state("SquadInviteDriver.watch_active", false)
-      local arbiter = ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
-
-      local function refresh()
-        local list, has_candidates = collect_invite_targets(
-          shared, ctx.store.squad:now(), ctx.store.position:now(), ctx.store.hud_visible:now()
-        )
-        shared.rows:set(list)
-        local candidates = {}
-        for _, row in ipairs(list) do
-          candidates[#candidates + 1] = {
-            id = tostring(row.userId),
-            position = row.position,
-            radius = GameCfg.Squad.InviteRange,
-            kind = "squad_invite",
-          }
-        end
-        if arbiter then arbiter:set_source(INVITE_ARBITER_SOURCE, candidates) end
-        sync_invite_node_positions(shared, list)
-        if watch_active:now() ~= has_candidates then watch_active:set(has_candidates) end
-      end
-
-      scope:effect("SquadInviteDriverSync", function(es)
-        es:d(ctx.store.squad); es:d(ctx.store.position); es:d(ctx.store.hud_visible); es:d(ctx.clock.second)
-        refresh()
-      end)
-      scope:phase("SquadInviteDriverWatchPhase", watch_active, function(ps)
-        ps:subscribe(ctx.clock.on_frame, refresh)
-      end)
-      scope:on_cleanup(function()
-        if arbiter then arbiter:clear_source(INVITE_ARBITER_SOURCE) end
-      end)
+    source_key = INVITE_ARBITER_SOURCE,
+    arbiter_kind = "squad_invite",
+    range = GameCfg.Squad.InviteRange,
+    collect = function(st, ctx)
+      return collect_invite_targets(
+        st, ctx.store.squad:now(), ctx.store.position:now(), ctx.store.hud_visible:now()
+      )
     end,
-  }
+    watch_deps = function(es, ctx)
+      es:d(ctx.store.squad); es:d(ctx.store.position); es:d(ctx.store.hud_visible); es:d(ctx.clock.second)
+    end,
+    on_after_sync = sync_invite_node_positions,
+  })
 end
 
 function SquadView.invite_bubble_spec(shared)
   return {
-    items = function(es, store, ctx)
-      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
-      if arbiter then arbiter:watch(es) end
-      local rows = es:d(shared.rows)
-      local position, character = es:d(store.position), es:d(store.local_character)
-      if position == nil or type(rows) ~= "table" or #rows == 0 then return {} end
-      local winners = {}
-      for _, row in ipairs(rows) do
-        if not arbiter or arbiter:is_winner(INVITE_ARBITER_SOURCE, tostring(row.userId), position, character) then
-          winners[#winners + 1] = row
-        end
-      end
-      return winners
-    end,
+    items = FacilityAnchor.arbiter_bubble_items(shared, INVITE_ARBITER_SOURCE),
     key_of = function(row) return "squad_invite:" .. tostring(row.userId) end,
     mount = function(scope, ctx, item_signal)
       local row = item_signal:now()
       local uid_str = tostring(row.userId)
       local scene_name = "SceneNodeSquadInvite_" .. uid_str
-      ---@type any
-      local node = ViewUtil.create_anchor_scene_node(
-        scope, ctx, row, INVITE_BUBBLE_HEIGHT, "squad_invite", scene_name
-      )
-      if node ~= nil then
-        ViewUtil.write_field(node, "Name", scene_name, "SquadView.invite_bubble_spec")
-        if type(shared.scene_nodes) == "table" then
-          shared.scene_nodes[row.userId] = node
-          scope:on_cleanup(function()
-            if shared.scene_nodes[row.userId] == node then shared.scene_nodes[row.userId] = nil end
-          end)
-        end
-      end
-
-      local ok, err = pcall(function()
-        Controls.button(scope, ctx, {
-          name = "BtnSquadInvite" .. uid_str, parent = node,
+      FacilityAnchor.mount_safe_bubble(scope, ctx, {
+        entry = row,
+        height = INVITE_BUBBLE_HEIGHT,
+        scene_kind = "squad_invite",
+        scene_name = scene_name,
+        log_tag = "[SquadView]",
+        fail_label = "组队邀请按钮创建失败",
+        log_detail = uid_str,
+        cleanup_context = "SquadView.invite_bubble_spec.cleanup",
+        after_node = function(node)
+          if node == nil then return end
+          ViewUtil.write_field(node, "Name", scene_name, "SquadView.invite_bubble_spec")
+          if type(shared.scene_nodes) == "table" then
+            shared.scene_nodes[row.userId] = node
+            scope:on_cleanup(function()
+              if shared.scene_nodes[row.userId] == node then shared.scene_nodes[row.userId] = nil end
+            end)
+          end
+        end,
+        button_opts = {
+          name = "BtnSquadInvite" .. uid_str,
           rect = Layout.rect(0, 0, 144, 48),
           text = "邀请组队", variant = "gold", font_size = Tokens.FONT_SIZE.BODY,
           z_order = Tokens.Z.HUD_CONTENT,
@@ -439,12 +397,8 @@ function SquadView.invite_bubble_spec(shared)
             local send = ctx.services and ctx.services.send_squad
             if type(send) == "function" then send({ action = "Invite", targetUserId = latest.userId }) end
           end,
-        })
-      end)
-      if not ok then
-        if node ~= nil then pcall(function() node:Destroy() end) end
-        print("[SquadView] 组队邀请按钮创建失败", uid_str, tostring(err))
-      end
+        },
+      })
     end,
   }
 end

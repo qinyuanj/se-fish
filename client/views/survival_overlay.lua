@@ -5,6 +5,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local ViewUtil = require("client.views.view_util")
 local FerryView = require("client.views.ferry")
 
@@ -27,30 +28,23 @@ local function mount_banner(scope, ctx, survival, seq, noticed_dead, clock_now)
 
   local downed_slots = Layout.centered_row(PANEL_W, BTN_Y, 3, BTN_W, BTN_H, BTN_GAP)
   local dead_slots = Layout.centered_row(PANEL_W, BTN_Y, 2, BTN_W, BTN_H, BTN_GAP)
-  local slots = {
-    downed_left = downed_slots[1], downed_mid = downed_slots[2], downed_right = downed_slots[3],
-    dead_left = dead_slots[1], dead_right = dead_slots[2],
-  }
-
-  local button_defs = {
-    { "adrenaline", "SurvivalAdrenaline", nil, slots.downed_left, GameCfg.Survival.AdrenalineText, "gold", "UseAdrenaline", nil },
-    { "ad", "SurvivalAdRevive", "SurvivalAdReviveText", slots.downed_mid, GameCfg.Survival.AdReviveText, "blue", "FullRevive", "ad" },
-    { "paid", "SurvivalPaidRevive", "SurvivalPaidReviveText", slots.downed_right, GameCfg.Survival.PaidReviveText, "gold", "FullRevive", "goods" },
-  }
-  local buttons = {}
-  for _, def in ipairs(button_defs) do
-    buttons[def[1]] = Controls.button(scope, ctx, {
-      name = def[2], label_name = def[3], parent = panel, rect = def[4], text = def[5],
-      variant = def[6], font_size = Tokens.FONT_SIZE.BUTTON, z_order = 2, visible = false,
-      on_click = function()
-        seq:set(seq:now() + 1)
-        local services = ctx.services or {}
-        if type(services.send_survival) == "function" then
-          services.send_survival({ action = def[7], mode = def[8], seq = seq:now() })
-        end
-      end,
-    })
-  end
+  local buttons = Widgets.button_grid(scope, ctx, {
+    parent = panel, font_size = Tokens.FONT_SIZE.BUTTON, z_order = 2, visible = false,
+    items = {
+      { key = "adrenaline", name = "SurvivalAdrenaline", text = GameCfg.Survival.AdrenalineText, variant = "gold", action = "UseAdrenaline" },
+      { key = "ad", name = "SurvivalAdRevive", label_name = "SurvivalAdReviveText", text = GameCfg.Survival.AdReviveText, variant = "blue", action = "FullRevive", mode = "ad" },
+      { key = "paid", name = "SurvivalPaidRevive", label_name = "SurvivalPaidReviveText", text = GameCfg.Survival.PaidReviveText, variant = "gold", action = "FullRevive", mode = "goods" },
+    },
+    key_of = function(d) return d.key end,
+    rect_fn = function(i) return downed_slots[i] end,
+    on_click = function(d)
+      seq:set(seq:now() + 1)
+      local services = ctx.services or {}
+      if type(services.send_survival) == "function" then
+        services.send_survival({ action = d.action, mode = d.mode, seq = seq:now() })
+      end
+    end,
+  })
 
   scope:effect("SurvivalBannerRefresh", function(es)
     es:d(survival); es:d(ctx.clock.second)
@@ -72,12 +66,10 @@ local function mount_banner(scope, ctx, survival, seq, noticed_dead, clock_now)
 
     local downed = phase == "downed"
     local show_full = (downed or phase == "dead") and not pending
-    buttons.adrenaline.Visible = downed and not pending
-    buttons.ad.Visible = show_full
-    buttons.paid.Visible = show_full
-    Layout.apply(buttons.adrenaline, slots.downed_left)
-    Layout.apply(buttons.ad, downed and slots.downed_mid or slots.dead_left)
-    Layout.apply(buttons.paid, downed and slots.downed_right or slots.dead_right)
+    buttons.adrenaline.Visible, buttons.ad.Visible, buttons.paid.Visible = downed and not pending, show_full, show_full
+    Layout.apply(buttons.adrenaline, downed_slots[1])
+    Layout.apply(buttons.ad, downed and downed_slots[2] or dead_slots[1])
+    Layout.apply(buttons.paid, downed and downed_slots[3] or dead_slots[2])
 
     local dead = phase == "dead"
     if dead and not noticed_dead:now() then

@@ -48,8 +48,7 @@ lua tools/cli.lua test spec -- --filter='19%-13'
 # 2. 跑本节多连接路径、平台边界与六组配置表基数核对 spec 用例（98 鱼 / 172 物品 / 50 商品 / 7 图案 / 42 盲盒）
 lua tools/cli.lua test spec -- tests/native/spec/19_multiplayer_local_link_test.lua tests/native/spec/17_platform_boundary_placeholder_test.lua tests/native/spec/11_ad_revive_placeholder_test.lua tests/native/spec/05_zone_fish_data_test.lua tests/native/spec/16_item_base_data_test.lua tests/native/spec/07_shop_purchase_limit_test.lua tests/native/spec/14_lottery_rules_test.lua tests/native/spec/15_blindbox_placeholder_settlement_test.lua
 
-# 3. 跑本地多连接运行时探针，再执行验收矩阵门禁与收尾全量车道
-lua tests/probes/local_link_runtime.lua
+# 3. 执行验收矩阵门禁与收尾全量车道
 lua tools/cli.lua acceptance --check
 lua tools/cli.lua test full --jobs 8
 ```

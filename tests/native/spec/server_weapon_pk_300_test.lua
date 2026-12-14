@@ -1,89 +1,8 @@
 
 local GameCfg = require("common.rules.game_cfg")
-local ServerRuntime = require("server.runtime.server_runtime")
 local SwingRegistry = require("server.rules.swing_registry")
-
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function()
-        for i, h in ipairs(handlers) do
-          if h == fn then table.remove(handlers, i) return end
-        end
-      end }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-  }
-end
-
-local function make_player(id, x, z)
-  local controller = {
-    Health = GameCfg.Vitals.MaxHealth,
-    MaxHealth = GameCfg.Vitals.MaxHealth,
-    WalkSpeed = 16,
-    HealthChanged = signal(),
-    Died = signal(),
-  }
-  function controller:TakeDamage(amount)
-    self.Health = math.max(0, self.Health - amount)
-    self.HealthChanged:Fire(self.Health)
-    if self.Health <= 0 then self.Died:Fire() end
-  end
-  return {
-    UserId = id,
-    Name = "p" .. tostring(id),
-    attrs = {},
-    CharacterAdded = signal(),
-    CharacterRemoving = signal(),
-    SetAttribute = function(self, key, value) self.attrs[key] = value end,
-    GetAttribute = function(self, key) return self.attrs[key] end,
-    Character = {
-      Controller = controller,
-      Position = { x = x or 0, y = 2, z = z or 0 },
-      Size = { y = 2 },
-      Rotation = { GetForward = function() return { x = 0, y = 0, z = 1 } end },
-    },
-  }
-end
-
-local function make_data(player, overrides)
-  overrides = overrides or {}
-  return {
-    Player = player,
-    inited = true,
-    load_state = "ready",
-    data = {
-      coin = 0,
-      Zone = "fishPond",
-      weapons = overrides.weapons or {},
-      containers = {
-        [GameCfg.Items.ContainerId.ItemBar] = {},
-        [GameCfg.Items.ContainerId.Backpack] = {},
-      },
-    },
-    extra = {
-      growth = { potions = {}, upgrades = overrides.upgrades or {} },
-      inventory = { selection = { held = overrides.held or {} } },
-      survival = { health = GameCfg.Vitals.MaxHealth, hunger = GameCfg.Vitals.MaxHunger },
-    },
-    magazine_size = function(self, base)
-      return GameCfg.Shop.magazine_size(base, self.extra.growth.upgrades.magazine or 0)
-    end,
-  }
-end
-
-local function last_result(events, player)
-  local sent = events.WeaponResult and events.WeaponResult.clients or {}
-  local found
-  for _, row in ipairs(sent) do
-    if row.player == player then found = row.value end
-  end
-  return found
-end
+local ZoneFixtures = require("tests.support.zone_fixtures")
+local Host = require("tests.support.server_runtime_host")
 
 local function hold(runtime, player, data, weapon_id)
   data.extra.inventory.selection.held = { kind = "weapon", id = weapon_id }
@@ -91,10 +10,14 @@ local function hold(runtime, player, data, weapon_id)
 end
 
 describe("武器攻击换弹与 PK 过滤宿主入口（#300）", function()
-  local runtime, events, player, other, data, casts, rays, ray_hit
+  local env, runtime, events, player, other, data, casts, rays, ray_hit
+
+  local function last_result(_, target)
+    return env:last("WeaponResult", target)
+  end
 
   local function squad_action(actor, payload)
-    events.SquadAction.OnServerEvent:Fire(actor, payload)
+    env:fire("SquadAction", actor, payload)
   end
 
   local function make_squad()
@@ -103,93 +26,56 @@ describe("武器攻击换弹与 PK 过滤宿主入口（#300）", function()
   end
 
   local function boot(overrides, other_overrides)
-    events = {}
-    local re = {
-      get_re = function(_, name)
-        events[name] = events[name] or {
-          clients = {},
-          OnServerEvent = signal(),
-          FireClient = function(self, target, payload)
-            self.clients[#self.clients + 1] = { player = target, value = payload }
-          end,
-          FireAllClients = function(self, payload)
-            self.clients[#self.clients + 1] = { player = "all", value = payload }
-          end,
-        }
-        return events[name]
-      end,
-      check_recd = function() return false end,
-    }
+    local re = Host.remote()
     re:get_re("WeaponAction")
     re:get_re("WeaponResult")
     re:get_re("SquadAction")
-    player = make_player(1, overrides and overrides.px or 0, overrides and overrides.pz or 0)
-    other = make_player(2, other_overrides and other_overrides.px or 4, other_overrides and other_overrides.pz or 0)
-    data = make_data(player, overrides)
-    local other_data = make_data(other, other_overrides)
+    player = Host.player(1, { x = overrides and overrides.px or 0, y = 2, z = overrides and overrides.pz or 0 })
+    other = Host.player(2, { x = other_overrides and other_overrides.px or 4, y = 2, z = other_overrides and other_overrides.pz or 0 })
+    data = Host.ready_data(player, overrides)
+    local other_data = Host.ready_data(other, other_overrides)
     casts, rays, ray_hit = {}, {}, nil
-    runtime = ServerRuntime.new({
+    env = Host.start({
       initial_now = 1000,
       remote = re,
-      player_data = {
-        get_data_inst = function(_, target)
-          if target == player then return data end
-          if target == other then return other_data end
-        end,
+      runtime_opts = {
+        physics = {
+          Raycast = function(self, origin, direction)
+            if direction == nil then origin, direction = self, origin end
+            rays[#rays + 1] = { origin = origin, direction = direction }
+            return ray_hit
+          end,
+        },
+        ability = {
+          cast_ability = function(unit, index)
+            casts[#casts + 1] = { unit = unit, index = index }
+            return true
+          end,
+          MeleeIndex = function()
+            for _, entry in ipairs(GameCfg.Ability.InitialAbilities or {}) do
+              if entry.AnchorBehavior == "melee_hit" then return entry.Index end
+            end
+            return 0
+          end,
+        },
+        zone_snapshot = ZoneFixtures.snapshot(GameCfg),
+        bind_squad_action = re:bind("SquadAction"),
+        bind_weapon_action = re:bind("WeaponAction"),
       },
-      physics = {
-        Raycast = function(self, origin, direction)
-          if direction == nil then origin, direction = self, origin end
-          rays[#rays + 1] = { origin = origin, direction = direction }
-          return ray_hit
-        end,
-      },
-      players_service = {
-        GetPlayers = function() return { player, other } end,
-        GetPlayerFromCharacter = function(_, character)
-          if character == player.Character then return player end
-          if character == other.Character then return other end
-          return nil
-        end,
-      },
-      ability = {
-        cast_ability = function(unit, index)
-          casts[#casts + 1] = { unit = unit, index = index }
-          return true
-        end,
-        MeleeIndex = function()
-          for _, entry in ipairs(GameCfg.Ability.InitialAbilities or {}) do
-            if entry.AnchorBehavior == "melee_hit" then return entry.Index end
-          end
-          return 0
-        end,
-      },
-      zone_snapshot = require("tests.support.zone_fixtures").snapshot(GameCfg),
-      bind_squad_action = function(dispatch)
-        events.SquadAction.OnServerEvent:Connect(function(actor, payload) dispatch(actor, payload) end)
-      end,
-      bind_weapon_action = function(dispatch)
-        events.WeaponAction.OnServerEvent:Connect(function(actor, payload)
-          dispatch(actor, payload)
-        end)
-      end,
     })
-    runtime:start()
-    runtime:mark_started()
-    runtime:on_player_added(player)
-    runtime:on_save_ready(player, data)
-    runtime:on_player_added(other)
-    runtime:on_save_ready(other, other_data)
+    runtime, events = env.runtime, env.events
+    env:add(player, data)
+    env:add(other, other_data)
   end
 
   local function attack(aim)
-    events.WeaponAction.OnServerEvent:Fire(player, { action = "attack", aim = aim })
+    env:fire("WeaponAction", player, { action = "attack", aim = aim })
     return last_result(events, player)
   end
 
   after_each(function()
-    if runtime then runtime:shutdown() end
-    runtime = nil
+    if env then env:shutdown() end
+    env, runtime = nil, nil
     SwingRegistry.clear_swing(1)
     SwingRegistry.clear_swing(2)
   end)

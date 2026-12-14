@@ -1,161 +1,54 @@
 
 local GameCfg = require("common.rules.game_cfg")
-local ServerRuntime = require("server.runtime.server_runtime")
 local PlayerData = require("server.rules.player_data")
 local ZoneFixtures = require("tests.support.zone_fixtures")
+local Host = require("tests.support.server_runtime_host")
 
 local ROD = GameCfg.Items.Id.StarterRod
 local WORM = GameCfg.Items.Id.Worm
 
-local function signal()
-  local handlers = {}
-  return {
-    Connect = function(_, fn)
-      handlers[#handlers + 1] = fn
-      return { Disconnect = function()
-        for i, h in ipairs(handlers) do
-          if h == fn then table.remove(handlers, i) return end
-        end
-      end }
-    end,
-    Fire = function(_, ...)
-      for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-    end,
-    Count = function() return #handlers end,
-  }
-end
-
 local function make_player(id)
-  local state_enabled = { EggyRoll = true, EggyRush = true }
-  local controller = {
-    Health = GameCfg.Vitals.MaxHealth,
-    MaxHealth = GameCfg.Vitals.MaxHealth,
-    WalkSpeed = 16,
-    JumpPower = 23,
-    state_enabled = state_enabled,
-    SetStateEnabled = function(_, state, enabled) state_enabled[state] = enabled end,
-    HealthChanged = signal(),
-    Died = signal(),
-    OnReborn = signal(),
-  }
-  function controller:TakeDamage(amount)
-    self.Health = math.max(0, self.Health - amount)
-    self.HealthChanged:Fire(self.Health)
-    if self.Health <= 0 then self.Died:Fire() end
-  end
-  local played_anims, played_tracks, anim_events = {}, {}, {}
-  local character = {
-    Controller = controller,
-    Position = { x = -11.75, y = 2, z = -20 },
-    Rotation = { GetForward = function() return { x = 0, y = 0, z = 1 } end },
-    played_anims = played_anims,
-    played_tracks = played_tracks,
-    anim_events = anim_events,
-    Animator = {
-      LoadAnimation = function(_, anim)
-        played_anims[#played_anims + 1] = anim
-        local track = {
-          anim = anim, Looped = false, Priority = nil, played = 0, stopped = 0, stop_fade = nil,
-          Play = function(self)
-            self.played = self.played + 1
-            anim_events[#anim_events + 1] = { op = "play", anim = anim, looped = self.Looped, track = self }
-          end,
-          Stop = function(self, fade)
-            self.stopped = self.stopped + 1
-            self.stop_fade = fade
-            anim_events[#anim_events + 1] = { op = "stop", anim = anim, fade = fade, track = self }
-          end,
-        }
-        played_tracks[#played_tracks + 1] = track
-        return track
-      end,
-    },
-  }
-  return {
-    UserId = id,
-    Name = "p" .. tostring(id),
-    attrs = {},
-    Character = character,
-    CharacterAdded = signal(),
-    CharacterRemoving = signal(),
-    SetAttribute = function(self, key, value) self.attrs[key] = value end,
-    GetAttribute = function(self, key) return self.attrs[key] end,
-  }
+  return Host.player(id, {
+    x = -11.75, y = 2, z = -20,
+    state_enabled = { EggyRoll = true, EggyRush = true },
+    animator = true,
+  })
 end
 
 describe("抛竿上钩收线举鱼宿主入口（#302）", function()
-  local runtime, events, player, data, units, rolls, compendium, quests
-  local saved_vector, saved_color, saved_enums
+  local env, runtime, player, data, units, rolls, compendium, quests, restore_globals
 
   before_each(function()
-    saved_vector, saved_color, saved_enums = rawget(_G, "Vector3"), rawget(_G, "Color"), rawget(_G, "Enums")
-    _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
-    _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
-    _G.Enums = {
-      AnimationPriority = { Action = 2 },
-      ControllerStateType = { EggyRoll = "EggyRoll", EggyRush = "EggyRush" },
-    }
+    restore_globals = Host.patch_globals(Host.engine_globals({ "Vector3", "Color", "Enums" }))
   end)
 
   local function channel(name)
-    events[name] = events[name] or {
-      clients = {},
-      OnServerEvent = signal(),
-      FireClient = function(self, target, payload)
-        self.clients[#self.clients + 1] = { player = target, value = payload }
-      end,
-    }
-    return events[name]
-  end
-
-  local function states_of(target)
-    local sent = channel("CastState").clients
-    local found = {}
-    for _, row in ipairs(sent) do
-      if row.player == (target or player) then found[#found + 1] = row.value end
-    end
-    return found
+    return env.remote:channel(name)
   end
 
   local function last_cast(target)
-    local rows = states_of(target)
-    return rows[#rows]
+    return env:last("CastState", target or player)
   end
 
   local function reel_replies(target)
-    local found = {}
-    for _, row in ipairs(channel("ReelState").clients) do
-      if row.player == (target or player) then found[#found + 1] = row.value end
-    end
-    return found
+    return env:values("ReelState", target or player)
   end
 
   local function alive_units(prefix)
-    local n = 0
-    for _, unit in ipairs(units) do
-      if not unit.destroyed and (not prefix or tostring(unit.Name):sub(1, #prefix) == prefix) then
-        n = n + 1
-      end
-    end
-    return n
+    return env:alive_units(prefix)
   end
 
   local function boot(overrides)
     overrides = overrides or {}
-    events, units, rolls, compendium, quests = {}, {}, {}, {}, {}
-    local re = {
-      get_re = function(_, name) return channel(name) end,
-      check_recd = function(_, actor, key)
-        if overrides.cooldown and key == "CastAction" then return true end
-        return false
+    rolls, compendium, quests = {}, {}, {}
+    local re = Host.remote({
+      check_recd = function(_, _, key)
+        return overrides.cooldown == true and key == "CastAction"
       end,
-    }
-    channel("CastAction")
-    channel("ReelAction")
-    channel("CloseReel")
-    channel("ReelState")
-    channel("CastState")
-    channel("RequestCastState")
+    })
+    for _, name in ipairs({ "CastAction", "ReelAction", "CloseReel", "ReelState", "CastState", "RequestCastState" }) do
+      re:channel(name)
+    end
     player = make_player(overrides.user_id or 1)
     if overrides.position then player.Character.Position = overrides.position end
     local snap = ZoneFixtures.snapshot(GameCfg)
@@ -169,116 +62,86 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
       assert.is_true(data:add_bait(overrides.bait or WORM, overrides.bait_count or 3))
       assert.is_true(data:select_bait(overrides.bait or WORM))
     end
+    local tracker = Host.unit_tracker()
+    units = tracker.units
     local seq = 0
-    local runtime_holder = {}
-    runtime_holder.runtime = ServerRuntime.new({
+    env = Host.start({
       initial_now = 1000,
-      zone_snapshot = snap,
       remote = re,
+      units = tracker,
       player_data = {
-        get_data_inst = function(_, target)
-          if target == player then return data end
-        end,
+        get_data_inst = function(_, target) if target == player then return data end end,
         send_item_bar = function() end,
       },
-      world_service = {
-        CreateUnit = function(_, kind, props)
-          local unit = {
-            Name = props and props.Name,
-            Kind = kind,
-            props = props,
-            destroyed = false,
-            attaches = {},
-            StartposAttach = function(self, target, socket, offset)
-              self.attaches[#self.attaches + 1] = { target = target, socket = socket, offset = offset }
-            end,
-            Destroy = function(self) self.destroyed = true end,
-          }
-          units[#units + 1] = unit
-          return unit
-        end,
-      },
-      create_unit = function(kind, props)
-        local unit = {
-          Name = props and props.Name,
-          Kind = kind,
-          props = props,
-          destroyed = false,
-          attaches = {},
-          StartposAttach = function(self, target, socket, offset)
-            self.attaches[#self.attaches + 1] = { target = target, socket = socket, offset = offset }
+      runtime_opts = {
+        zone_snapshot = snap,
+        world_service = { CreateUnit = function(_, kind, props) return tracker.create(kind, props) end },
+        fish_unit = {
+          can_cast = function() return overrides.holding ~= true end,
+          held_info = function() return nil end,
+          get_held = function() return nil end,
+          drop = function() end,
+          spawn_landed = function(_, owner, catch, position)
+            if overrides.spawn_fails then return nil, "spawn-failed" end
+            seq = seq + 1
+            local fish = {
+              Id = seq, Owner = owner, fish_id = catch.fishId, mult = catch.mult,
+              Position = position, State = "awaitLift",
+            }
+            units[#units + 1] = {
+              Name = "LandedFish_" .. tostring(seq), fish = fish, destroyed = false,
+              Destroy = function(self) self.destroyed = true end,
+            }
+            return fish
           end,
-          Destroy = function(self) self.destroyed = true end,
-        }
-        units[#units + 1] = unit
-        return unit
-      end,
-      fish_unit = {
-        can_cast = function() return overrides.holding ~= true end,
-        held_info = function() return nil end,
-        get_held = function() return nil end,
-        drop = function() end,
-        spawn_landed = function(_, owner, catch, position)
-          if overrides.spawn_fails then return nil, "spawn-failed" end
-          seq = seq + 1
-          local fish = {
-            Id = seq, Owner = owner, fish_id = catch.fishId, mult = catch.mult,
-            Position = position, State = "awaitLift",
-          }
-          units[#units + 1] = {
-            Name = "LandedFish_" .. tostring(seq),
-            fish = fish,
-            destroyed = false,
-            Destroy = function(self) self.destroyed = true end,
-          }
-          return fish
+        },
+        compendium = {
+          record_landing = function(_, owner, catch)
+            compendium[#compendium + 1] = { player = owner, fishId = catch.fishId, mult = catch.mult }
+            return true
+          end,
+        },
+        quest = {
+          notify = function(_, kind, owner, fact)
+            quests[#quests + 1] = { kind = kind, player = owner, fact = fact }
+          end,
+        },
+        random = function(...)
+          local a, b = ...
+          rolls[#rolls + 1] = { a, b }
+          if b == nil then return overrides.roll or 1 end
+          return overrides.multiplier_roll or 100
+        end,
+        bind_cast_action = function(dispatch)
+          re:channel("CastAction").OnServerEvent:Connect(function(actor, payload) dispatch(actor, payload) end)
+          re:channel("RequestCastState").OnServerEvent:Connect(function(actor) dispatch(actor, { action = "Request" }) end)
+        end,
+        bind_reel_action = function(dispatch)
+          re:channel("ReelAction").OnServerEvent:Connect(function(actor, payload) dispatch(actor, "reel", payload) end)
+          re:channel("CloseReel").OnServerEvent:Connect(function(actor, payload) dispatch(actor, "close", payload) end)
         end,
       },
-      compendium = {
-        record_landing = function(_, owner, catch)
-          compendium[#compendium + 1] = { player = owner, fishId = catch.fishId, mult = catch.mult }
-          return true
-        end,
-      },
-      quest = {
-        notify = function(_, kind, owner, fact)
-          quests[#quests + 1] = { kind = kind, player = owner, fact = fact }
-        end,
-      },
-      random = function(...)
-        local a, b = ...
-        rolls[#rolls + 1] = { a, b }
-        if b == nil then return overrides.roll or 1 end
-        return overrides.multiplier_roll or 100
-      end,
-      bind_cast_action = function(dispatch)
-        channel("CastAction").OnServerEvent:Connect(function(actor, payload)
-          dispatch(actor, payload)
-        end)
-        channel("RequestCastState").OnServerEvent:Connect(function(actor)
-          dispatch(actor, { action = "Request" })
-        end)
-      end,
-      bind_reel_action = function(dispatch)
-        channel("ReelAction").OnServerEvent:Connect(function(actor, payload)
-          dispatch(actor, "reel", payload)
-        end)
-        channel("CloseReel").OnServerEvent:Connect(function(actor, payload)
-          dispatch(actor, "close", payload)
-        end)
-      end,
     })
-    runtime = runtime_holder.runtime
-    runtime:start()
-    runtime:mark_started()
-    runtime:on_player_added(player)
-    runtime:on_save_ready(player, data)
+    runtime = env.runtime
+    env:add(player, data)
+  end
+
+  local function reset_and_rejoin()
+    player.Character.Controller.Health = GameCfg.Vitals.MaxHealth
+    runtime:on_player_removing(player)
+    data.extra.survival.health = GameCfg.Vitals.MaxHealth
+    data.extra.survival.downed = false
+    data.extra.survival.dead = false
+    data.extra.survival.downedRemaining = 0
+    data.extra.survival.deadRemaining = 0
+    env:add(player, data)
   end
 
   after_each(function()
-    if runtime then runtime:shutdown() end
-    runtime = nil
-    _G.Vector3, _G.Color, _G.Enums = saved_vector, saved_color, saved_enums
+    if env then env:shutdown() end
+    env, runtime = nil, nil
+    if restore_globals then restore_globals() end
+    restore_globals = nil
   end)
 
   local function cast()
@@ -451,15 +314,7 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     assert.are.equal("idle", last_cast().phase)
     assert.are.equal(0, alive_units("CastLine_"))
 
-    player.Character.Controller.Health = GameCfg.Vitals.MaxHealth
-    runtime:on_player_removing(player)
-    data.extra.survival.health = GameCfg.Vitals.MaxHealth
-    data.extra.survival.downed = false
-    data.extra.survival.dead = false
-    data.extra.survival.downedRemaining = 0
-    data.extra.survival.deadRemaining = 0
-    runtime:on_player_added(player)
-    runtime:on_save_ready(player, data)
+    reset_and_rejoin()
     cast()
     local lines = alive_units("CastLine_")
     runtime:on_player_removing(player)
@@ -619,15 +474,7 @@ describe("抛竿上钩收线举鱼宿主入口（#302）", function()
     assert.is_false(ctrl.state_enabled.EggyRush)
 
     -- 2. 重登后钓鱼期间离场：停动画、清鱼线、is_fishing=false
-    ctrl.Health = GameCfg.Vitals.MaxHealth
-    runtime:on_player_removing(player)
-    data.extra.survival.health = GameCfg.Vitals.MaxHealth
-    data.extra.survival.downed = false
-    data.extra.survival.dead = false
-    data.extra.survival.downedRemaining = 0
-    data.extra.survival.deadRemaining = 0
-    runtime:on_player_added(player)
-    runtime:on_save_ready(player, data)
+    reset_and_rejoin()
     local tree2 = runtime:get_player_tree(player.UserId)
     cast()
     local t_leave = player.Character.played_tracks[#player.Character.played_tracks]

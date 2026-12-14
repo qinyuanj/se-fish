@@ -15,6 +15,7 @@
 -- 不给 vendor 打桩、不写 package.preload，因此不会把桩泄漏给同进程的其他 spec。
 -- 加载真包 api 需要全局 game 已就位（包内 sub_ability 在加载期读 game），故 before_each 先摆引擎替身再 require。
 local GameCfg = require('common.rules.game_cfg')
+local ModuleCache = require('tests.support.module_cache')
 
 local function vec(x, y, z)
     return { x = x, y = y, z = z }
@@ -92,14 +93,13 @@ describe('TestFishAbilitySeams', function()
             Controller = { Health = 100, MaxHealth = 100 } } }
     end
 
+    local MODULES = { 'server.host.fish_carrier', 'server.gameplay.fish.phases.boss', 'server.gameplay.fish' }
     local ctx
     local saved
     before_each(function()
         saved = { Vector3 = rawget(_G, 'Vector3'), Quaternion = rawget(_G, 'Quaternion'),
-            RaycastParams = rawget(_G, 'RaycastParams'), game = rawget(_G, 'game'),
-            carrier = package.loaded['server.host.fish_carrier'],
-            boss = package.loaded['server.gameplay.fish.phases.boss'],
-            ability = package.loaded['server.gameplay.fish'] }
+            RaycastParams = rawget(_G, 'RaycastParams'), game = rawget(_G, 'game'), modules = {} }
+        for _, m in ipairs(MODULES) do saved.modules[m] = package.loaded[m] end
         ctx = { now = 100, players = {}, hits = {}, mounts = {}, detached = {} }
         _G.Vector3 = { New = vec }
         _G.Quaternion = { New = function() return {} end, FromEulerAngles = function() return {} end }
@@ -127,7 +127,7 @@ describe('TestFishAbilitySeams', function()
         }
         package.loaded['server.gameplay.fish.phases.boss'] = nil
         package.loaded['server.gameplay.fish'] = nil
-        ctx.mgr = assert(loadfile('server/gameplay/fish.lua'))()
+        ctx.mgr = assert(ModuleCache.loadfile('server/gameplay/fish.lua'))()
         ctx.zone_snapshot = require('tests.support.zone_fixtures').snapshot(GameCfg)
         ctx.mgr.zone_snapshot = ctx.zone_snapshot
         ctx.mgr.World = _G.game:GetService('World')
@@ -141,13 +141,9 @@ describe('TestFishAbilitySeams', function()
         }
     end)
     after_each(function()
-        _G.Vector3 = saved.Vector3
-        _G.Quaternion = saved.Quaternion
-        _G.RaycastParams = saved.RaycastParams
-        _G.game = saved.game
-        package.loaded['server.host.fish_carrier'] = saved.carrier
-        package.loaded['server.gameplay.fish.phases.boss'] = saved.boss
-        package.loaded['server.gameplay.fish'] = saved.ability
+        _G.Vector3, _G.Quaternion, _G.RaycastParams, _G.game =
+            saved.Vector3, saved.Quaternion, saved.RaycastParams, saved.game
+        for _, m in ipairs(MODULES) do package.loaded[m] = saved.modules[m] end
     end)
 
     -- 失败方式 4：空中受击改变索敌（威胁优先），攻击者死亡后仇恨失效回落最近
@@ -357,7 +353,7 @@ describe('TestAbilityApiGuardAndAnchors', function()
         saved = { api = package.loaded['server.host.ability_api'] }
         raw_cast_calls = {}
         package.loaded['server.host.ability_api'] = nil
-        api = assert(loadfile('server/host/ability_api.lua'))()
+        api = assert(ModuleCache.loadfile('server/host/ability_api.lua'))()
     end)
 
     after_each(function()

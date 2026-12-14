@@ -10,7 +10,9 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local HudWidgets = require("client.views.hud_widgets")
 local ItemDetailPopover = require("client.views.item_detail_popover")
 local MainHudBackpackDetail = require("client.views.main_hud_backpack_detail")
@@ -19,14 +21,8 @@ local State = Spoke.State
 
 local MainHudBackpackPanel = {}
 
-local DRAG_THRESHOLD_PX = 10
-local PANEL_PAD = Tokens.SPACE.LG
-local HEADER_H = 48
-local SLOT_W, SLOT_H, SLOT_GAP = 76, 76, 8
-local SLOT_LABEL_PAD = 6
-local BTN_H = 44
-local DRAG_PREVIEW_SIZE = 68
-local DRAG_PREVIEW_OPACITY = 0.72
+local DRAG_THRESHOLD_PX, PANEL_PAD, HEADER_H = 10, Tokens.SPACE.LG, 48
+local SLOT_W, SLOT_H, SLOT_GAP, SLOT_LABEL_PAD, BTN_H = 76, 76, 8, 6, 44
 
 local COLORS = {
   WHITE = Tokens.COLOR.WHITE,
@@ -97,26 +93,6 @@ local function resolve_screen_offset(parent, ctx, opts)
   return ox, oy
 end
 
-local function create_senders(ctx, opts)
-  local send_item_bar = opts.send_item_bar or function(payload)
-    local services = type(ctx) == "table" and ctx.services or nil
-    if type(services) == "table" and type(services.send_item_bar) == "function" then
-      services.send_item_bar(payload); return
-    end
-    if type(opts.send_action) == "function" then
-      opts.send_action(payload.action, payload.value ~= nil and payload.value or payload)
-    end
-  end
-  local send_action = opts.send_action or function(action, value)
-    if action == "MoveSlot" and type(value) == "table" then
-      send_item_bar({ action = "MoveSlot", from = value.from, index = value.index, target = value.target, slot = value.slot })
-      return
-    end
-    send_item_bar({ action = action, value = value })
-  end
-  return send_item_bar, send_action
-end
-
 ---@class BackpackContentHandle: table<string, any>
 ---@type BackpackContentHandle
 local ContentBehavior = {}
@@ -126,11 +102,7 @@ function ContentBehavior.hide_drag_preview(self)
 end
 
 function ContentBehavior.update_drag_preview(self, item_data, pos)
-  if self.drag_preview == nil or pos == nil then return end
-  self.drag_preview.Image = item_data.icon or Tokens.ASSET.SLOT_WOOD_BG
-  self.drag_preview.Color = make_color(type(item_data.icon_color) == "table" and item_data.icon_color or COLORS.WHITE)
-  self.drag_preview.Position = Tokens.vec2(pos.x, pos.y)
-  self.drag_preview.Visible = true
+  FacilityAnchor.update_drag_preview(self.drag_preview, item_data.icon, item_data.icon_color, pos)
 end
 
 function ContentBehavior.resolve_own_slot(self, pos)
@@ -138,13 +110,7 @@ function ContentBehavior.resolve_own_slot(self, pos)
   return ViewUtil.slot_hit(pos, self.active_slot_rects, GameCfg.Items.ContainerId.Backpack)
 end
 
-function ContentBehavior.slot_at_position(self, pos)
-  if pos == nil or self.ctx.store.hud_visible:now() == false then return nil end
-  local own = self:resolve_own_slot(pos)
-  if own ~= nil then return own end
-  if type(self.resolve_drop_target) == "function" then return self.resolve_drop_target(pos) end
-  return nil
-end
+ContentBehavior.slot_at_position = ViewUtil.slot_at_position
 
 function ContentBehavior.on_slot_touch_began(self, touch, item_state)
   if self.ctx.store.hud_visible:now() == false then return end
@@ -236,14 +202,12 @@ function ContentBehavior.mount_slot_node(self, cs, dock_key, item_state)
     text = "", font_size = Tokens.FONT_SIZE.MICRO, text_color = make_color(COLORS.AMOUNT),
     align_x = 2, align_y = 1, z_order = self.z_base + 3, visible = false,
   })
-  if btn.OnTouchBegan ~= nil and btn.OnTouchEnded ~= nil then
-    ctx.connect(cs, btn.OnTouchBegan, function(touch) self:on_slot_touch_began(touch, item_state) end)
-    if btn.OnTouchMoved ~= nil then
-      ctx.connect(cs, btn.OnTouchMoved, function(touch) self:on_slot_touch_moved(touch, item_state) end)
-    end
-    ctx.connect(cs, btn.OnTouchEnded, function(touch) self:on_slot_touch_ended(touch, item_state) end)
-  end
-  ctx.connect(cs, btn.OnClicked, function() self:on_slot_clicked(item_state) end)
+  Widgets.bind_touch(cs, ctx, btn, {
+    on_began = btn.OnTouchEnded ~= nil and function(touch) self:on_slot_touch_began(touch, item_state) end or nil,
+    on_moved = btn.OnTouchEnded ~= nil and function(touch) self:on_slot_touch_moved(touch, item_state) end or nil,
+    on_ended = btn.OnTouchBegan ~= nil and function(touch) self:on_slot_touch_ended(touch, item_state) end or nil,
+    on_clicked = function() self:on_slot_clicked(item_state) end,
+  })
   cs:effect("BackpackSlotRender:" .. dock_key, function(rs)
     render_slot({ btn = btn, lbl = lbl, count = count_lbl }, rs, item_state)
   end)
@@ -273,27 +237,13 @@ function ContentBehavior.create_content_nodes(self)
   })
   local scroll_h = math.max(120, lh - HEADER_H - 12)
   self.scroll_rect = Layout.from_top_left(lh, 0, HEADER_H + 8, lw, scroll_h)
-  self.grid_scroll = ctx.create_node(scope, "EUIListView", {
-    Name = "BackpackGridScroll", Parent = self.left_box,
-    Position = Tokens.vec2(self.scroll_rect.x, self.scroll_rect.y),
-    Size = Tokens.vec2(self.scroll_rect.w, self.scroll_rect.h),
-    Direction = 1,
-    BackgroundImage = Tokens.ASSET.BLOCK, BackgroundOpacity = 0,
-    TouchEnabled = true, SwallowTouchEnabled = false, LocalZOrder = 1,
+  self.grid_scroll_ctrl = Widgets.scroll_list(scope, ctx, {
+    name = "BackpackGridScroll", parent = self.left_box, rect = self.scroll_rect,
+    scroll_props = false, content_name = "BackpackGridContent", content_h = scroll_h,
   })
-  self.grid_content = Primitives.container(scope, ctx, {
-    name = "BackpackGridContent", parent = self.grid_scroll,
-    rect = Layout.rect(self.scroll_rect.w / 2, scroll_h / 2, self.scroll_rect.w, scroll_h),
-    z_order = 1, visible = true, touch = false, swallow = false,
-  })
+  self.grid_scroll, self.grid_content = self.grid_scroll_ctrl.list, self.grid_scroll_ctrl.content
   self:create_right_column()
-  self.drag_preview = HudWidgets.passive(ctx.create_node(scope, "EUIImage", {
-    Name = "BackpackDragPreview", Parent = ctx.root_node,
-    Position = Tokens.vec2(0, 0), Size = Tokens.vec2(DRAG_PREVIEW_SIZE, DRAG_PREVIEW_SIZE),
-    Image = Tokens.ASSET.SLOT_WOOD_BG, Opacity = DRAG_PREVIEW_OPACITY,
-    Visible = false, LocalZOrder = Tokens.Z.OVERLAY_CONTENT,
-  }))
-  self.drag_preview.Opacity, self.drag_preview.Visible = DRAG_PREVIEW_OPACITY, false
+  self.drag_preview = FacilityAnchor.create_drag_preview(scope, ctx, "BackpackDragPreview")
   self.slot_dock = scope:dock("BackpackSlots")
 end
 
@@ -320,8 +270,9 @@ function ContentBehavior.sync(self, es)
   local sw = self.scroll_rect.w
   local cols = math.max(1, math.floor((sw + SLOT_GAP) / (SLOT_W + SLOT_GAP)))
   local rows = math.max(1, math.ceil(math.max(1, count) / cols))
-  local content_h = math.max(self.scroll_rect.h, rows * SLOT_H + math.max(0, rows - 1) * SLOT_GAP + 8)
-  Layout.apply(self.grid_content, Layout.rect(sw / 2, content_h / 2, sw, content_h))
+  local content_h = self.grid_scroll_ctrl.set_content_height(
+    math.max(self.scroll_rect.h, rows * SLOT_H + math.max(0, rows - 1) * SLOT_GAP + 8)
+  )
 
   local p_off_x, p_off_y = resolve_screen_offset(self.parent, self.ctx, self.opts)
   local left_origin_x = p_off_x + (self.left_rect.x - self.left_rect.w / 2)
@@ -356,7 +307,7 @@ end
 
 function ContentBehavior.release(self)
   self:hide_drag_preview()
-  if type(self.on_drop_resolver) == "function" then self.on_drop_resolver(nil) end
+  ViewUtil.revoke_drop_resolver(self)
   self.slot_entries = {}
   for k in pairs(self.active_slot_rects) do self.active_slot_rects[k] = nil end
   self.drag_source, self.drag_handled, self.armed_drop, self.pending_use = nil, nil, nil, nil
@@ -372,7 +323,7 @@ end
 ---@return BackpackContentHandle
 function MainHudBackpackPanel.mount_content(scope, ctx, parent, rect, opts)
   opts = type(opts) == "table" and opts or {}
-  local send_item_bar, send_action = create_senders(ctx, opts)
+  local send_item_bar, send_action = FacilityAnchor.make_item_bar_senders(ctx, opts, false)
   ---@type BackpackContentHandle
   local handle = {
     scope = scope, ctx = ctx, parent = parent or ctx.root_node, content_rect = rect, opts = opts,
@@ -388,7 +339,7 @@ function MainHudBackpackPanel.mount_content(scope, ctx, parent, rect, opts)
   ViewUtil.merge_methods(handle, MainHudBackpackDetail.Behavior)
   handle.resolve_own_slot_fn = function(pos) return handle:resolve_own_slot(pos) end
   handle:create_content_nodes()
-  if type(handle.on_drop_resolver) == "function" then handle.on_drop_resolver(handle.resolve_own_slot_fn) end
+  ViewUtil.register_drop_resolver(handle)
   if type(ctx.store) == "table" and ctx.store.on_server_event ~= nil then
     scope:subscribe(ctx.store.on_server_event, function(event) handle:on_server_event(event) end)
   end

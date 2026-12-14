@@ -6,6 +6,7 @@
 -- 引擎边界替身必须写真实全局（_G.game）：MgrSave 由 loadfile 得到独立 chunk，
 -- 其 _ENV 是真实 _G，Busted 的逐文件沙箱里裸赋值只改沙箱、模块读不到。
 local PlayerData = require('server.rules.player_data')
+local ModuleCache = require('tests.support.module_cache')
 
 describe('TestSaveFoundation', function()
     local env, savedGame
@@ -36,7 +37,7 @@ describe('TestSaveFoundation', function()
             if name == 'World' then return { GetServerTime = function() return 100 end } end
             if name == 'Players' then return { GetPlayers = function() return {} end } end
         end }
-        env.save = assert(loadfile('server/host/save_host.lua'))()
+        env.save = assert(ModuleCache.loadfile('server/host/save_host.lua'))()
         env.save.clock = { now = function() return 100 end }
         env.save.get_players = function() return {} end
     end)

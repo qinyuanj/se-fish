@@ -9,6 +9,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 
 local FacilitySignpostView = {}
 
@@ -85,7 +86,7 @@ function FacilitySignpostView.bubble_spec(options)
       local has_zone_gate = type(services) == "table" and type(services.zone_loaded) == "function"
       if has_zone_gate then
         if store.zone_id then es:d(store.zone_id) end
-        local clock = (type(ctx) == "table" and ctx.clock) or store.clock
+        local clock = FacilityAnchor.optional_clock(ctx)
         if type(clock) == "table" and clock.second then es:d(clock.second) end
       end
       local visible = {}
@@ -96,9 +97,7 @@ function FacilitySignpostView.bubble_spec(options)
           local dist_sq = ViewUtil.distance_sq_xz(position, entry.position)
           if dist_sq ~= nil and dist_sq <= MAX_VIEW_RADIUS_SQ then
             local min_r = ClientHostAdapter.interaction_radius(character, entry.base_radius) + CLEARANCE_MARGIN
-            if dist_sq > min_r * min_r then
-              visible[#visible + 1] = entry
-            end
+            if dist_sq > min_r * min_r then visible[#visible + 1] = entry end
           end
         end
       end

@@ -1,7 +1,5 @@
 local GameCfg = require("common.rules.game_cfg")
 local Protocol = require("common.rules.protocol")
-local ClientHostAdapter = require("client.host.host_adapter")
-local ZoneMarkers = require("common.rules.zone_markers")
 local Spoke = require("common.packages.spoke.api")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
@@ -9,6 +7,7 @@ local Controls = require("client.ui.controls")
 local Modal = require("client.views.economy_modal")
 local ShopPanelNodes = require("client.views.shop_panel_nodes")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 
 local State = Spoke.State
@@ -40,52 +39,26 @@ local function shop_key(entry)
   return "shop:" .. tostring(shop_anchor_name(entry))
 end
 
-local function in_shop_range(position, character, anchor_pos)
-  if position == nil or anchor_pos == nil then return true end
-  local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Shop.Radius)
-  local dist_sq = ViewUtil.distance_sq_xz(position, anchor_pos)
-  return dist_sq ~= nil and dist_sq <= radius * radius
-end
-
-local function resolve_shop_position(payload, ctx)
-  if type(payload) ~= "table" then return nil end
-  if payload.position ~= nil then return payload.position end
-  local anchor_name = payload.stand and payload.stand.AnchorName or nil
-  local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
-  local snap = (ctx and ctx.services and ctx.services.zone_snapshot) or (arbiter and arbiter:get_snapshot())
-  return ZoneMarkers.anchor_position_of(snap, anchor_name)
-end
+local SHOP_MODALS = { shop = true, shop_keeper = true }
 
 local function watch_shop_range(scope, ctx, modal_id, payload)
-  local anchor_pos = resolve_shop_position(payload, ctx)
-  if anchor_pos == nil then return end
-  scope:effect("ShopRangeGuard:" .. modal_id, function(es)
-    local position = es:d(ctx.store.position)
-    local character = es:d(ctx.store.local_character)
-    if position ~= nil and not in_shop_range(position, character, anchor_pos) then
-      Modal.close_modal(ctx, modal_id)
-    end
-  end)
+  FacilityAnchor.watch_anchor_range(scope, ctx, {
+    effect_name = "ShopRangeGuard:" .. modal_id,
+    modal_id = modal_id,
+    payload = payload,
+    base_radius = GameCfg.Shop.Radius,
+    resolve_anchor_name = function(p) return p.stand and p.stand.AnchorName or nil end,
+  })
 end
 
 function ShopView.bubble_spec(options)
   options = type(options) == "table" and options or {}
-  return {
-    items = function(es, store, ctx)
-      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
-      if arbiter then arbiter:watch(es) end
-      local position, character = es:d(store.position), es:d(store.local_character)
-      local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Shop.Radius)
-      local radius_sq = radius * radius
-      local list = {}
-      for _, entry in ipairs(options.anchors or {}) do
-        local dist_sq = entry.stand and ViewUtil.distance_sq_xz(position, entry.position) or nil
-        if dist_sq ~= nil and dist_sq <= radius_sq
-          and (not arbiter or arbiter:is_exclusive(position, character, shop_anchor_name(entry))) then
-          list[#list + 1] = entry
-        end
-      end
-      return list
+  return FacilityAnchor.facility_bubble_spec({
+    anchors = options.anchors,
+    base_radius = GameCfg.Shop.Radius,
+    accept = function(entry) return entry.stand ~= nil end,
+    exclusive = function(interact_arbiter, position, character, entry)
+      return not interact_arbiter or interact_arbiter:is_exclusive(position, character, shop_anchor_name(entry))
     end,
     key_of = shop_key,
     mount = function(scope, ctx, item_signal)
@@ -101,18 +74,9 @@ function ShopView.bubble_spec(options)
           Modal.open_modal(ctx, "shop_keeper", { stand = entry.stand, bubbleKey = key, position = entry.position })
         end,
       })
-      scope:on_cleanup(function()
-        local active = ctx.store.active_modal:now()
-        if active ~= "shop" and active ~= "shop_keeper" then return end
-        local payload = ctx.store.modal_payload:now()
-        if type(payload) ~= "table" or payload.bubbleKey ~= key then return end
-        local position = ctx.store.position:now()
-        local character = ctx.store.local_character:now()
-        if position ~= nil and in_shop_range(position, character, entry.position) then return end
-        Modal.close_modal(ctx, active)
-      end)
+      FacilityAnchor.bind_modal_leave_cleanup(scope, ctx, SHOP_MODALS, key, entry.position, GameCfg.Shop.Radius)
     end,
-  }
+  })
 end
 
 local function shop_state(ctx)
@@ -316,11 +280,7 @@ function ShopBehavior.on_rows_and_detail(self, es)
   self.hint_label.Text = hint_text
   self.hint_label.Visible = hint_text ~= ""
 
-  for index, name in ipairs(self.pages) do
-    local is_active = name == current_page
-    if self.tab_buttons[index] then Controls.set_button_style(self.tab_buttons[index], is_active and "tab_active" or "tab") end
-    if self.tab_indicators[index] then self.tab_indicators[index].Visible = is_active end
-  end
+  if self.tabs ~= nil then self.tabs.set_active(current_page) end
 
   local rows = self:current_rows()
   for index, row in ipairs(rows) do
@@ -428,10 +388,9 @@ local function shop_result_text(result)
       or (GameCfg.Items.InitialBackpackSlots + lvl * GameCfg.Items.BackpackSlotsPerUpgrade)
     return "扩容成功：道具栏 " .. tostring(GameCfg.Items.InitialItemBarSlots + lvl) .. " 格，背包 " .. tostring(bp) .. " 格"
   end
-  local def = result.itemId and GameCfg.Items.Definitions[result.itemId] or nil
   local count = type(result.count) == "number" and result.count > 1 and math.floor(result.count) or nil
   local suffix = count ~= nil and (" ×" .. tostring(count)) or ""
-  return "购买成功：" .. tostring(result.name or def and def.Name or result.itemId) .. suffix .. "，花费 " .. tostring(result.price) .. " 金币"
+  return "购买成功：" .. tostring(result.name or FacilityAnchor.item_display_name(result.itemId)) .. suffix .. "，花费 " .. tostring(result.price) .. " 金币"
 end
 
 function ShopView.presentation_spec()

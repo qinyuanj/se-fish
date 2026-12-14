@@ -108,10 +108,6 @@ function LifeBehavior.is_downed(self, player)
   return phase == "downed" or phase == "rescuing"
 end
 
-function LifeBehavior.is_rescuing(self, player)
-  return self:life_status(player) == "rescuing"
-end
-
 function LifeBehavior.player_by_user_id(_, user_id)
   if user_id == nil then return nil end
   return active_player_by_user_id(_.life_env, user_id, "LifeFacade.player_by_user_id")

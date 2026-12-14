@@ -1,31 +1,18 @@
-local ClientStore = require("client.store.client_store")
-local RootView = require("client.views.root")
 local LotteryView = require("client.views.lottery")
 local BlindboxView = require("client.views.blindbox")
 local PlatformShopView = require("client.views.platform_shop")
 local UnifiedMenuView = require("client.views.unified_menu")
 local Eui = require("tests.support.eui_double")
-
-local function child(root, name)
-  return root:FindFirstChild(name, true)
-end
+local Host = require("tests.support.client_hud_host")
 
 describe("客户端抽奖机、盲盒与地图商店模态弹窗（#312）", function()
-  local root, store, writer, view, sent, oldVector, oldColor
+  Host.use_globals()
+  local env, sent
 
   before_each(function()
-    oldVector, oldColor = rawget(_G, "Vector2"), rawget(_G, "Color")
-    _G.Vector2 = { New = function(x, y) return { x = x, y = y } end }
-    _G.Color = { New = function(...) return { ... } end }
     sent = { lottery = {}, blindbox = {}, platform = {} }
-    store, writer = ClientStore.new()
-    root = Eui.node({ Name = "UIRoot" })
-    view = RootView.mount(root, store, {
+    env = Host.mount({
       services = {
-        open_modal = function(id, payload) writer:open_modal(id, payload) end,
-        close_modal = function(id) writer:close_modal(id) end,
-        set_menu_tab = function(tab) writer:set_menu_tab(tab) end,
-        clear_red_dot = function(key) writer:clear_red_dot(key) end,
         send_lottery = function(payload) table.insert(sent.lottery, payload) end,
         send_blindbox = function(payload) table.insert(sent.blindbox, payload) end,
         send_platform = function(payload) table.insert(sent.platform, payload) end,
@@ -37,81 +24,57 @@ describe("客户端抽奖机、盲盒与地图商店模态弹窗（#312）", fun
         blindbox = BlindboxView.modal_spec(),
         platform = PlatformShopView.modal_spec(),
       },
-      create_node = function(kind, props)
-        return Eui.node({
-          Kind = kind,
-          Name = props and props.Name,
-          Parent = props and props.Parent,
-          Visible = props and props.Visible ~= false,
-          Text = props and (props.Text or props.ButtonText) or "",
-          Position = props and props.Position,
-          Size = props and props.Size,
-          TouchEnabled = kind == "EUIButton",
-        })
-      end,
     })
   end)
 
   after_each(function()
-    if view then view:dispose() end
-    _G.Vector2, _G.Color = oldVector, oldColor
+    if env then env:dispose() env = nil end
   end)
 
   it("三类弹窗互斥，按钮只上行请求，结果由只读仓库投影", function()
-    writer:ingest_event("ItemBarState", {
-      selectedSlot = 1,
-      slots = { { itemId = "item7", count = 1, mult = 1 } },
-    })
-    writer:open_modal("lottery")
-    local lottery = child(root, "ScreenLottery")
+    env:ingest("ItemBarState", { selectedSlot = 1, slots = { { itemId = "item7", count = 1, mult = 1 } } })
+    env.writer:open_modal("lottery")
+    local lottery = env:child("ScreenLottery")
     assert.is_not_nil(lottery)
-    Eui.click(child(root, "BtnLotteryDraw"))
+    env:click("BtnLotteryDraw")
     assert.same({ action = "Draw", slot = 1, seq = 1 }, sent.lottery[1])
-    writer:ingest_event("LotteryResult", { ok = true, recovered = true, axes = { 1, 1, 2 }, outcome = "pair", coins = 8 })
-    assert.matches("8", child(root, "LabelLotteryResult").Text)
+    env:ingest("LotteryResult", { ok = true, recovered = true, axes = { 1, 1, 2 }, outcome = "pair", coins = 8 })
+    assert.matches("8", env:child("LabelLotteryResult").Text)
 
-    writer:open_modal("blindbox")
+    env.writer:open_modal("blindbox")
     assert.is_true(lottery.Destroyed)
-    local blindbox = child(root, "PanelUnifiedMenu")
-    assert.is_not_nil(blindbox)
-    Eui.click(child(root, "BtnBlindboxSingle"))
+    assert.is_not_nil(env:child("PanelUnifiedMenu"))
+    env:click("BtnBlindboxSingle")
     assert.same({ action = "Draw", count = 1, seq = 1 }, sent.blindbox[1])
-    writer:ingest_event("BlindboxResult", { ok = true, pityAfter = 1, draws = { { itemKey = "item7" } } })
-    assert.matches("item7", child(root, "LabelBlindboxResult").Text)
+    env:ingest("BlindboxResult", { ok = true, pityAfter = 1, draws = { { itemKey = "item7" } } })
+    assert.matches("item7", env:child("LabelBlindboxResult").Text)
 
-    writer:open_modal("platform")
-    writer:ingest_event("PlatformResult", {
-      ok = true,
-      action = "CoinShop",
-      currency = "元",
+    env.writer:open_modal("platform")
+    env:ingest("PlatformResult", {
+      ok = true, action = "CoinShop", currency = "元",
       offers = { { key = "coinPouch", name = "金币小袋", price = 6, coin = 600 } },
     })
-    local offerButton = child(root, "BtnPlatformOffer_coinPouch")
-    assert.equals(1, offerButton.OnClicked:Count())
-    assert.is_true(Eui.click(offerButton), string.format("destroyed=%s visible=%s touch=%s",
-      tostring(offerButton.Destroyed), tostring(offerButton.Visible), tostring(offerButton.TouchEnabled)))
+    local offer_btn = env:child("BtnPlatformOffer_coinPouch")
+    assert.equals(1, offer_btn.OnClicked:Count())
+    assert.is_true(Eui.click(offer_btn))
     assert.same({ action = "BuyCoin", goods = "coinPouch", seq = 1 }, sent.platform[1])
 
-    local platformPanel = child(root, "PanelUnifiedMenu")
-    Eui.click(child(root, "BtnUnifiedMenuClose"))
-    assert.is_nil(store.active_modal:now())
-    assert.is_true(platformPanel.Destroyed)
+    local platform_panel = env:child("PanelUnifiedMenu")
+    env:click("BtnUnifiedMenuClose")
+    assert.is_nil(env.store.active_modal:now())
+    assert.is_true(platform_panel.Destroyed)
   end)
 
   it("常驻入口打开对应弹窗，根 UI 销毁后节点与监听零残留", function()
-    local blindboxEntry = child(root, "BtnBlindboxEntry")
-    Eui.click(blindboxEntry)
-    assert.equals("menu", store.active_modal:now())
-    assert.equals("mall", store.menu_tab:now())
-    writer:open_modal("platform")
-    local platformEntry = child(root, "BtnMapShopEntry")
-    Eui.click(platformEntry)
+    local blindbox_entry = env:child("BtnBlindboxEntry")
+    Eui.click(blindbox_entry)
+    assert.equals("menu", env.store.active_modal:now())
+    assert.equals("mall", env.store.menu_tab:now())
+    env.writer:open_modal("platform")
+    env:click("BtnMapShopEntry")
     assert.same({ action = "OpenCoinShop" }, sent.platform[1])
-    local panel = child(root, "PanelUnifiedMenu")
-    local close = child(root, "BtnUnifiedMenuClose")
-    root:Destroy()
-    assert.is_true(panel.Destroyed)
-    assert.is_true(blindboxEntry.Destroyed)
-    assert.equals(0, close.OnClicked:Count())
+    local panel, close = env:child("PanelUnifiedMenu"), env:child("BtnUnifiedMenuClose")
+    env.root:Destroy()
+    env:assert_cleaned({ panel, blindbox_entry, close }, false, "根销毁")
   end)
 end)

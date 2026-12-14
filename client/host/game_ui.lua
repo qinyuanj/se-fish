@@ -15,34 +15,6 @@ function GameUI:get_ui_root()
     return euiMgr:GetRootNode()
 end
 
-function GameUI.apply_text(_, target, text)
-    if not target then return end
-    if target.SetText then
-        target:SetText(text)
-    elseif target.SetButtonText then
-        target:SetButtonText(text)
-    end
-end
-
-function GameUI.apply_text_color(_, target, color)
-    if not target or color == nil then return end
-    if target.SetTextColor then
-        target:SetTextColor(color)
-    elseif target.SetButtonTextColor then
-        target:SetButtonTextColor(color)
-    end
-end
-
-function GameUI.read_text_color(_, target)
-    if not target then return nil end
-    if target.GetTextColor then
-        return target:GetTextColor()
-    elseif target.GetButtonTextColor then
-        return target:GetButtonTextColor()
-    end
-    return nil
-end
-
 function GameUI:create_scene_node(prefabKey, attachUnit, Offset)
     local eui = self:get_eui_manager()
     if not eui then return nil end

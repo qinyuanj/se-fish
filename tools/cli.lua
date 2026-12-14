@@ -37,7 +37,7 @@ local M = {}
 
 M.commands = {
   { name = "test", mod = "tools.test", summary = "按测试车道跑 busted：test [fast|full|guards|spec] [--jobs N] [--compact] [-- <busted 参数>...]，缺省 fast" },
-  { name = "naming", mod = "tools.naming", summary = "命名改名 codemod 与旧名字符串守卫：naming [--recon|--apply|--check] [--layer l3a|l3b|all] [--root <目录>]" },
+  { name = "naming", mod = "tools.naming", summary = "旧名字符串与禁用术语守卫：naming --check [--root <目录>]" },
   { name = "acceptance", mod = "tools.acceptance_cli", summary = "验收矩阵校验：acceptance [--check|--write|--update-baseline|--infer]，缺省 --check" },
   { name = "emmylua", mod = "tools.emmylua", summary = "EmmyLua 诊断门禁：emmylua [--update-baseline]（基线外诊断失败）" },
   { name = "size", mod = "tools.size_budget", summary = "单文件 token 预算与三级体积门禁：size [--update-baseline|--report|<file1> [file2...]]（基线外超限文件失败）" },

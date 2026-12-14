@@ -5,6 +5,7 @@ local SpokeClock = require('common.rules.spoke_clock')
 local ZoneMarkers = require('common.rules.zone_markers')
 local InteractionPoints = require('server.host.interaction_points')
 local ZoneFixtures = require('tests.support.zone_fixtures')
+local ModuleCache = require('tests.support.module_cache')
 
 describe('TestEconomyPersistence', function()
     local env
@@ -115,8 +116,8 @@ describe('TestEconomyPersistence', function()
             end,
             check_recd = function() return false end,
         }
-        env.save = assert(loadfile('server/host/save_host.lua'))()
-        env.players = assert(loadfile('server/host/player_data_host.lua'))()
+        env.save = assert(ModuleCache.loadfile('server/host/save_host.lua'))()
+        env.players = assert(ModuleCache.loadfile('server/host/player_data_host.lua'))()
         env.quest = {
             on_player_added = function() end,
             on_player_removing = function() end,

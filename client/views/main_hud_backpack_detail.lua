@@ -9,6 +9,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local ViewUtil = require("client.views.view_util")
 local ItemDetailPopover = require("client.views.item_detail_popover")
 
@@ -176,24 +177,12 @@ function Behavior.create_right_column(self)
     image = Tokens.ASSET.BLOCK, color = Tokens.COLOR.MODAL_SURFACE, opacity = Tokens.OPACITY.SOLID,
     z_order = self.z_base, touch = true, swallow = true,
   })
-  self.detail_title = Primitives.label(scope, ctx, {
-    name = "BackpackDetailTitle", parent = self.right_box,
-    rect = Layout.from_top_left(rh, rpad, 12, inner_rw, 36),
-    text = "背包是空的", font_size = Tokens.FONT_SIZE.BODY, bold = true,
-    color = Tokens.COLOR.TEXT_DARK, outline = false, align_x = 0, align_y = 1, z_order = 2,
-  })
-  self.detail_meta = Primitives.label(scope, ctx, {
-    name = "BackpackDetailMeta", parent = self.right_box,
-    rect = Layout.from_top_left(rh, rpad, 52, inner_rw, 28),
-    text = "", font_size = Tokens.FONT_SIZE.MICRO, bold = false,
-    color = Tokens.COLOR.TEXT_MUTED, outline = false, align_x = 0, align_y = 1, z_order = 2,
-  })
-  self.detail_desc = Primitives.label(scope, ctx, {
-    name = "BackpackDetailDesc", parent = self.right_box,
-    rect = Layout.from_top_left(rh, rpad, 84, inner_rw, 72),
-    text = "", font_size = Tokens.FONT_SIZE.MICRO, bold = false,
-    color = Tokens.COLOR.TEXT_DARK, outline = false, align_x = 0, align_y = 0, z_order = 2,
-  })
+  local labels = Widgets.labels(scope, ctx, self.right_box, rh, {
+    { key = "title", name = "BackpackDetailTitle", left = rpad, top = 12, w = inner_rw, h = 36, text = "背包是空的", font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_DARK, align_y = 1 },
+    { key = "meta", name = "BackpackDetailMeta", left = rpad, top = 52, w = inner_rw, h = 28, font_size = Tokens.FONT_SIZE.MICRO, bold = false, color = Tokens.COLOR.TEXT_MUTED, align_y = 1 },
+    { key = "desc", name = "BackpackDetailDesc", left = rpad, top = 84, w = inner_rw, h = 72, font_size = Tokens.FONT_SIZE.MICRO, bold = false, color = Tokens.COLOR.TEXT_DARK, align_y = 0 },
+  }, { outline = false, align_x = 0, z_order = 2 })
+  self.detail_title, self.detail_meta, self.detail_desc = labels.title, labels.meta, labels.desc
   local function make_btn(name, label_name, text, variant, row_idx, on_click, rect_override)
     local bottom_y = rpad + (row_idx - 1) * (BTN_H + BTN_GAP)
     return Controls.button(scope, ctx, {

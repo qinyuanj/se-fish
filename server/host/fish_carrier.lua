@@ -374,6 +374,51 @@ function Mgr.detach_from_socket(mount)
 	return ok
 end
 
+local function official_mesh_scale_of(carrier, body)
+	local fish_id = type(carrier) == "table" and carrier.fish_id or nil
+	if type(fish_id) == "string" and fish_id ~= "" and FishCustomAssets.get_species_asset(fish_id) == nil then
+		local species = GameCfg.Fish and GameCfg.Fish[fish_id] or nil
+		if species ~= nil then
+			local os = FishCustomAssets.official_mesh_scale(species)
+			if type(os) == "number" and os > 0 and os < 1 then return os end
+		end
+	end
+	if body ~= nil then
+		local ok_m, mesh = pcall(function() return body.RenderMeshId end) -- 静默探测官方占位网格 ID，避免无此字段单位刷错
+		if ok_m and type(mesh) == "string" and mesh ~= "" then
+			local os = FishCustomAssets.OfficialFishScale and FishCustomAssets.OfficialFishScale[mesh] or nil
+			if type(os) == "number" and os > 0 and os < 1 then return os end
+		end
+	end
+	return 1.0
+end
+
+local function horizontal_span(v)
+	return math.max(v.x or 0, v.z or 0)
+end
+
+--- 活鱼载体的水平命中包络半径（含官方占位网格逆缩放补偿与真实 Size 兜底），近战与枪械共用。
+---@param carrier any
+---@return number
+function Mgr.hit_radius(carrier)
+	local body = type(carrier) == "table" and carrier.body or nil
+	local raw_s, half_size = 1.0, 0.0
+	if body ~= nil then
+		local ok, sc = EngineRead.read_field(body, "Scale", { context = "FishCarrier.hit_radius.Scale" })
+		if ok and sc ~= nil then
+			local ok_v, v = EngineRead.read_vec3(sc, { context = "FishCarrier.hit_radius.ScaleVec" })
+			if ok_v and v and horizontal_span(v) > 0 then raw_s = horizontal_span(v) end
+		end
+		local ok_sz, sz = pcall(function() return body.Size end) -- 静默探测引擎包围尺寸，避免无 Size 属性单位刷错
+		if ok_sz and sz ~= nil then
+			local ok_sv, sv = EngineRead.read_vec3(sz, { context = "FishCarrier.hit_radius.SizeVec" })
+			if ok_sv and sv and horizontal_span(sv) > 0 then half_size = horizontal_span(sv) * 0.5 end
+		end
+	end
+	local effective_scale = math.max(1.0, raw_s / official_mesh_scale_of(carrier, body))
+	return math.min(2.6, math.max(0.8, math.max(effective_scale * 0.65, half_size)))
+end
+
 function Mgr.start(_self) end
 function Mgr.on_player_added(_self, _player) end
 function Mgr.on_player_removing(_self, _player) end

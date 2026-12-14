@@ -313,11 +313,6 @@ function SpecialItemPhase.mount(ps, player_tree, opts)
     return not env.restoring
   end
 
-  function player_tree:special_item_effect()
-    if env.restoring or self.session_alive:now() == false then return nil end
-    return env.effect
-  end
-
   local clock = env.clock
   ps:on_cleanup(function() env.mounted = false end)
   if env.memos and env.memos.body_scale then

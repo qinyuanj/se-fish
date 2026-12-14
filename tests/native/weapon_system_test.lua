@@ -14,9 +14,43 @@ local Weapon = require('tests.support.weapon_world')
 local GameCfg = require('common.rules.game_cfg')
 local PlayerData = require('server.rules.player_data')
 local SwingRegistry = require('server.rules.swing_registry')
+local ModuleCache = require('tests.support.module_cache')
 
-local function fail(fmt, ...)
-    assert.is_true(false, string.format(fmt, ...))
+local function with_weapon_world(opts, fn)
+    local world = Weapon.new(opts)
+    world:set_up()
+    local ok, err = pcall(fn, world)
+    world:tear_down()
+    if not ok then error(err, 0) end
+end
+
+local function capture_print(fn)
+    local logs, raw_print = {}, _G.print
+    _G.print = function(...)
+        local parts = {}
+        for i = 1, select('#', ...) do parts[i] = tostring(select(i, ...)) end
+        logs[#logs + 1] = table.concat(parts, '\t')
+    end
+    local ok, err = pcall(fn, logs)
+    _G.print = raw_print
+    if not ok then error(err, 0) end
+    return logs
+end
+
+local function has_log(logs, from, needle)
+    for i = from, #logs do
+        if logs[i]:find(needle, 1, true) then return true end
+    end
+    return false
+end
+
+local function with_camera_service(svc, fn)
+    local prior = _G.game
+    _G.game = { GetService = function(_, name) return name == 'CameraService' and svc or nil end }
+    local ok, res = pcall(fn)
+    _G.game = prior
+    if not ok then error(res, 0) end
+    return res
 end
 
 -- ===== 挥砍登记（AbilityAPI） =====
@@ -30,12 +64,18 @@ describe('TestAbilitySwingRegistry', function()
             if name == 'World' then return { GetServerTime = function() return ctx.now end } end
             return nil
         end }
-        ctx.api = assert(loadfile('server/host/ability_api.lua'))()
+        ctx.api = assert(ModuleCache.loadfile('server/host/ability_api.lua'))()
     end)
     after_each(function()
         _G.game = saved.game
         package.loaded['server.host.ability_api'] = saved.api
     end)
+
+    local function new_swing(with_clock)
+        local swing = assert(ModuleCache.loadfile('server/rules/swing_registry.lua'))()
+        if with_clock ~= false then swing.set_clock(function() return ctx.now end) end
+        return swing
+    end
 
     it('test_set_cast_guard_chains_guard_list', function()
         local baseCalls, extraCalls = 0, 0
@@ -44,44 +84,38 @@ describe('TestAbilitySwingRegistry', function()
         assert.is_true(ctx.api.equip_slot(unit, 2, { start = function() end }))
         ctx.api.set_cast_guard({
             function() baseCalls = baseCalls + 1 return true end,
-            function(_unit, index)
-                extraCalls = extraCalls + 1
-                return index ~= 2 -- 近战槽无登记时拒绝
-            end,
+            function(_unit, index) extraCalls = extraCalls + 1 return index ~= 2 end,
         })
-        assert.is_true(ctx.api.cast_ability(unit, 0))  -- 非近战槽不受追加守卫影响
-        assert.is_false(ctx.api.cast_ability(unit, 2)) -- 追加守卫拒绝
+        assert.is_true(ctx.api.cast_ability(unit, 0))
+        assert.is_false(ctx.api.cast_ability(unit, 2))
         assert.same({ 2, 2 }, { baseCalls, extraCalls })
     end)
 
     it('test_expired_or_future_swing_rejected', function()
-        ctx.swing = assert(loadfile('server/rules/swing_registry.lua'))()
-        ctx.swing.set_clock(function() return ctx.now end)
-        ctx.swing.stage_swing(7, { damage = 5, range = 2 })  -- at=1000
-        ctx.now = 1000 + 1.6                              -- TTL 1.5 秒
+        ctx.swing = new_swing()
+        ctx.swing.stage_swing(7, { damage = 5, range = 2 })
+        ctx.now = 1000 + 1.6
         assert.is_nil(ctx.swing.peek_swing(7))
         assert.is_nil(ctx.swing.take_swing(7))
         ctx.now = 1000
         ctx.swing.stage_swing(8, { damage = 5, range = 2 })
-        ctx.now = 500                                     -- 登记在未来（时钟回拨）视为过期
+        ctx.now = 500
         assert.is_nil(ctx.swing.take_swing(8))
     end)
 
     it('test_stage_take_once_and_overwrite', function()
-        ctx.swing = assert(loadfile('server/rules/swing_registry.lua'))()
-        ctx.swing.set_clock(function() return ctx.now end)
+        ctx.swing = new_swing()
         assert.is_true(ctx.swing.stage_swing(7, { damage = 5, range = 2 }))
         assert.same(5, ctx.swing.peek_swing(7).damage)
         assert.same({ damage = 5, range = 2, at = 1000 }, ctx.swing.take_swing(7))
         assert.is_nil(ctx.swing.take_swing(7))
-        -- 重复登记覆盖旧的（换武器不串档）
         ctx.swing.stage_swing(7, { damage = 40, range = 4 })
         ctx.swing.stage_swing(7, { damage = 10, range = 2 })
         assert.same(10, ctx.swing.take_swing(7).damage)
     end)
 
     it('时钟异常时拒绝登记和消费，恢复后不复活旧登记', function()
-        local swing = assert(loadfile('server/rules/swing_registry.lua'))()
+        local swing = new_swing(false)
         assert.is_false(swing.stage_swing(1, { damage = 5 }))
         swing.set_clock(function() return ctx.now end)
         assert.is_true(swing.stage_swing(7, { damage = 5 }))
@@ -99,8 +133,7 @@ describe('TestAbilitySwingRegistry', function()
     end)
 
     it('过期登记读取后清除，不随时钟回拨复活', function()
-        local swing = assert(loadfile('server/rules/swing_registry.lua'))()
-        swing.set_clock(function() return ctx.now end)
+        local swing = new_swing()
         swing.stage_swing(7, { damage = 5 })
         ctx.now = 1002
         assert.is_nil(swing.peek_swing(7))
@@ -109,25 +142,16 @@ describe('TestAbilitySwingRegistry', function()
     end)
 
     it('玩家退出清除未消费的挥砍登记', function()
-        local world = Weapon.new()
-        world:set_up()
-        local ok, err = pcall(function()
+        with_weapon_world(nil, function(world)
             assert.is_true(SwingRegistry.stage_swing(world.player.UserId, { damage = 5 }))
             world:remove_player(world.player)
             assert.is_nil(SwingRegistry.take_swing(world.player.UserId))
         end)
-        world:tear_down()
-        if not ok then error(err, 0) end
     end)
 
     it('施法拒绝或异常时清除登记并回复失败', function()
-        local world = Weapon.new()
-        world:set_up()
-        local ok, err = pcall(function()
-            for _, cast in ipairs({
-                function() return false end,
-                function() error('cast-denied') end,
-            }) do
+        with_weapon_world(nil, function(world)
+            for _, cast in ipairs({ function() return false end, function() error('cast-denied') end }) do
                 world.ability.cast_ability = cast
                 world:advance(2)
                 world:attack(world.player)
@@ -135,8 +159,6 @@ describe('TestAbilitySwingRegistry', function()
                 assert.is_false(Weapon.last_reply(world, world.player).ok)
             end
         end)
-        world:tear_down()
-        if not ok then error(err, 0) end
     end)
 end)
 
@@ -160,7 +182,7 @@ describe('TestMgrFishUnitBlastFish', function()
             return nil
         end }
         local Spoke = require('common.packages.spoke.api')
-        ctx.mgr = assert(loadfile('server/gameplay/fish.lua'))()
+        ctx.mgr = assert(ModuleCache.loadfile('server/gameplay/fish.lua'))()
         ctx.mgr.clock = {
             now = function() return ctx.now end,
             on_frame = Spoke.Trigger.new('TestWeaponFishFrame'),
@@ -244,66 +266,47 @@ describe('TestMgrWeapon', function()
     end)
 
     it('test_camera_aim_payload_uses_normalized_viewport_center', function()
-        local prior = _G.game
-        _G.game = { GetService = function(_, name)
-            if name == 'CameraService' then return { ViewportPointToRay = function(_, x, y)
+        local payload = with_camera_service({
+            ViewportPointToRay = function(_, x, y)
                 assert.same({ 0.5, 0.5 }, { x, y })
                 return { Direction = { x = 0, y = 0.6, z = 0.8 } }
-            end } end
-        end }
-        local ok, payload = pcall(function() return require('client.host.weapon_aim'):attack_payload() end)
-        _G.game = prior
-        assert.is_true(ok, tostring(payload))
+            end,
+        }, function() return require('client.host.weapon_aim'):attack_payload() end)
         assert.same({ action = 'attack', aim = { x = 0, y = 0.6, z = 0.8 } }, payload)
     end)
 
     it('test_camera_aim_payload_prefers_live_camera_forward_and_supports_uppercase_and_wsp_fallback', function()
-        local prior = _G.game
-        local ok, err = pcall(function()
-            local Aim = require('client.host.weapon_aim')
-            -- 1. LiveCamera 优先于 ViewportPointToRay，支持大写 X/Y/Z
-            local vp_called = false
-            _G.game = { GetService = function(_, name)
-                if name == 'CameraService' then
-                    return {
-                        LiveCamera = { Rotation = { GetForward = function() return { X = 0, Y = -0.252, Z = 0.968 } end } },
-                        ViewportPointToRay = function() vp_called = true; return { Direction = { x = -0.5, y = 0.2, z = 0.8 } } end,
-                    }
-                end
-            end }
-            local p1 = Aim:attack_payload()
-            assert.is_false(vp_called)
-            assert.same({ action = 'attack', aim = { x = 0, y = -0.252, z = 0.968 } }, p1)
-
-            -- 2. 无 LiveCamera 时读 MainCamera.Rotation:GetForward()
-            _G.game = { GetService = function(_, name)
-                if name == 'CameraService' then
-                    return {
-                        MainCamera = { Rotation = { GetForward = function() return { x = 0.1, y = -0.2, z = 0.97 } end } },
-                    }
-                end
-            end }
-            assert.same({ action = 'attack', aim = { x = 0.1, y = -0.2, z = 0.97 } }, Aim:attack_payload())
-
-            -- 3. 无 LiveCamera/MainCamera 时，先尝试 WorldToScreenPoint 中心像素再调 ViewportPointToRay
-            local captured_vp = nil
-            _G.game = { GetService = function(_, name)
-                if name == 'CameraService' then
-                    return {
-                        WorldToScreenPoint = function() return { X = 672.5, Y = 504.5, Z = 10 }, true end,
-                        ViewportPointToRay = function(_, x, y)
-                            captured_vp = { x = x, y = y }
-                            return { Direction = { x = 0, y = -0.3, z = 0.95 } }
-                        end,
-                    }
-                end
-            end }
-            local p3 = Aim:attack_payload()
-            assert.same({ x = 672.5, y = 504.5 }, captured_vp)
-            assert.same({ action = 'attack', aim = { x = 0, y = -0.3, z = 0.95 } }, p3)
-        end)
-        _G.game = prior
-        assert.is_true(ok, tostring(err))
+        local Aim = require('client.host.weapon_aim')
+        local vp_called, captured_vp = false, nil
+        for _, tc in ipairs({
+            {
+                svc = {
+                    LiveCamera = { Rotation = { GetForward = function() return { X = 0, Y = -0.252, Z = 0.968 } end } },
+                    ViewportPointToRay = function() vp_called = true; return { Direction = { x = -0.5, y = 0.2, z = 0.8 } } end,
+                },
+                want = { x = 0, y = -0.252, z = 0.968 },
+                after = function() assert.is_false(vp_called) end,
+            },
+            {
+                svc = { MainCamera = { Rotation = { GetForward = function() return { x = 0.1, y = -0.2, z = 0.97 } end } } },
+                want = { x = 0.1, y = -0.2, z = 0.97 },
+            },
+            {
+                svc = {
+                    WorldToScreenPoint = function() return { X = 672.5, Y = 504.5, Z = 10 }, true end,
+                    ViewportPointToRay = function(_, x, y)
+                        captured_vp = { x = x, y = y }
+                        return { Direction = { x = 0, y = -0.3, z = 0.95 } }
+                    end,
+                },
+                want = { x = 0, y = -0.3, z = 0.95 },
+                after = function() assert.same({ x = 672.5, y = 504.5 }, captured_vp) end,
+            },
+        }) do
+            local got = with_camera_service(tc.svc, function() return Aim:attack_payload() end)
+            assert.same({ action = 'attack', aim = tc.want }, got)
+            if tc.after then tc.after() end
+        end
     end)
 
     it('test_cast_guard_requires_staged_swing_for_melee_only', function()
@@ -373,15 +376,10 @@ describe('TestMgrWeapon', function()
             assert.is_table(direction)
             error('raycast-failed')
         end
-        local logs = {}
-        _G.print = function(...)
-            local parts = {}
-            for i = 1, select('#', ...) do parts[i] = tostring(select(i, ...)) end
-            logs[#logs + 1] = table.concat(parts, '\t')
-        end
-        assert.is_true(ctx:attack(ctx.player).ok)
-        assert.same(1, calls)
-        assert.same(0, #ctx.applied)
+        local logs = capture_print(function()
+            assert.is_true(ctx:attack(ctx.player).ok)
+        end)
+        assert.same({ 1, 0 }, { calls, #ctx.applied })
         local joined = table.concat(logs, '\n')
         assert.is_truthy(joined:find('[PlayerWeapon]', 1, true))
         assert.is_truthy(joined:find('raycast-failed', 1, true))
@@ -460,46 +458,30 @@ describe('TestMgrWeapon', function()
         ctx:equip(ctx.player, 'item137')
         ctx.other.Character.Position = { x = 0, y = 2, z = 5 }
         ctx.rayHit = { Instance = ctx.other.Character, Position = { x = 0, y = 2, z = 5 } }
-        local logs = {}
-        _G.print = function(...)
-            local parts = {}
-            for i = 1, select('#', ...) do parts[i] = tostring(select(i, ...)) end
-            logs[#logs + 1] = table.concat(parts, '\t')
-        end
         local broken = {
             nil,
             { GetForward = function() error('rot-denied') end },
             { GetForward = function() return { x = 0, y = 0, z = 0 } end },
             { GetForward = function() return { x = 0 / 0, y = 0, z = 1 } end },
         }
-        for index = 1, 4 do
-            local beforeLogs = #logs
-            ctx.player.Character.Rotation = broken[index]
-            local reply = ctx:attack(ctx.player)
-            assert.is_false(reply.ok)
-            assert.same('no-forward', reply.reason)
-            assert.same(0, #ctx.rays)
-            assert.same(0, #ctx.applied)
-            local logged = false
-            for j = beforeLogs + 1, #logs do
-                if logs[j]:find('[PlayerWeapon]', 1, true) then logged = true break end
+        capture_print(function(logs)
+            for index = 1, 4 do
+                local beforeLogs = #logs
+                ctx.player.Character.Rotation = broken[index]
+                local reply = ctx:attack(ctx.player)
+                assert.same({ false, 'no-forward', 0, 0 }, { reply.ok, reply.reason, #ctx.rays, #ctx.applied })
+                assert.is_true(has_log(logs, beforeLogs + 1, '[PlayerWeapon]'))
             end
-            assert.is_true(logged)
-        end
-        -- 显式携带合法 aim 不依赖角色 Rotation，应照常射击
+        end)
         ctx.player.Character.Rotation = nil
         local aimed = ctx:attack(ctx.player, { aim = { x = 1, y = 0, z = 0 } })
-        assert.is_true(aimed.ok)
-        assert.same(9, aimed.ammo)
-        assert.same(1, #ctx.rays)
+        assert.same({ true, 9, 1 }, { aimed.ok, aimed.ammo, #ctx.rays })
         assert.near(GameCfg.Ability.GunShared.Range, ctx.lastRay.d.x, 1e-6)
         assert.near(0, ctx.lastRay.d.z, 1e-6)
-        -- 恢复正常朝向且过了射速后，无 aim 仍可正常开火
         ctx:advance(1)
         ctx.player.Character.Rotation = { GetForward = function() return { x = 0, y = 0, z = 1 } end }
         local recovered = ctx:attack(ctx.player)
-        assert.is_true(recovered.ok)
-        assert.same(8, recovered.ammo)
+        assert.same({ true, 8 }, { recovered.ok, recovered.ammo })
     end)
 end)
 
@@ -515,20 +497,22 @@ describe('TestMgrWeaponThrow', function()
     end)
 
     local FlightSec = function() return GameCfg.Ability.Throw.FlightSec end
-
-    local function waterZones(centerZ)
-        return { { Id = 'WaterCircle2', Center = { x = -11.75, y = 1.05, z = centerZ },
-            HalfXZ = 6, SurfaceY = 2.183 } }
-    end
+    local WATER_POS = { x = -11.75, y = 2.183, z = -12.25 }
 
     local function standAtWater()
-        ctx:set_water_zones(waterZones(-12.25))
+        ctx:set_water_zones({ { Id = 'WaterCircle2', Center = { x = -11.75, y = 1.05, z = -12.25 },
+            HalfXZ = 6, SurfaceY = 2.183 } })
         ctx.player.Character.Position = { x = -11.75, y = 2, z = -28 }
     end
 
-    local function pickFishRoll(a, b)
-        if a and b then return a end
-        return 0.5
+    local function pickFishRoll(a, b) return (a and b) and a or 0.5 end
+
+    local function assert_settled_once(expect_fish)
+        local fishAfter, hitsAfter = #ctx.spawnedFish, #ctx.applied
+        ctx:advance(1)
+        assert.same({ expect_fish, fishAfter, hitsAfter }, { fishAfter, #ctx.spawnedFish, #ctx.applied })
+        assert.is_true(hitsAfter > 0)
+        return fishAfter, hitsAfter
     end
 
     it('test_land_detonation_5m_radius_no_fish_skips_thrower', function()
@@ -556,119 +540,84 @@ describe('TestMgrWeaponThrow', function()
         standAtWater()
         local slot = ctx:give_explosive(ctx.player, 'item143')
         ctx.random = pickFishRoll
-        assert.is_true(ctx:throw(ctx.player, slot, { x = -11.75, y = 2.183, z = -12.25 }).ok)
-        assert.same(1, #ctx.visuals)
-        assert.same(0, ctx.data:item_count('item143'))
+        assert.is_true(ctx:throw(ctx.player, slot, WATER_POS).ok)
+        assert.same({ 1, 0 }, { #ctx.visuals, ctx.data:item_count('item143') })
         ctx:advance(FlightSec() + 0.01)
         assert.same(3, #ctx.spawnedFish)
     end)
 
     it('test_expiry_destroy_failure_logs_and_settles_once', function()
         standAtWater()
-        ctx.other.Character.Position = { x = -11.75, y = 2.183, z = -12.25 }
+        ctx.other.Character.Position = WATER_POS
         local slot = ctx:give_explosive(ctx.player, 'item143')
         ctx.random = pickFishRoll
-        ctx:throw(ctx.player, slot, { x = -11.75, y = 2.183, z = -12.25 })
+        ctx:throw(ctx.player, slot, WATER_POS)
         local visual = ctx.visuals[1].unit
         visual.Destroy = function()
             visual.destroyCount = visual.destroyCount + 1
             error('destroy-denied')
         end
-        local logs = {}
-        _G.print = function(...)
-            local fields = {}
-            for i = 1, select('#', ...) do fields[i] = tostring(select(i, ...)) end
-            logs[#logs + 1] = table.concat(fields, '\t')
-        end
-
-        ctx:advance(FlightSec() + 0.01)
-        local fishAfterExpiry, hitsAfterExpiry = #ctx.spawnedFish, #ctx.applied
-        ctx:advance(1)
-
+        local logs = capture_print(function()
+            ctx:advance(FlightSec() + 0.01)
+            assert_settled_once(3)
+        end)
         assert.same(1, visual.destroyCount)
-        assert.same(3, fishAfterExpiry)
-        assert.is_true(hitsAfterExpiry > 0)
-        assert.same(fishAfterExpiry, #ctx.spawnedFish)
-        assert.same(hitsAfterExpiry, #ctx.applied)
         local log = table.concat(logs, '\n')
-        assert.is_truthy(log:find('[PlayerWeapon]', 1, true))
-        assert.is_truthy(log:find('视觉销毁失败', 1, true))
-        assert.is_truthy(log:find('42', 1, true))
-        assert.is_truthy(log:find('item143', 1, true))
-        assert.is_truthy(log:find('destroy-denied', 1, true))
+        for _, needle in ipairs({ '[PlayerWeapon]', '视觉销毁失败', '42', 'item143', 'destroy-denied' }) do
+            assert.is_truthy(log:find(needle, 1, true), '缺少日志字段: ' .. needle)
+        end
     end)
 
     it('test_visual_creation_failure_still_settles_once', function()
         standAtWater()
-        ctx.other.Character.Position = { x = -11.75, y = 2.183, z = -12.25 }
-        local slot = ctx:give_explosive(ctx.player, 'item143')
+        ctx.other.Character.Position = WATER_POS
         ctx.random = pickFishRoll
-        local function failCreate(createUnit)
+        for _, createUnit in ipairs({
+            function() return nil end,
+            function() error(setmetatable({ message = 'create-denied' }, { __tostring = function(e) return e.message end })) end,
+        }) do
+            local slot = ctx:give_explosive(ctx.player, 'item143')
             ctx.create_unit = createUnit
             ctx.spawnedFish, ctx.applied = {}, {}
-            assert.is_true(ctx:throw(ctx.player, slot, { x = -11.75, y = 2.183, z = -12.25 }).ok)
+            assert.is_true(ctx:throw(ctx.player, slot, WATER_POS).ok)
             ctx:advance(FlightSec() - 0.01)
-            assert.same(0, #ctx.spawnedFish)
-            assert.same(0, #ctx.applied)
+            assert.same({ 0, 0 }, { #ctx.spawnedFish, #ctx.applied })
             ctx:advance(0.02)
-            local fishAfterExpiry, hitsAfterExpiry = #ctx.spawnedFish, #ctx.applied
-            ctx:advance(1)
-            assert.same(3, fishAfterExpiry)
-            assert.is_true(hitsAfterExpiry > 0)
-            assert.same(fishAfterExpiry, #ctx.spawnedFish)
-            assert.same(hitsAfterExpiry, #ctx.applied)
-            slot = ctx:give_explosive(ctx.player, 'item143')
+            assert_settled_once(3)
         end
-        failCreate(function() return nil end)
-        failCreate(function() error(setmetatable({ message = 'create-denied' },
-            { __tostring = function(e) return e.message end })) end)
     end)
 
     it('test_removed_thrower_keeps_original_flight_isolated', function()
         standAtWater()
         ctx.other.Character.Position = { x = -11.75, y = 2, z = -28 }
         ctx.random = pickFishRoll
-        local playerSlot = ctx:give_explosive(ctx.player, 'item143')
-        local otherSlot = ctx:give_explosive(ctx.other, 'item143')
-        ctx:throw(ctx.player, playerSlot, { x = -11.75, y = 2.183, z = -12.25 })
-        ctx:throw(ctx.other, otherSlot, { x = -11.75, y = 2.183, z = -12.25 })
+        ctx:throw(ctx.player, ctx:give_explosive(ctx.player, 'item143'), WATER_POS)
+        ctx:throw(ctx.other, ctx:give_explosive(ctx.other, 'item143'), WATER_POS)
 
         ctx:remove_player(ctx.player)
-        assert.same(1, ctx.visuals[1].unit.destroyCount)
-        assert.same(0, ctx.visuals[2].unit.destroyCount)
+        assert.same({ 1, 0 }, { ctx.visuals[1].unit.destroyCount, ctx.visuals[2].unit.destroyCount })
 
         ctx:advance(FlightSec() - 0.01)
-        assert.same(0, #ctx.spawnedFish)
-        assert.same(0, #ctx.applied)
-        assert.same(0, ctx.visuals[2].unit.destroyCount)
+        assert.same({ 0, 0, 0 }, { #ctx.spawnedFish, #ctx.applied, ctx.visuals[2].unit.destroyCount })
 
         ctx:advance(0.02)
-        local fishAfterExpiry, hitsAfterExpiry = #ctx.spawnedFish, #ctx.applied
-        ctx:advance(1)
-        assert.same(3, fishAfterExpiry)
-        assert.same(3, hitsAfterExpiry)
+        local _, hitsAfterExpiry = assert_settled_once(3)
+        assert.same({ 3, 1 }, { hitsAfterExpiry, ctx.visuals[2].unit.destroyCount })
         for _, hit in ipairs(ctx.applied) do
             assert.same(50, hit.amount)
             assert.is_not.same(ctx.other, hit.target)
             assert.is_not.same(ctx.player, hit.target)
         end
-        assert.same(1, ctx.visuals[2].unit.destroyCount)
-        assert.same(fishAfterExpiry, #ctx.spawnedFish)
-        assert.same(hitsAfterExpiry, #ctx.applied)
     end)
 
     it('test_failed_blast_fish_does_not_roll_back_or_retry_damage', function()
         standAtWater()
-        ctx.other.Character.Position = { x = -11.75, y = 2.183, z = -12.25 }
+        ctx.other.Character.Position = WATER_POS
         local slot = ctx:give_explosive(ctx.player, 'item143')
         ctx.fish_unit.spawn_blast_fish = function() error('blast-fish-denied') end
-        ctx:throw(ctx.player, slot, { x = -11.75, y = 2.183, z = -12.25 })
+        ctx:throw(ctx.player, slot, WATER_POS)
         ctx:advance(FlightSec() + 0.01)
-        local hitsAfterExpiry = #ctx.applied
-        ctx:advance(1)
-        assert.same(0, #ctx.spawnedFish)
-        assert.is_true(hitsAfterExpiry > 0)
-        assert.same(hitsAfterExpiry, #ctx.applied)
+        assert_settled_once(0)
         assert.same(1, ctx.visuals[1].unit.destroyCount)
     end)
 
@@ -676,20 +625,12 @@ describe('TestMgrWeaponThrow', function()
     -- 按名 FindFirstChild 拿到哪一发不确定，排查与定点回收都做不到。
     it('test_concurrent_projectiles_get_distinct_names', function()
         local landing = { x = 0, y = 2, z = 10 }
-        local playerSlot = ctx:give_explosive(ctx.player, 'item143')
-        local otherSlot = ctx:give_explosive(ctx.other, 'item143')
-        ctx:throw(ctx.player, playerSlot, landing)
-        ctx:throw(ctx.other, otherSlot, landing)
-        assert.same(2, #ctx.visuals)
-        assert.same('WorldUnit', ctx.visuals[1].unitType)
+        ctx:throw(ctx.player, ctx:give_explosive(ctx.player, 'item143'), landing)
+        ctx:throw(ctx.other, ctx:give_explosive(ctx.other, 'item143'), landing)
+        assert.same({ 2, 'WorldUnit' }, { #ctx.visuals, ctx.visuals[1].unitType })
         assert.is_not.same(ctx.visuals[1].name, ctx.visuals[2].name)
-        local firstName, secondName = tostring(ctx.visuals[1].name), tostring(ctx.visuals[2].name)
-        if not string.find(firstName, '42', 1, true) then
-            fail('名字要带投掷者标识：%s', firstName)
-        end
-        if not string.find(secondName, '43', 1, true) then
-            fail('名字要带投掷者标识：%s', secondName)
-        end
+        assert.is_truthy(string.find(tostring(ctx.visuals[1].name), '42', 1, true))
+        assert.is_truthy(string.find(tostring(ctx.visuals[2].name), '43', 1, true))
     end)
 
     it('test_target_clamped_to_20m', function()
@@ -795,31 +736,21 @@ describe('TestMgrWeaponThrow', function()
     it('test_throw_without_target_rejects_when_forward_unavailable', function()
         local slot = ctx:give_explosive(ctx.player, 'item144', 1)
         ctx.other.Character.Position = { x = 0, y = 2, z = 20 }
-        local logs = {}
-        _G.print = function(...)
-            local parts = {}
-            for i = 1, select('#', ...) do parts[i] = tostring(select(i, ...)) end
-            logs[#logs + 1] = table.concat(parts, '\t')
-        end
         local broken = {
             nil,
             { GetForward = function() error('throw-rot-denied') end },
             { GetForward = function() return { x = 0, y = 1, z = 0 } end },
         }
-        for index = 1, 3 do
-            local beforeLogs = #logs
-            ctx.player.Character.Rotation = broken[index]
-            local reply = ctx:throw(ctx.player, slot, nil)
-            assert.is_false(reply.ok)
-            assert.same('no-forward', reply.reason)
-            assert.same(1, ctx.data:item_count('item144'))
-            assert.same(0, #ctx.visuals)
-            local logged = false
-            for j = beforeLogs + 1, #logs do
-                if logs[j]:find('[PlayerWeapon]', 1, true) then logged = true break end
+        capture_print(function(logs)
+            for index = 1, 3 do
+                local beforeLogs = #logs
+                ctx.player.Character.Rotation = broken[index]
+                local reply = ctx:throw(ctx.player, slot, nil)
+                assert.same({ false, 'no-forward', 1, 0 },
+                    { reply.ok, reply.reason, ctx.data:item_count('item144'), #ctx.visuals })
+                assert.is_true(has_log(logs, beforeLogs + 1, '[PlayerWeapon]'))
             end
-            assert.is_true(logged)
-        end
+        end)
         ctx:advance(FlightSec() + 0.5)
         assert.same(0, #ctx.applied)
     end)
@@ -828,17 +759,8 @@ describe('TestMgrWeaponThrow', function()
     -- 仍回复成功并起飞行。三条都必须「不扣、不飞、回复失败」——扣了就是白送一发爆炸物。
     it('test_throw_save_layer_failures_do_not_consume_or_launch', function()
         local slot = ctx:give_explosive(ctx.player, 'item143', 1)
-        local before = ctx.data:item_count('item143')
-        assert.same(1, before)
-
-        ctx:remount(ctx.player, { save = {} })
-        local missing = ctx:throw(ctx.player, slot, { x = 0, y = 2, z = 5 })
-        assert.is_false(missing.ok)
-        assert.same('unavailable', missing.reason)
         assert.same(1, ctx.data:item_count('item143'))
-        assert.same(0, #ctx.visuals)
-
-        local save = {
+        local empty_save = {
             resolve_request = function() return { id = '1:1', sequence = 1, kind = 'throw' }, 'new' end,
             execute = function(_, _, _, _, transform, done)
                 local draft = PlayerData.new(Weapon.player(42))
@@ -848,19 +770,17 @@ describe('TestMgrWeaponThrow', function()
                 return true
             end,
         }
-        ctx:remount(ctx.player, { save = save })
-        local dirty = ctx:throw(ctx.player, slot, { x = 0, y = 2, z = 5 }, { operation = 'oops' })
-        assert.is_false(dirty.ok)
-        assert.same('bad-operation', dirty.reason)
-        assert.same(1, ctx.data:item_count('item143'))
-        assert.same(0, #ctx.visuals)
-
-        ctx.player.Character.Rotation = { GetForward = function() return { x = 0, y = 1, z = 0 } end }
-        local noForward = ctx:throw(ctx.player, slot)
-        assert.is_false(noForward.ok)
-        assert.same('no-forward', noForward.reason)
-        assert.same(1, ctx.data:item_count('item143'))
-        assert.same(0, #ctx.visuals)
+        for _, tc in ipairs({
+            { save = {}, target = { x = 0, y = 2, z = 5 }, reason = 'unavailable' },
+            { save = empty_save, target = { x = 0, y = 2, z = 5 }, extra = { operation = 'oops' }, reason = 'bad-operation' },
+            { rot = { GetForward = function() return { x = 0, y = 1, z = 0 } end }, reason = 'no-forward' },
+        }) do
+            if tc.save then ctx:remount(ctx.player, { save = tc.save }) end
+            if tc.rot then ctx.player.Character.Rotation = tc.rot end
+            local reply = ctx:throw(ctx.player, slot, tc.target, tc.extra)
+            assert.same({ false, tc.reason, 1, 0 },
+                { reply.ok, reply.reason, ctx.data:item_count('item143'), #ctx.visuals })
+        end
     end)
 end)
 
@@ -1020,17 +940,11 @@ describe('TestWeaponPersistence', function()
         re:init()
         assert.is_true(re:apply_save(snapshot))
 
-        local world = Weapon.new({ players = { { player = player, data = re } } })
-        world:set_up()
-        local ok, err = pcall(function()
+        with_weapon_world({ players = { { player = player, data = re } } }, function(world)
             local reply = world:attack(player, { action = 'attack', aim = { x = 0, y = 0, z = 1 } })
-            assert.same('item137', reply.weapon)
-            assert.same(GameCfg.Ability.Guns.item137.Magazine - 1, reply.ammo)
-            local saved2 = re:serialize()
-            assert.is_nil(saved2.ammo)
-            assert.same(1, re:weapon_count('item137'))
+            assert.same({ 'item137', GameCfg.Ability.Guns.item137.Magazine - 1, 1 },
+                { reply.weapon, reply.ammo, re:weapon_count('item137') })
+            assert.is_nil(re:serialize().ammo)
         end)
-        world:tear_down()
-        if not ok then error(err, 0) end
     end)
 end)

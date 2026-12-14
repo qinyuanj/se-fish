@@ -11,6 +11,7 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 
 local HudMenuView = {}
 
@@ -60,16 +61,8 @@ local function bind_compendium_sync(s, ctx)
   local pending_after_land = false
   local prev_fish = fish_counts_of(ctx.store.item_bar and ctx.store.item_bar:now() or nil)
 
-  local function read_now()
-    if type(ctx.clock) == "table" and type(ctx.clock.now) == "function" then
-      local t = ctx.clock.now()
-      if Number.is_finite_number(t) then return t end
-    end
-    return nil
-  end
-
   local function pull(force)
-    local now = read_now()
+    local now = FacilityAnchor.read_clock(ctx.clock, nil)
     if not force and now ~= nil and (now - last_pull) < cooldown then return end
     if now ~= nil then last_pull = now end
     services.request_compendium()
@@ -134,16 +127,10 @@ function HudMenuView.mount(s, ctx, options)
   entry_btn.Opacity = Tokens.OPACITY.HUD_SURFACE
 
   local red_dot = Primitives.image(s, ctx, {
-    name = "MenuEntryRedDot",
-    parent = entry_btn,
+    name = "MenuEntryRedDot", parent = entry_btn,
     rect = Layout.from_top_right(entry_rect.w, entry_rect.h, 4, 4, RED_DOT_SIZE, RED_DOT_SIZE),
-    image = Tokens.ASSET.CIRCLE,
-    color = Tokens.COLOR.DANGER,
-    opacity = Tokens.OPACITY.SOLID,
-    z_order = 3,
-    visible = false,
-    touch = false,
-    swallow = false,
+    image = Tokens.ASSET.CIRCLE, color = Tokens.COLOR.DANGER, opacity = Tokens.OPACITY.SOLID,
+    z_order = 3, visible = false, touch = false, swallow = false,
   })
 
   s:effect("HudMenuEntryProjection", function(es)

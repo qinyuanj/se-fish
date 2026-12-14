@@ -9,6 +9,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local ViewUtil = require("client.views.view_util")
 local GmDrawerTabs = require("client.views.gm.drawer_tabs")
 
@@ -179,71 +180,46 @@ function GmDrawerView.mount(scope, ctx, options)
       opacity = DRAWER_OPACITY, z_order = DRAWER_Z, touch = true, swallow = true,
     })
 
-    Primitives.label(ps, ctx, {
-      name = "LabelGMDrawerTitle", parent = panel, rect = Layout.from_top_left(DRAWER_H, PAD, 12, 224, 36),
-      text = "开发试玩 GM", font_size = Tokens.FONT_SIZE.CAPTION, bold = true,
-      color = Tokens.COLOR.TEXT_GOLD, align_x = 0, align_y = 1, z_order = 2,
-    })
-    Controls.button(ps, ctx, {
-      name = "BtnGMDrawerRefresh", parent = panel, rect = Layout.from_top_left(DRAWER_H, 244, 12, 76, 36),
-      text = "刷新", variant = "surface", font_size = FS_MICRO, z_order = 2,
-      on_click = function() send_gm({ action = "GetState" }) end,
-    })
-    Controls.button(ps, ctx, {
-      name = "BtnGMDrawerCollapse", parent = panel, rect = Layout.from_top_left(DRAWER_H, 328, 12, 76, 36),
-      text = "收起", variant = "surface", font_size = FS_MICRO, z_order = 2,
-      on_click = collapse_drawer,
+    local hdr = Widgets.labels(ps, ctx, panel, DRAWER_H, {
+      { name = "LabelGMDrawerTitle", left = PAD, top = 12, w = 224, h = 36, text = "开发试玩 GM", font_size = Tokens.FONT_SIZE.CAPTION, bold = true, color = Tokens.COLOR.TEXT_GOLD },
+      { key = "status", name = "LabelGMDrawerStatus", left = PAD, top = 56, w = 392, h = 36, text = gm_state:now().last_text, font_size = FS_MICRO, bold = false, color = Tokens.COLOR.TEXT_SOFT_WHITE },
+    }, { align_x = 0, align_y = 1, z_order = 2 })
+    local status_label = hdr.status
+
+    Widgets.button_grid(ps, ctx, {
+      parent = panel, variant = "surface", font_size = FS_MICRO,
+      items = {
+        { name = "BtnGMDrawerRefresh", text = "刷新", left = 244, on_click = function() send_gm({ action = "GetState" }) end },
+        { name = "BtnGMDrawerCollapse", text = "收起", left = 328, on_click = collapse_drawer },
+      },
+      rect_fn = function(_, it) return Layout.from_top_left(DRAWER_H, it.left, 12, 76, 36) end,
     })
 
-    local status_label = Primitives.label(ps, ctx, {
-      name = "LabelGMDrawerStatus", parent = panel, rect = Layout.from_top_left(DRAWER_H, PAD, 56, 392, 36),
-      text = gm_state:now().last_text, font_size = FS_MICRO, bold = false,
-      color = Tokens.COLOR.TEXT_SOFT_WHITE, align_x = 0, align_y = 1, z_order = 2,
-    })
-
-    local tab_buttons = {}
     local tab_mounts = {}
-    for idx, tab in ipairs(GmDrawerTabs.TAB_SPECS) do
-      tab_mounts[tab.id] = tab.mount
-      tab_buttons[tab.id] = Controls.button(ps, ctx, {
-        name = tab.name, parent = panel,
-        rect = Layout.grid_cell(DRAWER_H, PAD, 100, 4, idx, 92, 36, 8, 8),
-        text = tab.label, variant = tab.id == active_tab:now() and "tab_active" or "tab",
-        font_size = FS_MICRO, z_order = 2,
-        on_click = function() active_tab:set(tab.id) end,
-      })
-    end
+    for _, tab in ipairs(GmDrawerTabs.TAB_SPECS) do tab_mounts[tab.id] = tab.mount end
+    local tabs = Widgets.tab_bar(ps, ctx, {
+      parent = panel, items = GmDrawerTabs.TAB_SPECS, active_id = active_tab:now(), font_size = FS_MICRO,
+      rect_fn = function(i) return Layout.grid_cell(DRAWER_H, PAD, 100, 4, i, 92, 36, 8, 8) end,
+      on_select = function(id) active_tab:set(id) end,
+    })
 
     ps:effect("GMDrawerStatusSync", function(es)
       local st = es:d(gm_state)
       status_label.Text = type(st) == "table" and st.last_text or ""
     end)
 
-    local tab_dock = ps:dock("GMDrawerTabDock")
-    local mounted_tab = nil
-    local host = {
-      panel = panel,
-      gm_state = gm_state,
-      send_gm = send_gm,
-      collapse = collapse_drawer,
-    }
+    local tab_dock, mounted_tab = ps:dock("GMDrawerTabDock"), nil
+    local host = { panel = panel, gm_state = gm_state, send_gm = send_gm, collapse = collapse_drawer }
 
     ps:effect("GMDrawerTabSwitch", function(es)
       local tab_id = es:d(active_tab)
-      for id, btn in pairs(tab_buttons) do
-        Controls.set_button_style(btn, id == tab_id and "tab_active" or "tab")
-      end
+      tabs.set_active(tab_id)
       if mounted_tab == tab_id then return end
-      if mounted_tab ~= nil then
-        tab_dock:drop(mounted_tab)
-        mounted_tab = nil
-      end
+      if mounted_tab ~= nil then tab_dock:drop(mounted_tab); mounted_tab = nil end
       local mount_fn = tab_mounts[tab_id]
       if type(mount_fn) == "function" then
         mounted_tab = tab_id
-        tab_dock:call(tab_id, Effect.new("GMDrawerTab:" .. tab_id, function(ts)
-          mount_fn(ts, ctx, host)
-        end))
+        tab_dock:call(tab_id, Effect.new("GMDrawerTab:" .. tab_id, function(ts) mount_fn(ts, ctx, host) end))
       end
     end)
   end)

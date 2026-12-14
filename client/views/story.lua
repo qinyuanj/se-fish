@@ -6,16 +6,9 @@ local DialogueBoxView = require("client.views.dialogue_box")
 
 local StoryView = {}
 
-local function as_payload(value)
-  return type(value) == "table" and value or nil
-end
-
 local function story_lines(payload)
   local raw = payload.lines
-  if type(raw) == "table" and #raw > 0 then
-    return raw
-  end
-  return { payload.text or payload.fallbackText or "" }
+  return (type(raw) == "table" and #raw > 0) and raw or { payload.text or payload.fallbackText or "" }
 end
 
 local function story_speaker(payload)
@@ -37,38 +30,21 @@ function StoryView.modal_spec(options)
   return function(scope, ctx)
     local resolution = ViewUtil.get_resolution(ctx, options)
     if resolution == nil then return end
-
-    local state = {
-      payload = as_payload(ctx.store.modal_payload:now()) or as_payload(ctx.store.story:now()) or {},
-    }
-
+    local mp, sp = ctx.store.modal_payload:now(), ctx.store.story:now()
+    local state = { payload = (type(mp) == "table" and mp) or (type(sp) == "table" and sp) or {} }
+    local function finish() send_read(ctx, state.payload) end
     local box = DialogueBoxView.mount(scope, ctx, {
-      name = "ScreenStory",
-      title_name = "DialogueTitle",
-      body_name = "DialogueBody",
-      speaker = story_speaker(state.payload),
-      lines = story_lines(state.payload),
-      backdrop_dismiss = false,
-      get_resolution = function() return resolution end,
-      confirm_button = {
-        name = "BtnStoryConfirm",
-        text = state.payload.read_key and "已读，开始钓鱼" or "知道了",
-        width = 240,
-        variant = "gold",
-      },
+      name = "ScreenStory", title_name = "DialogueTitle", body_name = "DialogueBody",
+      speaker = story_speaker(state.payload), lines = story_lines(state.payload),
+      backdrop_dismiss = false, get_resolution = function() return resolution end,
+      confirm_button = { name = "BtnStoryConfirm", text = state.payload.read_key and "已读，开始钓鱼" or "知道了", width = 240, variant = "gold" },
       confirm_text = function(dlg)
         if dlg.revealed < #dlg.chars then return "继续" end
         if dlg.page < #dlg.lines then return "下一段" end
         return state.payload.read_key and "已读，开始钓鱼" or "知道了"
       end,
-      on_finish = function()
-        send_read(ctx, state.payload)
-      end,
-      on_skip = function()
-        send_read(ctx, state.payload)
-      end,
+      on_finish = finish, on_skip = finish,
     })
-
     scope:effect("StoryProjection", function(es)
       local value = es:d(ctx.store.story)
       if type(value) == "table" and value ~= state.payload then

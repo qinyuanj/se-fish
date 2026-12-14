@@ -181,3 +181,97 @@ describe('鳄雀鳝上钩预警表现（GarBiteWarning -> FishCombatView）', fu
     assert.same(0, #aliveWarnings())
   end)
 end)
+
+describe('fish_warning_geometry.warn（预警几何边界）', function()
+  local Geometry = require('client.views.fish_warning_geometry')
+  local zero = { x = 0, y = 0, z = 0 }
+
+  local function approx(actual, expected)
+    assert.near(expected, actual, 1e-9)
+  end
+
+  it('缺少合法坐标时返回 nil', function()
+    for _, case in ipairs({
+      { nil, 'circle' },
+      { 'not-a-table', 'cone' },
+      { { position = { x = 1, y = 2 } }, 'line' },
+      { { position = { x = 0 / 0, y = 1, z = 1 } }, 'circle' },
+    }) do
+      assert.is_nil(Geometry.warn(case[1], case[2]))
+    end
+  end)
+
+  it('圆形按射程铺 8 个等角边界点，射程非法回落到 3', function()
+    local geom = Geometry.warn({ position = { x = 1, y = 2, z = 3 }, range = 10 }, 'circle')
+    assert.are.equal('circle', geom.shape)
+    assert.are.equal(8, #geom.edges)
+    approx(geom.center.x, 1)
+    approx(geom.center.y, 2.1)
+    approx(geom.center.z, 3)
+    for _, p in ipairs(geom.edges) do
+      approx(math.sqrt((p.x - 1) ^ 2 + (p.z - 3) ^ 2), 10)
+      approx(p.y, 2.1)
+    end
+    for _, bad_range in ipairs({ -5, 0 / 0 }) do
+      local fallback = Geometry.warn({ position = zero, range = bad_range }, 'circle')
+      approx(math.sqrt(fallback.edges[1].x ^ 2 + fallback.edges[1].z ^ 2), 3)
+    end
+  end)
+
+  it('线段按无落点/有落点/过近落点与宽度定向定长', function()
+    local plain = Geometry.warn({ position = zero, range = 10, yaw = 0 }, 'line')
+    assert.are.equal('line', plain.shape)
+    assert.are.equal(8, #plain.edges)
+    approx(plain.center.z, 5)
+    approx(plain.center.y, 0.1)
+    for _, p in ipairs(plain.edges) do
+      assert.is_true(p.x == p.x and p.z == p.z and math.abs(p.x) < math.huge and math.abs(p.z) < math.huge)
+    end
+
+    local landed = Geometry.warn({ position = zero, range = 4, yaw = 0, landingPoint = { x = 0, y = 0, z = 20 } }, 'line')
+    assert.are.equal(12, #landed.edges)
+    approx(landed.center.z, 10)
+
+    local too_near = Geometry.warn({ position = zero, range = 10, yaw = 0, landingPoint = { x = 0, y = 0, z = 0.00001 } }, 'line')
+    approx(too_near.center.z, 5)
+    assert.are.equal(8, #too_near.edges)
+
+    local wide = Geometry.warn({ position = zero, range = 10, yaw = 0, width = 4 }, 'line')
+    approx(wide.edges[1].x, -4)
+    approx(wide.edges[2].x, 4)
+
+    -- 落点与 yaw 不一致时左右边界仍垂直于真实方向且半宽精确等于 width
+    for _, c in ipairs({
+      { yaw = 0, landing = { x = 10, y = 0, z = 0 }, width = 3 },
+      { yaw = 0, landing = { x = 6, y = 0, z = 8 }, width = 2.5 },
+      { yaw = math.pi / 2, landing = { x = -3, y = 0, z = 4 }, width = 4 },
+    }) do
+      local geom = Geometry.warn({ position = zero, range = 5, yaw = c.yaw, landingPoint = c.landing, width = c.width }, 'line')
+      local len = math.sqrt(c.landing.x ^ 2 + c.landing.z ^ 2)
+      local hx, hz = c.landing.x / len, c.landing.z / len
+      for _, pair in ipairs({
+        { geom.edges[1], geom.edges[2] },
+        { geom.edges[#geom.edges - 2], geom.edges[#geom.edges - 1] },
+      }) do
+        local dx, dz = pair[2].x - pair[1].x, pair[2].z - pair[1].z
+        approx(math.sqrt(dx * dx + dz * dz), c.width * 2)
+        approx(dx * hx + dz * hz, 0)
+      end
+    end
+  end)
+
+  it('扇形默认半角 60 度、随朝向旋转，非法半角与朝向走默认值', function()
+    local geom = Geometry.warn({ position = zero, range = 10 }, 'cone')
+    assert.are.equal('cone', geom.shape)
+    assert.are.equal(7, #geom.edges)
+    approx(geom.center.z, 5.5)
+    approx(geom.edges[1].x, math.sin(math.rad(-60)) * 5)
+    approx(geom.edges[1].z, math.cos(math.rad(-60)) * 5)
+
+    local rotated = Geometry.warn({ position = zero, range = 10, yaw = math.pi / 2 }, 'cone')
+    approx(rotated.center.x, 5.5)
+    local fallback = Geometry.warn({ position = zero, range = 10, yaw = 0 / 0, halfAngleDeg = -1 }, 'cone')
+    assert.are.equal(7, #fallback.edges)
+    approx(fallback.center.z, 5.5)
+  end)
+end)

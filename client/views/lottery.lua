@@ -6,6 +6,7 @@ local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local Modal = require("client.views.economy_modal")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local LotteryInteraction = require("client.views.lottery.interaction")
 
 local LotteryView = {}
@@ -40,41 +41,29 @@ local LotteryBehavior = {}
 --- 建面板节点：浅奶白底板 + 投注信息条 + 三滚轴浅白卡片 + 结果卡片 + 金主抽奖按钮。
 ---@param self LotteryPanelHandle
 function LotteryBehavior.create_nodes(self)
-  local scope, ctx = self.scope, self.ctx
+  local scope, ctx, content_w = self.scope, self.ctx, PANEL_W - PAD * 2
   local panel = Modal.panel(scope, ctx, "ScreenLottery", "抽奖机", {
     width = PANEL_W, height = PANEL_H, close_name = "BtnLotteryClose", modal_id = "lottery",
   })
   self.panel = panel
-
-  local content_w = PANEL_W - PAD * 2
-  local bet_card = Modal.surface(scope, ctx, panel, "LotteryBetCard",
-    Layout.from_top_left(PANEL_H, PAD, 84, content_w, 64), { z_order = 1 })
-  self.bet = Primitives.label(scope, ctx, {
-    name = "LabelLotteryBet", parent = bet_card, rect = Layout.from_top_left(64, 20, 8, content_w - 40, 48),
-    text = "", font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_DARK,
-    align_x = 1, align_y = 1, z_order = 2,
-  })
-
-  self.reels = {}
-  for index, spec in ipairs(REEL_SPECS) do
-    local card = Modal.surface(scope, ctx, panel, spec.card,
-      Layout.grid_cell(PANEL_H, PAD, 168, 3, index, 264, 152, 36, 0),
-      { color = Tokens.COLOR.MODAL_CARD, z_order = 1 })
-    self.reels[spec.key] = Primitives.label(scope, ctx, {
-      name = spec.label, parent = card, rect = Layout.center_in(264, 152, 232, 120),
-      text = "?", font_size = 36, bold = true, color = Tokens.COLOR.TEXT_GOLD_DARK,
+  local function labeled_card(card_name, rect, label_name, label_rect, opts)
+    local card = Modal.surface(scope, ctx, panel, card_name, rect, { color = opts.bg, z_order = 1 })
+    return Primitives.label(scope, ctx, {
+      name = label_name, parent = card, rect = label_rect, text = opts.text or "",
+      font_size = opts.font_size, bold = true, color = opts.color or Tokens.COLOR.TEXT_DARK,
       align_x = 1, align_y = 1, z_order = 2,
     })
   end
-
-  local result_card = Modal.surface(scope, ctx, panel, "LotteryResultCard",
-    Layout.from_top_left(PANEL_H, PAD, 340, content_w, 120), { z_order = 1 })
-  self.result_label = Primitives.label(scope, ctx, {
-    name = "LabelLotteryResult", parent = result_card, rect = Layout.from_top_left(120, 24, 16, content_w - 48, 88),
-    text = "", font_size = Tokens.FONT_SIZE.BUTTON, bold = true, color = Tokens.COLOR.TEXT_DARK,
-    align_x = 1, align_y = 1, z_order = 2,
-  })
-
+  self.bet = labeled_card("LotteryBetCard", Layout.from_top_left(PANEL_H, PAD, 84, content_w, 64),
+    "LabelLotteryBet", Layout.from_top_left(64, 20, 8, content_w - 40, 48), { font_size = Tokens.FONT_SIZE.BODY })
+  self.reels = {}
+  for i, spec in ipairs(REEL_SPECS) do
+    self.reels[spec.key] = labeled_card(spec.card, Layout.grid_cell(PANEL_H, PAD, 168, 3, i, 264, 152, 36, 0),
+      spec.label, Layout.center_in(264, 152, 232, 120),
+      { bg = Tokens.COLOR.MODAL_CARD, text = "?", font_size = 36, color = Tokens.COLOR.TEXT_GOLD_DARK })
+  end
+  self.result_label = labeled_card("LotteryResultCard", Layout.from_top_left(PANEL_H, PAD, 340, content_w, 120),
+    "LabelLotteryResult", Layout.from_top_left(120, 24, 16, content_w - 48, 88), { font_size = Tokens.FONT_SIZE.BUTTON })
   self.draw = Controls.button(scope, ctx, {
     name = "BtnLotteryDraw", parent = panel, rect = Layout.bottom_center(PANEL_W, 44, 320, 68),
     text = "抽奖", variant = "gold", font_size = Tokens.FONT_SIZE.SUBTITLE, z_order = 2,
@@ -121,9 +110,8 @@ function LotteryBehavior.refresh_bet(self)
   elseif not eligible then
     self.bet.Text = FAIL_TEXT[reason] or "这件物品不能抽奖"
   else
-    local def = GameCfg.Items.Definitions[entry.itemId]
     local value = GameCfg.Items.sale_price(entry.itemId, entry.mult) or 0
-    self.bet.Text = string.format("投注：%s（价值 %d 金币）", def and def.Name or entry.itemId, value)
+    self.bet.Text = string.format("投注：%s（价值 %d 金币）", FacilityAnchor.item_display_name(entry.itemId), value)
   end
 end
 

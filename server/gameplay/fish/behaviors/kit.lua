@@ -51,6 +51,7 @@ function FishBehaviorKit.segment_distance_sq(px, pz, ax, az, bx, bz)
         local ex, ez = px - ax, pz - az
         return ex * ex + ez * ez
     end
+    ---@type number
     local t = ((px - ax) * dx + (pz - az) * dz) / len_sq
     if t < 0 then t = 0 elseif t > 1 then t = 1 end
     local ex, ez = px - (ax + t * dx), pz - (az + t * dz)
@@ -65,32 +66,9 @@ function FishBehaviorKit.begin_combat_frame(fish, now)
     return dt
 end
 
--- 上一帧翻滚起点与当前位的位移判定（AI 路径用它判断本帧是否在动）
-local function roll_moved(previous, pos)
-    if previous == nil then return false end
-    return previous.x ~= pos.x or previous.z ~= pos.z
-end
-
--- AI 接管时的追击：交给官方 AI 追赶，返回本帧是否真的挪动过
-local function chase_via_ai(mgr, fish, pos, tpos, params)
-    local target = mgr:choose_target(fish, pos, params)
-    if not target then mgr.ai:custom(fish); return false end
-    mgr:face(fish, FishBehaviorKit.flat_direction(tpos.x - pos.x, tpos.z - pos.z))
-    local previous = fish.official_roll_from
-    fish.official_roll_from = { x = pos.x, y = pos.y, z = pos.z }
-    fish.roll_from = previous
-    mgr.ai:chase(fish, target.Character, mgr:speed(fish), params.BiteRange, params.AggroRange)
-    return roll_moved(previous, pos)
-end
-
--- 本帧位移目标点：沿朝向推进 step（朝向缺失时原地）
-local function step_position(pos, fx, fz, step)
-    return Vector3.New(pos.x + (fx or 0) * step, pos.y, pos.z + (fz or 0) * step)
-end
-
--- 把目标点写回载体；写入被引擎拒绝时只记日志，不向上抛
 local function apply_body_step(body, fish, pos, fx, fz, step, label, plain_id)
-    local moved, reason = WorldQuery.set_position(body, step_position(pos, fx, fz, step))
+    local moved, reason = WorldQuery.set_position(body, Vector3.New(
+        pos.x + (fx or 0) * step, pos.y, pos.z + (fz or 0) * step))
     if not moved then
         print('[Fish] ' .. label .. '追击位移失败',
             plain_id and fish.Id or ('fish=' .. tostring(fish.Id)), tostring(reason))
@@ -98,23 +76,106 @@ local function apply_body_step(body, fish, pos, fx, fz, step, label, plain_id)
     return moved
 end
 
--- 无 AI 时的位移追击：先转向，再按速度推进（不越过咬距），返回本帧是否位移
-local function chase_via_body(mgr, fish, pos, tpos, dt, params, label, skip_idle, plain_id)
+local function chase_via_body(mgr, fish, pos, tpos, dt, params, label, skip_idle, plain_id, zero_vel)
     local body = fish.carrier.body
     local fx, fz = FishBehaviorKit.flat_direction(tpos.x - pos.x, tpos.z - pos.z)
     mgr:face(fish, fx, fz, params)
     local distance = math.sqrt((tpos.x - pos.x)^2 + (tpos.z - pos.z)^2)
     local step = math.min(mgr:speed(fish) * dt, math.max(0, distance - params.BiteRange))
     if skip_idle and step <= 0 then return false end
+    if zero_vel then WorldQuery.set_velocity(body, Vector3.New(0, 0, 0)) end
     return apply_body_step(body, fish, pos, fx, fz, step, label, plain_id)
 end
 
 function FishBehaviorKit.chase_step(mgr, fish, pos, tpos, dt, params, label, skip_idle, plain_id)
     if mgr.set_anim_state then mgr:set_anim_state(fish, 'move') end
     if mgr.ai then
-        return chase_via_ai(mgr, fish, pos, tpos, params)
+        local target = mgr:choose_target(fish, pos, params)
+        if not target then mgr.ai:custom(fish); return false end
+        mgr:face(fish, FishBehaviorKit.flat_direction(tpos.x - pos.x, tpos.z - pos.z))
+        local previous = fish.official_roll_from
+        fish.official_roll_from = { x = pos.x, y = pos.y, z = pos.z }
+        fish.roll_from = previous
+        mgr.ai:chase(fish, target.Character, mgr:speed(fish), params.BiteRange, params.AggroRange)
+        return previous ~= nil and (previous.x ~= pos.x or previous.z ~= pos.z)
     end
-    return chase_via_body(mgr, fish, pos, tpos, dt, params, label, skip_idle, plain_id)
+    return chase_via_body(mgr, fish, pos, tpos, dt, params, label, skip_idle, plain_id, false)
+end
+
+function FishBehaviorKit.chase_direct(mgr, fish, pos, target, tpos, dt, params, label)
+    local fx, fz = FishBehaviorKit.flat_direction(tpos.x - pos.x, tpos.z - pos.z)
+    mgr:face(fish, fx, fz, params)
+    if mgr.set_anim_state then mgr:set_anim_state(fish, 'move') end
+    if mgr.ai then
+        mgr.ai:chase(fish, target.Character, mgr:speed(fish), params.BiteRange, params.AggroRange)
+        return
+    end
+    chase_via_body(mgr, fish, pos, tpos, dt, params, label, false, true, true)
+end
+
+function FishBehaviorKit.choose_target_or_idle(mgr, fish, now, pos, params, zero_vel)
+    local target, tpos = mgr:choose_target(fish, pos, params)
+    if target then return target, tpos end
+    if mgr.ai then mgr.ai:custom(fish) end
+    if zero_vel then WorldQuery.set_velocity(fish.carrier.body, Vector3.New(0, 0, 0)) end
+    if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle', now) end
+    return nil
+end
+
+function FishBehaviorKit.wake_if_stunned(mgr, fish, now, check_sleeping, on_wake)
+    if fish.State ~= 'stunned' and not (check_sleeping and fish.State == mgr.State.sleeping) then
+        return 'active'
+    end
+    WorldQuery.set_velocity(fish.carrier.body, Vector3.New(0, 0, 0))
+    if now < (fish.wake_at or math.huge) then return 'waiting' end
+    fish.State, fish.wake_at = mgr.State.Combat, nil
+    if on_wake then on_wake() end
+    if mgr.set_anim_state then mgr:set_anim_state(fish, 'move', now) end
+    mgr:publish_combat(fish)
+    return 'woke'
+end
+
+function FishBehaviorKit.hit_head_target(mgr, fish, target, pos, params, damage, move_name)
+    local valid, tp = mgr:is_target_valid(target, pos, params)
+    if valid and FishBehaviorKit.within_bite(pos, tp, params)
+        and FishBehaviorKit.in_head_zone(pos, fish.facing, tp, params) then
+        mgr:hit(fish, target, damage, move_name)
+        return true
+    end
+    return false
+end
+
+function FishBehaviorKit.hit_players_in_radius(mgr, fish, center, validate_pos, validate_params, radius, damage, move_name, filter)
+    local r2 = radius * radius
+    for _, player in ipairs(mgr:players()) do
+        local valid, cp = mgr:is_target_valid(player, validate_pos, validate_params)
+        if valid and (cp.x - center.x) ^ 2 + (cp.z - center.z) ^ 2 <= r2 and (not filter or filter(cp)) then
+            mgr:hit(fish, player, damage, move_name)
+        end
+    end
+end
+
+function FishBehaviorKit.advance_dash_position(fish, pos, move, start_at, now, max_dist, speed, always_write)
+    if not move.dash_from then move.dash_from = { x = pos.x, y = pos.y, z = pos.z } end
+    local facing = fish.facing or { x = 0, z = 1 }
+    local progress = math.min(max_dist, math.max(0, (now - start_at) * speed))
+    if progress <= 0 and not always_write then return true, nil end
+    return WorldQuery.set_position(fish.carrier.body, Vector3.New(
+        move.dash_from.x + facing.x * progress, pos.y,
+        move.dash_from.z + facing.z * progress))
+end
+
+function FishBehaviorKit.try_start_jump(mgr, fish, now, pos, params)
+    if now < (fish.JumpAt or math.huge) then return false end
+    mgr:start_jump(fish, now, pos, params)
+    return true
+end
+
+function FishBehaviorKit.try_cooldown_move(mgr, fish, now, pos, target, tp, field, default_at, cd, name, windup, range, shape)
+    if now < (fish[field] or default_at) then return false end
+    fish[field] = now + cd
+    mgr:start_move(fish, name, pos, target, tp, now, windup, range, shape)
+    return true
 end
 
 function FishBehaviorKit.advance_head_move(mgr, fish, move, now, pos, params, damage)
@@ -131,13 +192,19 @@ function FishBehaviorKit.advance_head_move(mgr, fish, move, now, pos, params, da
     return true
 end
 
-function FishBehaviorKit.engage_or_chase(mgr, fish, now, pos, params, dt, name, windup, label, skip_idle)
-    local target, tpos = mgr:choose_target(fish, pos, params)
-    if not target then
-        if mgr.ai then mgr.ai:custom(fish) end
-        if mgr.set_anim_state then mgr:set_anim_state(fish, 'idle', now) end
-        return false
+function FishBehaviorKit.advance_jump_or_head_move(mgr, fish, now, pos, params, damage)
+    local move = fish.Move
+    if not move then return false end
+    if move.Name == 'jump' then
+        mgr:advance_jump(fish, now, pos, params)
+        return true
     end
+    return FishBehaviorKit.advance_head_move(mgr, fish, move, now, pos, params, damage)
+end
+
+function FishBehaviorKit.engage_or_chase(mgr, fish, now, pos, params, dt, name, windup, label, skip_idle)
+    local target, tpos = FishBehaviorKit.choose_target_or_idle(mgr, fish, now, pos, params)
+    if not target then return false end
     if FishBehaviorKit.within_bite(pos, tpos, params) then
         mgr:start_move(fish, name, pos, target, tpos, now, windup, params.BiteRange)
         return false
@@ -152,13 +219,6 @@ function FishBehaviorKit.boss_windup(fish, move)
     return type(windup) == 'number' and windup or 0
 end
 
---- 造行为表安装器：校验 context 依赖、把依赖挂到 Mgr.<env_field>、再把行为表方法铺到 Mgr 上。
---- 各阶段的行为表（combat / escaping …）的 install 只差 env 字段名、标签与依赖清单。
----@param behavior table 行为方法表
----@param required string[] 必须由 context 提供的函数键
----@param env_field string 依赖表挂在 Mgr 上的字段名
----@param tag string 断言消息前缀（模块.install）
----@return fun(Mgr: table, context: table)
 function FishBehaviorKit.install_behavior(behavior, required, env_field, tag)
     return function(Mgr, context)
         for _, key in ipairs(required) do

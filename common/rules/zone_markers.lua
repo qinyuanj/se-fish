@@ -6,14 +6,12 @@ local ZoneMarkers = {}
 
 local zoneNames = { '01 鱼塘', '02 虾池', '03 蟹湖', '04 树林岛', '05 沙滩岛', '06 礁石岛', '07 火山岛' }
 
-local function finite(value)
-    return type(value) == 'number' and value == value and math.abs(value) < math.huge
-end
+local Number = require('common.rules.number')
 
 local function vector(value, label, name)
     if value == nil then error('区域标记' .. label .. '缺失: ' .. name) end
     local result = { x = value.x, y = value.y, z = value.z }
-    if not finite(result.x) or not finite(result.y) or not finite(result.z) then
+    if not Number.is_finite_number(result.x) or not Number.is_finite_number(result.y) or not Number.is_finite_number(result.z) then
         error('区域标记' .. label .. '非法: ' .. name)
     end
     return result

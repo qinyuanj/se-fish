@@ -30,17 +30,7 @@ local function assert_wiring()
 end
 
 -- 引擎侧信号替身：Connect 收回调，Fire 由测试自己驱动。
-local function signal()
-    local s = { handlers = {} }
-    function s:Connect(fn)
-        self.handlers[#self.handlers + 1] = fn
-        return { Disconnect = function() end }
-    end
-    function s:Fire(...)
-        for _, fn in ipairs(self.handlers) do fn(...) end
-    end
-    return s
-end
+local signal = require("tests.support.signal_double")
 
 describe('条款 1-12：适配层失败路径', function()
     local env, restore

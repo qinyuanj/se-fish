@@ -5,18 +5,7 @@ local GameCfg = require('common.rules.game_cfg')
 local Mgr = require('server.host.player_data_host')
 local ServerRuntime = require('server.runtime.server_runtime')
 
-local function signal()
-  local callbacks = {}
-  return {
-    Connect = function(_, fn)
-      callbacks[#callbacks + 1] = fn
-      return { Disconnect = function() for i, cb in ipairs(callbacks) do
-        if cb == fn then callbacks[i] = nil end
-      end end }
-    end,
-    Fire = function(_, ...) for _, cb in ipairs(callbacks) do cb(...) end end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 describe('鱼竿外观挂载（PlayerDataHost）', function()
   local env

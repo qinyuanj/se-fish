@@ -3,20 +3,7 @@ local ModuleCache = require('tests.support.module_cache')
 
 local function vec(x, y, z) return { x = x, y = y, z = z } end
 
-local function signal()
-  local slots = {}
-  return {
-    Connect = function(_, fn)
-      slots[#slots + 1] = fn
-      return { Disconnect = function() end }
-    end,
-    Fire = function(_, ...)
-      local result
-      for _, fn in ipairs(slots) do result = fn(...) end
-      return result
-    end,
-  }
-end
+local signal = require("tests.support.signal_double")
 
 local function new_player(userId, x, y, z)
   local player = { UserId = userId, teleports = 0, attrs = {} }
@@ -35,6 +22,34 @@ local function new_player(userId, x, y, z)
   return player
 end
 
+local function is_ferry_module(name)
+  return name == 'common.rules.game_cfg' or name == 'common.host.re_util'
+    or name == 'server.rules.player_data' or name == 'server.runtime.server_runtime'
+    or name:match('^server%.gameplay%.') ~= nil or name:match('^server%.host%.') ~= nil
+end
+
+local function capture_print(fn)
+  local logs, raw_print = {}, _G.print
+  _G.print = function(...)
+    local parts = {}
+    for i = 1, select('#', ...) do parts[i] = tostring(select(i, ...)) end
+    logs[#logs + 1] = table.concat(parts, '\t')
+  end
+  local ok_run, err = pcall(fn, logs)
+  _G.print = raw_print
+  if not ok_run then error(err, 0) end
+  return logs
+end
+
+local function has_log(logs, from, needle1, needle2)
+  for i = from, #logs do
+    if logs[i]:find(needle1, 1, true) and (not needle2 or logs[i]:find(needle2, 1, true)) then
+      return true
+    end
+  end
+  return false
+end
+
 describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
   local env
   local restore
@@ -45,9 +60,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       modules = {},
     }
     for name, value in pairs(package.loaded) do
-      if name == 'common.rules.game_cfg' or name == 'common.host.re_util'
-          or name == 'server.rules.player_data' or name == 'server.runtime.server_runtime'
-          or name:match('^server%.gameplay%.') or name:match('^server%.host%.') then
+      if is_ferry_module(name) then
         restore.modules[name] = value
         package.loaded[name] = nil
       end
@@ -193,20 +206,13 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
   after_each(function()
     if env and env.runtime then env.runtime:shutdown() end
     for name in pairs(package.loaded) do
-      if name == 'common.rules.game_cfg' or name == 'common.host.re_util'
-          or name == 'server.rules.player_data' or name == 'server.runtime.server_runtime'
-          or name:match('^server%.gameplay%.') or name:match('^server%.host%.') then
-        package.loaded[name] = nil
-      end
+      if is_ferry_module(name) then package.loaded[name] = nil end
     end
     if restore then
       for name, value in pairs(restore.modules) do package.loaded[name] = value end
-      _G.game = restore.game
-      _G.Vector3 = restore.Vector3
-      _G.REUtil = restore.REUtilG
+      _G.game, _G.Vector3, _G.REUtil = restore.game, restore.Vector3, restore.REUtilG
     end
-    env = nil
-    restore = nil
+    env, restore = nil, nil
   end)
 
   local function drain()
@@ -228,6 +234,34 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
   local function back(userId, seq, route)
     route = route or env.route
     return env.mgr:handle(env.players[userId], { action = 'Return', route_id = route.Id, seq = seq })
+  end
+
+  local function tick(dt)
+    env.now = env.now + dt
+    env.mgr:update()
+  end
+
+  local function board_with_ticket(userId, seq, route)
+    route = route or env.route
+    assert.is_true(env.data[userId]:add_item(route.Outbound.Ticket))
+    assert.is_true(board(userId, seq or 1, route))
+    return last_reply(userId) and last_reply(userId).operation
+  end
+
+  local function rejoin(userId, x, y, z, opts)
+    opts = opts or {}
+    local player = new_player(userId, x, y, z)
+    local cls = opts.fresh_cls and assert(ModuleCache.loadfile('server/rules/player_data.lua'))() or env.PlayerDataClass
+    local data = opts.no_snap and cls.new(player) or cls.new(player, nil, { zone_snapshot = env.snap })
+    env.players[userId], env.data[userId] = player, data
+    env.save:load_into(player, data)
+    if opts.add then env.mgr:on_player_added(player) end
+    return player, data
+  end
+
+  local function pos_copy(userId)
+    local p = env.players[userId].Character.Position
+    return { x = p.x, y = p.y, z = p.z }
   end
 
   local function standAt(userId, name, offsetX, offsetZ)
@@ -258,8 +292,7 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
   local function sail(route)
     route = route or env.route
     report_all_preloaded(route)
-    env.now = env.now + route.Outbound.CountdownSec
-    env.mgr:update()
+    tick(route.Outbound.CountdownSec)
   end
 
   it('test_runtime_custom_player_type_can_board_public_action_392', function()
@@ -375,115 +408,101 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
   end)
 
   it('test_arrival_replay_after_rejoin_repeats_result_without_new_effects', function()
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
-    local operation = last_reply(1).operation
+    local operation = board_with_ticket(1, 1)
     sail()
-    local player = new_player(1, 100, 6, 103)
-    local data = env.PlayerDataClass.new(player, nil, { zone_snapshot = env.snap })
-    env.players[1], env.data[1] = player, data
-    env.save:load_into(player, data)
+    local player, data = rejoin(1, 100, 6, 103)
     local teleports_after_load = player.teleports
-    assert.is_true(env.mgr:handle(player, { action = 'Board', route_id = env.route.Id, seq = 1,
-      requestId = operation }))
-    assert.same({ ok = true, action = 'Board', route_id = env.route.Id, price = nil, operation = operation },
-      last_reply(1))
-    assert.same(teleports_after_load, player.teleports)
-    assert.same(1, data.extra.travel.arrived[env.route.ToZoneId])
-    assert.same(0, data:item_count(env.route.Outbound.Ticket))
+    assert.is_true(env.mgr:handle(player, { action = 'Board', route_id = env.route.Id, seq = 1, requestId = operation }))
+    assert.same({ ok = true, action = 'Board', route_id = env.route.Id, price = nil, operation = operation }, last_reply(1))
+    assert.same({ teleports_after_load, 1, 0 },
+      { player.teleports, data.extra.travel.arrived[env.route.ToZoneId], data:item_count(env.route.Outbound.Ticket) })
   end)
 
   it('test_departed_board_stays_consumed_after_rejoin', function()
-    env.data[1]:add_item(env.route.Outbound.Ticket)
-    board(1, 1)
+    board_with_ticket(1, 1)
     sail()
-    local player = new_player(1, 100, 6, 103)
-    local data = env.PlayerDataClass.new(player, nil, { zone_snapshot = env.snap })
-    env.players[1], env.data[1] = player, data
-    env.save:load_into(player, data)
+    local _, data = rejoin(1, 100, 6, 103)
     env.mgr:update()
-    assert.same(0, data:item_count(env.route.Outbound.Ticket))
-    assert.same(env.route.ToZoneId, data.data.Zone)
-    -- 到达记录跟区域一起落进存档，重进后再跑一次 update 也不会重复累加
-    assert.same(1, data.extra.travel.arrived[env.route.ToZoneId])
+    assert.same({ 0, env.route.ToZoneId, 1 },
+      { data:item_count(env.route.Outbound.Ticket), data.data.Zone, data.extra.travel.arrived[env.route.ToZoneId] })
     env.mgr:update()
     assert.same(1, data.extra.travel.arrived[env.route.ToZoneId])
   end)
 
-  it('test_absent_payer_refunds_without_arrival_and_empty_boat_cancels', function()
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
-    local operation = last_reply(1).operation.id
-    standAt(1, env.route.Outbound.AnchorName, 100)
-    standAt(2, env.route.Outbound.AnchorName, 100)
-    sail()
-    assert.same(0, env.players[1].teleports)
-    assert.same('fishPond', env.data[1].data.Zone)
-    assert.is_nil(env.data[1].extra.travel.arrived[env.route.ToZoneId])
-    assert.same(1, env.data[1]:item_count(env.route.Outbound.Ticket))
-    assert.same('not_aboard', last_reply(1).reason)
-    assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'empty', seq = 2 },
-      env.broadcasts[2])
-    assert.same(2, #env.broadcasts)
-    env.mgr:update()
-    assert.same(1, env.data[1]:item_count(env.route.Outbound.Ticket))
-    assert.same(2, #env.broadcasts)
-  end)
-
-  it('test_departed_passengers_do_not_change_absent_payer_refund', function()
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
-    local operation = last_reply(1).operation.id
-    standAt(1, env.route.Outbound.AnchorName, 100)
-    sail()
-    assert.same(0, env.players[1].teleports)
-    assert.same('fishPond', env.data[1].data.Zone)
-    assert.is_nil(env.data[1].extra.travel.arrived[env.route.ToZoneId])
-    assert.same(1, env.data[1]:item_count(env.route.Outbound.Ticket))
-    assert.same('not_aboard', last_reply(1).reason)
-    assert.same(1, env.players[2].teleports)
-    assert.same({ ok = true, action = 'Board', route_id = env.route.Id }, last_reply(2))
-    assert.same({ phase = 'departed', route_id = env.route.Id, operation = operation, seq = 2 }, env.broadcasts[2])
-    assert.same(2, #env.broadcasts)
-  end)
-
-  it('test_aboard_payer_teleport_failure_refunds_ticket_and_keeps_departed', function()
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
-    local operation = last_reply(1).operation.id
-    env.players[1].Character.SetPosition = function() error('boom') end
-    sail()
-    assert.same(0, env.players[1].teleports)
-    assert.same('fishPond', env.data[1].data.Zone)
-    assert.is_nil(env.data[1].extra.travel.arrived[env.route.ToZoneId])
-    assert.same(1, env.data[1]:item_count(env.route.Outbound.Ticket))
-    assert.same('teleport', last_reply(1).reason)
-    assert.same(1, env.players[2].teleports)
-    assert.same({ phase = 'departed', route_id = env.route.Id, operation = operation, seq = 2 }, env.broadcasts[2])
-  end)
+  for _, tc in ipairs({
+    {
+      name = 'test_absent_payer_refunds_without_arrival_and_empty_boat_cancels',
+      setup = function()
+        standAt(1, env.route.Outbound.AnchorName, 100)
+        standAt(2, env.route.Outbound.AnchorName, 100)
+      end,
+      reason = 'not_aboard', p2_teleports = 0,
+      check_extra = function(op)
+        assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = op, reason = 'empty', seq = 2 }, env.broadcasts[2])
+        assert.same(2, #env.broadcasts)
+        env.mgr:update()
+        assert.same({ 1, 2 }, { env.data[1]:item_count(env.route.Outbound.Ticket), #env.broadcasts })
+      end,
+    },
+    {
+      name = 'test_departed_passengers_do_not_change_absent_payer_refund',
+      setup = function() standAt(1, env.route.Outbound.AnchorName, 100) end,
+      reason = 'not_aboard', p2_teleports = 1,
+      check_extra = function(op)
+        assert.same({ ok = true, action = 'Board', route_id = env.route.Id }, last_reply(2))
+        assert.same({ phase = 'departed', route_id = env.route.Id, operation = op, seq = 2 }, env.broadcasts[2])
+        assert.same(2, #env.broadcasts)
+      end,
+    },
+    {
+      name = 'test_aboard_payer_teleport_failure_refunds_ticket_and_keeps_departed',
+      setup = function() env.players[1].Character.SetPosition = function() error('boom') end end,
+      reason = 'teleport', p2_teleports = 1,
+      check_extra = function(op)
+        assert.same({ phase = 'departed', route_id = env.route.Id, operation = op, seq = 2 }, env.broadcasts[2])
+      end,
+    },
+    {
+      name = 'test_missing_anchor_cancels_and_refunds_ticket',
+      setup = function() env.anchors[env.route.Outbound.AnchorName] = nil end,
+      reason = 'anchor', p2_teleports = 0,
+      check_extra = function(op)
+        assert.same({
+          { phase = 'countdown', route_id = env.route.Id, operation = op, seconds = 5, seq = 1 },
+          { phase = 'cancelled', route_id = env.route.Id, operation = op, reason = 'anchor', seq = 2 },
+        }, env.broadcasts)
+      end,
+    },
+  }) do
+    it(tc.name, function()
+      local op = board_with_ticket(1, 1).id
+      tc.setup()
+      sail()
+      assert.same({ 0, 'fishPond', 1, tc.reason, tc.p2_teleports }, {
+        env.players[1].teleports, env.data[1].data.Zone, env.data[1]:item_count(env.route.Outbound.Ticket),
+        last_reply(1).reason, env.players[2].teleports,
+      })
+      assert.is_nil(env.data[1].extra.travel.arrived[env.route.ToZoneId])
+      tc.check_extra(op)
+    end)
+  end
 
   it('test_departure_skips_player_without_character', function()
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
+    board_with_ticket(1, 1)
     env.players[2].Character = nil
     sail()
-    assert.same(1, env.players[1].teleports)
-    assert.same(0, env.players[3].teleports)
+    assert.same({ 1, 0 }, { env.players[1].teleports, env.players[3].teleports })
   end)
 
   it('test_departure_takes_everyone_in_boat_range_only', function()
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
+    board_with_ticket(1, 1)
     sail()
     local dest = env.snap.FerryDestinations[env.route.Id].Outbound
     for _, userId in ipairs({ 1, 2 }) do
-      assert.same(1, env.players[userId].teleports)
-      assert.same(vec(dest.x, dest.y, dest.z), env.players[userId].Character.Position)
-      assert.same(env.route.ToZoneId, env.data[userId].data.Zone)
+      assert.same({ 1, vec(dest.x, dest.y, dest.z), env.route.ToZoneId },
+        { env.players[userId].teleports, env.players[userId].Character.Position, env.data[userId].data.Zone })
     end
-    -- 范围外的不动
-    assert.same(0, env.players[3].teleports)
-    assert.same('fishPond', env.data[3].data.Zone)
+    assert.same({ 0, 'fishPond' }, { env.players[3].teleports, env.data[3].data.Zone })
     local operation = last_reply(1).operation.id
     assert.same({
       { phase = 'countdown', route_id = env.route.Id, operation = operation, seconds = 5, seq = 1 },
@@ -584,22 +603,6 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.same(last_reply(2).operation.id, env.broadcasts[2].operation)
   end)
 
-  it('test_missing_anchor_cancels_and_refunds_ticket', function()
-    -- 锚点缺失是场景配置事故：这条航线取消、退票给交票人、广播 cancelled（带航线 id）让客户端收倒计时条
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
-    env.anchors[env.route.Outbound.AnchorName] = nil
-    sail()
-    assert.same(1, env.data[1]:item_count(env.route.Outbound.Ticket))
-    assert.same(0, env.players[1].teleports)
-    local operation = last_reply(1).operation.id
-    assert.same('anchor', last_reply(1).reason)
-    assert.same({
-      { phase = 'countdown', route_id = env.route.Id, operation = operation, seconds = 5, seq = 1 },
-      { phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'anchor', seq = 2 },
-    }, env.broadcasts)
-  end)
-
   it('test_missing_save_and_forged_request_never_grant_travel', function()
     env.data[1]:add_item(env.route.Outbound.Ticket)
     env.mgr.Save = nil
@@ -613,34 +616,22 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
   end)
 
   it('test_no_departure_before_countdown_ends', function()
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
-    env.now = env.now + env.route.Outbound.CountdownSec - 0.5
-    env.mgr:update()
-    assert.same(0, env.players[1].teleports)
-    assert.same(1, #env.broadcasts)
+    board_with_ticket(1, 1)
+    tick(env.route.Outbound.CountdownSec - 0.5)
+    assert.same({ 0, 1 }, { env.players[1].teleports, #env.broadcasts })
   end)
 
   it('test_payer_leaving_cancels_only_its_own_route', function()
-    -- 交票人掉线只取消自己那条航线，别的航线照常
     local routeA, routeB = env.routes[1], env.routes[2]
-    assert.is_true(env.data[1]:add_item(routeA.Outbound.Ticket))
-    assert.is_true(env.data[2]:add_item(routeB.Outbound.Ticket))
     standAt(1, routeA.Outbound.AnchorName)
     standAt(2, routeB.Outbound.AnchorName)
-    assert.is_true(board(1, 1, routeA))
-    assert.is_true(board(2, 1, routeB))
-    local operationA, operationB = last_reply(1).operation.id, last_reply(2).operation.id
+    local opA, opB = board_with_ticket(1, 1, routeA).id, board_with_ticket(2, 1, routeB).id
     env.mgr:on_player_removing(env.players[1])
-    assert.same({ phase = 'cancelled', route_id = routeA.Id, operation = operationA,
-      reason = 'payer_left', seq = 3 }, env.broadcasts[3])
+    assert.same({ phase = 'cancelled', route_id = routeA.Id, operation = opA, reason = 'payer_left', seq = 3 }, env.broadcasts[3])
     assert.same(3, #env.broadcasts)
-    -- B 到点照常开船，把 B 船上的人带走，且没有另一班次的 cancelled。
-    report_all_preloaded(routeB)
-    env.now = env.now + routeB.Outbound.CountdownSec
-    env.mgr:update()
+    sail(routeB)
     assert.same(routeB.ToZoneId, env.data[2].data.Zone)
-    assert.same({ phase = 'departed', route_id = routeB.Id, operation = operationB, seq = 4 }, env.broadcasts[4])
+    assert.same({ phase = 'departed', route_id = routeB.Id, operation = opB, seq = 4 }, env.broadcasts[4])
     assert.same(4, #env.broadcasts)
   end)
 
@@ -650,19 +641,16 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     env.writeFailure = true
     board(1, 1)
     assert.is_false(board(2, 1))
-    assert.same(1, env.data[2]:item_count(env.route.Outbound.Ticket))
-    assert.same(0, #env.broadcasts)
+    assert.same({ 1, 0 }, { env.data[2]:item_count(env.route.Outbound.Ticket), #env.broadcasts })
     assert.is_nil(last_reply(1))
     env.writeFailure = false
     env.save:update()
-    assert.same(last_reply(1).operation.id, env.broadcasts[1].operation)
-    assert.same(0, env.data[1]:item_count(env.route.Outbound.Ticket))
+    assert.same({ last_reply(1).operation.id, 0 },
+      { env.broadcasts[1].operation, env.data[1]:item_count(env.route.Outbound.Ticket) })
   end)
 
   it('test_rejoin_receives_remaining_countdown_without_resetting_departure', function()
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
-    local operation = last_reply(1).operation.id
+    local operation = board_with_ticket(1, 1).id
     local sent = env.sent.FerryState and #env.sent.FerryState or 0
     env.now = env.now + 2
     env.mgr:on_player_added(env.players[3])
@@ -671,56 +659,36 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
       operation = operation, seconds = 3, seq = 2 } }, env.sent.FerryState[#env.sent.FerryState])
     assert.same(1, #env.broadcasts)
     report_all_preloaded()
-    env.now = env.now + 2.9
-    env.mgr:update()
+    tick(2.9)
     assert.same(0, env.players[1].teleports)
-    env.now = env.now + 0.1
-    env.mgr:update()
+    tick(0.1)
     assert.same(1, env.players[1].teleports)
   end)
 
-  it('test_rejoin_after_active_cancel_refunds_once_without_reviving_flight', function()
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
-    local operation = last_reply(1).operation.id
-    env.mgr:on_player_removing(env.players[1])
-    local player = new_player(1, -8, 2.2, 24)
-    local data = env.PlayerDataClass.new(player)
-    env.players[1], env.data[1] = player, data
-    env.save:load_into(player, data)
-    env.mgr:on_player_added(player)
-    env.mgr:update()
-    assert.same(1, data:item_count(env.route.Outbound.Ticket))
-    assert.same('interrupted', last_reply(1).reason)
-    assert.same(0, player.teleports)
-    local broadcasts = #env.broadcasts
-    env.mgr:update()
-    assert.same(1, data:item_count(env.route.Outbound.Ticket))
-    assert.same(broadcasts, #env.broadcasts)
-    env.now = env.now + env.route.Outbound.CountdownSec
-    env.mgr:update()
-    assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = operation, reason = 'payer_left', seq = 2 },
-      env.broadcasts[#env.broadcasts])
-  end)
-
-  it('test_rejoin_recovers_unfinished_board_once_without_starting_a_flight', function()
-    env.data[1]:add_item(env.route.Outbound.Ticket)
-    board(1, 1)
-    env.mgr:on_player_removing(env.players[1])
-    local player = new_player(1, -8, 2.2, 24)
-    local data = env.PlayerDataClass.new(player)
-    env.players[1], env.data[1] = player, data
-    env.save:load_into(player, data)
-    env.mgr:update()
-    assert.same(1, data:item_count(env.route.Outbound.Ticket))
-    assert.same(0, player.teleports)
-    env.mgr:update()
-    assert.same(1, data:item_count(env.route.Outbound.Ticket))
-    assert.same('interrupted', last_reply(1).reason)
-    assert.same({ 'countdown', 'cancelled' }, { env.broadcasts[1].phase, env.broadcasts[2].phase })
-    assert.same('payer_left', env.broadcasts[2].reason)
-    assert.same(2, #env.broadcasts)
-  end)
+  for _, tc in ipairs({
+    { name = 'test_rejoin_after_active_cancel_refunds_once_without_reviving_flight', add = true, advance = true },
+    { name = 'test_rejoin_recovers_unfinished_board_once_without_starting_a_flight', add = false, advance = false },
+  }) do
+    it(tc.name, function()
+      local op = board_with_ticket(1, 1).id
+      env.mgr:on_player_removing(env.players[1])
+      local player, data = rejoin(1, -8, 2.2, 24, { no_snap = true, add = tc.add })
+      env.mgr:update()
+      assert.same({ 1, 0, 'interrupted' },
+        { data:item_count(env.route.Outbound.Ticket), player.teleports, last_reply(1).reason })
+      local broadcasts = #env.broadcasts
+      env.mgr:update()
+      assert.same({ 1, broadcasts }, { data:item_count(env.route.Outbound.Ticket), #env.broadcasts })
+      if tc.advance then
+        tick(env.route.Outbound.CountdownSec)
+        assert.same({ phase = 'cancelled', route_id = env.route.Id, operation = op, reason = 'payer_left', seq = 2 },
+          env.broadcasts[#env.broadcasts])
+      else
+        assert.same({ 'countdown', 'cancelled', 'payer_left', 2 },
+          { env.broadcasts[1].phase, env.broadcasts[2].phase, env.broadcasts[2].reason, #env.broadcasts })
+      end
+    end)
+  end
 
   it('test_return_callback_after_leaving_never_teleports', function()
     local player, data = env.players[1], env.data[1]
@@ -795,36 +763,32 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     local operation = last_reply(1).operation
     assert.message('返回服务端操作身份供跨会话补发').is_not_nil(operation)
     env.mgr:on_player_removing(player)
-    player = new_player(1, 101, 6, 103)
-    data = assert(ModuleCache.loadfile('server/rules/player_data.lua'))().new(player, nil, { zone_snapshot = env.snap })
-    env.players[1], env.data[1] = player, data
-    env.save:load_into(player, data)
-    assert.is_true(env.mgr:handle(player,
-      { action = 'Return', route_id = env.route.Id, seq = 1, requestId = operation }))
-    assert.same(40 - env.route.Return.Price, data.data.coin)
-    assert.same(0, player.teleports)
-    assert.is_true(last_reply(1).ok)
+    player, data = rejoin(1, 101, 6, 103, { fresh_cls = true })
+    assert.is_true(env.mgr:handle(player, { action = 'Return', route_id = env.route.Id, seq = 1, requestId = operation }))
+    assert.same({ 40 - env.route.Return.Price, 0, true }, { data.data.coin, player.teleports, last_reply(1).ok })
   end)
 
-  it('test_return_refunds_when_teleport_fails', function()
-    local point = env.route.Return
-    standAt(1, env.route.Return.AnchorName)
-    assert.is_true(env.data[1]:add_coin(point.Price, nil, 'test'))
-    env.players[1].Character = nil
-    assert.is_false(back(1, 1))
-    assert.same(point.Price, env.data[1].data.coin)
-  end)
-
-  it('test_return_teleport_failure_reports_teleport_reason', function()
-    local point = env.route.Return
-    standAt(1, env.route.Return.AnchorName)
-    assert.is_true(env.data[1]:add_coin(point.Price, nil, 'test'))
-    -- 人在范围内但引擎拒绝传送（SetPosition 抛错），命中退款 + 'teleport' 分支
-    env.players[1].Character.SetPosition = function() error('boom') end
-    assert.is_false(back(1, 1))
-    assert.same('teleport', last_reply(1).reason)
-    assert.same(point.Price, env.data[1].data.coin)
-  end)
+  for _, tc in ipairs({
+    {
+      name = 'test_return_refunds_when_teleport_fails',
+      break_fn = function() env.players[1].Character = nil end,
+    },
+    {
+      name = 'test_return_teleport_failure_reports_teleport_reason',
+      break_fn = function() env.players[1].Character.SetPosition = function() error('boom') end end,
+      reason = 'teleport',
+    },
+  }) do
+    it(tc.name, function()
+      local point = env.route.Return
+      standAt(1, point.AnchorName)
+      assert.is_true(env.data[1]:add_coin(point.Price, nil, 'test'))
+      tc.break_fn()
+      assert.is_false(back(1, 1))
+      if tc.reason then assert.same(tc.reason, last_reply(1).reason) end
+      assert.same(point.Price, env.data[1].data.coin)
+    end)
+  end
 
   it('test_return_waits_for_payment_and_recovery_before_teleport', function()
     local player, data = env.players[1], env.data[1]
@@ -906,88 +870,37 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
 
   -- #365 失败方式：摆渡传送前挂起特殊道具失败若继续传送，会带特殊道具强行跨区且跳过失败退票。
   it('test_board_aborts_teleport_and_refunds_when_suspend_special_item_fails', function()
-    assert.is_true(env.data[1]:add_item(env.route.Outbound.Ticket))
-    assert.is_true(board(1, 1))
-    local origin = {
-      x = env.players[1].Character.Position.x,
-      y = env.players[1].Character.Position.y,
-      z = env.players[1].Character.Position.z,
-    }
-    local tree = assert(env.runtime:get_player_tree(1))
-    tree.suspend_special_item = function() error('suspend-denied') end
-    local logs, raw_print = {}, print
-    local ok_run, err = pcall(function()
-      _G.print = function(...)
-        local parts = {}
-        for i = 1, select('#', ...) do parts[i] = tostring(select(i, ...)) end
-        logs[#logs + 1] = table.concat(parts, '\t')
-      end
-      sail()
-    end)
-    _G.print = raw_print
-    if not ok_run then error(err, 0) end
-    assert.same(0, env.players[1].teleports)
-    assert.same(origin, env.players[1].Character.Position)
-    assert.same('fishPond', env.data[1].data.Zone)
+    board_with_ticket(1, 1)
+    local origin = pos_copy(1)
+    assert(env.runtime:get_player_tree(1)).suspend_special_item = function() error('suspend-denied') end
+    local logs = capture_print(function() sail() end)
+    assert.same({ 0, origin, 'fishPond', 1, false, 'teleport', 1 }, {
+      env.players[1].teleports, env.players[1].Character.Position, env.data[1].data.Zone,
+      env.data[1]:item_count(env.route.Outbound.Ticket), last_reply(1).ok, last_reply(1).reason, env.players[2].teleports,
+    })
     assert.is_nil(env.data[1].extra.travel.arrived[env.route.ToZoneId])
-    assert.same(1, env.data[1]:item_count(env.route.Outbound.Ticket))
-    assert.is_false(last_reply(1).ok)
-    assert.same('teleport', last_reply(1).reason)
-    -- 船上其他未故障乘客正常传送
-    assert.same(1, env.players[2].teleports)
-    local logged = false
-    for _, line in ipairs(logs) do
-      if line:find('[FerryRoute]', 1, true) and line:find('特殊道具挂起失败', 1, true) then
-        logged = true
-        break
-      end
-    end
-    assert.is_true(logged)
+    assert.is_true(has_log(logs, 1, '[FerryRoute]', '特殊道具挂起失败'))
   end)
 
   it('test_return_aborts_teleport_and_refunds_when_suspend_special_item_fails', function()
     local point = env.route.Return
     standAt(1, point.AnchorName)
-    local origin = {
-      x = env.players[1].Character.Position.x,
-      y = env.players[1].Character.Position.y,
-      z = env.players[1].Character.Position.z,
-    }
+    local origin = pos_copy(1)
     env.data[1].data.Zone = env.route.ToZoneId
     assert.is_true(env.data[1]:add_coin(point.Price, nil, 'test'))
     local tree = assert(env.runtime:get_player_tree(1))
-    local logs, raw_print = {}, print
-    local ok_run, err = pcall(function()
-      _G.print = function(...)
-        local parts = {}
-        for i = 1, select('#', ...) do parts[i] = tostring(select(i, ...)) end
-        logs[#logs + 1] = table.concat(parts, '\t')
-      end
-      for seq, impl in ipairs({
-        function() return false end,
-        function() error('suspend-return-denied') end,
-      }) do
+    capture_print(function(logs)
+      for seq, impl in ipairs({ function() return false end, function() error('suspend-return-denied') end }) do
         local before_logs = #logs
         tree.suspend_special_item = impl
         assert.is_false(back(1, seq))
-        assert.same(0, env.players[1].teleports)
-        assert.same(origin, env.players[1].Character.Position)
-        assert.same(env.route.ToZoneId, env.data[1].data.Zone)
-        assert.same(point.Price, env.data[1].data.coin)
-        assert.is_false(last_reply(1).ok)
-        assert.same('teleport', last_reply(1).reason)
-        local logged = false
-        for i = before_logs + 1, #logs do
-          if logs[i]:find('[FerryRoute]', 1, true) and logs[i]:find('特殊道具挂起失败', 1, true) then
-            logged = true
-            break
-          end
-        end
-        assert.is_true(logged)
+        assert.same({ 0, origin, env.route.ToZoneId, point.Price, false, 'teleport' }, {
+          env.players[1].teleports, env.players[1].Character.Position, env.data[1].data.Zone,
+          env.data[1].data.coin, last_reply(1).ok, last_reply(1).reason,
+        })
+        assert.is_true(has_log(logs, before_logs + 1, '[FerryRoute]', '特殊道具挂起失败'))
       end
     end)
-    _G.print = raw_print
-    if not ok_run then error(err, 0) end
   end)
 
   it('test_zone_defaults_to_home', function()
@@ -997,37 +910,29 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
   -- 流式加载渡船动态等待：倒计时是底线，等待上限是硬顶，就绪上报只能提前开船。
   it('test_unready_passenger_extends_wait_until_cap_then_everyone_sails', function()
     local point = env.route.Outbound
-    assert.is_true(env.data[1]:add_item(point.Ticket))
-    assert.is_true(board(1, 1))
-    local operation = last_reply(1).operation.id
+    local operation = board_with_ticket(1, 1).id
     assert.is_true(report_preloaded(1))
-    env.now = env.now + point.CountdownSec
-    env.mgr:update()
+    tick(point.CountdownSec)
     assert.same(0, env.players[1].teleports, '同船 2 号未就绪，倒计时结束也不开船')
     assert.same({ phase = 'waiting', route_id = env.route.Id, operation = operation,
       seconds = point.PreloadCapSec - point.CountdownSec, seq = 2 }, env.broadcasts[2])
-    env.now = env.now + point.PreloadCapSec - point.CountdownSec - 0.1
-    env.mgr:update()
+    tick(point.PreloadCapSec - point.CountdownSec - 0.1)
     assert.same(0, env.players[2].teleports)
-    env.now = env.now + 0.1
-    env.mgr:update()
-    assert.same(1, env.players[1].teleports)
-    assert.same(1, env.players[2].teleports, '到上限一律传送，慢设备到岸后补加载')
-    assert.same(0, env.data[1]:item_count(point.Ticket))
-    assert.same('departed', env.broadcasts[#env.broadcasts].phase)
+    tick(0.1)
+    assert.same({ 1, 1, 0, 'departed' }, {
+      env.players[1].teleports, env.players[2].teleports,
+      env.data[1]:item_count(point.Ticket), env.broadcasts[#env.broadcasts].phase,
+    })
   end)
 
   it('test_all_aboard_ready_sails_at_countdown_floor_without_waiting_phase', function()
     local point = env.route.Outbound
-    assert.is_true(env.data[1]:add_item(point.Ticket))
-    assert.is_true(board(1, 1))
+    board_with_ticket(1, 1)
     assert.is_true(report_preloaded(1))
     assert.is_true(report_preloaded(2))
-    env.now = env.now + point.CountdownSec - 0.1
-    env.mgr:update()
+    tick(point.CountdownSec - 0.1)
     assert.same(0, env.players[1].teleports, '全员就绪也要走满 5 秒底线')
-    env.now = env.now + 0.1
-    env.mgr:update()
+    tick(0.1)
     assert.same({ 1, 1 }, { env.players[1].teleports, env.players[2].teleports })
     assert.same({ 'countdown', 'departed' }, { env.broadcasts[1].phase, env.broadcasts[2].phase })
   end)
@@ -1046,43 +951,34 @@ describe('摆渡（ServerRuntime × MgrSave × PlayerData）', function()
     assert.is_false(report_preloaded(3, env.route, operation), '不在船上的玩家不能投票')
     assert.is_true(report_preloaded(1, env.route, operation))
     assert.is_true(report_preloaded(1, env.route, operation), '重复上报幂等')
-    assert.same(replies, #(env.sent.FerryResult or {}), '就绪上报不产生任何回执')
-    assert.same(0, env.data[1]:item_count(point.Ticket))
-    assert.same({ 0, 0, 0 }, { env.players[1].teleports, env.players[2].teleports, env.players[3].teleports })
-    env.now = env.now + point.CountdownSec
-    env.mgr:update()
+    assert.same({ replies, 0, 0, 0, 0 }, {
+      #(env.sent.FerryResult or {}), env.data[1]:item_count(point.Ticket),
+      env.players[1].teleports, env.players[2].teleports, env.players[3].teleports,
+    })
+    tick(point.CountdownSec)
     assert.same(0, env.players[1].teleports, '伪造上报没有把 2 号标成就绪')
   end)
 
   it('test_passenger_stepping_off_no_longer_holds_the_boat', function()
     local point = env.route.Outbound
-    assert.is_true(env.data[1]:add_item(point.Ticket))
-    assert.is_true(board(1, 1))
+    board_with_ticket(1, 1)
     assert.is_true(report_preloaded(1))
-    env.now = env.now + point.CountdownSec
-    env.mgr:update()
+    tick(point.CountdownSec)
     assert.same(0, env.players[1].teleports)
     standAt(2, point.AnchorName, point.BoatRange + 5)
-    env.now = env.now + 0.5
-    env.mgr:update()
-    assert.same(1, env.players[1].teleports)
-    assert.same(0, env.players[2].teleports, '中途下船，概不负责')
+    tick(0.5)
+    assert.same({ 1, 0 }, { env.players[1].teleports, env.players[2].teleports })
   end)
 
   it('test_rejoin_during_wait_receives_remaining_wait_without_extending_cap', function()
     local point = env.route.Outbound
-    assert.is_true(env.data[1]:add_item(point.Ticket))
-    assert.is_true(board(1, 1))
-    local operation = last_reply(1).operation.id
-    env.now = env.now + point.CountdownSec + 2
-    env.mgr:update()
+    local operation = board_with_ticket(1, 1).id
+    tick(point.CountdownSec + 2)
     env.mgr:on_player_added(env.players[3])
     local sent = env.sent.FerryState[#env.sent.FerryState]
-    assert.same(3, sent.userId)
-    assert.same({ 'waiting', operation, point.PreloadCapSec - point.CountdownSec - 2 },
-      { sent.payload.phase, sent.payload.operation, sent.payload.seconds })
-    env.now = env.now + point.PreloadCapSec - point.CountdownSec - 2
-    env.mgr:update()
+    assert.same({ 3, 'waiting', operation, point.PreloadCapSec - point.CountdownSec - 2 },
+      { sent.userId, sent.payload.phase, sent.payload.operation, sent.payload.seconds })
+    tick(point.PreloadCapSec - point.CountdownSec - 2)
     assert.same(1, env.players[1].teleports)
   end)
 end)

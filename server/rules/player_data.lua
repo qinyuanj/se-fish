@@ -23,7 +23,6 @@ local defaults = Migration.defaults
 ---@field item_bar_item_count fun(self: PlayerData, itemId: string): integer
 ---@field item_count fun(self: PlayerData, itemId: string): integer
 ---@field weapon_count fun(self: PlayerData, itemId: string): integer
----@field consume_item_bar_item fun(self: PlayerData, itemId: string): boolean
 ---@field change_coin fun(self: PlayerData, delta: number, apply?: function, reason?: string): boolean
 ---@field can_grant fun(self: PlayerData, itemId: string, count: integer): boolean, string?
 ---@field add_item fun(self: PlayerData, itemId: string, mult?: number, cooked?: number, count?: integer): boolean

@@ -23,86 +23,66 @@ GameCfg.Zones = {
     { Id = 'volcanoIsland', SceneRoot = '07 火山岛', Name = '火山岛', WaterId = 'volcanoIsland.water', BaitItemId = 'item119', source = '钓鱼表!R86' },
 }
 
--- 按钓鱼区 Id 从只读 zone_snapshot 取该区的场景几何表。
 --- 取分区场景表：从只读 zone_snapshot 按 zone_id 索引；未传快照时返回 nil。
 ---@param zone_id string?
 ---@param zone_snapshot table?
----@return table? scene
+---@return table?
 function GameCfg.zone_scene(zone_id, zone_snapshot)
     if type(zone_id) ~= 'string' or type(zone_snapshot) ~= 'table' then return nil end
-    local scenes = zone_snapshot.Zones or zone_snapshot
-    return scenes[zone_id]
+    return (zone_snapshot.Zones or zone_snapshot)[zone_id]
 end
 
--- 状态效果默认时长：weak 走生存配置，其余走技能状态表。entity_effects 与 player/effects 共用这一份口径。
+--- 状态效果默认时长：weak 走生存配置，其余走技能状态表。
 ---@param kind string
 ---@return number
 function GameCfg.status_duration(kind)
-    if kind == "weak" then
-        return GameCfg.Survival.WeakSec
-    end
+    if kind == "weak" then return GameCfg.Survival.WeakSec end
     local effect = GameCfg.Ability.StatusEffects and GameCfg.Ability.StatusEffects[kind]
     return effect and effect.DurationSec or 0
 end
 
 GameCfg.InteractionBubble = {
-    Width = 220,
-    Height = 84,
-    FontSize = 40,
-    Gap = 20,
-    Image = 'official://image/11017',
-    BackgroundColor = { 35, 57, 78, 245 },
+    Width = 220, Height = 84, FontSize = 40, Gap = 20,
+    Image = 'official://image/11017', BackgroundColor = { 35, 57, 78, 245 },
 }
 
 GameCfg.Items = {
     ContainerId = { ItemBar = 'itemBar', Backpack = 'backpack', Bait = 'bait' },
-    ItemBarSlots = 8,
-    InitialItemBarSlots = 2,
-    InitialBackpackSlots = 5,
-    BackpackSlotsPerUpgrade = 5,
-    MaxBackpackSlots = 40,
+    ItemBarSlots = 8, InitialItemBarSlots = 2, InitialBackpackSlots = 5,
+    BackpackSlotsPerUpgrade = 5, MaxBackpackSlots = 40,
     UpgradePrices = { 100, 200, 400, 800, 1600, 3200 },
-    Id = { Tilapia = 'tilapia', Carp = 'carp', KnifeFish = 'knifeFish', Bass = 'bass', Catfish = 'catfish', Goldfish = 'goldfish', Worm = 'worm', Sausage = 'sausage', StarterRod = 'starterRod',
-        Shrimp = 'shrimp', RiverShrimp = 'riverShrimp', Crayfish = 'crayfish', BostonLobster = 'bostonLobster', AussieLobster = 'aussieLobster', MilkLobster = 'milkLobster',
+    Id = {
+        Tilapia = 'tilapia', Carp = 'carp', KnifeFish = 'knifeFish', Bass = 'bass', Catfish = 'catfish', Goldfish = 'goldfish',
+        Worm = 'worm', Sausage = 'sausage', StarterRod = 'starterRod',
+        Shrimp = 'shrimp', RiverShrimp = 'riverShrimp', Crayfish = 'crayfish',
+        BostonLobster = 'bostonLobster', AussieLobster = 'aussieLobster', MilkLobster = 'milkLobster',
         RareShrimp = 'rareShrimp', RareRiverShrimp = 'rareRiverShrimp', RareCrayfish = 'rareCrayfish',
         RareBostonLobster = 'rareBostonLobster', RareAussieLobster = 'rareAussieLobster', RareMilkLobster = 'rareMilkLobster',
         EelMeat = 'eelMeat', EelHead = 'eelHead', GarMeat = 'garMeat', GarHead = 'garHead', Duck = 'duck', ShrimpTicket = 'shrimpTicket',
-        ShrimpRod = 'shrimpRod', CrabRod = 'crabRod', NormalRod = 'normalRod', ProRod = 'proRod', AirforceRod = 'airforceRod', UnscientificRod = 'unscientificRod' },
+        ShrimpRod = 'shrimpRod', CrabRod = 'crabRod', NormalRod = 'normalRod', ProRod = 'proRod',
+        AirforceRod = 'airforceRod', UnscientificRod = 'unscientificRod',
+    },
     ActionCooldownSec = 0.12,
     PotionLimits = { item167 = 20, item168 = 10 },
     RodVisual = PlaceholderAssets.Categories['鱼竿'],
     Definitions = ContentItems.Definitions,
     SourceIdMap = ContentItems.SourceIdMap,
+    CookedPriceScale = 1.5,
+    PotionType = '属性道具',
 }
 
 GameCfg.Vitals = {
     HeldDamage = { ItemId = 'item126', DamagePerSec = 1 },
-    MaxHealth = 300,
-    MaxHunger = 300,
-    HungerPerSec = 1,
-    StarveDamagePerSec = 5,
-    MaxCatchUpSec = 5,
-    ReviveDelaySec = 5,
-    ReviveGraceSec = 2,
-    FlashPeriodSec = 0.5,
-    WarnIntervalSec = 15,
-    WarnText = '我要饿死了！',
-    HealthRing = 'official://image/30013',
-    HungerRing = 'official://image/30013',
-    RingBg = 'official://image/30014',
-    HealthColor = { 230, 60, 60, 255 },
-    HungerColor = { 240, 170, 40, 255 },
-    FlashImage = 'official://image/11017',
-    FlashColor = { 255, 0, 0, 150 },
-    FlashThickness = 40,
+    MaxHealth = 300, MaxHunger = 300, HungerPerSec = 1, StarveDamagePerSec = 5, MaxCatchUpSec = 5,
+    ReviveDelaySec = 5, ReviveGraceSec = 2, FlashPeriodSec = 0.5, WarnIntervalSec = 15, WarnText = '我要饿死了！',
+    HealthRing = 'official://image/30013', HungerRing = 'official://image/30013', RingBg = 'official://image/30014',
+    HealthColor = { 230, 60, 60, 255 }, HungerColor = { 240, 170, 40, 255 },
+    FlashImage = 'official://image/11017', FlashColor = { 255, 0, 0, 150 }, FlashThickness = 40,
 }
 
 local systems = GameplaySystems.build()
-GameCfg.Survival = systems.Survival
-GameCfg.Rescue = systems.Rescue
-GameCfg.Squad = systems.Squad
-GameCfg.Quest = systems.Quest
-GameCfg.Story = systems.Story
+GameCfg.Survival, GameCfg.Rescue, GameCfg.Squad = systems.Survival, systems.Rescue, systems.Squad
+GameCfg.Quest, GameCfg.Story = systems.Quest, systems.Story
 
 GameCfg.Debug = {
     Enabled = true,
@@ -123,52 +103,26 @@ end
 GameCfg.FishSourceIdMap = ContentFish.SourceIdMap
 
 local combat_fish = CombatAndFish.build(ContentAbility)
-GameCfg.FishUnit = combat_fish.FishUnit
-GameCfg.FishCombat = combat_fish.FishCombat
-GameCfg.FishCarrier = combat_fish.FishCarrier
-GameCfg.DamageFloat = combat_fish.DamageFloat
+GameCfg.FishUnit, GameCfg.FishCombat = combat_fish.FishUnit, combat_fish.FishCombat
+GameCfg.FishCarrier, GameCfg.DamageFloat = combat_fish.FishCarrier, combat_fish.DamageFloat
 GameCfg.FishCombatLabel = combat_fish.FishCombatLabel
 
 GameCfg.Loot = {
-    PickupRadius = 2,
-    PickupSlack = 0.5,
-    GroundRayUp = 1,
-    GroundRayDown = 20,
-    Height = 0.2,
-    BubbleHeight = 1.2,
-    DropSpacing = 1,
-    PerZoneCap = 200,
-    FlashBeforeRecycleSec = 30,
-    RecycleRetrySec = 5,
-    FlashIntervalSec = 0.5,
-    PendingCap = 40,
-    DropOffset = 1.5,
-    ItemMesh = 'official://mesh/7000571',
-    ItemScale = 0.66,
+    PickupRadius = 2, PickupSlack = 0.5, GroundRayUp = 1, GroundRayDown = 20, Height = 0.2,
+    BubbleHeight = 1.2, DropSpacing = 1, PerZoneCap = 200, FlashBeforeRecycleSec = 30,
+    RecycleRetrySec = 5, FlashIntervalSec = 0.5, PendingCap = 40, DropOffset = 1.5,
+    ItemMesh = 'official://mesh/7000571', ItemScale = 0.66,
 }
 
 GameCfg.Save = {
-    Store = 'sefish_save_v2',
-    KeyPrefix = 'u',
-    QaSlot = '',
-    MaxRetries = 3,
-    RetryDelaySec = 1,
-    AutosaveSec = 60,
+    Store = 'sefish_save_v2', KeyPrefix = 'u', QaSlot = '',
+    MaxRetries = 3, RetryDelaySec = 1, AutosaveSec = 60,
 }
 
 GameCfg.Records = {
-    Store = 'sefish_records_v1',
-    KeyPrefix = 'rec:',
-    Scale = 100,
-    MaxScaled = 1e9,
-    MaxNameLength = 32,
-    HolderFallback = '玩家%s',
-    HolderCacheTtlSec = 30,
-    MissCacheTtlSec = 5,
-    FlushIntervalSec = 5,
-    MaxRetries = 3,
-    RetryDelaySec = 1,
-    RequestCooldownSec = 0.2,
+    Store = 'sefish_records_v1', KeyPrefix = 'rec:', Scale = 100, MaxScaled = 1e9, MaxNameLength = 32,
+    HolderFallback = '玩家%s', HolderCacheTtlSec = 30, MissCacheTtlSec = 5,
+    FlushIntervalSec = 5, MaxRetries = 3, RetryDelaySec = 1, RequestCooldownSec = 0.2,
     Texts = {
         Format = '全服纪录：%.2f kg（%s）',
         Missing = '全服纪录：未取得数据',
@@ -176,60 +130,40 @@ GameCfg.Records = {
     },
 }
 
-GameCfg.BaitSpots = {
-    RespawnSec = 15,
-    Mesh = 'official://mesh/7000571',
-    Scale = 0.66,
-    Spots = {},
-}
-
+GameCfg.BaitSpots = { RespawnSec = 15, Mesh = 'official://mesh/7000571', Scale = 0.66, Spots = {} }
 GameCfg.HookAlert = {
-    DurationSec = 3,
-    Text = '鱼上钩了！狂点收线',
-    HighlightColor = { 255, 190, 40, 255 },
-    BreathPeriodSec = 0.6,
-    Sound = 'official://audio/10001',
-    Volume = 100,
+    DurationSec = 3, Text = '鱼上钩了！狂点收线', HighlightColor = { 255, 190, 40, 255 },
+    BreathPeriodSec = 0.6, Sound = 'official://audio/10001', Volume = 100,
 }
-
-GameCfg.CastFeedback = {
-    SplashDurationSec = 2.5,
-    FloatSize = 56,
-    FloatColor = { 255, 225, 70, 255 },
-}
+GameCfg.CastFeedback = { SplashDurationSec = 2.5, FloatSize = 56, FloatColor = { 255, 225, 70, 255 } }
 
 local economy = WorldEconomy.build(GameCfg.Zones, ContentShop, ContentLottery, ContentBlindbox)
-GameCfg.Interact = economy.Interact
-GameCfg.Shop = economy.Shop
-GameCfg.Content = economy.Content
-GameCfg.Lottery = economy.Lottery
-GameCfg.Blindbox = economy.Blindbox
-GameCfg.Ferry = economy.Ferry
-GameCfg.Grill = economy.Grill
+GameCfg.Interact, GameCfg.Shop, GameCfg.Content = economy.Interact, economy.Shop, economy.Content
+GameCfg.Lottery, GameCfg.Blindbox = economy.Lottery, economy.Blindbox
+GameCfg.Ferry, GameCfg.Grill = economy.Ferry, economy.Grill
 
-GameCfg.Items.CookedPriceScale = 1.5
-GameCfg.Items.PotionType = '属性道具'
+local function valid_cook_rate(v)
+    return (type(v) == 'number' and v > 0 and v == v and v < math.huge) and v or nil
+end
+
 function GameCfg.Items.is_potion(item_or_def)
     local def = type(item_or_def) == 'table' and item_or_def
         or (type(item_or_def) == 'string' and GameCfg.Items.Definitions[item_or_def] or nil)
     return type(def) == 'table' and def.Type == GameCfg.Items.PotionType
 end
+
 function GameCfg.Items.cook_rate(entry)
     if type(entry) ~= 'table' then return nil end
     local rate = entry.cooked
-    if type(rate) ~= 'number' and type(entry.saved) == 'table' then
-        rate = entry.saved.k
-    end
-    if type(rate) ~= 'number' or rate <= 0 or rate ~= rate or rate >= math.huge then return nil end
-    return rate
+    if type(rate) ~= 'number' and type(entry.saved) == 'table' then rate = entry.saved.k end
+    return valid_cook_rate(rate)
 end
 
 function GameCfg.Items.sale_price(itemId, mult, cooked)
-    local rate = type(cooked) == 'number' and cooked > 0 and cooked == cooked and cooked < math.huge and cooked or nil
+    local rate = valid_cook_rate(cooked)
     local species = type(itemId) == 'string' and GameCfg.Fish[itemId]
     if species then
-        local fish_cooked = rate and FishCatch.cooked_price(species, mult, rate)
-        return fish_cooked or FishCatch.price(species, mult)
+        return (rate and FishCatch.cooked_price(species, mult, rate)) or FishCatch.price(species, mult)
     end
     local def = type(itemId) == 'string' and GameCfg.Items.Definitions[itemId]
     local base = type(def) == 'table' and def.BasePrice
@@ -237,21 +171,16 @@ function GameCfg.Items.sale_price(itemId, mult, cooked)
     return math.floor(base * (type(mult) == 'number' and mult or 1) * (rate or 1) + 1e-9)
 end
 
-GameCfg.Achievements = {
-    final = { Name = '通关成就', PlatformId = nil, PlaceholderId = 390001 },
-}
+GameCfg.Achievements = { final = { Name = '通关成就', PlatformId = nil, PlaceholderId = 390001 } }
 GameCfg.Compendium = { RefreshSec = 3, RootPollSec = 0.5, RequestCooldownSec = 0.2 }
 GameCfg.AchievementDelivery = { RetrySec = 15 }
-
 GameCfg.Platform = ContentPlatform.build(GameCfg.Survival.AdrenalineItemId)
 
--- 占位支付/广告通道配置：未配置或形态损坏时按「未开通」处理，读不到就返回 nil。
 function GameCfg.platform_placeholder()
     local config = GameCfg.Platform.Placeholder
     return type(config) == 'table' and config or nil
 end
 
--- 按 key 取占位金币页的兑换档位：CoinPage.Offers 里 key 相同的那一条。
 function GameCfg.platform_coin_offer(key)
     local page = GameCfg.platform_placeholder()
     page = page and page.CoinPage
@@ -264,25 +193,12 @@ end
 
 GameCfg.Casting = ContentCasting
 GameCfg.Ability = ContentAbility
-
--- 判定语义见 common/math_water_judge.lua。标记 Position.y 是底面，水面 SurfaceY = Position.y + Size.y；
--- 运行时 Size 已含 Scale，半宽直接取 Size/2（#12 W-4、#31 实测）。
+-- 判定语义见 common/rules/math_water_judge.lua；水面 SurfaceY = Position.y + Size.y，半宽取 Size/2。
 GameCfg.Water = { Zones = {}, ZoneIdByWater = {}, ContentWaterIds = {} }
-
-GameCfg.HighFreqInput = {
-    WindowSec = 1.0,
-    MaxCount = 10,
-    AggregateSec = 0.1,
-}
+GameCfg.HighFreqInput = { WindowSec = 1.0, MaxCount = 10, AggregateSec = 0.1 }
 GameCfg.Reel = {
-    Initial = 50,
-    DecayPerSec = 5,
-    ClickGain = 5,
-    FastClickGain = 15,
-    GraceSec = 0.18,
-    Tolerance = 5,
-    ChaseSec = 0.18,
-    PendingTimeoutSec = 1,
+    Initial = 50, DecayPerSec = 5, ClickGain = 5, FastClickGain = 15,
+    GraceSec = 0.18, Tolerance = 5, ChaseSec = 0.18, PendingTimeoutSec = 1,
 }
 
 --- 按鱼种品级解析收线参数：普通/极品鱼采用快收增益（+15%），精英/首领维持拉锯增益（+5%）。
@@ -297,19 +213,11 @@ function GameCfg.reel_cfg_for_fish(fish_id, click_gain_override)
         local fast = species ~= nil and (species.Tier == 'normal' or species.Tier == 'rare')
         gain = fast and (base.FastClickGain or 15) or base.ClickGain
     end
-    if gain == base.ClickGain then
-        return base
-    end
-    return {
-        Initial = base.Initial,
-        DecayPerSec = base.DecayPerSec,
-        ClickGain = gain,
-        FastClickGain = base.FastClickGain,
-        GraceSec = base.GraceSec,
-        Tolerance = base.Tolerance,
-        ChaseSec = base.ChaseSec,
-        PendingTimeoutSec = base.PendingTimeoutSec,
-    }
+    if gain == base.ClickGain then return base end
+    local copy = {}
+    for k, v in pairs(base) do copy[k] = v end
+    copy.ClickGain = gain
+    return copy
 end
 
 require('common.cfg.fish_custom_assets').apply(GameCfg)

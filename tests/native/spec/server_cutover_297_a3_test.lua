@@ -8,109 +8,35 @@
 local GameCfg = require("common.rules.game_cfg")
 local Spoke = require("common.packages.spoke.api")
 local ServerRuntime = require("server.runtime.server_runtime")
-
-local function make_signal()
-  local handlers = {}
-  return {
-    handlers = handlers,
-    Connect = function(self, fn)
-      self.handlers[#self.handlers + 1] = fn
-      local active = true
-      return {
-        Disconnect = function()
-          if not active then return end
-          active = false
-          for i, h in ipairs(self.handlers) do
-            if h == fn then
-              table.remove(self.handlers, i)
-              return
-            end
-          end
-        end,
-      }
-    end,
-    Fire = function(self, ...)
-      for _, fn in ipairs({ table.unpack(self.handlers) }) do
-        fn(...)
-      end
-    end,
-  }
-end
+local Host = require("tests.support.server_runtime_host")
 
 local function find_rod_item_id()
   for id, def in pairs(GameCfg.Items.Definitions) do
-    if def.Type == "鱼竿" and def.Visual and def.Visual.Socket then
-      return id
-    end
+    if def.Type == "鱼竿" and def.Visual and def.Visual.Socket then return id end
   end
   error("GameCfg.Items.Definitions 中未找到带 Visual.Socket 的鱼竿")
 end
 
 local function make_ready_data(player, overrides)
   overrides = overrides or {}
-  local rod_id = find_rod_item_id()
-  return {
-    Player = player,
-    inited = true,
-    load_state = "ready",
-    data = {
-      coin = overrides.coin or 0,
-      Zone = "fishPond",
-      upgrade_level = 0,
-      containers = {
-        itemBar = overrides.item_bar or { [1] = { itemId = rod_id, count = 1 } },
-        backpack = {},
-      },
-      Bait = {},
-      weapons = {},
-      selected_slot = overrides.selected_slot,
-    },
-    extra = {
-      inventory = {
-        weapons = {},
-        selection = { held = {} },
-      },
-      growth = {
-        potions = {
-          item168 = overrides.body_potions or 0,
-          item167 = overrides.speed_potions or 0,
-        },
-        upgrades = overrides.upgrades or {},
-      },
-      survival = {},
-      cooldowns = {},
-    },
-  }
+  overrides.item_bar = overrides.item_bar or { [1] = { itemId = find_rod_item_id(), count = 1 } }
+  return Host.ready_data(player, overrides)
 end
 
 local function make_character(name, walk_speed)
-  local ch = {
-    Name = name,
-    attrs = {},
-    scale = 1,
-    Controller = { WalkSpeed = walk_speed or 7, Health = 300, MaxHealth = 300 },
-  }
-  function ch:GetAttribute(k) return self.attrs[k] end
-  function ch:SetAttribute(k, v) self.attrs[k] = v end
-  function ch:SetScale(v) self.scale = v.x end
-  function ch:GetChildren() return {} end
-  return ch
+  return Host.character({ name = name, walk_speed = walk_speed or 7, max_health = 300, health = 300 })
 end
 
 describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼效果存储", function()
-  local saved_vec3, saved_color
+  local restore_globals
 
   before_each(function()
-    saved_vec3 = rawget(_G, "Vector3")
-    saved_color = rawget(_G, "Color")
-    _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
-    _G.Color = { New = function(...) return { ... } end }
+    restore_globals = Host.patch_globals(Host.engine_globals({ "Vector3", "Color" }))
   end)
 
   after_each(function()
-    _G.Vector3 = saved_vec3
-    _G.Color = saved_color
-    saved_vec3, saved_color = nil, nil
+    if restore_globals then restore_globals() end
+    restore_globals = nil
   end)
 
   it("统一装配 BodyProjection / AbilityAdapter / HeldItemProjection 与 entity_modifiers，离场后全量零残留", function()
@@ -163,14 +89,14 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     rt:mark_started()
 
     local ch1 = make_character("Hero1", 8)
-    local p1 = { UserId = 9001, Character = ch1, CharacterAdded = make_signal(), CharacterRemoving = make_signal() }
+    local p1 = Host.player(9001, { character = ch1 })
     local d1 = make_ready_data(p1, { body_potions = 2, speed_potions = 5, selected_slot = 1 })
 
     rt:on_player_added(p1)
     local pt1 = rt:on_save_ready(p1, d1)
     assert.is_not_nil(pt1)
-    assert.equals(1, #p1.CharacterAdded.handlers)
-    assert.equals(1, #p1.CharacterRemoving.handlers)
+    assert.equals(1, p1.CharacterAdded:Count())
+    assert.equals(1, p1.CharacterRemoving:Count())
 
     -- BodyProjection + PlayerLifeController 投影：体型 1.4、血量上限 420、移速 8 * 1.5 = 12
     assert.near(1.4, ch1.scale, 1e-9)
@@ -229,8 +155,8 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
     -- 玩家离场：三步协议拆除全部资源、连接、能力守卫，并清理其对活鱼施加的毒
     rt:on_player_removing(p1)
     assert.is_nil(rt:get_player_tree(9001))
-    assert.equals(0, #p1.CharacterAdded.handlers)
-    assert.equals(0, #p1.CharacterRemoving.handlers)
+    assert.equals(0, p1.CharacterAdded:Count())
+    assert.equals(0, p1.CharacterRemoving:Count())
     assert.is_true(created_units[1].Destroyed)
     assert.is_true(created_units[2].Destroyed)
     assert.equals(1, #cleared_units)
@@ -246,207 +172,62 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
   end)
 
   describe("真实加载 server/main.lua 端到端接线验证", function()
-    local saved
-    local runtime
-
-    before_each(function()
-      saved = {
-        game = rawget(_G, "game"),
-        REUtil = rawget(_G, "REUtil"),
-        reutil = package.loaded["common.host.re_util"],
-        MgrUtil = rawget(_G, "MgrUtil"),
-        Vector3 = rawget(_G, "Vector3"),
-        Color = rawget(_G, "Color"),
-        RemoteEvent = rawget(_G, "RemoteEvent"),
-        Debug = GameCfg.Debug,
-        slot = GameCfg.Save.QaSlot,
-      }
-      GameCfg.Debug = { Enabled = true, InitialGrants = saved.Debug.InitialGrants }
-      GameCfg.Save.QaSlot = ""
-      runtime = nil
-    end)
+    local env
 
     after_each(function()
-      if runtime and runtime.shutdown then
-        runtime:shutdown()
-      end
-      _G.game = saved.game
-      _G.REUtil = saved.REUtil
-      package.loaded["common.host.re_util"] = saved.reutil
-      _G.MgrUtil = saved.MgrUtil
-      _G.Vector3 = saved.Vector3
-      _G.Color = saved.Color
-      _G.RemoteEvent = saved.RemoteEvent
-      GameCfg.Debug = saved.Debug
-      GameCfg.Save.QaSlot = saved.slot
-      saved = nil
-      runtime = nil
+      if env then env:restore() end
+      env = nil
     end)
 
     it("真实运行 server/main.lua：ServerRuntime.current 就绪、PlayerDataHost 驱动持竿、AttrBridge/ModifierBridge 含麻痹与活鱼 DoT 端到端生效", function()
-      local now = 200
-      local tasks, values, created_units, errors, mgrs = {}, {}, {}, {}, {}
-      local players_list = {}
-      local players_service = {
-        PlayerAdded = make_signal(),
-        PlayerRemoving = make_signal(),
-        GetPlayers = function() return players_list end,
-        GetPlayerFromCharacter = function(_, unit)
-          for _, p in ipairs(players_list) do
-            if p.Character == unit then return p end
-          end
-          return nil
-        end,
-      }
-      local heartbeat = make_signal()
-      local store = {
-        GetAsync = function(_, key) return values[key] end,
-        UpdateAsync = function(_, key, transform)
-          local value = transform(values[key])
-          if value then values[key] = value end
-          return value
-        end,
-      }
-
-      _G.RemoteEvent = { New = function()
-        return { OnServerEvent = make_signal(), OnClientEvent = make_signal(),
-          FireServer = function() end, FireClient = function() end, FireAllClients = function() end }
-      end }
-      _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
-      _G.Color = { New = function(...) return { ... } end }
-      _G.game = {
-        BindToClose = function() end,
-        GetService = function(_, name)
-          if name == "Task" then
-            return {
-              Spawn = function(_, fn) tasks[#tasks + 1] = fn end,
-              Wait = function() end,
-            }
-          end
-          if name == "Players" then return players_service end
-          if name == "RunService" then return { Heartbeat = heartbeat, IsServer = function() return true end, IsClient = function() return false end } end
-          if name == "World" then
-            return {
-              GetServerTime = function() return now end,
-              CreateUnit = function(_, kind, props)
-                local u = { Kind = kind, Parent = props.Parent, Destroyed = false }
-                function u:Destroy() self.Destroyed = true end
-                created_units[#created_units + 1] = u
-                return u
-              end,
-              CreateAsset = function(_, preset)
-                local u = { Preset = preset, Destroyed = false, attrs = {} }
-                function u:Destroy() self.Destroyed = true end
-                function u:SetAttribute(k, v) self.attrs[k] = v end
-                function u:GetAttribute(k) return self.attrs[k] end
-                function u:FindFirstChild() return nil end
-                return { u }
-              end,
-            }
-          end
-          if name == "DataStoreService" then return { GetDataStore = function() return store end } end
-          return {}
-        end,
-      }
-      local re_map = {}
       local item_bar_pushes = {}
-      local remote_util = {
-        check_recd = function() return false end,
-        get_re = function(_, name)
-          if not re_map[name] then
-            re_map[name] = {
-              OnServerEvent = make_signal(),
-              FireClient = function(_, target_player, payload)
-                if name == "ItemBarState" then
-                  item_bar_pushes[#item_bar_pushes + 1] = { player = target_player, payload = payload }
-                end
-              end,
-            }
-          end
-          return re_map[name]
-        end,
-      }
-
-      local ability_api_stub = {
-        AddAbility = function() return { SetAttribute = function() end } end,
-        StopAbility = function() end,
-        CastAbility = function() return true end,
-      }
-
-      local sandbox
-      sandbox = setmetatable({
-        RemoteEvent = { New = function()
-          return { OnServerEvent = make_signal(), OnClientEvent = make_signal(),
-            FireServer = function() end, FireClient = function() end, FireAllClients = function() end }
-        end },
-        print = function(...)
-          local parts = { ... }
-          if parts[1] == "[server.main]" then
-            errors[#errors + 1] = parts
-          end
-        end,
-        require = function(path)
-          if path == "common.host.re_util" then return remote_util end
-          if path == "server.MgrUtil" then return { Start = function() end } end
-          if path == "common.rules.zone_markers" then return { resolve_baked = function() return { Zones = {}, AnchorPositions = {} } end, anchor_position_of = function() end } end
-          if path == "server.host.ability_api" then
-            if not mgrs._AbilityAPI then
-              mgrs._AbilityAPI = assert(loadfile("server/host/ability_api.lua", "t", sandbox))()
+      env = Host.boot_main({
+        now = 200,
+        debug = { Enabled = true, InitialGrants = GameCfg.Debug.InitialGrants },
+        remote_opts = {
+          on_client = function(name, target_player, payload)
+            if name == "ItemBarState" then
+              item_bar_pushes[#item_bar_pushes + 1] = { player = target_player, payload = payload }
             end
-            return mgrs._AbilityAPI
-          end
-          if path == "server.host.save_host" or path == "server.host.player_data_host" or path == "server.host.fish_ability" then
-            local name = path:match("([%w_]+)$")
-            if not mgrs[name] then mgrs[name] = assert(loadfile(path:gsub("%.", "/") .. ".lua", "t", sandbox))() end
-            return mgrs[name]
-          end
-          if path == "server.host.platform_host" then return {} end
-          return require(path)
-        end,
-      }, { __index = _G })
-
-
-      _G.REUtil = remote_util
-      package.loaded["common.host.re_util"] = remote_util
-      runtime = assert(loadfile("server/main.lua", "t", sandbox))()
+          end,
+        },
+        sandbox_modules = {
+          ["server.host.ability_api"] = true,
+          ["server.host.save_host"] = true,
+          ["server.host.player_data_host"] = true,
+          ["server.host.fish_ability"] = true,
+        },
+      })
+      local runtime = env.runtime
       assert.are.equal(runtime, ServerRuntime.current())
       assert.is_not_nil(runtime:get_entity_modifiers())
 
       local function drain()
-        local steps = 0
-        while #tasks > 0 do
-          steps = steps + 1
-          assert(steps < 100, "异步任务未收敛")
-          table.remove(tasks, 1)()
-        end
-        assert.same({}, errors)
+        env:drain()
+        assert.same({}, env.errors)
       end
 
-      local c = { Health = 300, MaxHealth = 300, WalkSpeed = 7, HealthChanged = make_signal(), Died = make_signal(), OnReborn = make_signal() }
-      local ch = { Name = "MainHero", attrs = {}, scale = 1, Controller = c }
-      function ch:GetAttribute(k) return self.attrs[k] end
-      function ch:SetAttribute(k, v) self.attrs[k] = v end
-      function ch:SetScale(v) self.scale = v.x end
-      function ch:GetChildren() return {} end
-      local p = { UserId = 9101, attrs = {}, Character = ch, CharacterAdded = make_signal(), CharacterRemoving = make_signal() }
-      function p:SetAttribute(k, v) self.attrs[k] = v end
-      players_list[1] = p
+      local ch = make_character("MainHero", 7)
+      local c = ch.Controller
+      local p = Host.player(9101, { character = ch })
+      env.players[1] = p
 
-      players_service.PlayerAdded:Fire(p)
+      env.players_service.PlayerAdded:Fire(p)
       drain()
 
       local pt = runtime:get_player_tree(9101)
       assert.is_not_nil(pt)
-      assert.is_true(#p.CharacterAdded.handlers >= 1)
+      assert.is_true(p.CharacterAdded:Count() >= 1)
       -- 存档就绪首推经 Player 树底 on_item_bar_state 严格下发 1 次（无双发）
       assert.equals(1, #item_bar_pushes)
       assert.are.equal(p, item_bar_pushes[1].player)
+      local created_units = env.created
       local bait_unit_count = #created_units
       assert.equals(#GameCfg.BaitSpots.Spots, bait_unit_count)
-      assert.equals(1, #re_map.ItemBarAction.OnServerEvent.handlers)
+      assert.equals(1, env.events.ItemBarAction.OnServerEvent:Count())
       assert.is_function(runtime.platform.shop_action)
 
-      re_map.ItemBarAction.OnServerEvent:Fire(p, { action = "SelectSlot", value = 1 })
+      env.remote:fire("ItemBarAction", p, { action = "SelectSlot", value = 1 })
       assert.equals(2, #item_bar_pushes)
       assert.equals(1, item_bar_pushes[2].payload.selectedSlot)
       assert.equals(bait_unit_count + 2, #created_units)
@@ -456,12 +237,12 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
       assert.is_false(rod_model.Destroyed)
 
       -- RequestItemBar 主动拉取经 Player 强制推送 1 次
-      re_map.RequestItemBar.OnServerEvent:Fire(p)
+      env.remote:fire("RequestItemBar", p)
       assert.equals(3, #item_bar_pushes)
       assert.equals(1, item_bar_pushes[3].payload.selectedSlot)
 
       local before_batch_pushes = #item_bar_pushes
-      local data = mgrs.player_data_host:get_data_inst(p)
+      local data = env.mgrs.player_data_host:get_data_inst(p)
       Spoke.batch(function()
         pt:set_coin(888)
         pt:set_upgrade_level(1)
@@ -477,7 +258,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
       assert.equals(1, item_bar_pushes[#item_bar_pushes].payload.upgrade_level)
       assert.is_nil(item_bar_pushes[#item_bar_pushes].payload.selectedSlot)
       -- 重新选回鱼竿格以维持后续测试预期
-      re_map.ItemBarAction.OnServerEvent:Fire(p, { action = "SelectSlot", value = 1 })
+      env.remote:fire("ItemBarAction", p, { action = "SelectSlot", value = 1 })
 
       data.extra.growth.potions.item168 = 2
       data.extra.growth.potions.item167 = 5
@@ -490,8 +271,7 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
       assert.is_true(runtime.modifier:apply_weapon_effect(p, ch, { Kind = "paralyze" }))
       assert.is_false(runtime.life:can_act(p))
       assert.equals(0, c.WalkSpeed)
-      now = now + 0.5
-      heartbeat:Fire(0.5)
+      env:tick(0.5)
       assert.is_true(runtime.life:can_act(p))
       assert.near(10.5, c.WalkSpeed, 1e-9)
 
@@ -505,18 +285,17 @@ describe("#297-A3 服务端 Spoke 收口：ServerRuntime 叶子装配与活鱼�
       local fish_body = make_character("MainFish", 5)
       local fish = { Id = 88, carrier = { receiver = fish_body, dead = false } }
       assert.is_true(runtime:get_entity_modifiers():apply_weapon_effect(p, fish, { Kind = "poison" }))
-      now = now + 1.0
-      heartbeat:Fire(1.0)
+      env:tick(1.0)
       assert.equals(1, #dot_hits)
       assert.are.equal(fish, dot_hits[1].target)
       assert.equals("dot", dot_hits[1].category)
       runtime.life.apply_hit = orig_apply_hit
 
       -- 离场后：连接断开、左手持竿销毁、活鱼毒效果按来源清理
-      players_service.PlayerRemoving:Fire(p)
+      env.players_service.PlayerRemoving:Fire(p)
       drain()
       assert.is_nil(runtime:get_player_tree(9101))
-      assert.equals(0, #p.CharacterAdded.handlers)
+      assert.equals(0, p.CharacterAdded:Count())
       assert.is_true(rod_mount.Destroyed)
       assert.is_true(rod_model.Destroyed)
       assert.equals(0, runtime.modifier:get_remaining(fish, "poison"))

@@ -5,6 +5,7 @@
 local GameCfg = require("common.rules.game_cfg")
 local InventoryStack = require("common.rules.inventory_stack")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 
 local MainHudEquipCandidates = {}
 
@@ -53,8 +54,7 @@ end
 ---@param id any
 ---@return string
 function MainHudEquipCandidates.item_name(id)
-  local def = GameCfg.Items.Definitions[id]
-  return def and def.Name or tostring(id)
+  return FacilityAnchor.item_display_name(id, tostring(id))
 end
 
 --- 某种鱼饵的库存数（服务端快照已将道具栏与背包首领饵并入 state.bait，缺失时回退合并统计）；状态非法按 0。

@@ -5,22 +5,9 @@
 -- it 按旧 LuaUnit 的方法名字典序注册，保持与旧套件一致的案例顺序。
 -- assertIs(state.player, p) 要求对象身份：全仓无 __eq 元方法（已检索确认），故 Lua 的 == 即身份，映射 are.equal。
 local GameCfg = require('common.rules.game_cfg')
+local ModuleCache = require('tests.support.module_cache')
 
-local function signal()
-    local s = { handlers = {} }
-    function s:Connect(fn)
-        self.handlers[#self.handlers + 1] = fn
-        return { Disconnect = function()
-            for i, handler in ipairs(self.handlers) do
-                if handler == fn then table.remove(self.handlers, i) return end
-            end
-        end }
-    end
-    function s:Fire(...)
-        for _, fn in ipairs({ table.unpack(self.handlers) }) do fn(...) end
-    end
-    return s
-end
+local signal = require("tests.support.signal_double")
 
 local function player(id)
     local p = { UserId = id, attrs = {}, CharacterAdded = signal(), CharacterRemoving = signal() }
@@ -135,8 +122,8 @@ describe('TestPlayerLeaveRejoin', function()
             StopAbility = function() end,
             CastAbility = function() return true end,
         }
-        env.save = assert(loadfile('server/host/save_host.lua'))()
-        env.data = assert(loadfile('server/host/player_data_host.lua'))()
+        env.save = assert(ModuleCache.loadfile('server/host/save_host.lua'))()
+        env.data = assert(ModuleCache.loadfile('server/host/player_data_host.lua'))()
         env.quest = {
             notify = function(_, kind, player, payload) return env.runtime:notify_quest(kind, player, payload) end,
             get_state = function(_, player) return env.data:get_data_inst(player).extra.quest end,
@@ -232,8 +219,8 @@ describe('TestPlayerLeaveRejoin', function()
     end)
 
     it('test_story_read_waiting_for_quest_survives_rejoin', function()
-        assert.same(1, #env.remotes.RequestStory.OnServerEvent.handlers)
-        assert.same(1, #env.remotes.StoryRead.OnServerEvent.handlers)
+        assert.same(1, env.remotes.RequestStory.OnServerEvent.Count())
+        assert.same(1, env.remotes.StoryRead.OnServerEvent.Count())
         env.remotes.RequestStory.OnServerEvent:Fire(env.a, {})
         fact('worm:story')
         env.remotes.StoryRead.OnServerEvent:Fire(env.a, { action = 'read', read_key = GameCfg.Story.ReadKey or 'opening' })

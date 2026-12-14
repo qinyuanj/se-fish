@@ -12,18 +12,8 @@
 --     assert.matches(needle, haystack, nil, true) 保留（`.` 在 Lua pattern 里是任意字符，不能当 pattern 跑）。
 local GameCfg = require('common.rules.game_cfg')
 local ServerRuntime = require('server.runtime.server_runtime')
-
-local function signal()
-    local s = { handlers = {} }
-    function s:Connect(fn)
-        self.handlers[#self.handlers + 1] = fn
-        return { Disconnect = function() end }
-    end
-    function s:Fire(...)
-        for _, fn in ipairs(self.handlers) do fn(...) end
-    end
-    return s
-end
+local ModuleCache = require('tests.support.module_cache')
+local signal = require("tests.support.signal_double")
 
 local function vec(x, y, z)
     return setmetatable({ x = x, y = y, z = z }, { __add = function(a, b)
@@ -86,7 +76,7 @@ describe('TestEelDischargeEntry', function()
     end)
 
     it('test_discharge_uses_fish_hit_and_replay_does_not_double_apply', function()
-        local behavior = assert(loadfile('server/host/ability_behaviors/eel_discharge.lua'))()
+        local behavior = assert(ModuleCache.loadfile('server/host/ability_behaviors/eel_discharge.lua'))()
         behavior.services = ctx.services
         assert.same(1, behavior.discharge(ctx.owner, 5, 15))
         assert.same(1, #ctx.hits)
@@ -102,7 +92,7 @@ describe('TestEelDischargeEntry', function()
     -- #134 范围：按 GameCfg.Ability 的 5 米 / 10 伤害，边界上命中、超出与已死玩家不命中；电鳗已死锚点点火不放电。
     it('test_formal_radius_boundary_and_dead_targets', function()
         local eel = GameCfg.Ability.FishAbilities.eel
-        local behavior = assert(loadfile('server/host/ability_behaviors/eel_discharge.lua'))()
+        local behavior = assert(ModuleCache.loadfile('server/host/ability_behaviors/eel_discharge.lua'))()
         behavior.services = ctx.services
         ctx.inside.Character.Position = vec(3, 0, 4)
         ctx.outside.Character.Position = vec(5.01, 0, 0)
@@ -161,16 +151,16 @@ describe('TestMainCombatWiring', function()
 end)
 
 describe('TestMeleeHitEntry', function()
+    local MODULES = {
+        'server.host.fish_carrier', 'server.gameplay.player.gm',
+        'server.host.ability_api', 'server.rules.swing_registry',
+    }
     local ctx
     local saved
     before_each(function()
-        saved = {
-            game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'), Quaternion = rawget(_G, 'Quaternion'),
-            carrier = package.loaded['server.host.fish_carrier'],
-            gm = package.loaded['server.gameplay.player.gm'],
-            api = package.loaded['server.host.ability_api'],
-            swing = package.loaded['server.rules.swing_registry'],
-        }
+        saved = { game = rawget(_G, 'game'), Vector3 = rawget(_G, 'Vector3'),
+            Quaternion = rawget(_G, 'Quaternion'), modules = {} }
+        for _, m in ipairs(MODULES) do saved.modules[m] = package.loaded[m] end
         ctx = { controllerCalls = 0, hits = {}, swingStaged = {}, created = {} }
         _G.Vector3 = { New = vec }
         _G.Quaternion = { FromEulerAngles = function(x, y, z) return { x = x, y = y, z = z } end }
@@ -228,17 +218,12 @@ describe('TestMeleeHitEntry', function()
         end }
     end)
     after_each(function()
-        _G.game = saved.game
-        _G.Vector3 = saved.Vector3
-        _G.Quaternion = saved.Quaternion
-        package.loaded['server.host.fish_carrier'] = saved.carrier
-        package.loaded['server.gameplay.player.gm'] = saved.gm
-        package.loaded['server.host.ability_api'] = saved.api
-        package.loaded['server.rules.swing_registry'] = saved.swing
+        _G.game, _G.Vector3, _G.Quaternion = saved.game, saved.Vector3, saved.Quaternion
+        for _, m in ipairs(MODULES) do package.loaded[m] = saved.modules[m] end
     end)
 
     local function buildAnchor(attrs)
-        local behavior = assert(loadfile('server/host/ability_behaviors/melee_hit.lua'))()
+        local behavior = assert(ModuleCache.loadfile('server/host/ability_behaviors/melee_hit.lua'))()
         return {
             AnchorStart = {
                 Fire = function()

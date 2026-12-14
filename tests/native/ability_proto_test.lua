@@ -307,6 +307,115 @@ describe("TestBossPhase", function()
       assert.are_not.equal('breath', attack.Name)
     end
   end)
+
+  local function mini_boss_cfg(normal_set)
+    return {
+      Thresholds = { { Phase = 'phase2', Percent = 70 }, { Phase = 'phase3', Percent = 40 } },
+      Attacks = {
+        bite = { IntervalSec = 3, Damage = 10 },
+        claw = { IntervalSec = 2, Damage = 20, WindupSec = 0.5, OneShot = true },
+        dive = { IntervalSec = 4, Damage = 30, Range = 3 },
+      },
+      AttackSets = { normal = normal_set or { 'bite' }, phase2 = { 'claw' }, phase3 = { 'dive' } },
+    }
+  end
+
+  it("death_and_lost_target_interrupt_pending_or_stay_quiet_without_pending", function()
+    local zero = { x = 0, y = 0, z = 0 }
+    -- 死亡打断待发攻击
+    local s1 = Boss.new(mini_boss_cfg(), 0)
+    s1.pending = { Name = 'claw', ready_at = 9, Damage = 20, lethal = true }
+    local e1 = Boss.update(s1, 5, 0.1, { alive = false, Health = 100, MaxHealth = 100 })
+    assert.is_false(s1.alive)
+    assert.is_true(e1.interrupted)
+    assert.same('death', e1.Reason)
+    assert.is_nil(s1.pending)
+    assert.is_false(Boss.winding(s1))
+    assert.same(1, s1.stats.interrupts)
+    assert.same({ 'interrupt', 'claw', 5, 1 }, { s1.Log[#s1.Log].Kind, s1.Log[#s1.Log].Attack, s1.Log[#s1.Log].at, s1.stats.frames })
+
+    -- 无待发攻击死亡不记打断
+    local s2 = Boss.new(mini_boss_cfg(), 0)
+    local e2 = Boss.update(s2, 1, 0.1, { alive = false, Health = 100, MaxHealth = 100 })
+    assert.is_false(s2.alive)
+    assert.is_false(e2.interrupted)
+    assert.is_nil(e2.Reason)
+    assert.same({ 0, 0, 'normal' }, { s2.stats.interrupts, #s2.Log, s2.Phase })
+
+    -- 丢失目标打断待发攻击并推后该招冷却
+    local s3 = Boss.new(mini_boss_cfg(), 0)
+    s3.pending = { Name = 'claw', ready_at = 9, Damage = 20 }
+    s3.Target = zero
+    local e3 = Boss.update(s3, 2, 0.1, { Health = 100, MaxHealth = 100 })
+    assert.is_true(e3.interrupted)
+    assert.same('lostTarget', e3.Reason)
+    assert.is_nil(s3.pending)
+    assert.same(1, s3.stats.interrupts)
+    assert.near(4, s3.cooldown.claw, 1e-9)
+    assert.same('lostTarget', s3.Log[#s3.Log].Reason)
+  end)
+
+  it("phase_skip_windup_instant_range_pose_and_percent_bounds", function()
+    local zero = { x = 0, y = 0, z = 0 }
+    -- 跨档跳阶段 + MaxHealth=0 保持原阶段
+    local s_skip = Boss.new(mini_boss_cfg(), 0)
+    local es = Boss.update(s_skip, 1, 0.1, { Health = 30, MaxHealth = 100, Target = zero })
+    assert.is_true(es.phase_changed)
+    assert.same({ 'normal', 'phase3', { 'phase2' } }, { es.From, es.to, es.skipped })
+    assert.same({ 'phase3', 1, 1, 'phase' }, { s_skip.Phase, s_skip.stats.transitions, s_skip.stats.skipped, s_skip.Log[#s_skip.Log].Kind })
+    assert.near(30, s_skip.Percent, 1e-9)
+    assert.near(5, s_skip.cooldown.dive, 1e-9)
+    local es2 = Boss.update(s_skip, 2, 0.1, { Health = 100, MaxHealth = 0, Target = zero })
+    assert.is_nil(es2.phase_changed)
+    assert.same('phase3', s_skip.Phase)
+    assert.near(30, es2.Percent, 1e-9)
+
+    -- 带前摇先挂起，到点落伤并推后冷却
+    local s_wind = Boss.new(mini_boss_cfg({ 'claw' }), 0)
+    local inp = { Health = 100, MaxHealth = 100, Target = zero }
+    local ew = Boss.update(s_wind, 3, 0.1, inp)
+    assert.is_nil(ew.Attack)
+    assert.is_true(Boss.winding(s_wind))
+    assert.same({ 'claw', 20, true }, { s_wind.pending.Name, s_wind.pending.Damage, s_wind.pending.lethal })
+    assert.near(3.5, s_wind.pending.ready_at, 1e-9)
+    local early = Boss.update(s_wind, 3.2, 0.1, inp)
+    assert.is_nil(early.Attack)
+    assert.is_true(Boss.winding(s_wind))
+    local landed = Boss.update(s_wind, 3.5, 0.1, inp)
+    assert.same({ 'claw', 20, true, false, 1, 1 },
+      { landed.Attack.Name, landed.Attack.Damage, landed.Attack.lethal, Boss.winding(s_wind), #s_wind.attack_log, s_wind.stats.Attacks })
+    assert.near(5.5, s_wind.cooldown.claw, 1e-9)
+
+    -- 无前摇同帧落伤
+    local s_inst = Boss.new(mini_boss_cfg(), 0)
+    local ei = Boss.update(s_inst, 3, 0.1, inp)
+    assert.same({ 'bite', 10, false, false }, { ei.Attack.Name, ei.Attack.Damage, ei.Attack.lethal, Boss.winding(s_inst) })
+    assert.near(6, s_inst.cooldown.bite, 1e-9)
+
+    -- 射程外不挂起也不落伤
+    local s_far = Boss.new(mini_boss_cfg({ 'dive' }), 0)
+    local ef = Boss.update(s_far, 4, 0.1, { Health = 100, MaxHealth = 100, Target = { x = 100, y = 0, z = 0 } })
+    assert.is_nil(ef.Attack)
+    assert.is_false(Boss.winding(s_far))
+    assert.same(0, s_far.stats.Attacks)
+
+    -- 目标与站位按合法性更新，非法坐标按无目标处理
+    local s_pos = Boss.new(mini_boss_cfg(), 0)
+    Boss.update(s_pos, 1, 0.1, { Health = 100, MaxHealth = 100, Target = { x = 1, y = 2, z = 3 }, pos = { x = 5, y = 0, z = 7 } })
+    assert.same({ 1, 2, 3 }, { s_pos.Target.x, s_pos.Target.y, s_pos.Target.z })
+    assert.same({ 5, 0, 7 }, { s_pos.pos.x, s_pos.pos.y, s_pos.pos.z })
+    Boss.update(s_pos, 2, 0.1, { Health = 100, MaxHealth = 100, Target = { x = 1 }, pos = { x = 'bad', y = 0, z = 0 } })
+    assert.is_nil(s_pos.Target)
+    assert.same({ 5, 0, 7 }, { s_pos.pos.x, s_pos.pos.y, s_pos.pos.z })
+
+    -- 血量百分比夹在 0..100，非法返回 nil
+    for _, c in ipairs({ { 50, 100, 50 }, { -5, 100, 0 }, { 150, 100, 100 } }) do
+      assert.near(c[3], Boss.percent_of(c[1], c[2]), 1e-9)
+    end
+    for _, c in ipairs({ { 'x', 100 }, { 50, 0 }, { 50, nil } }) do
+      assert.is_nil(Boss.percent_of(c[1], c[2]))
+    end
+  end)
 end)
 
 -- 能力 C：巡航叼人（挂点附着、携带跟随、释放）。
@@ -623,5 +732,132 @@ describe("TestFlightPath", function()
     assert.are.equal(clamps, state.stats.clamps)
     assert.is_true(#state.clamp_log > 0)
     assert.are.equal('x', state.clamp_log[1].axis)
+  end)
+
+  local function fence(extra)
+    local b = { MinX = -10, MaxX = 10, MinZ = -10, MaxZ = 10 }
+    for k, v in pairs(extra or {}) do b[k] = v end
+    return b
+  end
+
+  it("bounds_refuses_broken_fence_and_falls_back_on_missing_numbers", function()
+    assert.is_nil(Fly.bounds_of(nil, FlightCfg))
+    assert.is_truthy(Fly.bounds_of({ Boundary = fence() }, FlightCfg))
+    assert.is_nil(Fly.bounds_of({ SafeSpot = { y = 2 } }, FlightCfg))
+    assert.is_nil(Fly.bounds_of({ Boundary = 'x' }, FlightCfg))
+    for _, key in ipairs({ 'MinX', 'MaxX', 'MinZ', 'MaxZ' }) do
+      for _, bad in ipairs({ 0 / 0, math.huge, -math.huge, 'x', true }) do
+        local b = fence()
+        b[key] = bad
+        assert.is_nil(Fly.bounds_of({ Boundary = b }, FlightCfg), key .. ' 为 ' .. tostring(bad) .. ' 时不得给边界')
+      end
+      local b = fence()
+      b[key] = nil
+      assert.is_nil(Fly.bounds_of({ Boundary = b }, FlightCfg), key .. ' 缺失时不得给边界')
+    end
+    assert.same({ MinX = -10, MaxX = 10, MinZ = -10, MaxZ = 10, bottom_y = -5, top_y = 40,
+      ground_y = 2, ceiling_y = 20, MaxHeight = 18 },
+      Fly.bounds_of({ Boundary = fence({ bottom_y = -5, top_y = 40, max_flight_height = 18 }),
+        SafeSpot = { y = 2 } }, FlightCfg))
+
+    -- 缺失数值回落默认值
+    local bare = Fly.bounds_of({ Boundary = fence() }, FlightCfg)
+    assert.same({ 0, -30, 60, FlightCfg.MaxHeight, FlightCfg.MaxHeight },
+      { bare.ground_y, bare.bottom_y, bare.top_y, bare.MaxHeight, bare.ceiling_y })
+    assert.are.equal(0, Fly.bounds_of({ Boundary = fence(), SafeSpot = { y = 0 / 0 } }, FlightCfg).ground_y)
+    for _, bad in ipairs({ 0, -3, 0 / 0, 'x' }) do
+      local flat = Fly.bounds_of({ Boundary = fence({ max_flight_height = bad, top_y = 5 }) }, FlightCfg)
+      assert.are.equal(FlightCfg.MaxHeight, flat.MaxHeight, tostring(bad))
+      assert.are.equal(5, flat.ceiling_y, tostring(bad))
+    end
+    local capped = Fly.bounds_of({ Boundary = fence({ max_flight_height = 5 }), SafeSpot = { y = 3 } }, FlightCfg)
+    assert.same({ 5, 3, -27, 8 }, { capped.MaxHeight, capped.ground_y, capped.bottom_y, capped.ceiling_y })
+    assert.are.equal(FlightCfg.MaxHeight, Fly.bounds_of({ Boundary = fence() }).MaxHeight)
+  end)
+
+  it("step_normalizes_bad_dt_and_clamps_vertical_speed", function()
+    local state = Fly.new(flightBounds(), FlightCfg, { CruiseHeight = 12 }, { x = 0, y = 12, z = 0 }, 100)
+    local before = { x = state.pos.x, y = state.pos.y, z = state.pos.z }
+    for _, dt in ipairs({ 0 / 0, -0.5, math.huge, -math.huge }) do
+      local events = Fly.step(state, 100.05, dt)
+      assert.is_false(events.nan, tostring(dt))
+      assert.same(before, { x = state.pos.x, y = state.pos.y, z = state.pos.z })
+    end
+    assert.is_false(Fly.step(state, 0 / 0, 0.05).nan)
+    assert.are.equal(100.05, state.last_at)
+
+    -- 双向垂直速度夹在 ClimbSpeed
+    local down = Fly.new(flightBounds(), FlightCfg, { CruiseHeight = 0 }, { x = 0, y = 12, z = 0 }, 100)
+    Fly.step(down, 100.05, 0.05)
+    assert.are.equal(-FlightCfg.ClimbSpeed, down.vel.y)
+    local up = Fly.new(flightBounds(), FlightCfg, { CruiseHeight = 999 }, { x = 0, y = 2, z = 0 }, 100)
+    Fly.step(up, 100.05, 0.05)
+    assert.are.equal(FlightCfg.ClimbSpeed, up.vel.y)
+  end)
+
+  it("leap_mode_jumps_up_then_returns_to_cruise", function()
+    local state = Fly.new(flightBounds(), FlightCfg,
+      { Mode = 'leap', CruiseHeight = 0, DiveIntervalSec = 15, DiveDamage = 100, LeapHeight = 8 },
+      { x = 0, y = 2, z = 0 }, 100)
+    local quiet = Fly.step(state, 100.05, 0.05)
+    assert.is_false(quiet.dive)
+    assert.are.equal('cruise', state.Phase)
+
+    local jumped = Fly.step(state, 115.05, 0.05)
+    assert.same({ true, 100, 'leap', 1 }, { jumped.dive, jumped.diveDamage, state.Phase, state.stats.dives })
+    assert.near(116.55, state.phase_ends_at, 1e-9)
+    assert.near(130.05, state.next_dive_at, 1e-9)
+
+    local x_mid, z_mid = state.pos.x, state.pos.z
+    local mid = Fly.step(state, 115.8, 0.05)
+    assert.same({ 'leap', 10, 0, x_mid, z_mid }, { mid.phase, state.pos.y, state.vel.y, state.pos.x, state.pos.z })
+
+    local landed = Fly.step(state, 116.6, 0.05)
+    assert.same({ 'cruise', 1, 10 }, { landed.phase, state.stats.dives, state.pos.y })
+    assert.near(131.6, state.next_dive_at, 1e-9)
+  end)
+
+  it("target_cruise_orbits_target_smoothly_without_overhead_overshoot_jitter", function()
+    local wide = { MinX = -60, MaxX = 60, MinZ = -60, MaxZ = 60, bottom_y = -10, top_y = 60, ground_y = 0, ceiling_y = 20 }
+    local target = { x = 0, y = 0, z = 0 }
+    local state = Fly.new(wide, FlightCfg, { CruiseHeight = 12, DiveIntervalSec = math.huge, Speed = 20 },
+      { x = 0, y = 12, z = 0 }, 100)
+    Fly.set_target(state, target)
+
+    local dt, now, prev_vx, prev_vz = 1 / 30, 100, nil, nil
+    local min_dist, max_dist = math.huge, 0
+    for frame = 1, 600 do
+      now = now + dt
+      Fly.step(state, now, dt)
+      if frame >= 60 then
+        local dx, dz = state.pos.x - target.x, state.pos.z - target.z
+        local dist = math.sqrt(dx * dx + dz * dz)
+        min_dist, max_dist = math.min(min_dist, dist), math.max(max_dist, dist)
+        assert.is_true(dist >= 5 and dist <= 12, '第 ' .. frame .. ' 帧水平距离越界：' .. tostring(dist))
+        local spd = math.sqrt(state.vel.x * state.vel.x + state.vel.z * state.vel.z)
+        assert.is_true(spd > 1, '第 ' .. frame .. ' 帧盘旋水平速率异常：' .. tostring(spd))
+        if prev_vx ~= nil then
+          local prev_spd = math.sqrt(prev_vx * prev_vx + prev_vz * prev_vz)
+          local cos_sim = (prev_vx * state.vel.x + prev_vz * state.vel.z) / (prev_spd * spd)
+          assert.is_true(cos_sim > 0.9, '第 ' .. frame .. ' 帧出现方向抖动，cos=' .. tostring(cos_sim))
+        end
+        prev_vx, prev_vz = state.vel.x, state.vel.z
+      end
+    end
+    assert.is_true(min_dist >= 9.5 and max_dist <= 10.5,
+      string.format('默认盘旋半径应稳定在 10m 附近，实际 [%.3f, %.3f]', min_dist, max_dist))
+
+    local custom = Fly.new(wide, FlightCfg,
+      { CruiseHeight = 12, DiveIntervalSec = math.huge, Speed = 20, TargetOrbitRadius = 7 },
+      { x = 58, y = 12, z = 0 }, 100)
+    Fly.set_target(custom, { x = 58, y = 0, z = 0 })
+    local custom_now = 100
+    for _ = 1, 180 do
+      custom_now = custom_now + dt
+      Fly.step(custom, custom_now, dt)
+      assert.is_true(custom.pos.x >= wide.MinX and custom.pos.x <= wide.MaxX)
+      assert.is_true(custom.pos.z >= wide.MinZ and custom.pos.z <= wide.MaxZ)
+    end
+    assert.are.equal(0, custom.stats.clamps)
   end)
 end)

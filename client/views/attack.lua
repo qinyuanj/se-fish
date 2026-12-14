@@ -9,6 +9,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local ViewUtil = require("client.views.view_util")
 
 local State = Spoke.State
@@ -139,20 +140,20 @@ end
 ---@param button table
 function AttackBehavior.bind_touch(self, ps, button)
   local ctx = self.ctx
-  if button.OnTouchBegan and button.OnTouchEnded then
-    ctx.connect(ps, button.OnTouchBegan, function() self:on_touch_began() end)
-    ctx.connect(ps, button.OnTouchEnded, function() self:on_touch_ended() end)
-    local ok_cancel, cancel_sig = pcall(function() return button.OnTouchCanceled end) -- 宿主引擎可能未暴露 OnTouchCanceled
-    if ok_cancel and cancel_sig ~= nil then
-      ctx.connect(ps, cancel_sig, function() self:on_touch_canceled() end)
-    end
+  local has_touch = button.OnTouchBegan ~= nil and button.OnTouchEnded ~= nil
+  Widgets.bind_touch(ps, ctx, button, {
+    on_began = has_touch and function() self:on_touch_began() end or nil,
+    on_ended = has_touch and function() self:on_touch_ended() end or nil,
+    on_canceled = has_touch and function() self:on_touch_canceled() end or nil,
+    on_clicked = function() self:on_clicked() end,
+  })
+  if has_touch then
     ps:phase("AttackPressPhase", self.pressing, function(press_scope)
       if ctx.clock and ctx.clock.on_frame then
         press_scope:subscribe(ctx.clock.on_frame, function() self:tick() end)
       end
     end)
   end
-  if button.OnClicked then ctx.connect(ps, button.OnClicked, function() self:on_clicked() end) end
 end
 
 --- 建攻击键节点：容器按屏幕坐标，按钮局部居中。
@@ -343,7 +344,7 @@ function AttackBehavior.on_damage_float(self, es)
   if now0 ~= nil and notice.started_at ~= nil and (now0 - notice.started_at) >= DAMAGE_FLOAT_DURATION_SEC then
     return
   end
-  local res = Primitives.resolution(self.ctx) or { x = 1920, y = 1080 }
+  local res = Primitives.resolution_or_default(self.ctx)
   local base_x = Layout.snap4(res.x / 2 + (((notice.seq or 0) % 5) - 2) * 28)
   local base_y = Layout.snap4(res.y * 0.62)
   local node = Primitives.label(es, self.ctx, {

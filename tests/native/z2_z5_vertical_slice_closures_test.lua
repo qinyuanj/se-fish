@@ -13,6 +13,7 @@ local WorldQuery = require("server.host.world_query")
 local WeaponShared = require("server.gameplay.player.weapon.shared")
 local WeaponCombat = require("server.gameplay.player.weapon.combat")
 local FishCombat = require("tests.support.fish_combat")
+local ModuleCache = require("tests.support.module_cache")
 local ClientStore = require("client.store.client_store")
 local FacilitySignpostView = require("client.views.facility_signpost")
 local Spoke = require("common.packages.spoke.api")
@@ -407,7 +408,7 @@ describe("PR-3 任务 4：爆炸物与官方占位鱼命中包络补偿", functi
                 end
             end,
         }
-        local melee_hit = assert(loadfile("server/host/ability_behaviors/melee_hit.lua"))()
+        local melee_hit = assert(ModuleCache.loadfile("server/host/ability_behaviors/melee_hit.lua"))()
         local cancel = melee_hit.start(owner, { Duration = 0.2 }, {
             FishCarrier = {
                 carriers = carriers,
@@ -553,7 +554,7 @@ describe("PR-3 任务 4：爆炸物与官方占位鱼命中包络补偿", functi
                 end
             end,
         }
-        local melee_hit = assert(loadfile("server/host/ability_behaviors/melee_hit.lua"))()
+        local melee_hit = assert(ModuleCache.loadfile("server/host/ability_behaviors/melee_hit.lua"))()
         local cancel = melee_hit.start(owner, { Duration = 0.2 }, {
             FishCarrier = {
                 carriers = carriers,

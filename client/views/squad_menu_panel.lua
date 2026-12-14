@@ -5,6 +5,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 
 local SquadMenuPanel = {}
 
@@ -31,18 +32,11 @@ function SquadMenuPanel.mount_content(scope, ctx, parent, opts)
     rect = Layout.from_top_left(area_h, pad, top_y, col_w, card_h),
     image = Tokens.ASSET.BLOCK, color = Tokens.COLOR.MODAL_SURFACE, z_order = 1,
   })
-  Primitives.label(scope, ctx, {
-    name = "LabelSquadMembersTitle", parent = left_card,
-    rect = Layout.from_top_left(card_h, 20, 16, col_w - 40, 32),
-    text = "当前小队", font_size = Tokens.FONT_SIZE.BODY, bold = true,
-    color = Tokens.COLOR.TEXT_DARK, align_x = 0, align_y = 1, z_order = 2,
-  })
-  local members_label = Primitives.label(scope, ctx, {
-    name = "LabelSquadMembersList", parent = left_card,
-    rect = Layout.from_top_left(card_h, 20, 56, col_w - 40, math.max(80, card_h - 140)),
-    text = "当前未加入小队", font_size = Tokens.FONT_SIZE.CAPTION,
-    color = Tokens.COLOR.TEXT_DARK, align_x = 0, align_y = 0, z_order = 2,
-  })
+  local left_labels = Widgets.labels(scope, ctx, left_card, card_h, {
+    { key = "title", name = "LabelSquadMembersTitle", left = 20, top = 16, w = col_w - 40, h = 32, text = "当前小队", font_size = Tokens.FONT_SIZE.BODY, bold = true, align_y = 1 },
+    { key = "list", name = "LabelSquadMembersList", left = 20, top = 56, w = col_w - 40, h = math.max(80, card_h - 140), text = "当前未加入小队", font_size = Tokens.FONT_SIZE.CAPTION, align_y = 0 },
+  }, { color = Tokens.COLOR.TEXT_DARK, align_x = 0, z_order = 2 })
+  local members_label = left_labels.list
   local leave_btn = Controls.button(scope, ctx, {
     name = "BtnSquadLeave", parent = left_card,
     rect = Layout.from_top_left(card_h, 20, card_h - 68, 160, 48),
@@ -57,18 +51,11 @@ function SquadMenuPanel.mount_content(scope, ctx, parent, opts)
     rect = Layout.from_top_left(area_h, pad + col_w + 20, top_y, right_w, card_h),
     image = Tokens.ASSET.BLOCK, color = Tokens.COLOR.MODAL_SURFACE, z_order = 1,
   })
-  Primitives.label(scope, ctx, {
-    name = "LabelSquadNearbyTitle", parent = right_card,
-    rect = Layout.from_top_left(card_h, 20, 16, right_w - 40, 32),
-    text = "附近可邀请玩家", font_size = Tokens.FONT_SIZE.BODY, bold = true,
-    color = Tokens.COLOR.TEXT_DARK, align_x = 0, align_y = 1, z_order = 2,
-  })
-  local nearby_empty = Primitives.label(scope, ctx, {
-    name = "LabelSquadNearbyEmpty", parent = right_card,
-    rect = Layout.from_top_left(card_h, 20, 60, right_w - 40, 40),
-    text = "附近暂无可邀请玩家", font_size = Tokens.FONT_SIZE.CAPTION,
-    color = Tokens.COLOR.TEXT_MUTED, align_x = 0, align_y = 1, z_order = 2,
-  })
+  local right_labels = Widgets.labels(scope, ctx, right_card, card_h, {
+    { key = "title", name = "LabelSquadNearbyTitle", left = 20, top = 16, w = right_w - 40, h = 32, text = "附近可邀请玩家", font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_DARK },
+    { key = "empty", name = "LabelSquadNearbyEmpty", left = 20, top = 60, w = right_w - 40, h = 40, text = "附近暂无可邀请玩家", font_size = Tokens.FONT_SIZE.CAPTION, color = Tokens.COLOR.TEXT_MUTED },
+  }, { align_x = 0, align_y = 1, z_order = 2 })
+  local nearby_empty = right_labels.empty
 
   local invite_rows = {}
   local row_btn_w = 104

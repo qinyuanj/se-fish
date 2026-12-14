@@ -4,6 +4,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local Modal = require("client.views.economy_modal")
 local ViewUtil = require("client.views.view_util")
 
@@ -96,12 +97,8 @@ function CompendiumBehavior.refresh(self)
   self.achievement.Text = snapshot.state ~= "ready" and "通关成就：加载中…"
     or (GameCfg.Achievements.final.Name .. (snapshot.completed == true and "：已完成" or "：未完成"))
 
-  for index, btn in ipairs(self.page_buttons) do
-    Controls.set_button_style(btn, index == self.page and "tab_active" or "tab")
-  end
-  for id, btn in pairs(self.tier_buttons) do
-    Controls.set_button_style(btn, id == self.tier and "tab_active" or "tab")
-  end
+  self.page_tabs.set_active(self.page)
+  self.tier_tabs.set_active(self.tier)
 
   ---@type number
   local visible_index = 0
@@ -150,39 +147,36 @@ function CompendiumBehavior.create_content_nodes(self)
   local zone_count = math.max(1, #GameCfg.Zones)
   local zone_gap = 8
   local zone_w = Layout.snap4(math.min(132, math.floor((content_w - zone_gap * (zone_count - 1)) / zone_count)), 88)
+  local page_items = {}
   for index, zone in ipairs(GameCfg.Zones) do
-    self.page_buttons[index] = Controls.button(scope, ctx, {
-      name = "BtnCompendiumPage_" .. tostring(index), parent = parent,
-      rect = Layout.from_top_left(area_h, pad + (index - 1) * (zone_w + zone_gap), top_y, zone_w, 40),
-      text = zone.Name, variant = "tab", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-      on_click = function() self:select_page(index) end,
-    })
+    page_items[index] = { id = index, name = "BtnCompendiumPage_" .. tostring(index), text = zone.Name }
   end
+  self.page_tabs = Widgets.tab_bar(scope, ctx, {
+    parent = parent, items = page_items,
+    rect_fn = function(i) return Layout.from_top_left(area_h, pad + (i - 1) * (zone_w + zone_gap), top_y, zone_w, 40) end,
+    on_select = function(index) self:select_page(index) end,
+  })
+  self.page_buttons = self.page_tabs.by_index
 
   local tier_top = top_y + 48
+  local tier_items = {}
   for index, item in ipairs(TIER_ORDER) do
-    self.tier_buttons[item.id] = Controls.button(scope, ctx, {
-      name = "BtnCompendiumTier_" .. item.id, parent = parent,
-      rect = Layout.from_top_left(area_h, pad + (index - 1) * 116, tier_top, 104, 36),
-      text = item.label, variant = "tab", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-      on_click = function() self:select_tier(item.id) end,
-    })
+    tier_items[index] = { id = item.id, name = "BtnCompendiumTier_" .. item.id, text = item.label }
   end
+  self.tier_tabs = Widgets.tab_bar(scope, ctx, {
+    parent = parent, items = tier_items,
+    rect_fn = function(i) return Layout.from_top_left(area_h, pad + (i - 1) * 116, tier_top, 104, 36) end,
+    on_select = function(id) self:select_tier(id) end,
+  })
+  self.tier_buttons = self.tier_tabs.buttons
 
   local summary_top = tier_top + 44
   local half_w = Layout.snap4(math.floor((content_w - 16) / 2), 160)
-  self.summary = Primitives.label(scope, ctx, {
-    name = "LabelCompendiumSummary", parent = parent,
-    rect = Layout.from_top_left(area_h, pad, summary_top, half_w, 32),
-    text = "图鉴加载中", font_size = Tokens.FONT_SIZE.CAPTION, color = Tokens.COLOR.TEXT_DARK,
-    align_x = 0, align_y = 1, z_order = 2,
-  })
-  self.achievement = Primitives.label(scope, ctx, {
-    name = "LabelCompendiumAchievement", parent = parent,
-    rect = Layout.from_top_left(area_h, pad + half_w + 16, summary_top, content_w - half_w - 16, 32),
-    text = "通关成就：加载中…", font_size = Tokens.FONT_SIZE.CAPTION, bold = true,
-    color = Tokens.COLOR.TEXT_GOLD_DARK, align_x = 2, align_y = 1, z_order = 2,
-  })
+  local hdr = Widgets.labels(scope, ctx, parent, area_h, {
+    { key = "summary", name = "LabelCompendiumSummary", left = pad, top = summary_top, w = half_w, h = 32, text = "图鉴加载中", color = Tokens.COLOR.TEXT_DARK, align_x = 0 },
+    { key = "achievement", name = "LabelCompendiumAchievement", left = pad + half_w + 16, top = summary_top, w = content_w - half_w - 16, h = 32, text = "通关成就：加载中…", bold = true, color = Tokens.COLOR.TEXT_GOLD_DARK, align_x = 2 },
+  }, { font_size = Tokens.FONT_SIZE.CAPTION, align_y = 1, z_order = 2 })
+  self.summary, self.achievement = hdr.summary, hdr.achievement
 
   local body_top = summary_top + 40
   local scroll_h = Layout.snap4(area_h - body_top - self.bottom_pad, 160)
@@ -193,22 +187,11 @@ function CompendiumBehavior.create_content_nodes(self)
   self.scroll_h = scroll_h
   self.row_w = row_w
 
-  local scroll_rect = Layout.from_top_left(area_h, pad, body_top, list_w, scroll_h)
-  local scroll_list = ctx.create_node(scope, "EUIListView", {
-    Name = "CompendiumScrollList",
-    Parent = parent,
-    Position = Tokens.vec2(scroll_rect.x, scroll_rect.y),
-    Size = Tokens.vec2(scroll_rect.w, scroll_rect.h),
-    BackgroundImage = Tokens.ASSET.BLOCK,
-    BackgroundOpacity = 0,
-    Visible = true,
-    TouchEnabled = true,
-    SwallowTouchEnabled = false,
-    LocalZOrder = 2,
-  })
-  Primitives.safe_write(scroll_list, "Direction", 1)
-  Primitives.safe_write(scroll_list, "BackgroundImage", Tokens.ASSET.BLOCK)
-  Primitives.safe_write(scroll_list, "BackgroundOpacity", 0)
+  local scroll_list = Widgets.scroll_list(scope, ctx, {
+    name = "CompendiumScrollList", parent = parent,
+    rect = Layout.from_top_left(area_h, pad, body_top, list_w, scroll_h),
+    z_order = 2, scroll_props = false,
+  }).list
   self.scroll_list = scroll_list
 
   for index, item in ipairs(CompendiumView.compendium_spec()) do
@@ -289,22 +272,13 @@ local function mount(scope, ctx)
 end
 
 function CompendiumView.entry_spec()
-  return {
-    name = "CompendiumEntry",
-    mount = function(scope, ctx)
-      local services = ctx.services or {}
-      local rect = type(services.hud_entry_rect) == "function" and services.hud_entry_rect("CompendiumEntry") or nil
-      local btn = Controls.button(scope, ctx, {
-        name = "BtnCompendiumEntry", parent = ctx.root_node, rect = rect or Layout.rect(100, 100, 112, 48),
-        text = "图鉴", variant = "hud", font_size = Tokens.FONT_SIZE.BODY, z_order = Tokens.Z.HUD_CONTENT,
-        on_click = function()
-          if type(services.open_modal) == "function" then services.open_modal("compendium") end
-          if type(services.request_compendium) == "function" then services.request_compendium() end
-        end,
-      })
-      if rect then Layout.apply(btn, rect) end
+  return Widgets.hud_entry_spec({
+    name = "CompendiumEntry", entry_key = "CompendiumEntry", button_name = "BtnCompendiumEntry",
+    text = "图鉴", default_rect = Layout.rect(100, 100, 112, 48), modal_id = "compendium",
+    after_open = function(services)
+      if type(services.request_compendium) == "function" then services.request_compendium() end
     end,
-  }
+  })
 end
 
 function CompendiumView.modal_spec()

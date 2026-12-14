@@ -3,11 +3,7 @@ local ServerRuntime = require("server.runtime.server_runtime")
 local SpokeClock = require("common.rules.spoke_clock")
 local PlayerData = require("server.rules.player_data")
 
-local function signal()
-  local handlers = {}
-  return { Connect = function(_, fn) handlers[#handlers + 1] = fn return { Disconnect = function() end } end,
-    Fire = function(_, ...) for _, fn in ipairs(handlers) do fn(...) end end }
-end
+local signal = require("tests.support.signal_double")
 
 local function host()
   local created, events, data_of, players = {}, {}, {}, {}

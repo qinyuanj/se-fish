@@ -6,7 +6,7 @@
 -- 只走业务入口：客户端 ItemBarAction {action='PickBait'...} 同形请求 {action='Pickup', value=<地面 id>}
 -- 经 RemoteEvent 到 GroundLootHost.handle_item_bar_action → try_pickup；断言玩家可观察的权威库存与
 -- 任务状态，不断言任何私有 helper 的调用次数。
-local Link = assert(loadfile('tests/support/local_link.lua'))()
+local Link = require('tests.support.local_link')
 
 local ZONE = 'fishPond'
 local WORM = 'worm'
@@ -99,5 +99,98 @@ describe('拾取蚯蚓推进九步新手任务的第一次计数', function()
     link:advance(1)
     assert.same(bait_before + 2, held_worm(player))
     assert.same(2, quest:get_state(player).count, '第二次成功拾取没有继续计数')
+  end)
+end)
+
+describe('任务步骤纯规则（QuestSteps restore / apply / text）', function()
+  local QuestSteps = require('common.rules.quest_steps')
+  local STEPS = {
+    { Kind = 'PickBait', Text = '拾取鱼饵', Need = 3 },
+    { Kind = 'Catch', ItemId = 'bass', Category = 'fish', Text = '钓上鲈鱼', Need = 2 },
+    { Kind = 'Sell', Text = '卖掉鱼获' },
+  }
+  local function fresh() return QuestSteps.new() end
+
+  it('restore 对非表、越界步数与越界计数回初始态，合法存档与末步之后按规还原', function()
+    for _, bad in ipairs({
+      nil, '1/2',
+      { step = 1.5, count = 0 }, { step = 0, count = 0 }, { step = #STEPS + 2, count = 0 },
+      { step = 1, count = -1 }, { step = 1, count = 0.5 }, { step = 1, count = 3 },
+    }) do
+      assert.same(fresh(), QuestSteps.restore(STEPS, bad))
+    end
+    assert.same({ step = 2, count = 1, seen = { ['evt-1'] = true } }, QuestSteps.restore(STEPS, {
+      step = 2, count = 1,
+      seen = { ['evt-1'] = true, ['evt-2'] = false, [1] = true, ['evt-3'] = 1 },
+    }))
+    local finished = QuestSteps.restore(STEPS, { step = #STEPS + 1, count = 0, seen = {} })
+    assert.same({ step = #STEPS + 1, count = 0, seen = {} }, finished)
+    assert.is_true(QuestSteps.done(STEPS, finished))
+    assert.same({}, QuestSteps.restore(STEPS, { step = 1, count = 0, seen = 'oops' }).seen)
+  end)
+
+  it('apply 校验去重/完成态/全字段匹配，并按向下取整与 Need 推进步进', function()
+    assert.is_false((QuestSteps.apply(STEPS, fresh(), { kind = 'PickBait' })))
+    assert.is_false((QuestSteps.apply(STEPS, { step = 1, count = 0, seen = { ['evt-1'] = true } },
+      { eventId = 'evt-1', kind = 'PickBait' })))
+    assert.is_false((QuestSteps.apply(STEPS, { step = #STEPS + 1, count = 0, seen = {} },
+      { eventId = 'evt-x', kind = 'Sell' })))
+
+    -- Kind / ItemId / Category 必须全部对上才计数
+    local match_state = { step = 2, count = 0, seen = {} }
+    for _, wrong in ipairs({
+      { eventId = 'e1', kind = 'Sell' },
+      { eventId = 'e2', kind = 'Catch', itemId = 'carp', category = 'fish' },
+      { eventId = 'e3', kind = 'Catch', itemId = 'bass', category = 'loot' },
+    }) do
+      assert.is_false((QuestSteps.apply(STEPS, match_state, wrong)))
+    end
+    assert.same({}, match_state.seen)
+    local counted, completed = QuestSteps.apply(STEPS, match_state,
+      { eventId = 'e4', kind = 'Catch', itemId = 'bass', category = 'fish' })
+    assert.is_true(counted)
+    assert.is_false(completed)
+    assert.same({ e4 = true }, match_state.seen)
+    assert.equal(1, match_state.count)
+
+    -- count 缺省或非法按 1 推进，小数向下取整，攒满后步进清零
+    local floor_state = fresh()
+    local _, first = QuestSteps.apply(STEPS, floor_state, { eventId = 'a', kind = 'PickBait' })
+    assert.is_false(first)
+    QuestSteps.apply(STEPS, floor_state, { eventId = 'b', kind = 'PickBait', count = 'x' })
+    assert.equal(2, floor_state.count)
+    local _, third = QuestSteps.apply(STEPS, floor_state, { eventId = 'c', kind = 'PickBait', count = 2.7 })
+    assert.is_true(third)
+    assert.equal(2, floor_state.step)
+    assert.equal(0, floor_state.count)
+
+    -- 精确攒满步进清零
+    local exact_state = fresh()
+    local _, d1 = QuestSteps.apply(STEPS, exact_state, { eventId = 'a', kind = 'PickBait', count = 2 })
+    assert.is_false(d1)
+    assert.equal(2, exact_state.count)
+    local c2, d2 = QuestSteps.apply(STEPS, exact_state, { eventId = 'b', kind = 'PickBait', count = 1 })
+    assert.is_true(c2)
+    assert.is_true(d2)
+    assert.equal(2, exact_state.step)
+    assert.equal(0, exact_state.count)
+
+    -- 缺 Need 的步骤一次事实即完成
+    local final_state = { step = 3, count = 0, seen = {} }
+    local cf, df = QuestSteps.apply(STEPS, final_state, { eventId = 'sell-1', kind = 'Sell' })
+    assert.is_true(cf)
+    assert.is_true(df)
+    assert.equal(#STEPS + 1, final_state.step)
+  end)
+
+  it('text 按步号 / 总步数 / 当前计数拼装，缺 Need 不追计数，完成后回完成文案', function()
+    for _, case in ipairs({
+      { fresh(), '新手任务 1/3：拾取鱼饵（0/3）' },
+      { { step = 2, count = 1, seen = {} }, '新手任务 2/3：钓上鲈鱼（1/2）' },
+      { { step = 3, count = 0, seen = {} }, '新手任务 3/3：卖掉鱼获' },
+      { { step = #STEPS + 1, count = 0, seen = {} }, '已完成' },
+    }) do
+      assert.equal(case[2], QuestSteps.text(STEPS, case[1], '新手任务', '已完成'))
+    end
   end)
 end)
