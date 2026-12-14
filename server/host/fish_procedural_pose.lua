@@ -6,25 +6,12 @@ local EngineRead = require('common.host.engine_read')
 local FishCustomAssets = require('common.cfg.fish_custom_assets')
 local Number = require('common.rules.number')
 
----@class FishProceduralPoseState
----@field base_rot any
----@field last_applied_rot any
----@field state string
----@field state_started_at number
----@field attack_started_at number?
----@field attack_until number?
----@field is_elite_crab boolean
----@field resting_at_base boolean
-
 local FishProceduralPose = {}
 
 FishProceduralPose.CONFIG = {
-	-- 普通/极品 C 组鱼移动与举鱼挣扎时的轻微节律左右摇摆
 	SWAY_HZ = 2.5,
 	SWAY_ROLL_RAD = math.rad(14),
 	SWAY_YAW_RAD = math.rad(8),
-
-	-- 精英帝王蟹移动摇摆、乱刺前倾脉冲与眩晕侧倾
 	CRAB_SWAY_HZ = 2.0,
 	CRAB_SWAY_ROLL_RAD = math.rad(8),
 	CRAB_SWAY_YAW_RAD = math.rad(5),
@@ -32,8 +19,6 @@ FishProceduralPose.CONFIG = {
 	CRAB_ATTACK_PITCH_RAD = math.rad(28),
 	CRAB_ATTACK_START_FACTOR = 0.25,
 	CRAB_STUN_ROLL_RAD = math.rad(55),
-
-	-- 全鱼种通用受击高频阻尼摇晃（由 FishAnimation.trigger_hit 驱动）
 	HIT_DURATION_SEC = 0.25,
 	HIT_ROLL_MAX_RAD = math.rad(24),
 	HIT_PITCH_MAX_RAD = math.rad(12),
@@ -42,69 +27,52 @@ FishProceduralPose.CONFIG = {
 
 local ROTATION_EPSILON = 1e-4
 
----@param value any
----@return number?
-local function finite_number(value)
-	return Number.is_finite_number(value) and value or nil
+local function resolve_time(now, record, fallback_zero)
+	if Number.is_finite_number(now) then return now end
+	if record and Number.is_finite_number(record.last_now) then return record.last_now end
+	return fallback_zero and 0 or nil
 end
 
----@param body any
----@return boolean
 local function is_body_valid(body)
 	if body == nil then return false end
 	local ok, destroyed = pcall(function() return body.Destroyed end) -- 引擎 userdata 缺失 Destroyed 时按有效处理
-	if ok and destroyed == true then return false end
-	return true
+	return not (ok and destroyed == true)
 end
 
----@param body any
----@return any
 local function safe_read_rotation(body)
 	if not is_body_valid(body) then return nil end
 	local ok, rot = pcall(function() return body.Rotation end) -- 引擎 userdata 无 Rotation 或已销毁时返回 nil
-	if not ok then return nil end
-	return rot
+	return ok and rot or nil
 end
 
----@param body any
----@param rot any
----@return boolean
 local function safe_write_rotation(body, rot)
 	if rot == nil or not is_body_valid(body) then return false end
 	local ok = pcall(function() body.Rotation = rot end) -- 引擎 userdata 已销毁或只读替身时静默降级
 	return ok == true
 end
 
----@param pitch number
----@param yaw number
----@param roll number
----@return any
 local function make_euler_quaternion(pitch, yaw, roll)
 	local quat = rawget(_G, 'Quaternion')
-	if not EngineRead.is_object(quat) or type(quat.FromEulerAngles) ~= 'function' then
-		return nil
-	end
+	if not EngineRead.is_object(quat) or type(quat.FromEulerAngles) ~= 'function' then return nil end
 	local ok, q = pcall(quat.FromEulerAngles, pitch, yaw, roll) -- 离线或替身 Quaternion.FromEulerAngles 异常时返回 nil
-	if not ok then return nil end
-	return q
+	return ok and q or nil
 end
 
 ---@param rot any
+local function read_xyzw(rot) return rot.x, rot.y, rot.z, rot.w end
+
 ---@return number?, number?, number?, number?
 local function extract_quat_xyzw(rot)
 	if rot == nil then return nil end
-	local ok, x, y, z, w = pcall(function() -- 非四元数对象不可读 xyzw 时回退欧拉角
-		return rot.x, rot.y, rot.z, rot.w
-	end)
-	if not ok then return nil end
-	local nx, ny, nz, nw = finite_number(x), finite_number(y), finite_number(z), finite_number(w)
-	if nx and ny and nz and nw then
-		return nx, ny, nz, nw
+	local ok, x, y, z, w = pcall(read_xyzw, rot) -- 非四元数对象不可读 xyzw 时回退欧拉角
+	if ok and Number.is_finite_number(x) and Number.is_finite_number(y)
+		and Number.is_finite_number(z) and Number.is_finite_number(w) then
+		---@cast x number
+		return x, y, z, w
 	end
 	return nil
 end
 
----@param rot any
 ---@return number?, number?, number?
 local function extract_euler_radians(rot)
 	if rot == nil then return nil end
@@ -114,16 +82,12 @@ local function extract_euler_radians(rot)
 		end
 		return nil
 	end)
-	if ok then
-		local np, ny, nr = finite_number(p), finite_number(y), finite_number(r)
-		if np and ny and nr then return np, ny, nr end
+	if ok and Number.is_finite_number(p) and Number.is_finite_number(y) and Number.is_finite_number(r) then
+		return p, y, r
 	end
 	return nil
 end
 
----@param a any
----@param b any
----@return boolean
 local function same_rotation(a, b)
 	if a == nil or b == nil then return a == b end
 	local ok_eq, eq = pcall(function() return a == b end) -- 跨类型 userdata 比较抛错时回退数值容差比较
@@ -146,49 +110,32 @@ local function same_rotation(a, b)
 	return false
 end
 
---- 在基准朝向上叠加局部欧拉偏转；零偏转直接返回基准朝向，避免多帧累积误差。
----@param base_rot any
----@param pitch number
----@param yaw number
----@param roll number
----@return any
 local function compose_rotation(base_rot, pitch, yaw, roll)
 	if pitch == 0 and yaw == 0 and roll == 0 then
-		if base_rot ~= nil then return base_rot end
-		return make_euler_quaternion(0, 0, 0)
+		return base_rot ~= nil and base_rot or make_euler_quaternion(0, 0, 0)
 	end
 	local delta = make_euler_quaternion(pitch, yaw, roll)
 	if delta == nil then return nil end
 	if base_rot == nil then return delta end
 	local ok_mul, product = pcall(function() return base_rot * delta end) -- 引擎四元数乘法不可用或跨类型时返回 nil
-	if ok_mul and product ~= nil then
-		return product
-	end
-	return nil
+	return (ok_mul and product ~= nil) and product or nil
 end
 
----@param record table
----@param body any
----@param now number?
----@return FishProceduralPoseState
 local function ensure_state(record, body, now)
 	local hook = record.c_hook_state
 	if type(hook) ~= 'table' then
 		hook = {}
 		record.c_hook_state = hook
 	end
-	---@type FishProceduralPoseState?
 	local state = hook.pose
 	if type(state) ~= 'table' then
 		local base = safe_read_rotation(body) or make_euler_quaternion(0, 0, 0)
 		local entry = record.entry or FishCustomAssets.get_species_asset(record.fish_id)
 		state = {
-			base_rot = base,
-			last_applied_rot = base,
+			base_rot = base, last_applied_rot = base,
 			state = record.desired_state or 'idle',
-			state_started_at = finite_number(now) or finite_number(record.last_now) or 0,
-			attack_started_at = nil,
-			attack_until = nil,
+			state_started_at = resolve_time(now, record, true),
+			attack_started_at = nil, attack_until = nil,
 			is_elite_crab = entry ~= nil and entry.PoseProfile == 'elite_crab',
 			resting_at_base = true,
 		}
@@ -197,207 +144,134 @@ local function ensure_state(record, body, now)
 	return state
 end
 
---- 若外部逻辑（如战斗转向）改写了 body.Rotation，同步刷新基准朝向，避免锁死前进朝向。
----@param state FishProceduralPoseState
----@param body any
 local function sync_external_base_rotation(state, body)
 	local current = safe_read_rotation(body)
 	if current == nil then return end
 	if state.base_rot == nil then
-		state.base_rot = current
-		state.last_applied_rot = current
+		state.base_rot, state.last_applied_rot = current, current
 		return
 	end
 	if state.last_applied_rot == nil or not same_rotation(current, state.last_applied_rot) then
-		state.base_rot = current
-		state.last_applied_rot = current
-		state.resting_at_base = true
+		state.base_rot, state.last_applied_rot, state.resting_at_base = current, current, true
 	end
 end
 
---- 计算当前时刻局部欧拉偏转 (pitch, yaw, roll)（弧度）。
----@param state FishProceduralPoseState
----@param now number
----@return number, number, number
+local function sway_offsets(state, now, hz, yaw_rad, roll_rad)
+	local elapsed = math.max(0, now - state.state_started_at)
+	local wave = math.sin(elapsed * math.pi * 2 * hz)
+	return 0, wave * yaw_rad, wave * roll_rad
+end
+
 local function compute_pose_offsets(state, now)
 	local cfg = FishProceduralPose.CONFIG
 	if state.is_elite_crab then
-		if state.state == 'stun' then
-			return 0, 0, cfg.CRAB_STUN_ROLL_RAD
-		end
+		if state.state == 'stun' then return 0, 0, cfg.CRAB_STUN_ROLL_RAD end
 		if state.attack_started_at ~= nil and state.attack_until ~= nil then
 			if now < state.attack_until then
 				local duration = math.max(1e-4, state.attack_until - state.attack_started_at)
-				local progress = math.min(1, math.max(0, (now - state.attack_started_at) / duration))
-				local wave = math.sin(progress * math.pi)
-				-- 起手瞬间保留可观测前倾，中段达峰值，末尾平滑归零
-				local start_blend = cfg.CRAB_ATTACK_START_FACTOR * (1 - progress)
-				local factor = math.max(wave, start_blend)
+				local progress = math.min(1.0, math.max(0.0, (now - state.attack_started_at) / duration))
+				local factor = math.max(math.sin(progress * math.pi), cfg.CRAB_ATTACK_START_FACTOR * (1 - progress))
 				return factor * cfg.CRAB_ATTACK_PITCH_RAD, 0, 0
 			end
-			state.attack_started_at = nil
-			state.attack_until = nil
+			state.attack_started_at, state.attack_until = nil, nil
 		end
 		if state.state == 'move' or state.state == 'lifted' then
-			local elapsed = math.max(0, now - state.state_started_at)
-			local phase = elapsed * math.pi * 2 * cfg.CRAB_SWAY_HZ
-			local wave = math.sin(phase)
-			return 0, wave * cfg.CRAB_SWAY_YAW_RAD, wave * cfg.CRAB_SWAY_ROLL_RAD
+			return sway_offsets(state, now, cfg.CRAB_SWAY_HZ, cfg.CRAB_SWAY_YAW_RAD, cfg.CRAB_SWAY_ROLL_RAD)
 		end
 		return 0, 0, 0
 	end
-
 	if state.state == 'move' or state.state == 'lifted' then
-		local elapsed = math.max(0, now - state.state_started_at)
-		local phase = elapsed * math.pi * 2 * cfg.SWAY_HZ
-		local wave = math.sin(phase)
-		return 0, wave * cfg.SWAY_YAW_RAD, wave * cfg.SWAY_ROLL_RAD
+		return sway_offsets(state, now, cfg.SWAY_HZ, cfg.SWAY_YAW_RAD, cfg.SWAY_ROLL_RAD)
 	end
 	return 0, 0, 0
 end
 
---- 计算受击高频阻尼摇晃偏移 (pitch, roll)（弧度）及是否仍在受击窗口内。
----@param record table?
----@param now number?
----@return number, number, boolean
 function FishProceduralPose.compute_hit_offsets(record, now)
 	if type(record) ~= 'table' or record.hit_started_at == nil or record.hit_until == nil then
 		return 0, 0, false
 	end
-	local t = finite_number(now)
-	if t == nil or t >= record.hit_until then
+	if not Number.is_finite_number(now) or now >= record.hit_until then
 		return 0, 0, false
 	end
 	local duration = math.max(1e-4, record.hit_until - record.hit_started_at)
-	local decay = math.max(0, math.min(1, (record.hit_until - t) / duration))
-	local elapsed = math.max(0, t - record.hit_started_at)
+	local decay = math.max(0, math.min(1, (record.hit_until - now) / duration))
+	local elapsed = math.max(0, now - record.hit_started_at)
 	local cfg = FishProceduralPose.CONFIG
-	local roll = math.sin(elapsed * cfg.HIT_SHAKE_OMEGA) * cfg.HIT_ROLL_MAX_RAD * decay
-	local pitch = cfg.HIT_PITCH_MAX_RAD * decay
-	return pitch, roll, true
+	return cfg.HIT_PITCH_MAX_RAD * decay, math.sin(elapsed * cfg.HIT_SHAKE_OMEGA) * cfg.HIT_ROLL_MAX_RAD * decay, true
 end
 
----@param carrier table
----@param state FishProceduralPoseState
----@param record table?
----@param now number
----@param force boolean?
 local function apply_pose(carrier, state, record, now, force)
 	local body = carrier and carrier.body
 	if not is_body_valid(body) then return end
 	sync_external_base_rotation(state, body)
 	local pitch, yaw, roll = compute_pose_offsets(state, now)
 	local hit_pitch, hit_roll = FishProceduralPose.compute_hit_offsets(record, now)
-	pitch = pitch + hit_pitch
-	roll = roll + hit_roll
+	pitch, roll = pitch + hit_pitch, roll + hit_roll
 	local is_zero = (pitch == 0 and yaw == 0 and roll == 0)
-	if is_zero and state.resting_at_base and not force then
-		return
-	end
+	if is_zero and state.resting_at_base and not force then return end
 	local target_rot = compose_rotation(state.base_rot, pitch, yaw, roll)
-	if target_rot == nil then return end
-	if safe_write_rotation(body, target_rot) then
-		state.last_applied_rot = target_rot
-		state.resting_at_base = is_zero
+	if target_rot ~= nil and safe_write_rotation(body, target_rot) then
+		state.last_applied_rot, state.resting_at_base = target_rot, is_zero
 	end
 end
 
----@param carrier table
----@param record table
----@param now number?
 function FishProceduralPose.on_register(carrier, record, now)
 	if type(carrier) ~= 'table' or type(record) ~= 'table' then return end
 	ensure_state(record, carrier.body, now)
 end
 
----@param carrier table
----@param record table
----@param new_state string
----@param now number?
 function FishProceduralPose.on_state(carrier, record, new_state, now)
 	if type(carrier) ~= 'table' or type(record) ~= 'table' then return end
-	local t = finite_number(now) or finite_number(record.last_now) or 0
+	local t = resolve_time(now, record, true)
 	local state = ensure_state(record, carrier.body, t)
 	local changed = state.state ~= new_state
 	state.state = new_state
-	if changed then
-		state.state_started_at = t
-	end
+	if changed then state.state_started_at = t end
 	if new_state == 'stun' then
-		-- 眩晕立即打断进行中的攻击前倾脉冲并切入侧倾
-		state.attack_started_at = nil
-		state.attack_until = nil
+		state.attack_started_at, state.attack_until = nil, nil
 		apply_pose(carrier, state, record, t, true)
-		return
-	end
-	if new_state == 'idle' then
+	elseif new_state == 'idle' then
 		if state.attack_until == nil or t >= state.attack_until then
-			state.attack_started_at = nil
-			state.attack_until = nil
+			state.attack_started_at, state.attack_until = nil, nil
 			apply_pose(carrier, state, record, t, true)
 		end
-		return
-	end
-	if changed then
+	elseif changed then
 		apply_pose(carrier, state, record, t, true)
 	end
 end
 
----@param carrier table
----@param record table
----@param now number?
 function FishProceduralPose.on_attack(carrier, record, now)
 	if type(carrier) ~= 'table' or type(record) ~= 'table' then return end
-	local t = finite_number(now) or finite_number(record.last_now) or 0
+	local t = resolve_time(now, record, true)
 	local state = ensure_state(record, carrier.body, t)
-	if not state.is_elite_crab then return end
-	if state.state == 'stun' then return end
+	if not state.is_elite_crab or state.state == 'stun' then return end
 	state.attack_started_at = t
 	state.attack_until = t + FishProceduralPose.CONFIG.CRAB_ATTACK_DURATION_SEC
 	apply_pose(carrier, state, record, t, true)
 end
 
----@param carrier table
----@param record table
----@param now number?
 function FishProceduralPose.on_hit(carrier, record, now)
 	if type(carrier) ~= 'table' or type(record) ~= 'table' then return end
-	local t = finite_number(now) or finite_number(record.last_now) or 0
-	local state = ensure_state(record, carrier.body, t)
-	apply_pose(carrier, state, record, t, true)
+	local t = resolve_time(now, record, true)
+	apply_pose(carrier, ensure_state(record, carrier.body, t), record, t, true)
 end
 
----@param carrier table
----@param record table
----@param now number?
 function FishProceduralPose.on_rebind(carrier, record, now)
 	if type(carrier) ~= 'table' or type(record) ~= 'table' then return end
-	local t = finite_number(now) or finite_number(record.last_now) or 0
+	local t = resolve_time(now, record, true)
 	record.c_hook_state = {}
 	local state = ensure_state(record, carrier.body, t)
-	state.state = record.desired_state or 'idle'
-	state.state_started_at = t
+	state.state, state.state_started_at = record.desired_state or 'idle', t
 	apply_pose(carrier, state, record, t, true)
 end
 
----@param carrier table
----@param record table
----@param now number
----@param _dt number
 function FishProceduralPose.on_update(carrier, record, now, _dt)
 	if type(carrier) ~= 'table' or type(record) ~= 'table' then return end
-	local t = finite_number(now) or finite_number(record.last_now)
+	local t = resolve_time(now, record, false)
 	if t == nil then return end
-	local state = ensure_state(record, carrier.body, t)
-	apply_pose(carrier, state, record, t, false)
+	apply_pose(carrier, ensure_state(record, carrier.body, t), record, t, false)
 end
 
---- 为 A/B 组与占位鱼叠加独立受击抖动，窗口结束后自动复原基准朝向；无受击时零读写开销。
----@param carrier table
----@param record table
----@param now number?
----@param force boolean?
----@return boolean
 function FishProceduralPose.apply_hit_shake(carrier, record, now, force)
 	if type(carrier) ~= 'table' or type(record) ~= 'table' then return false end
 	local body = carrier.body
@@ -405,41 +279,29 @@ function FishProceduralPose.apply_hit_shake(carrier, record, now, force)
 	local hit_pitch, hit_roll, active = FishProceduralPose.compute_hit_offsets(record, now)
 	local pose = record.hit_pose
 	if not active then
-		if type(pose) ~= 'table' or (pose.resting_at_base and not force) then
-			return false
-		end
+		if type(pose) ~= 'table' or (pose.resting_at_base and not force) then return false end
 		sync_external_base_rotation(pose, body)
 		local restored = compose_rotation(pose.base_rot, 0, 0, 0)
 		if restored ~= nil and safe_write_rotation(body, restored) then
-			pose.last_applied_rot = restored
-			pose.resting_at_base = true
+			pose.last_applied_rot, pose.resting_at_base = restored, true
 		end
 		return true
 	end
 	if type(pose) ~= 'table' then
 		local base = safe_read_rotation(body) or make_euler_quaternion(0, 0, 0)
-		pose = {
-			base_rot = base,
-			last_applied_rot = base,
-			resting_at_base = true,
-		}
+		pose = { base_rot = base, last_applied_rot = base, resting_at_base = true }
 		record.hit_pose = pose
 	else
 		sync_external_base_rotation(pose, body)
 	end
 	local target_rot = compose_rotation(pose.base_rot, hit_pitch, 0, hit_roll)
-	if target_rot == nil then return false end
-	if safe_write_rotation(body, target_rot) then
-		pose.last_applied_rot = target_rot
-		pose.resting_at_base = false
+	if target_rot ~= nil and safe_write_rotation(body, target_rot) then
+		pose.last_applied_rot, pose.resting_at_base = target_rot, false
 		return true
 	end
 	return false
 end
 
---- 在替换 body 或销毁前还原旧体受击抖动并清空缓存。
----@param body any
----@param record table?
 function FishProceduralPose.reset_hit_shake(body, record)
 	if type(record) ~= 'table' then return end
 	local pose = record.hit_pose
@@ -449,15 +311,10 @@ function FishProceduralPose.reset_hit_shake(body, record)
 	record.hit_pose = nil
 end
 
----@param _carrier table
----@param record table
 function FishProceduralPose.on_cleanup(_carrier, record)
 	if type(record) ~= 'table' then return end
-	if type(record.c_hook_state) == 'table' then
-		record.c_hook_state.pose = nil
-	end
-	record.c_hook_state = nil
-	record.hit_pose = nil
+	if type(record.c_hook_state) == 'table' then record.c_hook_state.pose = nil end
+	record.c_hook_state, record.hit_pose = nil, nil
 end
 
 return FishProceduralPose
