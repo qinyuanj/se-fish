@@ -1,59 +1,16 @@
 local GameCfg = require("common.rules.game_cfg")
 local GmFramework = require("common.rules.gm_framework")
 local EconomyWorld = require("tests.support.economy_world")
+local Host = require("tests.support.server_runtime_host")
 local PlayerGM = require("server.gameplay.player.gm")
 local PlayerWeapon = require("server.gameplay.player.weapon")
 
-local function make_signal()
-  local handlers = {}
-  local sig = {}
-  function sig:Connect(fn)
-    handlers[#handlers + 1] = fn
-    return {
-      Disconnect = function()
-        for i = #handlers, 1, -1 do
-          if handlers[i] == fn then table.remove(handlers, i) return end
-        end
-      end,
-    }
-  end
-  function sig:Fire(...)
-    for _, fn in ipairs({ table.unpack(handlers) }) do fn(...) end
-  end
-  return sig
-end
-
 local function attach_full_character(world, player)
-  local ctrl = {
-    Health = GameCfg.Vitals.MaxHealth,
-    MaxHealth = GameCfg.Vitals.MaxHealth,
-    WalkSpeed = 16,
-    reborn_count = 0,
-    Died = make_signal(),
-    HealthChanged = make_signal(),
-    OnReborn = make_signal(),
-  }
-  function ctrl:TakeDamage(amount)
-    self.Health = math.max(0, self.Health - amount)
-    self.HealthChanged:Fire(self.Health)
-    if self.Health <= 0 then self.Died:Fire() end
-  end
-  function ctrl:Reborn()
-    self.reborn_count = self.reborn_count + 1
-    self.Health = self.MaxHealth
-    self.OnReborn:Fire()
-  end
-  local ch = {
-    Position = { x = 3, y = 0, z = 5 },
-    Size = { y = 2 },
-    Controller = ctrl,
-  }
+  local ch = Host.character({ x = 3, y = 0, z = 5 })
   player.Character = ch
   local tree = world.runtime:get_player_tree(player.UserId)
-  if tree then
-    tree.states.character:set(ch)
-  end
-  return ch, ctrl
+  if tree then tree.states.character:set(ch) end
+  return ch, ch.Controller
 end
 
 describe("服务端开发 GM 框架（属性锁、战斗生存、清包、存档预设与扩展注册）", function()
@@ -211,15 +168,11 @@ describe("服务端开发 GM 框架（属性锁、战斗生存、清包、存档
     local tree = assert(world.runtime:get_player_tree(world.player.UserId))
     local replies = {}
     local clock_now = 100
-    local remote = {
-      get_re = function(_, name)
-        return {
-          FireClient = function(_, _player, payload)
-            replies[#replies + 1] = { name = name, payload = payload }
-          end,
-        }
+    local remote = Host.remote({
+      on_client = function(name, _, payload)
+        replies[#replies + 1] = { name = name, payload = payload }
       end,
-    }
+    })
     local gun_id = next(GameCfg.Ability.Guns)
     assert.is_string(gun_id)
     local gun_cfg = GameCfg.Ability.Guns[gun_id]

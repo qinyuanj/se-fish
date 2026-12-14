@@ -2,49 +2,10 @@
 local GameCfg = require("common.rules.game_cfg")
 local GarBiteNotice = require("common.rules.gar_bite_notice")
 local ClientStore = require("client.store.client_store")
-local ServerRuntime = require("server.runtime.server_runtime")
+local ZoneFixtures = require("tests.support.zone_fixtures")
+local Host = require("tests.support.server_runtime_host")
 
-local signal = require("tests.support.signal_double")
-
-local function vec(x, y, z)
-  return { x = x, y = y, z = z }
-end
-
-local function make_character(x, y, z, fx, fz)
-  local character = {
-    Position = vec(x, y, z),
-    Rotation = { GetForward = function() return { x = fx or 0, y = 0, z = fz or 1 } end },
-    Controller = {
-      GravityEnabled = true,
-      WalkSpeed = 6,
-      Health = GameCfg.Vitals.MaxHealth,
-      MaxHealth = GameCfg.Vitals.MaxHealth,
-      TakeDamage = function(self, amount) self.Health = self.Health - amount end,
-      Reborn = function(self) self.Health = self.MaxHealth end,
-    },
-    Calls = {},
-    Units = {},
-  }
-  character.EggyAppearance = {
-    BindAppearance = function(_, asset_id, socket, offset, rot, scale)
-      character.Calls[#character.Calls + 1] = { "bind", asset_id, socket, offset, rot, scale }
-      return 77
-    end,
-    UnbindAppearance = function(_, bind_id)
-      character.Calls[#character.Calls + 1] = { "unbind", bind_id }
-      return true
-    end,
-    SetAppearanceByAssetId = function(_, asset_id)
-      character.Calls[#character.Calls + 1] = { "skin", asset_id }
-      return true
-    end,
-    ResetAppearance = function()
-      character.Calls[#character.Calls + 1] = { "resetSkin" }
-      return true
-    end,
-  }
-  return character
-end
+local vec = Host.vec
 
 local function has_call(character, kind)
   for _, call in ipairs(character.Calls) do
@@ -54,79 +15,27 @@ local function has_call(character, kind)
 end
 
 local function make_player(id, x, y, z, fx, fz)
-  local attributes = {}
-  return {
-    UserId = id,
-    Character = make_character(x, y or 5.01, z, fx, fz),
-    GetAttribute = function(_, key) return attributes[key] end,
-    SetAttribute = function(_, key, value) attributes[key] = value end,
-  }
+  return Host.player(id, {
+    x = x, y = y or 5.01, z = z, fx = fx, fz = fz,
+    walk_speed = 6, appearance = true,
+  })
 end
 
 local function make_data(player, item_id, zone)
-  local bar = {}
-  if item_id then bar[1] = { itemId = item_id, count = 1 } end
-  return {
-    Player = player,
-    inited = true,
-    load_state = "ready",
-    data = {
-      coin = 0,
-      Zone = zone or "fishPond",
-      selected_slot = item_id and 1 or nil,
-      upgrade_level = 0,
-      containers = {
-        [GameCfg.Items.ContainerId.ItemBar] = bar,
-        [GameCfg.Items.ContainerId.Backpack] = {},
-      },
-      Bait = {},
-      weapons = {},
-    },
-    extra = {
-      cooldowns = {},
-      survival = { health = GameCfg.Vitals.MaxHealth, hunger = GameCfg.Vitals.MaxHunger },
-    },
-  }
-end
-
-local function make_re()
-  local events = {}
-  return {
-    events = events,
-    check_recd = function() return false end,
-    get_re = function(_, name)
-      events[name] = events[name] or {
-        clients = {},
-        broadcasts = {},
-        OnServerEvent = signal(),
-        FireClient = function(self, target, payload)
-          self.clients[#self.clients + 1] = { player = target, value = payload }
-          if name == "SpecialItemResult" then target.last_result = payload end
-          if name == "SpecialItemState" then target.lastState = payload end
-        end,
-        FireAllClients = function(self, payload)
-          self.broadcasts[#self.broadcasts + 1] = payload
-        end,
-      }
-      return events[name]
-    end,
-  }
-end
-
-local function last_state(events, player)
-  local sent = events.SpecialItemState and events.SpecialItemState.clients or {}
-  local found
-  for _, row in ipairs(sent) do
-    if row.player == player then found = row.value end
-  end
-  return found
+  return Host.ready_data(player, {
+    zone = zone,
+    item_bar = item_id and { [1] = { itemId = item_id, count = 1 } } or {},
+    selected_slot = item_id and 1 or nil,
+  })
 end
 
 describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function()
-  local runtime, events, re, player, other, data, other_data
-  local saved_assets
-  local created
-  local fail_model
+  local env, runtime, events, re, player, other, data, other_data
+  local saved_assets, restore_globals, created, fail_model
+
+  local function last_state(_, target)
+    return env:last("SpecialItemState", target)
+  end
 
   local function select_item(target, item_id)
     local record = target == player and data or other_data
@@ -137,58 +46,46 @@ describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function(
   end
 
   local function act(target, payload)
-    events.SpecialItemAction.OnServerEvent:Fire(target, payload)
+    env:fire("SpecialItemAction", target, payload)
   end
 
   local function boot(item_id, other_item)
-    created = {}
-    re = make_re()
-    events = re.events
     player = make_player(1, 6, 5.01, 40)
     other = make_player(2, 8, 5.01, 40)
     data = make_data(player, item_id)
     other_data = make_data(other, other_item)
-    runtime = ServerRuntime.new({
-      damage_filter = function() return true end,
+    env = Host.start({
       initial_now = 1000,
-      zone_snapshot = require("tests.support.zone_fixtures").snapshot(GameCfg),
-      remote = re,
-      player_data = {
-        get_data_inst = function(_, target)
-          if target == player then return data end
-          if target == other then return other_data end
+      remote_opts = {
+        on_client = function(name, target, payload)
+          if name == "SpecialItemResult" then target.last_result = payload end
+          if name == "SpecialItemState" then target.lastState = payload end
         end,
       },
-      create_unit = function(unit_type, props)
-        if fail_model and unit_type == "WorldUnit" then error("no-model") end
-        local unit = {
-          UnitType = unit_type,
-          Name = props and props.Name,
-          Parent = props and props.Parent,
-          Destroyed = false,
-          Destroy = function(self) self.Destroyed = true end,
-        }
-        created[#created + 1] = unit
-        return unit
-      end,
-      fish_carrier = {
-        Fish = {},
-        resolve_carrier = function(_, target)
-          return type(target) == "table" and target.carrier or nil
+      unit_opts = {
+        before_create = function(unit_type)
+          if fail_model and unit_type == "WorldUnit" then error("no-model") end
         end,
-        damage = function(_, carrier, amount)
-          carrier.Damage = (carrier.Damage or 0) + amount
-          carrier.hits = (carrier.hits or 0) + 1
-          return true, amount
-        end,
+      },
+      runtime_opts = {
+        damage_filter = function() return true end,
+        zone_snapshot = ZoneFixtures.snapshot(GameCfg),
+        fish_carrier = {
+          Fish = {},
+          resolve_carrier = function(_, target)
+            return type(target) == "table" and target.carrier or nil
+          end,
+          damage = function(_, carrier, amount)
+            carrier.Damage = (carrier.Damage or 0) + amount
+            carrier.hits = (carrier.hits or 0) + 1
+            return true, amount
+          end,
+        },
       },
     })
-    runtime:start()
-    runtime:mark_started()
-    runtime:on_player_added(player)
-    runtime:on_save_ready(player, data)
-    runtime:on_player_added(other)
-    runtime:on_save_ready(other, other_data)
+    runtime, re, events, created = env.runtime, env.remote, env.events, env.created
+    env:add(player, data)
+    env:add(other, other_data)
     runtime.clock:step(0.05)
   end
 
@@ -200,14 +97,14 @@ describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function(
     fail_model = false
     GameCfg.Ability.SpecialItem.Wings.AppearanceAssetId = "wingAssetPlaceholder"
     GameCfg.Ability.SpecialItem.Godzilla.AppearanceAssetId = "godzillaSkinPlaceholder"
-    _G.Vector3 = { New = vec }
-    _G.Quaternion = { Identity = function() return { x = 0, y = 0, z = 0, w = 1 } end }
-    _G.Enums = { SkeletalSocketType = { Spine = "socket_body" } }
+    restore_globals = Host.patch_globals(Host.engine_globals({ "Vector3", "Quaternion", "Enums" }))
   end)
 
   after_each(function()
-    if runtime then runtime:shutdown() end
-    runtime = nil
+    if env then env:shutdown() end
+    env, runtime = nil, nil
+    if restore_globals then restore_globals() end
+    restore_globals = nil
     GameCfg.Ability.SpecialItem.Wings.AppearanceAssetId = saved_assets.wing
     GameCfg.Ability.SpecialItem.Godzilla.AppearanceAssetId = saved_assets.skin
   end)
@@ -315,12 +212,9 @@ describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function(
     assert.equals(GameCfg.Vitals.MaxHealth, player.Character.Controller.Health)
 
     local behind = make_player(3, 6, 5.01, 5)
-    local behind_data = make_data(behind, nil)
-    runtime:on_player_added(behind)
-    runtime:on_save_ready(behind, behind_data)
+    env:add(behind, make_data(behind, nil))
     local far = make_player(4, 6, 5.01, 80)
-    runtime:on_player_added(far)
-    runtime:on_save_ready(far, make_data(far, nil))
+    env:add(far, make_data(far, nil))
     act(player, { action = "breath" })
     assert.is_false(player.last_result.ok)
     assert.equals("cooldown", player.last_result.reason)
@@ -337,8 +231,7 @@ describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function(
   it("哥斯拉吐息在旋转读取失败时拒绝触发、不朝 +Z 结算伤害也不进冷却", function()
     boot("item170")
     local target_z = make_player(3, 6, 5.01, 55)
-    runtime:on_player_added(target_z)
-    runtime:on_save_ready(target_z, make_data(target_z, nil))
+    env:add(target_z, make_data(target_z, nil))
     local carrier = { dead = false, body = { Position = vec(6, 5.01, 55) }, Damage = 0, hits = 0 }
     runtime:get_player_tree(player.UserId).fish_units = { { Id = "f1", carrier = carrier } }
 
@@ -467,8 +360,7 @@ describe("风神之翼与哥斯拉存活相位宿主入口（#299）", function(
     local next_data = make_data(rejoined, "item170")
     next_data.extra.cooldowns.godzillaBreath = remaining
     data = next_data
-    runtime:on_player_added(rejoined)
-    runtime:on_save_ready(rejoined, next_data)
+    env:add(rejoined, next_data)
     runtime.clock:advance(6)
     act(rejoined, { action = "breath" })
     assert.is_false(rejoined.last_result.ok)

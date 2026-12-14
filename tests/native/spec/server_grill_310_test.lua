@@ -1,15 +1,13 @@
 
 local GameCfg = require("common.rules.game_cfg")
-local ServerRuntime = require("server.runtime.server_runtime")
 local LotteryEligibility = require("common.rules.lottery_eligibility")
 local ZoneFixtures = require("tests.support.zone_fixtures")
+local Host = require("tests.support.server_runtime_host")
 
 local FISH = "carp"
 local TOKEN = "eelHead"
 local ITEM_BAR = GameCfg.Items.ContainerId.ItemBar
 local BACKPACK = GameCfg.Items.ContainerId.Backpack
-
-local signal = require("tests.support.signal_double")
 
 local function grill_anchor(snap)
   for _, entity in ipairs(snap.Zones[GameCfg.Zones[3].Id].Entities) do
@@ -20,193 +18,69 @@ end
 describe("服务端烧烤点宿主入口（#310）", function()
   local ctx
 
-  local function drain()
-    while #ctx.queue > 0 do table.remove(ctx.queue, 1)() end
-  end
-
-  local function make_player(id, at_grill)
-    local anchor = ctx.anchor
-    local player = {
-      UserId = id,
-      Name = "p" .. id,
-      attrs = {},
-      CharacterAdded = signal(),
-      CharacterRemoving = signal(),
-      Character = {
-        Position = {
-          x = anchor.x + (at_grill == false and 100 or 1),
-          y = anchor.y,
-          z = anchor.z,
-        },
-        Size = { y = 2 },
-        Controller = {
-          Health = GameCfg.Vitals.MaxHealth,
-          TakeDamage = function(self, amount)
-            self.Health = math.max(0, self.Health - amount)
-          end,
-        },
-      },
-    }
-    function player:SetAttribute(key, value) self.attrs[key] = value end
-    player._hp = GameCfg.Vitals.MaxHealth
-    return player
-  end
-
-  local function make_data(player)
-    local data = ctx.player_data.new(player)
-    data:init(true)
-    ctx.save:load_into(player, data)
-    drain()
-    ctx.datas[player.UserId] = data
-    return data
-  end
+  local function drain() ctx.env:drain() end
 
   before_each(function()
-    ctx = {
-      values = {}, queue = {}, events = {}, datas = {}, units = {},
-      unit_seq = 0, item_bars = {},
-    }
-    ctx.old_game = _G.game
-    ctx.old_debug = GameCfg.Debug
-    GameCfg.Debug = { Enabled = false }
-    ctx.snap = ZoneFixtures.snapshot(GameCfg)
-    ctx.scene = ctx.snap.Zones[GameCfg.Zones[3].Id]
-    ctx.anchor_entity = grill_anchor(ctx.snap)
-    ctx.anchor = ctx.anchor_entity.Position
-    ctx.store = {
-      GetAsync = function(_, key) return ctx.values[key] end,
-      UpdateAsync = function(_, key, transform)
-        local value = transform(ctx.values[key])
-        if value then ctx.values[key] = value end
-        return value
-      end,
-      SetAsync = function(_, key, value) ctx.values[key] = value end,
-    }
-    ctx.players = {}
-    _G.game = { GetService = function(_, name)
-      if name == "Task" then
-        return { Spawn = function(_, fn) ctx.queue[#ctx.queue + 1] = fn end, Wait = function() end }
-      end
-      if name == "DataStoreService" then return { GetDataStore = function() return ctx.store end } end
-      if name == "World" then
-        return {
-          GetServerTime = function() return ctx.runtime and ctx.runtime.clock.now() or 1000 end,
-          FindFirstChild = function(_, name)
-            if name == ctx.anchor_entity.Name or name == ctx.scene.grill_name then
-              return { Name = name, Position = ctx.anchor, Destroy = function(self) self.Destroyed = true end }
-            end
-          end,
-          CreateUnit = function(_, kind, props)
-            ctx.unit_seq = ctx.unit_seq + 1
-            local unit = {
-              id = ctx.unit_seq, kind = kind, props = props, Name = props and props.Name,
-              Destroy = function(self)
-                self.Destroyed = true
-                ctx.units[self.id] = nil
-              end,
-            }
-            ctx.units[unit.id] = unit
-            return unit
-          end,
-        }
-      end
-      if name == "Players" then
-        return {
-          GetPlayers = function() return ctx.players end,
-          GetPlayerFromCharacter = function(_, character)
-            for _, player in ipairs(ctx.players) do
-              if player.Character == character then return player end
-            end
-          end,
-        }
-      end
-    end }
-    ctx.remote = {
-      check_recd = function() return false end,
-      get_re = function(_, name)
-        if not ctx.events[name] then
-          ctx.events[name] = {
-            OnServerEvent = signal(),
-            clients = {},
-            FireClient = function(self, player, payload)
-              self.clients[#self.clients + 1] = { player = player, value = payload }
-              if name == "GrillResult" then
-                player.grill_results = player.grill_results or {}
-                player.grill_results[#player.grill_results + 1] = payload
-              elseif name == "GrillState" then
-                player.grill_state = payload
-              elseif name == "ItemBarState" then
-                ctx.item_bars[player.UserId] = payload
-              end
-            end,
-          }
+    local snap = ZoneFixtures.snapshot(GameCfg)
+    local scene = snap.Zones[GameCfg.Zones[3].Id]
+    local anchor_entity = grill_anchor(snap)
+    local anchor = anchor_entity.Position
+    local item_bars = {}
+    local env = Host.engine_env({
+      now = 1000, use_runtime_clock = true, debug = { Enabled = false },
+      find_first_child = function(_, name)
+        if name == anchor_entity.Name or name == scene.grill_name then
+          return { Name = name, Position = anchor, Destroy = function(self) self.Destroyed = true end }
         end
-        return ctx.events[name]
       end,
-    }
-    ctx.player_data = assert(loadfile("server/rules/player_data.lua"))()
-    ctx.save = assert(loadfile("server/host/save_host.lua"))()
-    ctx.runtime = ServerRuntime.new({
-      initial_now = 1000,
-      remote = ctx.remote,
-      zone_snapshot = ctx.snap,
-      player_data = { get_data_inst = function(_, player) return ctx.datas[player.UserId] end },
-      save = ctx.save,
-      players_service = _G.game:GetService("Players"),
-      world_service = _G.game:GetService("World"),
-      create_unit = function(kind, props)
-        return _G.game:GetService("World"):CreateUnit(kind, props)
-      end,
-      on_item_bar_state = function(player, snapshot)
-        ctx.remote:get_re("ItemBarState"):FireClient(player, snapshot)
-      end,
-      bind_grill_action = function(dispatch)
-        ctx.events.GrillAction = ctx.events.GrillAction or ctx.remote:get_re("GrillAction")
-        ctx.events.GrillAction.OnServerEvent:Connect(function(player, payload)
-          dispatch(player, payload)
-        end)
-      end,
+      remote_opts = {
+        on_client = function(name, player, payload)
+          if name == "GrillResult" then
+            player.grill_results = player.grill_results or {}
+            player.grill_results[#player.grill_results + 1] = payload
+          elseif name == "GrillState" then player.grill_state = payload
+          elseif name == "ItemBarState" then item_bars[player.UserId] = payload end
+        end,
+      },
     })
-    ctx.remote:get_re("GrillAction")
-    ctx.remote:get_re("GrillResult")
-    ctx.remote:get_re("GrillState")
-    ctx.runtime:start()
-    ctx.runtime:mark_started()
+    local runtime = env:mount_runtime({
+      zone_snapshot = snap,
+      bind_grill_action = env.remote:bind("GrillAction"),
+    })
+    for _, name in ipairs({ "GrillAction", "GrillResult", "GrillState" }) do env.remote:get_re(name) end
+    ctx = {
+      env = env, runtime = runtime, anchor = anchor, item_bars = item_bars,
+      datas = env.datas, players = env.players, events = env.events, remote = env.remote, units = env.units,
+    }
   end)
 
   after_each(function()
-    if ctx.runtime then ctx.runtime:shutdown() end
-    _G.game = ctx.old_game
-    GameCfg.Debug = ctx.old_debug
+    if ctx and ctx.env then ctx.env:restore() end
+    ctx = nil
   end)
 
   local function join(id, at_grill, before_ready)
-    local player = make_player(id, at_grill)
-    local data = make_data(player)
-    if before_ready then before_ready(data) end
-    ctx.players[#ctx.players + 1] = player
-    ctx.runtime:on_player_added(player)
-    ctx.runtime:on_save_ready(player, data)
-    drain()
-    return player, data
+    local anchor = ctx.anchor
+    local player = Host.player(id, { x = anchor.x + (at_grill == false and 100 or 1), y = anchor.y, z = anchor.z })
+    player._hp = GameCfg.Vitals.MaxHealth
+    return ctx.env:join_saved(player, before_ready)
   end
 
   local function give_selected(data, item_id, mult, cooked)
     assert.is_true(data:add_item(item_id, mult, cooked))
     assert.is_true(data:select_slot(1))
-    local tree = ctx.runtime:get_player_tree(data.Player and data.Player.UserId or nil)
     local owner = nil
     for _, player in ipairs(ctx.players) do
       if ctx.datas[player.UserId] == data then owner = player break end
     end
-    tree = owner and ctx.runtime:get_player_tree(owner.UserId)
+    local tree = owner and ctx.runtime:get_player_tree(owner.UserId)
     if tree then tree:apply_save_snapshot(data) end
   end
 
   local function act(player, payload)
     ctx.seq = (ctx.seq or 0) + 1
     payload.seq = payload.seq or ctx.seq
-    ctx.events.GrillAction.OnServerEvent:Fire(player, payload)
+    ctx.remote:fire("GrillAction", player, payload)
     drain()
     local results = player.grill_results
     return results and results[#results]
@@ -236,14 +110,7 @@ describe("服务端烧烤点宿主入口（#310）", function()
   end
 
   local function live_units()
-    local n = 0
-    for _, unit in pairs(ctx.units) do
-      if not unit.Destroyed and type(unit.Name) == "string"
-          and unit.Name:sub(1, 9) == "GrillFish" then
-        n = n + 1
-      end
-    end
-    return n
+    return ctx.units:alive_count("GrillFish")
   end
 
   it("只有未烤鱼获能投入，信物须确认，校验失败不改库存", function()
@@ -484,61 +351,43 @@ describe("服务端烧烤点宿主入口（#310）", function()
   end)
 
   it("仅在活跃烤制相位按需订阅 on_frame，空闲、满格冻结与取出后零帧订阅", function()
-    local on_frame = ctx.runtime.clock.on_frame
-    local active_frame_subs = 0
-    local orig_subscribe = on_frame.subscribe
-    on_frame.subscribe = function(self, fn)
-      active_frame_subs = active_frame_subs + 1
-      local handle = orig_subscribe(self, fn)
-      local orig_dispose = handle.dispose
-      handle.dispose = function(h)
-        if not h._counted_disposed then
-          h._counted_disposed = true
-          active_frame_subs = active_frame_subs - 1
-        end
-        return orig_dispose(h)
-      end
-      return handle
-    end
+    local active_frame_subs = Host.track_frame_subscriptions(ctx.runtime)
 
     local player, data = join(9580)
-    local baseline = active_frame_subs
+    local baseline = active_frame_subs()
     give_selected(data, FISH, 1)
-    assert.same(baseline, active_frame_subs, "空闲烧烤会话不得增加 on_frame 订阅")
+    assert.same(baseline, active_frame_subs(), "空闲烧烤会话不得增加 on_frame 订阅")
 
     assert.is_true(act(player, { action = "Start" }).ok)
-    assert.same(baseline + 1, active_frame_subs, "进入烤制活跃相位后按需订阅 1 条 on_frame")
+    assert.same(baseline + 1, active_frame_subs(), "进入烤制活跃相位后按需订阅 1 条 on_frame")
 
     advance(2)
     while data:add_item("tilapia") do end
     ctx.runtime:get_player_tree(player.UserId):apply_save_snapshot(data)
     assert.is_false(act(player, { action = "Takeout" }).ok)
-    assert.same(baseline, active_frame_subs, "满格冻结为 ready 后须退出烤制活跃相位并退订 on_frame")
+    assert.same(baseline, active_frame_subs(), "满格冻结为 ready 后须退出烤制活跃相位并退订 on_frame")
 
     data.data.containers[BACKPACK][1] = nil
     ctx.runtime:get_player_tree(player.UserId):apply_save_snapshot(data)
     assert.is_true(act(player, { action = "Takeout" }).ok)
-    assert.same(baseline, active_frame_subs)
+    assert.same(baseline, active_frame_subs())
 
     data.data.containers[ITEM_BAR][1] = nil
     give_selected(data, FISH, 1)
     assert.is_true(act(player, { action = "Start" }).ok)
-    assert.same(baseline + 1, active_frame_subs)
+    assert.same(baseline + 1, active_frame_subs())
     advance(GameCfg.Grill.BurnSec)
     assert.same("burnt", player.grill_state.state)
-    assert.same(baseline, active_frame_subs, "烤糊结算后须退订 on_frame")
+    assert.same(baseline, active_frame_subs(), "烤糊结算后须退订 on_frame")
   end)
 
   it("烤架整鱼写入自定义网格与缩略缩放并去染色，未导入占位鱼写入官方网格与染色且无空白方块与极品特效（#440）", function()
     local FishCustomAssets = require("common.cfg.fish_custom_assets")
-    local saved_v3, saved_color = rawget(_G, "Vector3"), rawget(_G, "Color")
-    _G.Vector3 = { New = function(x, y, z) return { x = x, y = y, z = z } end }
-    _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
-    local ok_run, err_run = pcall(function()
+    Host.with_globals(Host.engine_globals({ "Vector3", "Color" }), function()
       local max_scale = FishCustomAssets.Scale.GrillMaxScale
       local function latest_grill_unit()
         local latest = nil
-        for _, unit in pairs(ctx.units) do
+        for _, unit in ipairs(ctx.units.units) do
           if not unit.Destroyed and type(unit.Name) == "string" and unit.Name:sub(1, 9) == "GrillFish" then
             if latest == nil or unit.id > latest.id then latest = unit end
           end
@@ -549,9 +398,9 @@ describe("服务端烧烤点宿主入口（#310）", function()
       -- 1. 已导入普通整鱼（鲤鱼 carp）：自定义网格、缩略缩放、位于锚点上方、无 ModelColor1
       local p1, d1 = join(9601)
       give_selected(d1, "carp", 1.0)
-      local seq_before = ctx.unit_seq
+      local seq_before = ctx.units.seq
       assert.is_true(act(p1, { action = "Start" }).ok)
-      assert.same(seq_before + 1, ctx.unit_seq, "只建一个静态 WorldUnit，不叠挂特效单位")
+      assert.same(seq_before + 1, ctx.units.seq, "只建一个静态 WorldUnit，不叠挂特效单位")
       local u1 = latest_grill_unit()
       assert.is_not_nil(u1)
       assert.same("WorldUnit", u1.kind)
@@ -571,9 +420,9 @@ describe("服务端烧烤点宿主入口（#310）", function()
       -- 2. 已导入极品巨型整鱼（极品鱼龙 item106）：自定义网格、对数增长且受 GrillMaxScale 约束、无 ModelColor1、不叠挂极品特效
       local p2, d2 = join(9602)
       give_selected(d2, "item106", 2.0)
-      seq_before = ctx.unit_seq
+      seq_before = ctx.units.seq
       assert.is_true(act(p2, { action = "Start" }).ok)
-      assert.same(seq_before + 1, ctx.unit_seq, "极品整鱼上烤架不叠挂金色特效")
+      assert.same(seq_before + 1, ctx.units.seq, "极品整鱼上烤架不叠挂金色特效")
       local u2 = latest_grill_unit()
       assert.is_not_nil(u2)
       assert.same(FishCustomAssets.get_species_asset("item106").Mesh, u2.props.RenderMeshId)
@@ -602,7 +451,5 @@ describe("服务端烧烤点宿主入口（#310）", function()
       drain()
       assert.is_true(u3.Destroyed)
     end)
-    _G.Vector3, _G.Color = saved_v3, saved_color
-    if not ok_run then error(err_run, 0) end
   end)
 end)

@@ -1,27 +1,11 @@
 local GameCfg = require("common.rules.game_cfg")
 local EconomyWorld = require("tests.support.economy_world")
+local Host = require("tests.support.server_runtime_host")
 
 local ITEM_BAR = GameCfg.Items.ContainerId.ItemBar
 
 local function track_frame_subscriptions(world)
-  local on_frame = world.runtime.clock.on_frame
-  local original_subscribe = on_frame.subscribe
-  local active = 0
-  on_frame.subscribe = function(self, callback)
-    local handle = original_subscribe(self, callback)
-    local original_dispose = handle.dispose
-    local counted = true
-    active = active + 1
-    handle.dispose = function(disposable)
-      if counted then
-        counted = false
-        active = active - 1
-      end
-      return original_dispose(disposable)
-    end
-    return handle
-  end
-  return function() return active end
+  return Host.track_frame_subscriptions(world.runtime)
 end
 
 describe("服务端抽奖机、盲盒与地图商店宿主入口（#312）", function()

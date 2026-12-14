@@ -1,129 +1,28 @@
 
 local GameCfg = require("common.rules.game_cfg")
-local ServerRuntime = require("server.runtime.server_runtime")
-local SpokeClock = require("common.rules.spoke_clock")
 local Spoke = require("common.packages.spoke.api")
+local Host = require("tests.support.server_runtime_host")
 
 local ZONE_ID = "fishPond"
 local BAIT_ID = "worm"
 local ITEM_ID = "tilapia"
 
-local signal = require("tests.support.signal_double")
-
 local function make_player(id, x, z)
-  local player = {
-    UserId = id,
-    Name = "p" .. tostring(id),
-    attrs = {},
-    Character = {
-      Position = { x = x or 0, y = 0, z = z or 0 },
-      Size = { y = 2 },
-    },
-  }
-  function player:SetAttribute(key, value) self.attrs[key] = value end
-  function player:GetAttribute(key) return self.attrs[key] end
-  return player
+  return Host.player(id, { x = x, z = z })
 end
 
 local function host(opts)
   opts = opts or {}
-  local created = {}
-  local next_unit = 0
-  local function create_unit(unit_type, props)
-    next_unit = next_unit + 1
-    local unit = {
-      Id = next_unit,
-      UnitType = unit_type,
-      Destroyed = false,
-      ModelVisible = true,
-    }
-    if type(props) == "table" then
-      for k, v in pairs(props) do unit[k] = v end
-    end
-    function unit:Destroy()
-      self.Destroyed = true
-    end
-    created[#created + 1] = unit
-    return unit
-  end
-
-  local now = opts.now or 1000
-  local clock = SpokeClock.new(now)
-  local players = {}
-  local data_of = {}
-  local events = {}
-  local function event(name)
-    events[name] = events[name] or {
-      clients = {},
-      OnServerEvent = signal(),
-      FireClient = function(self, target, payload)
-        self.clients[#self.clients + 1] = { player = target, value = payload }
-      end,
-      FireAllClients = function(self, payload)
-        self.clients[#self.clients + 1] = { player = "all", value = payload }
-      end,
-    }
-    return events[name]
-  end
-
-  local PlayerData = require("server.rules.player_data")
-  local runtime = ServerRuntime.new({
-    clock = clock,
-    initial_now = now,
-    remote = {
-      get_re = function(_, name) return event(name) end,
-      check_recd = function() return false end,
-    },
-    player_data = { get_data_inst = function(_, player) return data_of[player.UserId] end },
-    players = function() return players end,
-    create_unit = opts.create_unit or create_unit,
-    zones = opts.zones,
-    bait_spots = opts.bait_spots,
+  local env = Host.start({
+    now = opts.now or 1000,
+    create_unit = opts.create_unit,
+    unit_opts = { copy_props = true },
+    runtime_opts = { zones = opts.zones, bait_spots = opts.bait_spots },
   })
-  runtime:start()
-  runtime:mark_started()
-
-  local api = {
-    runtime = runtime,
-    clock = clock,
-    events = events,
-    created = created,
-  }
-
-  function api:add(player, data)
-    data = data or PlayerData.new(player)
-    if not data.inited then data:init() end
-    data.load_state = "ready"
-    data.Player = player
-    data_of[player.UserId] = data
-    players[#players + 1] = player
-    runtime:on_player_added(player)
-    runtime:on_save_ready(player, data)
-    return data
+  function env:loot_state()
+    return self:last("LootState")
   end
-
-  function api:advance(seconds)
-    clock:advance(seconds)
-  end
-
-  function api:loot_state()
-    local sent = events.LootState and events.LootState.clients or {}
-    return sent[#sent] and sent[#sent].value or nil
-  end
-
-  function api:alive_units()
-    local n = 0
-    for _, unit in ipairs(created) do
-      if not unit.Destroyed then n = n + 1 end
-    end
-    return n
-  end
-
-  function api:shutdown()
-    runtime:shutdown()
-  end
-
-  return api
+  return env
 end
 
 local function count_rows(snapshot, zone_id)
@@ -431,9 +330,7 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
 
   it("地面整鱼复用自定义模型并去染色与缩略截断，未导入整鱼保官方网格与染色，部件与信物保占位模型（#440）", function()
     local FishCustomAssets = require("common.cfg.fish_custom_assets")
-    local saved_color = rawget(_G, "Color")
-    _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
-    local ok_run, err_run = pcall(function()
+    Host.with_globals(Host.engine_globals({ "Color" }), function()
       local env = host({
         bait_spots = { RespawnSec = 15, Mesh = "mesh", Scale = 0.3, Spots = {} },
       })
@@ -535,15 +432,11 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
       env:shutdown()
       assert.equals(0, env:alive_units())
     end)
-    _G.Color = saved_color
-    if not ok_run then error(err_run, 0) end
   end)
 
   it("鱼饵点按 itemId 解析正式视觉与缩放，无显式视觉且 spots_cfg.Mesh 为 nil 时安全兜底 BaitSpots.Mesh", function()
     local FishCustomAssets = require("common.cfg.fish_custom_assets")
-    local saved_color = rawget(_G, "Color")
-    _G.Color = { New = function(r, g, b, a) return { r = r, g = g, b = b, a = a } end }
-    local ok_run, err_run = pcall(function()
+    Host.with_globals(Host.engine_globals({ "Color" }), function()
       local env = host({
         bait_spots = {
           RespawnSec = 15,
@@ -588,7 +481,5 @@ describe("钓鱼区地面物品与鱼饵刷新（#301 服务端宿主）", funct
       env:shutdown()
       assert.equals(0, env:alive_units())
     end)
-    _G.Color = saved_color
-    if not ok_run then error(err_run, 0) end
   end)
 end)
