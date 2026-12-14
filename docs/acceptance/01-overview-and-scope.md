@@ -44,10 +44,7 @@
 # 1. 跑本节条款断言：8 人以上容量夹具、平台适配层失败路径、占位资源可视守卫与三端主干
 lua tools/cli.lua test spec -- tests/native/spec/01_capacity_local_link_test.lua tests/native/spec/01_platform_adapter_failure_test.lua tests/native/spec/01_placeholder_asset_visual_test.lua tests/native/spec/server_world_backbone_test.lua tests/native/spec/client_spoke_backbone_test.lua
 
-# 2. 直接运行本地多连接运行时探针，验证多玩家并发加入/离开与共享世界状态隔离
-lua tests/probes/local_link_runtime.lua
-
-# 3. 核对验收矩阵与反推状态
+# 2. 核对验收矩阵与反推状态
 lua tools/cli.lua acceptance --check
 lua tools/cli.lua acceptance --infer
 ```
@@ -63,8 +60,7 @@ lua tools/cli.lua deploy
 lua tools/cli.lua editor open
 editor-cli play start --wait-ready
 
-# 3. 校验出生点与 Z1 安全落点对齐，再跑鱼塘闭环探针观察活鱼生成与战斗
-editor-cli exec --platform server --file tests/probes/spawn_align_z1safe.lua
+# 3. 跑鱼塘闭环探针观察活鱼生成与战斗
 editor-cli exec --platform server --file tests/probes/pond_loop_runtime.lua
 editor-cli log grep "PONDLOOP" --play-session <play_session> --max-matches 50
 
@@ -78,7 +74,7 @@ editor-cli play stop
 ## Gotchas
 
 - 工程名固定为《钓鱼怎么这么危险啊喂！》，设计资料名固定为《渔力全开》（`1-01`）；玩家可见界面与仓库文档不引入第三种游戏名称。
-- 本地连接夹具与 `local_link_runtime.lua` 只证明 8 人以上连续进出的服务端代码路径不丢状态（`1-04`），不能替代真实平台容量结论；真实容量、支付、激励广告、全服纪录与正式美术资产交付统一归入[生产开关台账](production-switches.md)。
+- 本地连接夹具（`01_capacity_local_link_test.lua` / `19_multiplayer_local_link_test.lua`）只证明 8 人以上连续进出的服务端代码路径不丢状态（`1-04`），不能替代真实平台容量结论；真实容量、支付、激励广告、全服纪录与正式美术资产交付统一归入[生产开关台账](production-switches.md)。
 - 「单人可完成」指不依赖付费物品、他人抢救或稀有武器大奖即可在共享世界里通关（`1-05`），绝不允许拆出另一套独立单人分支逻辑（`1-10`）。
 - 占位资源阶段允许替换显示模型，但不得改动碰撞、挂点、抓举或战斗判定参数，且活鱼必须具备静止、移动、攻击三态可辨动作而非静态方块（`1-14`、`1-17`）。
 - `1-15`～`1-19` 均为 C 级试玩条款，必须经编辑器试玩逐区核验并留在本地 `evidence/<日期>-<会话号>/session.md`（不入库）或归档至 Issue/PR，不能用 A/B 级离线断言替代。

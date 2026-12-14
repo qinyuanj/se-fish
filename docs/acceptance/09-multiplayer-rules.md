@@ -66,9 +66,6 @@
 # 跑小队系统、已在小队中邀请反馈、客户端小队界面、PK 免伤过滤、他人抢救与多连接契约 spec 用例
 lua tools/cli.lua test spec -- tests/native/spec/09_invite_in_party_test.lua tests/native/spec/server_squad_314_test.lua tests/native/spec/client_squad_314_test.lua tests/native/spec/09_pk_damage_filter_test.lua tests/native/spec/09_rescue_test.lua tests/native/spec/19_multiplayer_local_link_test.lua
 
-# 直接运行本地多连接运行时探针（验证 8+ 连接进出、共享世界权威副本与状态隔离）
-lua tests/probes/local_link_runtime.lua
-
 # 核对验收矩阵与 M.INFER_EXCEPTIONS 例外状态
 lua tools/cli.lua acceptance --check
 lua tools/cli.lua acceptance --infer
