@@ -1,15 +1,15 @@
 local GameCfg = require("common.rules.game_cfg")
 local Protocol = require("common.rules.protocol")
-local ClientHostAdapter = require("client.host.host_adapter")
 local Dialogue = require("common.rules.npc_dialogue")
 local InventoryStack = require("common.rules.inventory_stack")
-local ZoneMarkers = require("common.rules.zone_markers")
 local Spoke = require("common.packages.spoke.api")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local RescueView = require("client.views.rescue")
 local Modal = require("client.views.economy_modal")
@@ -52,42 +52,18 @@ local function bubble_key(entry)
   return "fisherman:" .. tostring(entry.index) .. ":" .. tostring(entry.name)
 end
 
-local function item_display_name(item_id)
-  local defs = GameCfg.Items and GameCfg.Items.Definitions
-  local def = type(defs) == "table" and item_id ~= nil and defs[item_id] or nil
-  if type(def) == "table" and type(def.Name) == "string" and def.Name ~= "" then return def.Name end
-  return tostring(item_id)
-end
-
-local function in_fisherman_range(position, character, anchor_pos)
-  if position == nil or anchor_pos == nil then return true end
-  local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Interact.Fisherman.Radius)
-  local dist_sq = ViewUtil.distance_sq_xz(position, anchor_pos)
-  return dist_sq ~= nil and dist_sq <= radius * radius
-end
-
-local function resolve_fisherman_position(payload, ctx)
-  if type(payload) ~= "table" then return nil end
-  if payload.position ~= nil then return payload.position end
-  if type(payload.bubbleKey) == "string" then
-    local anchor_name = payload.bubbleKey:match("^fisherman:%d+:(.+)$")
-    local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
-    local snap = (ctx and ctx.services and ctx.services.zone_snapshot) or (arbiter and arbiter:get_snapshot())
-    return ZoneMarkers.anchor_position_of(snap, anchor_name)
-  end
-  return nil
-end
+local item_display_name = FacilityAnchor.item_display_name
 
 local function watch_fisherman_range(scope, ctx, modal_id, payload)
-  local anchor_pos = resolve_fisherman_position(payload, ctx)
-  if anchor_pos == nil then return end
-  scope:effect("FishermanRangeGuard:" .. modal_id, function(es)
-    local position = es:d(ctx.store.position)
-    local character = es:d(ctx.store.local_character)
-    if position ~= nil and not in_fisherman_range(position, character, anchor_pos) then
-      Modal.close_modal(ctx, modal_id)
-    end
-  end)
+  FacilityAnchor.watch_anchor_range(scope, ctx, {
+    effect_name = "FishermanRangeGuard:" .. modal_id,
+    modal_id = modal_id,
+    payload = payload,
+    base_radius = GameCfg.Interact.Fisherman.Radius,
+    resolve_anchor_name = function(p)
+      return type(p.bubbleKey) == "string" and p.bubbleKey:match("^fisherman:%d+:(.+)$") or nil
+    end,
+  })
 end
 
 --- 解析当前手持的可出售消耗品/鱼饵（口径对齐服务端 player_fisherman.saleable）。
@@ -143,68 +119,6 @@ local function format_consumable_detail(info)
     info.name, info.count, info.unit_price, info.total_price)
 end
 
-function FishermanView.bubble_spec(options)
-  options = type(options) == "table" and options or {}
-  return {
-    items = function(es, store, ctx)
-      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
-      if arbiter then arbiter:watch(es) end
-      local position, character = es:d(store.position), es:d(store.local_character)
-      local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Interact.Fisherman.Radius)
-      local radius_sq = radius * radius
-      local list = {}
-      for _, entry in ipairs(options.anchors or {}) do
-        local dist_sq = entry.npc and ViewUtil.distance_sq_xz(position, entry.position) or nil
-        if dist_sq ~= nil and dist_sq <= radius_sq
-          and (not arbiter or arbiter:is_exclusive(position, character, entry.name)) then
-          list[#list + 1] = entry
-        end
-      end
-      return list
-    end,
-    key_of = bubble_key,
-    mount = function(scope, ctx, item_signal)
-      local entry = item_signal:now()
-      local suffix = tostring(entry.index) .. "_" .. tostring(entry.name)
-      local key = bubble_key(entry)
-      local node = ViewUtil.create_anchor_scene_node(
-        scope, ctx, entry, GameCfg.Interact.Fisherman.BubbleHeight, "fisherman", "SceneNodeFisherman_" .. suffix
-      )
-      Controls.button(scope, ctx, {
-        name = "BtnFishermanTalk" .. suffix, parent = node, rect = Layout.rect(84, 24, 168, 48),
-        text = InteractPromptArbiter.facility_prompt("fisherman"), variant = "hud", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-        on_click = function()
-          Modal.open_modal(ctx, "fisherman", {
-            zoneId = entry.npc.ZoneId, bubbleKey = key, position = entry.position,
-          })
-        end,
-      })
-      Controls.button(scope, ctx, {
-        name = "BtnFishermanFeed" .. suffix, parent = node, rect = Layout.rect(236, 24, 112, 48),
-        text = "喂食", variant = "hud_gold", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-        on_click = function()
-          local shared = options.shared or (ctx.ui_coord and ctx.ui_coord.fisherman_shared)
-          if shared then shared.last_feed_index = entry.index end
-          local services = ctx.services or {}
-          if type(services.send_interact) ~= "function" then return end
-          local seq = type(services.next_seq) == "function" and services.next_seq() or 1
-          services.send_interact({ target = "fisherman", action = "Feed", seq = seq })
-        end,
-      })
-      scope:on_cleanup(function()
-        local active = ctx.store.active_modal:now()
-        if active ~= "fisherman" and active ~= "confirm" then return end
-        local payload = ctx.store.modal_payload:now()
-        if type(payload) ~= "table" or payload.bubbleKey ~= key then return end
-        local position = ctx.store.position:now()
-        local character = ctx.store.local_character:now()
-        if position ~= nil and in_fisherman_range(position, character, entry.position) then return end
-        Modal.close_modal(ctx, active)
-      end)
-    end,
-  }
-end
-
 local function send_fisherman_action(ctx, action, extra)
   local services = ctx.services or {}
   if type(services.send_interact) ~= "function" then return end
@@ -214,6 +128,51 @@ local function send_fisherman_action(ctx, action, extra)
     for k, v in pairs(extra) do payload[k] = v end
   end
   services.send_interact(payload)
+end
+
+local FISHERMAN_MODALS = { fisherman = true, confirm = true }
+
+function FishermanView.bubble_spec(options)
+  options = type(options) == "table" and options or {}
+  return FacilityAnchor.facility_bubble_spec({
+    anchors = options.anchors,
+    base_radius = GameCfg.Interact.Fisherman.Radius,
+    accept = function(entry) return entry.npc ~= nil end,
+    exclusive = function(interact_arbiter, position, character, entry)
+      return not interact_arbiter or interact_arbiter:is_exclusive(position, character, entry.name)
+    end,
+    key_of = bubble_key,
+    mount = function(scope, ctx, item_signal)
+      local entry = item_signal:now()
+      local suffix, key = tostring(entry.index) .. "_" .. tostring(entry.name), bubble_key(entry)
+      local node = ViewUtil.create_anchor_scene_node(
+        scope, ctx, entry, GameCfg.Interact.Fisherman.BubbleHeight, "fisherman", "SceneNodeFisherman_" .. suffix
+      )
+      Widgets.button_grid(scope, ctx, {
+        parent = node, font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
+        items = {
+          {
+            name = "BtnFishermanTalk" .. suffix, text = InteractPromptArbiter.facility_prompt("fisherman"), variant = "hud",
+            rect = Layout.rect(84, 24, 168, 48),
+            on_click = function() Modal.open_modal(ctx, "fisherman", { zoneId = entry.npc.ZoneId, bubbleKey = key, position = entry.position }) end,
+          },
+          {
+            name = "BtnFishermanFeed" .. suffix, text = "喂食", variant = "hud_gold",
+            rect = Layout.rect(236, 24, 112, 48),
+            on_click = function()
+              local shared = options.shared or (ctx.ui_coord and ctx.ui_coord.fisherman_shared)
+              if shared then shared.last_feed_index = entry.index end
+              send_fisherman_action(ctx, "Feed")
+            end,
+          },
+        },
+        rect_fn = function(_, it) return it.rect end,
+      })
+      FacilityAnchor.bind_modal_leave_cleanup(
+        scope, ctx, FISHERMAN_MODALS, key, entry.position, GameCfg.Interact.Fisherman.Radius
+      )
+    end,
+  })
 end
 
 local function build_sell_all_choice(ctx, payload, variant)
@@ -253,9 +212,7 @@ end
 function FishermanView.modal_spec()
   return function(scope, ctx)
     local payload = ctx.store.modal_payload:now() or {}
-    local arbiter = ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
-    local snap = (ctx.services and ctx.services.zone_snapshot) or (arbiter and arbiter:get_snapshot())
-    local lines = Dialogue.lines(payload.zoneId, snap) or { GameCfg.Interact.Fisherman.DialogText }
+    local lines = Dialogue.lines(payload.zoneId, ViewUtil.zone_snapshot(ctx)) or { GameCfg.Interact.Fisherman.DialogText }
     local consumable = FishermanView.selected_consumable(ctx.store.item_bar:now())
     ---@type any
     local box
@@ -263,9 +220,7 @@ function FishermanView.modal_spec()
     if consumable ~= nil then
       choices = {
         {
-          name = "BtnFishermanSellOne",
-          text = "出售 1 件",
-          variant = "gold",
+          name = "BtnFishermanSellOne", text = "出售 1 件", variant = "gold",
           on_click = function()
             local cur = FishermanView.selected_consumable(ctx.store.item_bar:now())
             send_fisherman_action(ctx, "Feed", { count = 1 })
@@ -273,58 +228,34 @@ function FishermanView.modal_spec()
           end,
         },
         {
-          name = "BtnFishermanSellStackAll",
-          text = "出售全部",
-          variant = "gold",
+          name = "BtnFishermanSellStackAll", text = "出售全部", variant = "gold",
           on_click = function()
             send_fisherman_action(ctx, "Feed", { all = true })
             Modal.close_modal(ctx, "fisherman")
           end,
         },
         build_sell_all_choice(ctx, payload, "blue"),
-        {
-          name = "BtnFishermanChat",
-          text = "聊聊",
-          variant = "blue",
-          on_click = function()
-            if box ~= nil then box.set_dialogue("钓鱼佬", lines, false) end
-          end,
-        },
-        {
-          name = "BtnFishermanLeave",
-          text = "离开",
-          variant = "surface",
-          on_click = function() Modal.close_modal(ctx, "fisherman") end,
-        },
       }
     else
       choices = {
         {
-          name = "BtnFishermanSellHeld",
-          text = "出售手里的鱼",
-          variant = "gold",
+          name = "BtnFishermanSellHeld", text = "出售手里的鱼", variant = "gold",
           on_click = function()
             send_fisherman_action(ctx, "Feed")
             Modal.close_modal(ctx, "fisherman")
           end,
         },
         build_sell_all_choice(ctx, payload, "gold"),
-        {
-          name = "BtnFishermanChat",
-          text = "聊聊",
-          variant = "blue",
-          on_click = function()
-            if box ~= nil then box.set_dialogue("钓鱼佬", lines, false) end
-          end,
-        },
-        {
-          name = "BtnFishermanLeave",
-          text = "离开",
-          variant = "surface",
-          on_click = function() Modal.close_modal(ctx, "fisherman") end,
-        },
       }
     end
+    choices[#choices + 1] = {
+      name = "BtnFishermanChat", text = "聊聊", variant = "blue",
+      on_click = function() if box ~= nil then box.set_dialogue("钓鱼佬", lines, false) end end,
+    }
+    choices[#choices + 1] = {
+      name = "BtnFishermanLeave", text = "离开", variant = "surface",
+      on_click = function() Modal.close_modal(ctx, "fisherman") end,
+    }
     box = DialogueBoxView.mount(scope, ctx, {
       name = "PanelFisherman",
       title_name = "LabelFishermanTitle",
@@ -371,13 +302,14 @@ function FishermanView.confirm_modal_spec()
       Modal.close_modal(ctx, "confirm")
     end
     local btn_rects = Layout.centered_row(CONFIRM_W, PAD + 28, 2, 200, 56, 40)
-    Controls.button(scope, ctx, {
-      name = "BtnNo", parent = shell.panel, rect = btn_rects[1], text = tostring(payload.no_text or "否"),
-      variant = "blue", font_size = Tokens.FONT_SIZE.BUTTON, z_order = 2, on_click = function() finish(false) end,
-    })
-    Controls.button(scope, ctx, {
-      name = "BtnYes", parent = shell.panel, rect = btn_rects[2], text = tostring(payload.yes_text or "是"),
-      variant = "gold", font_size = Tokens.FONT_SIZE.BUTTON, z_order = 2, on_click = function() finish(true) end,
+    Widgets.button_grid(scope, ctx, {
+      parent = shell.panel, font_size = Tokens.FONT_SIZE.BUTTON, z_order = 2,
+      items = {
+        { name = "BtnNo", text = tostring(payload.no_text or "否"), variant = "blue", val = false },
+        { name = "BtnYes", text = tostring(payload.yes_text or "是"), variant = "gold", val = true },
+      },
+      rect_fn = function(i) return btn_rects[i] end,
+      on_click = function(it) finish(it.val) end,
     })
     watch_fisherman_range(scope, ctx, "confirm", payload)
   end

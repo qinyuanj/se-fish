@@ -1,4 +1,3 @@
-local ClientHostAdapter = require("client.host.host_adapter")
 local GameCfg = require("common.rules.game_cfg")
 local GrillCurve = require("common.rules.grill_curve")
 local Protocol = require("common.rules.protocol")
@@ -8,7 +7,9 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 local ReelOverlayView = require("client.views.reel_overlay")
 
@@ -30,13 +31,6 @@ local function held_signature(item_bar)
   return tostring(slot or "") .. ":" .. tostring(entry.itemId or "")
 end
 
-local function in_grill_range(position, character, anchor_pos)
-  if position == nil or anchor_pos == nil then return true end
-  local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Grill.Radius)
-  local dist_sq = ViewUtil.distance_sq_xz(position, anchor_pos)
-  return dist_sq ~= nil and dist_sq <= radius * radius
-end
-
 local function in_any_grill_range(position, character, anchors, zone_snapshot, arbiter)
   if position == nil then return true end
   local checked = false
@@ -44,7 +38,7 @@ local function in_any_grill_range(position, character, anchors, zone_snapshot, a
     for _, entry in ipairs(anchors) do
       if type(entry) == "table" and entry.position ~= nil then
         checked = true
-        if in_grill_range(position, character, entry.position) then return true end
+        if FacilityAnchor.in_range(position, character, entry.position, GameCfg.Grill.Radius) then return true end
       end
     end
   end
@@ -54,17 +48,14 @@ local function in_any_grill_range(position, character, anchors, zone_snapshot, a
       local pos = ZoneMarkers.anchor_position_of(snap, point.AnchorName)
       if pos ~= nil then
         checked = true
-        if in_grill_range(position, character, pos) then return true end
+        if FacilityAnchor.in_range(position, character, pos, GameCfg.Grill.Radius) then return true end
       end
     end
   end
   return not checked
 end
 
-local function item_name(item_id)
-  local definition = item_id and GameCfg.Items.Definitions[item_id]
-  return definition and definition.Name or tostring(item_id or "")
-end
+local item_name = FacilityAnchor.item_display_name
 
 local function active_grill(snapshot)
   return type(snapshot) == "table" and (snapshot.state == "cooking" or snapshot.state == "ready")
@@ -148,18 +139,11 @@ end
 ---@param confirm_mode boolean
 function GrillBehavior.apply_mode(self, confirm_mode)
   local cook_vis = not confirm_mode
-  self.title.Visible = cook_vis
-  self.time_label.Visible = cook_vis
-  self.rate_label.Visible = cook_vis
-  self.progress.bg.Visible = cook_vis
-  self.takeout_btn.Visible = cook_vis
-  self.close_btn.Visible = cook_vis
+  self.title.Visible, self.time_label.Visible, self.rate_label.Visible = cook_vis, cook_vis, cook_vis
+  self.progress.bg.Visible, self.takeout_btn.Visible, self.close_btn.Visible = cook_vis, cook_vis, cook_vis
   Controls.set_button_enabled(self.takeout_btn, cook_vis, "gold")
   Controls.set_button_enabled(self.close_btn, cook_vis, "blue")
-
-  self.confirm_text.Visible = confirm_mode
-  self.confirm_yes.Visible = confirm_mode
-  self.confirm_no.Visible = confirm_mode
+  self.confirm_text.Visible, self.confirm_yes.Visible, self.confirm_no.Visible = confirm_mode, confirm_mode, confirm_mode
   Controls.set_button_enabled(self.confirm_yes, confirm_mode, "gold")
   Controls.set_button_enabled(self.confirm_no, confirm_mode, "blue")
 end
@@ -182,21 +166,14 @@ function GrillBehavior.mount_panel(self, ps)
   local rate_w, time_w = 116, 144
   local title_w = math.max(88, left_w - time_w - rate_w - 16)
 
-  local title = Primitives.label(ps, ctx, {
-    name = "GrillTitle", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD_X, 8, title_w, 32),
-    text = "", font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_GOLD,
-    outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_x = 0, align_y = 1, z_order = 1,
-  })
-  local time_label = Primitives.label(ps, ctx, {
-    name = "GrillTime", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD_X + title_w + 8, 8, time_w, 32),
-    text = "", font_size = Tokens.FONT_SIZE.CAPTION, bold = true, color = Tokens.COLOR.WHITE,
-    outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_x = 1, align_y = 1, z_order = 1,
-  })
-  local rate_label = Primitives.label(ps, ctx, {
-    name = "GrillRate", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD_X + title_w + 8 + time_w + 8, 8, rate_w, 32),
-    text = "", font_size = Tokens.FONT_SIZE.CAPTION, bold = true, color = Tokens.COLOR.TEXT_GOLD,
-    outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_x = 2, align_y = 1, z_order = 1,
-  })
+  local confirm_text_w = panel_w - PAD_X * 2 - CONFIRM_BTN_W * 2 - BTN_GAP - 16
+  local labels = Widgets.labels(ps, ctx, panel, PANEL_H, {
+    { key = "title", name = "GrillTitle", left = PAD_X, top = 8, w = title_w, h = 32, font_size = Tokens.FONT_SIZE.BODY, color = Tokens.COLOR.TEXT_GOLD, align_x = 0 },
+    { key = "time", name = "GrillTime", left = PAD_X + title_w + 8, top = 8, w = time_w, h = 32, align_x = 1 },
+    { key = "rate", name = "GrillRate", left = PAD_X + title_w + 8 + time_w + 8, top = 8, w = rate_w, h = 32, color = Tokens.COLOR.TEXT_GOLD, align_x = 2 },
+    { key = "confirm", name = "GrillTokenConfirmText", left = PAD_X, top = 24, w = confirm_text_w, h = 52, text = TOKEN_CONFIRM_TEXT, font_size = Tokens.FONT_SIZE.BODY, color = Tokens.COLOR.TEXT_GOLD, align_x = 0, z_order = 2, visible = false },
+  }, { font_size = Tokens.FONT_SIZE.CAPTION, bold = true, color = Tokens.COLOR.WHITE, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, align_y = 1, z_order = 1 })
+  local title, time_label, rate_label, confirm_text = labels.title, labels.time, labels.rate, labels.confirm
   local progress = Controls.progress_bar(ps, ctx, {
     name = "GrillProgress", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD_X, 52, left_w, 36),
     fill_color = Tokens.COLOR.HUNGER, percent = 0, text = "", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 1,
@@ -209,46 +186,22 @@ function GrillBehavior.mount_panel(self, ps)
   })
   if progress.label ~= nil then progress.label.LocalZOrder = 3 end
 
-  local takeout_btn = Controls.button(ps, ctx, {
-    name = "GrillTakeout", parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X + CLOSE_W + BTN_GAP, 20, TAKEOUT_W, BTN_H),
-    text = GameCfg.Grill.TakeoutText, variant = "gold", font_size = Tokens.FONT_SIZE.BODY, z_order = 2,
-    on_click = function() send_grill(ctx, shared, "Takeout") end,
+  local btns = Widgets.button_grid(ps, ctx, {
+    parent = panel, font_size = Tokens.FONT_SIZE.BODY,
+    items = {
+      { key = "takeout", name = "GrillTakeout", text = GameCfg.Grill.TakeoutText, variant = "gold", right = PAD_X + CLOSE_W + BTN_GAP, w = TAKEOUT_W, z = 2, on_click = function() send_grill(ctx, shared, "Takeout") end },
+      { key = "close", name = "GrillClose", text = "关闭", variant = "blue", right = PAD_X, w = CLOSE_W, z = 2, on_click = function() shared.panel_hidden:set(true) end },
+      { key = "yes", name = "GrillTokenConfirmYes", text = "烤", variant = "gold", right = PAD_X + CONFIRM_BTN_W + BTN_GAP, w = CONFIRM_BTN_W, z = 3, visible = false, touch = false, on_click = function() shared.token_confirm:set(false); send_grill(ctx, shared, "Start", true) end },
+      { key = "no", name = "GrillTokenConfirmNo", text = "算了", variant = "blue", right = PAD_X, w = CONFIRM_BTN_W, z = 3, visible = false, touch = false, on_click = function() shared.token_confirm:set(false) end },
+    },
+    key_of = function(it) return it.key end,
+    rect_fn = function(_, it) return Layout.from_top_right(panel_w, PANEL_H, it.right, 20, it.w, BTN_H) end,
   })
-  local close_btn = Controls.button(ps, ctx, {
-    name = "GrillClose", parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 20, CLOSE_W, BTN_H),
-    text = "关闭", variant = "blue", font_size = Tokens.FONT_SIZE.BODY, z_order = 2,
-    on_click = function() shared.panel_hidden:set(true) end,
-  })
-
-  local confirm_text_w = panel_w - PAD_X * 2 - CONFIRM_BTN_W * 2 - BTN_GAP - 16
-  local confirm_text = Primitives.label(ps, ctx, {
-    name = "GrillTokenConfirmText", parent = panel,
-    rect = Layout.from_top_left(PANEL_H, PAD_X, 24, confirm_text_w, 52),
-    text = TOKEN_CONFIRM_TEXT, font_size = Tokens.FONT_SIZE.BODY, bold = true,
-    color = Tokens.COLOR.TEXT_GOLD, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK,
-    align_x = 0, align_y = 1, z_order = 2, visible = false,
-  })
-  local confirm_yes = Controls.button(ps, ctx, {
-    name = "GrillTokenConfirmYes", parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X + CONFIRM_BTN_W + BTN_GAP, 20, CONFIRM_BTN_W, BTN_H),
-    text = "烤", variant = "gold", font_size = Tokens.FONT_SIZE.BODY, z_order = 3, visible = false, touch = false,
-    on_click = function()
-      shared.token_confirm:set(false)
-      send_grill(ctx, shared, "Start", true)
-    end,
-  })
-  local confirm_no = Controls.button(ps, ctx, {
-    name = "GrillTokenConfirmNo", parent = panel,
-    rect = Layout.from_top_right(panel_w, PANEL_H, PAD_X, 20, CONFIRM_BTN_W, BTN_H),
-    text = "算了", variant = "blue", font_size = Tokens.FONT_SIZE.BODY, z_order = 3, visible = false, touch = false,
-    on_click = function() shared.token_confirm:set(false) end,
-  })
+  btns.yes.LocalZOrder, btns.no.LocalZOrder = 3, 3
 
   self.panel, self.title, self.time_label, self.rate_label = panel, title, time_label, rate_label
-  self.progress, self.takeout_btn, self.close_btn = progress, takeout_btn, close_btn
-  self.confirm_text, self.confirm_yes, self.confirm_no = confirm_text, confirm_yes, confirm_no
+  self.progress, self.takeout_btn, self.close_btn = progress, btns.takeout, btns.close
+  self.confirm_text, self.confirm_yes, self.confirm_no = confirm_text, btns.yes, btns.no
   self.last_time_text, self.last_rate_text = nil, nil
 
   ps:effect("GrillLabels", function(es)
@@ -374,26 +327,21 @@ function GrillView.spec(options)
   return ViewUtil.hud_spec("Grill", GrillView.mount, options)
 end
 
+local function grill_anchor_name(entry, index)
+  return entry.name or (entry.point and entry.point.AnchorName) or ("Grill_" .. tostring(index))
+end
+
 function GrillView.bubble_spec(options)
   options = type(options) == "table" and options or {}
-  return {
-    items = function(es, store, ctx)
-      local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
-      if arbiter then arbiter:watch(es) end
-      local position, character = es:d(store.position), es:d(store.local_character)
-      local list = {}
-      if position == nil then return list end
-      local radius = ClientHostAdapter.interaction_radius(character, GameCfg.Grill.Radius)
-      local radius_sq = radius * radius
-      for index, entry in ipairs(options.anchors or {}) do
-        local dist_sq = ViewUtil.distance_sq_xz(position, entry.position)
-        local name = entry.name or (entry.point and entry.point.AnchorName) or ("Grill_" .. tostring(index))
-        if dist_sq ~= nil and dist_sq <= radius_sq
-          and (not arbiter or arbiter:is_exclusive(position, character, name)) then
-          list[#list + 1] = { index = entry.index or index, name = name, position = entry.position }
-        end
-      end
-      return list
+  return FacilityAnchor.facility_bubble_spec({
+    anchors = options.anchors,
+    base_radius = GameCfg.Grill.Radius,
+    require_position = true,
+    exclusive = function(interact_arbiter, position, character, entry, index)
+      return not interact_arbiter or interact_arbiter:is_exclusive(position, character, grill_anchor_name(entry, index))
+    end,
+    map_entry = function(entry, index)
+      return { index = entry.index or index, name = grill_anchor_name(entry, index), position = entry.position }
     end,
     key_of = function(entry)
       return "grill:" .. tostring(entry.index) .. ":" .. tostring(entry.name)
@@ -426,11 +374,11 @@ function GrillView.bubble_spec(options)
         if shared.token_confirm:now() ~= true then return end
         local position = ctx.store.position:now()
         local character = ctx.store.local_character:now()
-        if position ~= nil and in_grill_range(position, character, entry.position) then return end
+        if position ~= nil and FacilityAnchor.in_range(position, character, entry.position, GameCfg.Grill.Radius) then return end
         shared.token_confirm:set(false)
       end)
     end,
-  }
+  })
 end
 
 return GrillView

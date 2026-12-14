@@ -8,7 +8,7 @@ local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
-local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local Modal = require("client.views.economy_modal")
 local MainHudBackpackPanel = require("client.views.main_hud_backpack_panel")
 local CompendiumView = require("client.views.compendium")
@@ -81,25 +81,19 @@ end
 
 local function mount_mall_tab(scope, ctx, parent, area_w, area_h, initial_sub)
   local sub_tab = State.new("UnifiedMenuView.mall_sub_tab", initial_sub == "platform" and "platform" or "blindbox")
-  local sub_h = 40
-  local sub_btn_w = 160
-  local btn_blindbox = Controls.button(scope, ctx, {
-    name = "BtnMallSubTab_blindbox", parent = parent,
-    rect = Layout.from_top_left(area_h, PAD, 8, sub_btn_w, sub_h),
-    text = "盲盒", variant = "tab_active", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-    on_click = function()
-      sub_tab:set("blindbox")
-      call_service(ctx, "request_blindbox_state")
-    end,
-  })
-  local btn_platform = Controls.button(scope, ctx, {
-    name = "BtnMallSubTab_platform", parent = parent,
-    rect = Layout.from_top_left(area_h, PAD + sub_btn_w + 12, 8, sub_btn_w, sub_h),
-    text = "地图商店", variant = "tab", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-    on_click = function()
-      sub_tab:set("platform")
-      call_service(ctx, "send_platform", { action = "OpenCoinShop" })
-    end,
+  local sub_tabs = Widgets.tab_bar(scope, ctx, {
+    parent = parent, active_id = "blindbox",
+    items = {
+      {
+        id = "blindbox", name = "BtnMallSubTab_blindbox", text = "盲盒",
+        on_click = function() sub_tab:set("blindbox"); call_service(ctx, "request_blindbox_state") end,
+      },
+      {
+        id = "platform", name = "BtnMallSubTab_platform", text = "地图商店",
+        on_click = function() sub_tab:set("platform"); call_service(ctx, "send_platform", { action = "OpenCoinShop" }) end,
+      },
+    },
+    rect_fn = function(i) return Layout.from_top_left(area_h, PAD + (i - 1) * 172, 8, 160, 40) end,
   })
 
   local sub_top = 56
@@ -117,11 +111,7 @@ local function mount_mall_tab(scope, ctx, parent, area_w, area_h, initial_sub)
     end
   end)
 
-  scope:effect("UnifiedMallSubTabStyle", function(es)
-    local cur = es:d(sub_tab)
-    Controls.set_button_style(btn_blindbox, cur == "blindbox" and "tab_active" or "tab")
-    Controls.set_button_style(btn_platform, cur == "platform" and "tab_active" or "tab")
-  end)
+  scope:effect("UnifiedMallSubTabStyle", function(es) sub_tabs.set_active(es:d(sub_tab)) end)
 
   local is_blindbox = scope:memo("MallIsBlindbox", function(ms) return ms:d(sub_tab) == "blindbox" end)
   local is_platform = scope:memo("MallIsPlatform", function(ms) return ms:d(sub_tab) == "platform" end)
@@ -204,43 +194,21 @@ function UnifiedMenuView.modal_spec(options)
 
     local tab_gap = 12
     local tab_w = Layout.snap4(math.floor((panel_w - PAD * 2 - tab_gap * (#TABS - 1)) / #TABS), 120)
-    local tab_buttons, tab_dots = {}, {}
+    local tab_items = {}
     for index, tab in ipairs(TABS) do
-      local left = PAD + (index - 1) * (tab_w + tab_gap)
-      local btn = Controls.button(scope, ctx, {
-        name = "BtnMenuTab_" .. tab.id,
-        parent = shell.panel,
-        rect = Layout.from_top_left(panel_h, left, TAB_BAR_TOP, tab_w, TAB_BAR_H),
-        text = tab.label,
-        variant = "tab",
-        font_size = Tokens.FONT_SIZE.CAPTION,
-        z_order = 2,
-        on_click = function() select_tab(ctx, tab.id) end,
-      })
-      tab_buttons[tab.id] = btn
-      if tab.red_dot then
-        tab_dots[tab.id] = Primitives.image(scope, ctx, {
-          name = "MenuTabRedDot_" .. tab.id,
-          parent = btn,
-          rect = Layout.from_top_right(tab_w, TAB_BAR_H, 4, 4, RED_DOT_SIZE, RED_DOT_SIZE),
-          image = Tokens.ASSET.CIRCLE,
-          color = Tokens.COLOR.DANGER,
-          opacity = Tokens.OPACITY.SOLID,
-          z_order = 3,
-          visible = false,
-          touch = false,
-          swallow = false,
-        })
-      end
+      tab_items[index] = { id = tab.id, name = "BtnMenuTab_" .. tab.id, label = tab.label, red_dot = tab.red_dot }
     end
+    local tabs = Widgets.tab_bar(scope, ctx, {
+      parent = shell.panel, items = tab_items,
+      rect_fn = function(i) return Layout.from_top_left(panel_h, PAD + (i - 1) * (tab_w + tab_gap), TAB_BAR_TOP, tab_w, TAB_BAR_H) end,
+      on_select = function(id) select_tab(ctx, id) end,
+      red_dot = { name_prefix = "MenuTabRedDot_", size = RED_DOT_SIZE, offset = 4 },
+    })
 
     local content_h = Layout.snap4(math.max(240, panel_h - CONTENT_TOP - 8), 240)
     local content_rect = Layout.from_top_left(panel_h, 0, CONTENT_TOP, panel_w, content_h)
     local content = Primitives.container(scope, ctx, {
-      name = "UnifiedMenuContent",
-      parent = shell.panel,
-      rect = content_rect,
-      z_order = 1,
+      name = "UnifiedMenuContent", parent = shell.panel, rect = content_rect, z_order = 1,
     })
     local content_screen_origin = {
       left = (res.x / 2 - panel_w / 2) + (content_rect.x - content_rect.w / 2),
@@ -256,16 +224,8 @@ function UnifiedMenuView.modal_spec(options)
       local cur = es:d(active_tab)
       local dots = ctx.store.red_dots ~= nil and es:d(ctx.store.red_dots) or nil
       shell.title_label.Text = TAB_TITLES[cur] or "菜单"
-      for _, tab in ipairs(TABS) do
-        local btn = tab_buttons[tab.id]
-        if btn ~= nil then
-          Controls.set_button_style(btn, tab.id == cur and "tab_active" or "tab")
-        end
-        local dot = tab_dots[tab.id]
-        if dot ~= nil then
-          dot.Visible = type(dots) == "table" and dots[tab.id] == true
-        end
-      end
+      tabs.set_active(cur)
+      tabs.set_dots(dots)
     end)
 
     local function tab_cond(id)

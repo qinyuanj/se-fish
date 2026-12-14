@@ -6,15 +6,12 @@ local Number = require("common.rules.number")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local HudWidgets = require("client.views.hud_widgets")
 
 local MainHudItemBarSlots = {}
 
-local DRAG_PREVIEW_SIZE = 68
-local DRAG_PREVIEW_OPACITY = 0.72
-local INFO_BTN_SIZE = 28
-local SLOT_GAP = 8
-local MAX_EXPANDED_CELL = 96
+local INFO_BTN_SIZE, SLOT_GAP, MAX_EXPANDED_CELL = 28, 8, 96
 
 local COLORS = {
   WHITE = Tokens.COLOR.WHITE,
@@ -205,19 +202,7 @@ end
 ---@param s table
 ---@return any
 function MainHudItemBarSlots.create_drag_preview(ctx, s)
-  local node = HudWidgets.passive(ctx.create_node(s, "EUIImage", {
-    Name = "ItemBarDragPreview",
-    Position = Tokens.vec2(0, 0),
-    Size = Tokens.vec2(DRAG_PREVIEW_SIZE, DRAG_PREVIEW_SIZE),
-    Image = Tokens.ASSET.SLOT_WOOD_BG,
-    Opacity = DRAG_PREVIEW_OPACITY,
-    Visible = false,
-    LocalZOrder = Tokens.Z.OVERLAY_CONTENT,
-  }))
-  node.Opacity = DRAG_PREVIEW_OPACITY
-  node.Visible = false
-  node.LocalZOrder = Tokens.Z.OVERLAY_CONTENT
-  return node
+  return FacilityAnchor.create_drag_preview(s, ctx, "ItemBarDragPreview")
 end
 
 return MainHudItemBarSlots

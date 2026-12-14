@@ -8,10 +8,11 @@ local GameCfg = require("common.rules.game_cfg")
 local InventoryStack = require("common.rules.inventory_stack")
 local MainHudLayout = require("client.rules.main_hud_layout")
 local ClientHostAdapter = require("client.host.host_adapter")
-local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
+local Widgets = require("client.ui.widgets")
 local PressGesture = require("client.rules.press_gesture")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local ItemDetailPopover = require("client.views.item_detail_popover")
 local MainHudItemBarSlots = require("client.views.main_hud_item_bar_slots")
 local MainHudItemBarAim = require("client.views.main_hud_item_bar_aim")
@@ -24,7 +25,6 @@ MainHudItemBarView.compute_slot_rects = MainHudItemBarSlots.compute_slot_rects
 local DRAG_THRESHOLD_PX = 10
 local DETAIL_LONG_PRESS_SEC = 0.35
 local COLORS = MainHudItemBarSlots.COLORS
-local make_color = ViewUtil.color
 
 ---@class MainHudItemBarHandle: table<string, any>
 ---@type MainHudItemBarHandle
@@ -70,10 +70,8 @@ function SlotBehavior.update_drag_preview(self, slot_index, pos)
   if self.drag_preview == nil or pos == nil then return end
   local _, def = self:slot_entry_def(slot_index)
   if def == nil then self:hide_drag_preview(); return end
-  self.drag_preview.Image = def.Icon or Tokens.ASSET.SLOT_WOOD_BG
-  self.drag_preview.Color = make_color(type(def.IconColor) == "table" and def.IconColor or COLORS.WHITE)
-  self.drag_preview.Position = Tokens.vec2(pos.x, pos.y)
-  self.drag_preview.Visible = true
+  FacilityAnchor.update_drag_preview(self.drag_preview, def.Icon, def.IconColor, pos)
+  self.drag_preview.Color = ViewUtil.color(type(def.IconColor) == "table" and def.IconColor or COLORS.WHITE)
 end
 
 ---@param self MainHudItemBarHandle
@@ -169,18 +167,15 @@ function SlotBehavior.apply_drag_drop(self, source, slot_index, ended)
       return true
     end
     self.press_handled = { index = slot_index, valid = true }
-    local entry, def = self:slot_entry_def(slot_index)
+    local entry = self:slot_entry_def(slot_index)
     local is_protected = entry ~= nil and (InventoryStack.is_token(entry.itemId) or InventoryStack.is_rare_fish(entry.itemId))
     if is_protected then
       local open_modal = type(self.ctx) == "table" and type(self.ctx.services) == "table" and self.ctx.services.open_modal or nil
       if type(open_modal) == "function" then
-        local name = (type(def) == "table" and type(def.Name) == "string" and def.Name ~= "") and def.Name or tostring(entry.itemId)
+        local name = FacilityAnchor.item_display_name(entry.itemId)
         open_modal("confirm", {
-          title = "确认丢弃稀有物品",
-          msg = string.format("确定要丢弃 %s 吗？", name),
-          yes_text = "确认丢弃",
-          no_text = "取消",
-          backdrop_dismiss = false,
+          title = "确认丢弃稀有物品", msg = string.format("确定要丢弃 %s 吗？", name),
+          yes_text = "确认丢弃", no_text = "取消", backdrop_dismiss = false,
           call_back = function(yes)
             if yes == true then
               self.send_item_bar({ action = "Drop", container = "item_bar", index = slot_index, slot = slot_index, count = 1 })
@@ -256,17 +251,13 @@ function SlotBehavior.mount_slot_node(self, cs, dock_key, slot_index, item_state
   local ctx = self.ctx
   local init = item_state:now()
   local nodes = MainHudItemBarSlots.create_slot_nodes(ctx, cs, init.cell or { x = 0, y = 0, w = 80, h = 80 }, init.index)
-  local background = nodes.background
-  ctx.connect(cs, background.OnTouchBegan, function(touch) self:on_slot_touch_began(touch, slot_index) end)
-  if background.OnTouchMoved ~= nil then
-    ctx.connect(cs, background.OnTouchMoved, function(touch) self:on_slot_touch_moved(touch, slot_index) end)
-  end
-  ctx.connect(cs, background.OnTouchEnded, function(touch) self:on_slot_touch_ended(touch, slot_index) end)
-  local ok_cancel, cancel_sig = pcall(function() return background.OnTouchCanceled end) -- 宿主引擎可能未暴露 OnTouchCanceled
-  if ok_cancel and cancel_sig ~= nil then
-    ctx.connect(cs, cancel_sig, function() self:on_slot_touch_canceled(slot_index) end)
-  end
-  ctx.connect(cs, background.OnClicked, function() self:on_slot_clicked(slot_index) end)
+  Widgets.bind_touch(cs, ctx, nodes.background, {
+    on_began = function(touch) self:on_slot_touch_began(touch, slot_index) end,
+    on_moved = function(touch) self:on_slot_touch_moved(touch, slot_index) end,
+    on_ended = function(touch) self:on_slot_touch_ended(touch, slot_index) end,
+    on_canceled = function() self:on_slot_touch_canceled(slot_index) end,
+    on_clicked = function() self:on_slot_clicked(slot_index) end,
+  })
   ctx.connect(cs, nodes.info_btn.OnClicked, function()
     if self.ctx.store.hud_visible:now() == false then return end
     self:open_slot_detail(slot_index, false)
@@ -386,19 +377,7 @@ local function new_view(s, ctx, options, resolution, clock_now)
   }
   ViewUtil.merge_methods(view, SlotBehavior)
   ViewUtil.merge_methods(view, MainHudItemBarAim.Behavior)
-  view.send_item_bar = options.send_item_bar or function(payload)
-    if type(services) == "table" and type(services.send_item_bar) == "function" then
-      services.send_item_bar(payload); return
-    end
-    if type(options.send_action) == "function" then options.send_action(payload.action, payload) end
-  end
-  view.send_action = options.send_action or function(action, value)
-    if action == "MoveSlot" and type(value) == "table" then
-      view.send_item_bar({ action = "MoveSlot", from = value.from, index = value.index, target = value.target, slot = value.slot })
-      return
-    end
-    view.send_item_bar({ action = action, value = value })
-  end
+  view.send_item_bar, view.send_action = FacilityAnchor.make_item_bar_senders(ctx, options, true)
   view.send_throw = options.on_throw or function(slot, target) view:emit_throw(slot, target) end
   view.notify = options.notify or function(text) ViewUtil.notify(ctx, text) end
   view.layout_sig = options.layout or s:memo("ItemBarLayout", function(ms)

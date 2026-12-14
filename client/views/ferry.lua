@@ -1,6 +1,5 @@
 local GameCfg = require("common.rules.game_cfg")
 local Protocol = require("common.rules.protocol")
-local ClientHostAdapter = require("client.host.host_adapter")
 local Spoke = require("common.packages.spoke.api")
 local MainHudLayout = require("client.rules.main_hud_layout")
 local Tokens = require("client.ui.tokens")
@@ -8,6 +7,7 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 
 local State = Spoke.State
@@ -246,9 +246,7 @@ function FerryView.legs_spec(options)
         }) do
           local point = leg.point
           local center = anchor_of(point.AnchorName, snap)
-          local radius = ClientHostAdapter.interaction_radius(character, point.Radius)
-          local dist_sq = ViewUtil.distance_sq_xz(position, center)
-          if dist_sq ~= nil and dist_sq <= radius * radius
+          if center ~= nil and FacilityAnchor.in_range(position, character, center, point.Radius)
             and (not arbiter or arbiter:is_exclusive(position, character, point.AnchorName, snap)) then
             list[#list + 1] = {
               key = "ferry:" .. index .. ":" .. leg.action, route_id = route.Id,

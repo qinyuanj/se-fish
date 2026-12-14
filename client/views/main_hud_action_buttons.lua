@@ -6,6 +6,7 @@ local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 local MainHudLayout = require("client.rules.main_hud_layout")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local MainHudActionButtonsProjection = require("client.views.main_hud_action_buttons_projection")
 
 local State = Spoke.State
@@ -21,21 +22,7 @@ local cast_action_color = MainHudActionButtonsProjection.cast_action_color
 ---@type MainHudActionButtonsHandle
 local ActionBehavior = {}
 
----@param self MainHudActionButtonsHandle
----@param payload table
-function ActionBehavior.emit_operate(self, payload)
-  local services = type(self.ctx) == "table" and self.ctx.services or nil
-  if type(services) ~= "table" then return end
-  if type(services.send_hud_operate) == "function" then
-    services.send_hud_operate(payload)
-    return
-  end
-  if type(services.send_item_bar) ~= "function" then return end
-  self.op_seq = self.op_seq + 1
-  local body = { action = "Operate", seq = self.op_seq }
-  for k, v in pairs(payload) do body[k] = v end
-  services.send_item_bar(body)
-end
+ActionBehavior.emit_operate = FacilityAnchor.emit_operate
 
 ---@param self MainHudActionButtonsHandle
 ---@return number

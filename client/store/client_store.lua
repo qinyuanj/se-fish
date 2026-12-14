@@ -274,32 +274,25 @@ function WriterBehavior.open_modal(self, modal_id, payload)
   if type(modal_id) ~= "string" or modal_id == "" then
     error("ClientStore writer:open_modal 需要非空字符串 modal_id", 2)
   end
-  local states = self.states
-  local redirect = MENU_MODAL_REDIRECTS[modal_id]
-  if redirect ~= nil then
-    local merged = {}
-    if type(payload) == "table" then
-      for k, v in pairs(payload) do merged[k] = v end
+  local states, redirect = self.states, MENU_MODAL_REDIRECTS[modal_id]
+  if redirect ~= nil or modal_id == "menu" then
+    local target_tab, next_payload
+    if redirect ~= nil then
+      next_payload = {}
+      if type(payload) == "table" then
+        for k, v in pairs(payload) do next_payload[k] = v end
+      end
+      next_payload.tab, next_payload.redirect_from = redirect.tab, modal_id
+      if redirect.mall_sub_tab ~= nil and next_payload.mall_sub_tab == nil then
+        next_payload.mall_sub_tab = redirect.mall_sub_tab
+      end
+      target_tab = redirect.tab
+    else
+      local req = type(payload) == "table" and payload.tab or nil
+      target_tab = (type(req) == "string" and ClientStoreSanitize.VALID_MENU_TABS[req]) and req or states.menu_tab:now()
+      next_payload = payload
     end
-    merged.tab = redirect.tab
-    if redirect.mall_sub_tab ~= nil and merged.mall_sub_tab == nil then
-      merged.mall_sub_tab = redirect.mall_sub_tab
-    end
-    merged.redirect_from = modal_id
-    local cloned = ClientStoreSanitize.freeze_snapshot(merged, 0, "ClientStore.Snapshot")
-    Spoke.batch(function()
-      states.menu_tab:set(redirect.tab)
-      update_red_dot(states, redirect.tab, false)
-      states.active_modal:set("menu")
-      states.modal_payload:set(cloned)
-    end)
-    return
-  end
-  if modal_id == "menu" then
-    local requested_tab = type(payload) == "table" and payload.tab or nil
-    local target_tab = (type(requested_tab) == "string" and ClientStoreSanitize.VALID_MENU_TABS[requested_tab])
-      and requested_tab or states.menu_tab:now()
-    local cloned = ClientStoreSanitize.freeze_snapshot(payload, 0, "ClientStore.Snapshot")
+    local cloned = ClientStoreSanitize.freeze_snapshot(next_payload, 0, "ClientStore.Snapshot")
     Spoke.batch(function()
       states.menu_tab:set(target_tab)
       update_red_dot(states, target_tab, false)

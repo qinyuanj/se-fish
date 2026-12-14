@@ -5,6 +5,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local Modal = require("client.views.economy_modal")
 local DialogueBoxView = require("client.views.dialogue_box")
 
@@ -29,18 +30,20 @@ end
 function ShopPanelNodes.sync_list_height(self, item_count)
   local content_h = ShopPanelNodes.compute_list_height(item_count)
   self.list_content_h = content_h
-  if self.list_content ~= nil then
+  if self.list_scroll ~= nil then
+    self.list_scroll.set_content_height(content_h)
+  elseif self.list_content ~= nil then
     Layout.apply(self.list_content, Layout.rect(LIST_W / 2, content_h / 2, LIST_W, content_h))
   end
   return content_h
 end
 
-local SHOP_DETAIL_LAYOUT = {
-  { "LabelShopDetailName", 96, 20, 224, 36, Tokens.FONT_SIZE.BODY, true, Tokens.COLOR.TEXT_DARK, 0, 1 },
-  { "LabelShopDetailPrice", 128, 60, 192, 28, Tokens.FONT_SIZE.BODY, true, Tokens.COLOR.TEXT_GOLD_DARK, 0, 1 },
-  { "LabelShopDetailDesc", 20, 96, 300, 128, Tokens.FONT_SIZE.CAPTION, false, Tokens.COLOR.TEXT_DARK, 0, 0 },
-  { "LabelShopDetailLimit", 20, 232, 300, 28, Tokens.FONT_SIZE.CAPTION, false, Tokens.COLOR.TEXT_MUTED, 0, 1 },
-  { "LabelShopDetailUpgrade", 20, 268, 300, 28, Tokens.FONT_SIZE.CAPTION, true, Tokens.COLOR.TEXT_GOLD_DARK, 0, 1 },
+local SHOP_DETAIL_SPECS = {
+  { name = "LabelShopDetailName", left = 96, top = 20, w = 224, h = 36, font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_DARK, align_x = 0, align_y = 1 },
+  { name = "LabelShopDetailPrice", left = 128, top = 60, w = 192, h = 28, font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_GOLD_DARK, align_x = 0, align_y = 1 },
+  { name = "LabelShopDetailDesc", left = 20, top = 96, w = 300, h = 128, font_size = Tokens.FONT_SIZE.CAPTION, bold = false, color = Tokens.COLOR.TEXT_DARK, align_x = 0, align_y = 0 },
+  { name = "LabelShopDetailLimit", left = 20, top = 232, w = 300, h = 28, font_size = Tokens.FONT_SIZE.CAPTION, bold = false, color = Tokens.COLOR.TEXT_MUTED, align_x = 0, align_y = 1 },
+  { name = "LabelShopDetailUpgrade", left = 20, top = 268, w = 300, h = 28, font_size = Tokens.FONT_SIZE.CAPTION, bold = true, color = Tokens.COLOR.TEXT_GOLD_DARK, align_x = 0, align_y = 1 },
 }
 
 --- 建面板静态节点：PanelShop 壳、页签栏、金币余额、可滚动商品列表、金币页卡片、详情卡片与数量步进器。
@@ -54,20 +57,20 @@ function ShopPanelNodes.create_nodes(self, shop_text)
   })
   self.panel = panel
 
-  self.tab_buttons, self.tab_indicators = {}, {}
+  local page_items = {}
   for index, name in ipairs(self.pages) do
-    local left = PAD + (index - 1) * 148
-    self.tab_buttons[index] = Controls.button(scope, ctx, {
-      name = "BtnShopPage" .. index, parent = panel, rect = Layout.from_top_left(PANEL_H, left, 84, 136, 40),
-      text = name, label_name = "LabelShopPage" .. index,
-      variant = index == 1 and "tab_active" or "tab", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-      on_click = function() self:select_page(name) end,
-    })
-    self.tab_indicators[index] = Primitives.image(scope, ctx, {
-      name = "ImageShopTabIndicator" .. index, parent = panel, rect = Layout.from_top_left(PANEL_H, left, 128, 136, 4),
-      image = Tokens.ASSET.BLOCK, color = Tokens.COLOR.GOLD, visible = index == 1, z_order = 2,
-    })
+    page_items[index] = { id = name, name = "BtnShopPage" .. index, label_name = "LabelShopPage" .. index, text = name }
   end
+  self.tabs = Widgets.tab_bar(scope, ctx, {
+    parent = panel, items = page_items, active_id = self.pages[1],
+    rect_fn = function(i) return Layout.from_top_left(PANEL_H, PAD + (i - 1) * 148, 84, 136, 40) end,
+    on_select = function(name) self:select_page(name) end,
+    indicator = {
+      name_prefix = "ImageShopTabIndicator",
+      rect_fn = function(i) return Layout.from_top_left(PANEL_H, PAD + (i - 1) * 148, 128, 136, 4) end,
+    },
+  })
+  self.tab_buttons, self.tab_indicators = self.tabs.by_index, self.tabs.indicators
 
   Primitives.image(scope, ctx, {
     name = "ImageCurCoin", parent = panel, rect = Layout.from_top_left(PANEL_H, 808, 88, 28, 28),
@@ -82,31 +85,12 @@ function ShopPanelNodes.create_nodes(self, shop_text)
   self.list_panel = Primitives.container(scope, ctx, {
     name = "ShopListPanel", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD, 144, LIST_W, VIEWPORT_H), z_order = 1,
   })
-  local list_rect = Layout.center_in(LIST_W, VIEWPORT_H, LIST_W, VIEWPORT_H)
-  self.list = ctx.create_node(scope, "EUIListView", {
-    Name = "ShopList",
-    Parent = self.list_panel,
-    Position = Tokens.vec2(list_rect.x, list_rect.y),
-    Size = Tokens.vec2(list_rect.w, list_rect.h),
-    BackgroundImage = Tokens.ASSET.BLOCK,
-    BackgroundOpacity = 0,
-    Visible = true,
-    TouchEnabled = true,
-    SwallowTouchEnabled = false,
-    LocalZOrder = 1,
+  self.list_scroll = Widgets.scroll_list(scope, ctx, {
+    name = "ShopList", parent = self.list_panel,
+    rect = Layout.center_in(LIST_W, VIEWPORT_H, LIST_W, VIEWPORT_H),
+    content_name = "ShopListContent", content_h = VIEWPORT_H,
   })
-  Primitives.safe_write(self.list, "Direction", 1)
-  Primitives.safe_write(self.list, "ScrollDirection", 1)
-  Primitives.safe_write(self.list, "ScrollEnabled", true)
-  Primitives.safe_write(self.list, "ClippingEnabled", true)
-  Primitives.safe_write(self.list, "BackgroundImage", Tokens.ASSET.BLOCK)
-  Primitives.safe_write(self.list, "BackgroundOpacity", 0)
-  self.list_content_h = VIEWPORT_H
-  self.list_content = Primitives.container(scope, ctx, {
-    name = "ShopListContent", parent = self.list,
-    rect = Layout.rect(LIST_W / 2, VIEWPORT_H / 2, LIST_W, VIEWPORT_H),
-    z_order = 1, visible = true, touch = false, swallow = false,
-  })
+  self.list, self.list_content, self.list_content_h = self.list_scroll.list, self.list_scroll.content, VIEWPORT_H
 
   local coin_w = PANEL_W - PAD * 2
   self.coin_panel = Modal.surface(scope, ctx, panel, "ShopCoinPanel",
@@ -124,14 +108,7 @@ function ShopPanelNodes.create_nodes(self, shop_text)
 
   self.detail_panel = Modal.surface(scope, ctx, panel, "ShopDetailPanel",
     Layout.from_top_left(PANEL_H, PAD + LIST_W + 16, 144, DETAIL_W, VIEWPORT_H), { z_order = 1 })
-  local detail = {}
-  for _, spec in ipairs(SHOP_DETAIL_LAYOUT) do
-    detail[spec[1]] = Primitives.label(scope, ctx, {
-      name = spec[1], parent = self.detail_panel, rect = Layout.from_top_left(VIEWPORT_H, spec[2], spec[3], spec[4], spec[5]),
-      text = "", font_size = spec[6], bold = spec[7], color = spec[8], align_x = spec[9], align_y = spec[10], z_order = 2,
-    })
-  end
-  self.detail = detail
+  self.detail = Widgets.labels(scope, ctx, self.detail_panel, VIEWPORT_H, SHOP_DETAIL_SPECS)
   self.detail_icon = Primitives.image(scope, ctx, {
     name = "ImageShopDetailIcon", parent = self.detail_panel, rect = Layout.from_top_left(VIEWPORT_H, 20, 20, 64, 64),
     image = Tokens.ASSET.SLOT_WOOD_BG, visible = false, z_order = 2,
@@ -142,29 +119,22 @@ function ShopPanelNodes.create_nodes(self, shop_text)
   })
 
   local step_top, step_h = 308, 44
-  self.qty_reset_btn = Controls.button(scope, ctx, {
-    name = "BtnShopQtyReset", parent = self.detail_panel,
-    rect = Layout.from_top_left(VIEWPORT_H, 24, step_top, 52, step_h),
-    text = "1", label_name = "LabelShopQtyReset", variant = "surface", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-    on_click = function() self:set_quantity(1) end,
+  local step_btns = Widgets.button_grid(scope, ctx, {
+    parent = self.detail_panel, variant = "surface", font_size = Tokens.FONT_SIZE.CAPTION,
+    items = {
+      { key = "reset", name = "BtnShopQtyReset", label_name = "LabelShopQtyReset", text = "1", left = 24, w = 52, on_click = function() self:set_quantity(1) end },
+      { key = "minus", name = "BtnShopQtyMinus", label_name = "LabelShopQtyMinus", text = "-1", left = 84, w = 64, on_click = function() self:step_quantity(-1) end },
+      { key = "plus", name = "BtnShopQtyPlus", label_name = "LabelShopQtyPlus", text = "+1", left = 232, w = 64, on_click = function() self:step_quantity(1) end },
+    },
+    key_of = function(it) return it.key end,
+    rect_fn = function(_, it) return Layout.from_top_left(VIEWPORT_H, it.left, step_top, it.w, step_h) end,
   })
-  self.qty_minus_btn = Controls.button(scope, ctx, {
-    name = "BtnShopQtyMinus", parent = self.detail_panel,
-    rect = Layout.from_top_left(VIEWPORT_H, 84, step_top, 64, step_h),
-    text = "-1", label_name = "LabelShopQtyMinus", variant = "surface", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-    on_click = function() self:step_quantity(-1) end,
-  })
+  self.qty_reset_btn, self.qty_minus_btn, self.qty_plus_btn = step_btns.reset, step_btns.minus, step_btns.plus
   self.qty_label = Primitives.label(scope, ctx, {
     name = "LabelShopQtyValue", parent = self.detail_panel,
     rect = Layout.from_top_left(VIEWPORT_H, 156, step_top, 68, step_h),
     text = "1", font_size = Tokens.FONT_SIZE.BODY, bold = true, color = Tokens.COLOR.TEXT_DARK,
     align_x = 1, align_y = 1, z_order = 2,
-  })
-  self.qty_plus_btn = Controls.button(scope, ctx, {
-    name = "BtnShopQtyPlus", parent = self.detail_panel,
-    rect = Layout.from_top_left(VIEWPORT_H, 232, step_top, 64, step_h),
-    text = "+1", label_name = "LabelShopQtyPlus", variant = "surface", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
-    on_click = function() self:step_quantity(1) end,
   })
 
   self.buy, self.buy_label = Controls.button(scope, ctx, {
@@ -240,26 +210,14 @@ function ShopPanelNodes.create_row_handle(self, row_scope, row, index, is_select
     image = Tokens.ASSET.COIN, z_order = 1,
   })
 
-  handle.name_lbl = Primitives.label(row_scope, ctx, {
-    name = "ShopRowName" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 36, 4, 124, 24),
-    text = row.name, font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.TEXT_DARK,
-    align_x = 0, align_y = 1, visible = true, z_order = 1,
-  })
-  handle.price_lbl = Primitives.label(row_scope, ctx, {
-    name = "ShopRowPrice" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 188, 4, 48, 24),
-    text = row.priceText, font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.TEXT_GOLD_DARK,
-    align_x = 0, align_y = 1, visible = true, z_order = 1,
-  })
-  handle.new_lbl = Primitives.label(row_scope, ctx, {
-    name = "ShopRowNew" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 236, 4, 32, 24),
-    text = row.newText, font_size = Tokens.FONT_SIZE.MICRO, bold = true, color = Tokens.COLOR.DANGER,
-    align_x = 2, align_y = 1, visible = row.newText ~= nil and row.newText ~= "", z_order = 1,
-  })
-  handle.state_lbl = Primitives.label(row_scope, ctx, {
-    name = "ShopRowState" .. index, parent = handle.button, rect = Layout.from_top_left(ROW_H, 272, 4, 48, 24),
-    text = row.stateText, font_size = Tokens.FONT_SIZE.MICRO, bold = false, color = Tokens.COLOR.TEXT_MUTED,
-    align_x = 2, align_y = 1, visible = row.stateText ~= nil and row.stateText ~= "", z_order = 1,
-  })
+  local row_labels = Widgets.labels(row_scope, ctx, handle.button, ROW_H, {
+    { key = "name_lbl", name = "ShopRowName" .. index, left = 36, top = 4, w = 124, h = 24, text = row.name, bold = true, color = Tokens.COLOR.TEXT_DARK, align_x = 0 },
+    { key = "price_lbl", name = "ShopRowPrice" .. index, left = 188, top = 4, w = 48, h = 24, text = row.priceText, bold = true, color = Tokens.COLOR.TEXT_GOLD_DARK, align_x = 0 },
+    { key = "new_lbl", name = "ShopRowNew" .. index, left = 236, top = 4, w = 32, h = 24, text = row.newText, bold = true, color = Tokens.COLOR.DANGER, align_x = 2, visible = row.newText ~= nil and row.newText ~= "" },
+    { key = "state_lbl", name = "ShopRowState" .. index, left = 272, top = 4, w = 48, h = 24, text = row.stateText, bold = false, color = Tokens.COLOR.TEXT_MUTED, align_x = 2, visible = row.stateText ~= nil and row.stateText ~= "" },
+  }, { font_size = Tokens.FONT_SIZE.MICRO, align_y = 1, z_order = 1 })
+  handle.name_lbl, handle.price_lbl, handle.new_lbl, handle.state_lbl =
+    row_labels.name_lbl, row_labels.price_lbl, row_labels.new_lbl, row_labels.state_lbl
   return handle
 end
 

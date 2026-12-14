@@ -5,6 +5,7 @@
 local GameCfg = require("common.rules.game_cfg")
 local Protocol = require("common.rules.protocol")
 local Tokens = require("client.ui.tokens")
+local FacilityAnchor = require("client.views.facility_anchor")
 
 local LootFeedModel = {}
 
@@ -24,12 +25,7 @@ function LootFeedModel.resolve_item_name(item_id, fallback_name)
   if type(fallback_name) == "string" and fallback_name ~= "" then return fallback_name end
   if type(item_id) == "string" and item_id ~= "" then
     if item_id == "coin" then return "金币" end
-    local defs = GameCfg.Items and GameCfg.Items.Definitions
-    local def = defs and defs[item_id] or nil
-    if type(def) == "table" and type(def.Name) == "string" and def.Name ~= "" then return def.Name end
-    local fish = GameCfg.Fish and GameCfg.Fish[item_id] or nil
-    if type(fish) == "table" and type(fish.Name) == "string" and fish.Name ~= "" then return fish.Name end
-    return item_id
+    return FacilityAnchor.item_display_name(item_id, item_id)
   end
   return "物品"
 end

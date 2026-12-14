@@ -1,9 +1,11 @@
 -- 活鱼战斗血条、逃跑倒计时、招式预警与弱点边界（L2 client.views）。
 local GameCfg = require("common.rules.game_cfg")
+local Number = require("common.rules.number")
 local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local WarnGeometry = require("client.views.fish_warning_geometry")
 
 local FishCombatView = {}
@@ -27,17 +29,9 @@ local MOVE_SHAPES = {
 }
 local VALID_SHAPES = { circle = true, line = true, cone = true }
 
-local function is_finite(value)
-  return type(value) == "number" and value == value and math.abs(value) < math.huge
-end
-
-local function is_vec3(value)
-  return type(value) == "table" and is_finite(value.x) and is_finite(value.y) and is_finite(value.z)
-end
-
-local function clock_now(ctx)
-  return ctx.clock and ctx.clock.now and ctx.clock.now() or 0
-end
+local is_finite = Number.is_finite_number
+local function is_vec3(v) return type(v) == "table" and is_finite(v.x) and is_finite(v.y) and is_finite(v.z) end
+local function clock_now(ctx) return FacilityAnchor.read_clock(ctx.clock, 0) end
 
 local function copy_row(row)
   local copy = {}

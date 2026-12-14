@@ -8,6 +8,7 @@ local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
 local ViewUtil = require("client.views.view_util")
+local FacilityAnchor = require("client.views.facility_anchor")
 local InteractPromptArbiter = require("client.views.interact_prompt_arbiter")
 
 local GroundLootView = {}
@@ -63,27 +64,12 @@ local function set_aim_flag(ctx, active)
   if type(fn) == "function" then fn("aim_pickup", active == true) end
 end
 
-local function item_display_name(row)
-  if type(row) ~= "table" then return nil end
-  local item_id = row.itemId or row.item_id
-  local defs = GameCfg.Items and GameCfg.Items.Definitions or nil
-  local def = item_id ~= nil and defs and defs[item_id] or nil
-  if type(def) == "table" and type(def.Name) == "string" and def.Name ~= "" then
-    return def.Name
-  end
-  return nil
-end
-
 local function cluster_label(cluster)
   local count = type(cluster) == "table" and tonumber(cluster.count) or 0
-  if count > 1 then
-    return "拾取 (" .. tostring(count) .. ")"
-  end
-  local name = type(cluster) == "table" and item_display_name(cluster.nearest) or nil
-  if name ~= nil then
-    return InteractPromptArbiter.format_prompt("拾取", name)
-  end
-  return "拾取"
+  if count > 1 then return "拾取 (" .. tostring(count) .. ")" end
+  local row = type(cluster) == "table" and cluster.nearest or nil
+  local name = type(row) == "table" and FacilityAnchor.item_name_or_nil(row.itemId or row.item_id) or nil
+  return name ~= nil and InteractPromptArbiter.format_prompt("拾取", name) or "拾取"
 end
 
 local function sync_anchor_position(node, pos)
@@ -110,53 +96,26 @@ function GroundLootView.bubble_spec(options)
     items = function(es, store, ctx)
       local arbiter = ctx and ctx.ui_coord and ctx.ui_coord.interact_arbiter or nil
       if arbiter then arbiter:watch(es) end
-      local position = es:d(store.position)
-      local character = es:d(store.local_character)
-      local loot = es:d(store.loot)
-      if position == nil then
+      local position, character, loot = es:d(store.position), es:d(store.local_character), es:d(store.loot)
+      local function empty()
         if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
         return {}
       end
+      if position == nil then return empty() end
       local radius = effective_radius(options, character, base_radius)
       local rows = rows_near(position, loot, radius)
-      if #rows == 0 then
-        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
-        return {}
-      end
       local nearest = rows[1]
-      if nearest == nil then
-        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
-        return {}
-      end
-      local nx, ny, nz = ViewUtil.read_vec3(nearest)
-      if nx == nil then
-        if arbiter then arbiter:clear_source(ARBITER_SOURCE) end
-        return {}
-      end
+      local nx, ny, nz = nil, nil, nil
+      if nearest ~= nil then nx, ny, nz = ViewUtil.read_vec3(nearest) end
+      if nx == nil then return empty() end
       local nearest_pos = { x = nx, y = ny, z = nz }
       if arbiter then
         arbiter:set_source(ARBITER_SOURCE, {
-          {
-            id = CLUSTER_KEY,
-            position = nearest_pos,
-            radius = radius,
-            kind = "ground_loot",
-            use_xyz = true,
-          },
+          { id = CLUSTER_KEY, position = nearest_pos, radius = radius, kind = "ground_loot", use_xyz = true },
         })
-        if not arbiter:is_winner(ARBITER_SOURCE, CLUSTER_KEY, position, character) then
-          return {}
-        end
+        if not arbiter:is_winner(ARBITER_SOURCE, CLUSTER_KEY, position, character) then return {} end
       end
-      return {
-        {
-          id = row_id(nearest),
-          count = #rows,
-          nearest = nearest,
-          rows = rows,
-          position = nearest_pos,
-        },
-      }
+      return { { id = row_id(nearest), count = #rows, nearest = nearest, rows = rows, position = nearest_pos } }
     end,
     key_of = function() return CLUSTER_KEY end,
     mount = function(scope, ctx, item_signal)
@@ -168,9 +127,7 @@ function GroundLootView.bubble_spec(options)
 
       local gesture = PressGesture.new(options.gesture)
       local handled_by_touch = false
-      local function now_sec()
-        return ctx.clock and type(ctx.clock.now) == "function" and ctx.clock.now() or 0
-      end
+      local function now_sec() return FacilityAnchor.read_clock(ctx.clock, 0) end
       local function pickup_nearest()
         if type(options.send) ~= "function" then return end
         local current = item_signal:now()

@@ -3,6 +3,7 @@ local Tokens = require("client.ui.tokens")
 local Layout = require("client.ui.layout")
 local Primitives = require("client.ui.primitives")
 local Controls = require("client.ui.controls")
+local Widgets = require("client.ui.widgets")
 local Modal = require("client.views.economy_modal")
 local ViewUtil = require("client.views.view_util")
 
@@ -67,14 +68,14 @@ function PlatformShopBehavior.create_nodes(self)
 
   local col_gap = 24
   local cell_w = Layout.snap4(math.floor((content_w - col_gap) / 2), 240)
-  for index, offer in ipairs(definitions) do
-    self.buttons[offer.key] = Controls.button(scope, ctx, {
-      name = "BtnPlatformOffer_" .. offer.key, parent = parent,
-      rect = Layout.grid_cell(area_h, pad, top_y + 56, 2, index, cell_w, 72, col_gap, 20),
-      text = offer.name or offer.key, variant = "gold", font_size = Tokens.FONT_SIZE.BODY, z_order = 2,
-      on_click = function() self:send_action(offer.key) end,
-    })
-  end
+  self.buttons = Widgets.button_grid(scope, ctx, {
+    parent = parent, items = definitions, variant = "gold", font_size = Tokens.FONT_SIZE.BODY,
+    key_of = function(o) return o.key end,
+    name_of = function(o) return "BtnPlatformOffer_" .. o.key end,
+    text_of = function(o) return o.name or o.key end,
+    rect_fn = function(i) return Layout.grid_cell(area_h, pad, top_y + 56, 2, i, cell_w, 72, col_gap, 20) end,
+    on_click = function(o) self:send_action(o.key) end,
+  })
   self:refresh_buttons()
 end
 
@@ -182,22 +183,13 @@ local function mount(scope, ctx)
 end
 
 function PlatformShopView.entry_spec()
-  return {
-    name = "PlatformShopEntry",
-    mount = function(scope, ctx)
-      local services = ctx.services or {}
-      local rect = type(services.hud_entry_rect) == "function" and services.hud_entry_rect("ShopEntry") or nil
-      local btn = Controls.button(scope, ctx, {
-        name = "BtnMapShopEntry", parent = ctx.root_node, rect = rect or Layout.rect(100, 220, 112, 48),
-        text = "地图商店", variant = "hud", font_size = Tokens.FONT_SIZE.BODY, z_order = Tokens.Z.HUD_CONTENT,
-        on_click = function()
-          if type(services.open_modal) == "function" then services.open_modal("platform") end
-          if type(services.send_platform) == "function" then services.send_platform({ action = "OpenCoinShop" }) end
-        end,
-      })
-      if rect then Layout.apply(btn, rect) end
+  return Widgets.hud_entry_spec({
+    name = "PlatformShopEntry", entry_key = "ShopEntry", button_name = "BtnMapShopEntry",
+    text = "地图商店", default_rect = Layout.rect(100, 220, 112, 48), modal_id = "platform",
+    after_open = function(services)
+      if type(services.send_platform) == "function" then services.send_platform({ action = "OpenCoinShop" }) end
     end,
-  }
+  })
 end
 
 function PlatformShopView.modal_spec()
