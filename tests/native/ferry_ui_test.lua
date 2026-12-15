@@ -268,6 +268,28 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     assert.is_nil(child('FerryCountdown'))
   end)
 
+  it('test_sailing_phase_shows_dismount_and_embark_buttons', function()
+    local route = env.route
+    stand(route.Outbound)
+    local embark = child('BtnFerryEmbark' .. route.Outbound.AnchorName)
+    assert.is_not_nil(embark)
+    assert.is_true(Eui.click(embark))
+    assert.same({ action = 'Embark', route_id = route.Id, seq = 1 }, env.sent[#env.sent])
+
+    state({ phase = 'sailing', route_id = route.Id, operation = '1:1', seconds = 10 })
+    assert.same('前往虾池航行中 10 秒', child('FerryCountdown').Text)
+    assert.same('中途下车（船），概不负责！', child('FerryCountdownWarning').Text)
+    local dismount = child('BtnFerryDismount')
+    assert.is_not_nil(dismount)
+    assert.is_true(Eui.click(dismount))
+    assert.same({ action = 'Dismount', route_id = route.Id, seq = 2 }, env.sent[#env.sent])
+
+    result({ ok = false, action = 'Dismount', route_id = route.Id, reason = 'mid_voyage' })
+    assert.same('中途下车（船），概不负责！已送回出发区', env.notices[#env.notices])
+    state({ phase = 'departed', route_id = route.Id, operation = '1:1' })
+    assert.is_nil(child('BtnFerryDismount'))
+  end)
+
   it('test_root_destroy_reclaims_legs_countdown_and_event_listeners', function()
     stand(env.route.Outbound)
     state({ phase = 'countdown', route_id = env.route.Id, seconds = 5 })

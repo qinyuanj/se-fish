@@ -176,6 +176,11 @@ function PlayerSession.spawn_player_tree(self, player, data, world, effects_opts
         fish_units = wq.fish_units,
         players = function() return HostWiring.active_player_list(env) end,
         lookup_tree = function(target_user_id) return env.player_trees[target_user_id] end,
+        is_on_ferry = function(target_player)
+          local ferry = world and world.ferry
+          return ferry ~= nil and type(ferry.is_player_on_active_ferry) == "function"
+            and ferry:is_player_on_active_ferry(target_player) == true or false
+        end,
         random = opts.random,
       },
       combat = {

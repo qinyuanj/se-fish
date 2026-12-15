@@ -115,6 +115,7 @@ local function normalize_ports(opts)
       fish_units = opts.fish_units,
       players = opts.players,
       lookup_tree = opts.lookup_tree,
+      is_on_ferry = opts.is_on_ferry,
       random = opts.random,
     },
     combat = {

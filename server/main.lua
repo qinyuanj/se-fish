@@ -16,6 +16,7 @@ local PlatformHost = require("server.host.platform_host")
 local FishCarrier = require("server.host.fish_carrier")
 local FishAi = require("server.host.fish_ai")
 local FishAbility = require("server.host.fish_ability")
+local FerryVehicleRig = require("server.host.ferry_vehicle_rig")
 local InteractionPoints = require("server.host.interaction_points")
 InteractionPoints.zone_snapshot = zone_snapshot
 local WorldSignalRouter = require("server.host.world_signal_router")
@@ -70,6 +71,10 @@ local router = WorldSignalRouter.new({
     end,
 })
 WorldSignalRouter.set_default(router)
+
+local function createServerUnit(unit_type, props)
+    return WorldService and WorldService:CreateUnit(unit_type, props) or nil
+end
 
 WorldRuntime = ServerRuntime.new({
     clock = server_clock,
@@ -166,9 +171,11 @@ WorldRuntime = ServerRuntime.new({
             fish_units = function()
                 return WorldRuntime and WorldRuntime.fish_host.Fish or {}
             end,
-            create_unit = function(unit_type, props)
-                return WorldService and WorldService:CreateUnit(unit_type, props) or nil
-            end,
+            create_unit = createServerUnit,
+            ferry_vehicle_host = FerryVehicleRig.new({
+                world_service = WorldService,
+                create_unit = createServerUnit,
+            }),
         },
         combat = {
             ability = { cast_ability = AbilityAPI.cast_ability },
