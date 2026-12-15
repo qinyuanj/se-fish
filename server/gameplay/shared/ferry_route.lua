@@ -1,9 +1,11 @@
 local EngineRead = require("common.host.engine_read")
 local GameCfg = require("common.rules.game_cfg")
+local Number = require("common.rules.number")
 local Protocol = require("common.rules.protocol")
 local Spoke = require("common.packages.spoke.api")
 local RemoteSend = require("server.host.remote_send")
 local FerryRouteTravel = require("server.gameplay.shared.ferry_route_travel")
+local FerryRouteVehicle = require("server.gameplay.shared.ferry_route_vehicle")
 
 local LambdaEpoch = Spoke.LambdaEpoch
 local Effect = Spoke.Effect
@@ -11,6 +13,7 @@ local State = Spoke.State
 
 local FerryRoute = {}
 local Actions = { Board = "board", Return = "return_back" }
+local VehicleActions = { Embark = true, Dismount = true }
 local PRELOADED = "Preloaded"
 
 ---@class FerryHandle: table<string, any>
@@ -119,7 +122,24 @@ function FerryBehavior.settle(self, player, data, kind, transform, done, operati
 end
 
 function FerryBehavior.pending_flight(self, route_id)
-  return self.board_pending[route_id] or self.flights[route_id]
+  return self.board_pending[route_id] or self.flights[route_id] or self.voyages[route_id]
+end
+
+function FerryBehavior.is_player_on_active_ferry(self, player)
+  if self.disposed or not is_valid_player(player) then return false end
+  for _, vehicle in pairs(self.ferry_env.vehicles) do
+    if vehicle:is_special_item_locked(player) then return true end
+  end
+  return false
+end
+
+function FerryBehavior.step_vehicle(self, route)
+  local env = self.ferry_env
+  if self.disposed then return end
+  local vehicle = env.vehicles[route.Id]
+  if not vehicle then return end
+  local players = self:online_players()
+  vehicle:step(env.world.clock.now(), players or {})
 end
 
 FerryRouteTravel.install(FerryBehavior)
@@ -133,11 +153,19 @@ function FerryBehavior.on_player_added(self, player)
     local flight = self.flights[route.Id]
     local waiting = flight and now >= flight.depart_at
     local ends_at = flight and (waiting and flight.deadline or flight.depart_at)
+    local phase = waiting and "waiting" or "countdown"
+    local operation = flight and flight.operation or nil
+    if not (ends_at and now < ends_at) then
+      local voyage = self.voyages[route.Id]
+      if voyage and now < voyage.ends_at then
+        ends_at, phase, operation = voyage.ends_at, "sailing", voyage.operation
+      end
+    end
     if ends_at and now < ends_at then
       self.state_seq = (self.state_seq or 0) + 1
       local ok_send, _, reason_send = RemoteSend.fire_client(env.remote, Protocol.S2C.FerryState, player, {
-        seq = self.state_seq, phase = waiting and "waiting" or "countdown", route_id = route.Id,
-        operation = flight.operation, seconds = ends_at - now,
+        seq = self.state_seq, phase = phase, route_id = route.Id,
+        operation = operation, seconds = ends_at - now,
       }, "FerryRoute.on_player_added")
       if not ok_send then log("入场同步航班倒计时失败", player.UserId, route.Id, tostring(reason_send)) end
     end
@@ -164,12 +192,23 @@ function FerryBehavior:on_player_removing(player)
   for route_id, flight in pairs(self.board_pending) do
     if flight.player == player then interrupted = true; self.board_pending[route_id] = nil end
   end
+  for _, vehicle in pairs(env.vehicles) do
+    vehicle:on_player_removing(player)
+  end
   for route_id, flight in pairs(self.flights) do
     if flight.player == player then
       interrupted = true
       self.flights[route_id] = nil
       reset_route_states(env, route_id)
+      local vehicle = env.vehicles[route_id]
+      if vehicle then vehicle:abort_voyage(flight.operation, "payer_left") end
       self:broadcast({ phase = "cancelled", route_id = route_id, operation = flight.operation, reason = "payer_left" })
+    end
+  end
+  for _, voyage in pairs(self.voyages) do
+    if voyage.payer == player and voyage.payer_departed then
+      voyage.payer_left = true
+      interrupted = true
     end
   end
   if interrupted then
@@ -187,8 +226,18 @@ function FerryBehavior.handle(self, player, payload)
   local env = self.ferry_env
   if self.disposed or not is_valid_player(player) or type(payload) ~= "table" then return false end
   if payload.action == PRELOADED then return self:mark_preloaded(player, payload) end
+  if VehicleActions[payload.action] then
+    local route = GameCfg.Ferry.route(payload.route_id)
+    if not route then self:fail(player, payload.action, "route"); return false end
+    local seq = payload.seq
+    if not Number.is_finite_number(seq) or seq ~= math.floor(seq) then return false end
+    local last = self.last_seq[player.UserId]
+    if last and seq <= last then return false end
+    self.last_seq[player.UserId] = seq
+    return FerryRouteVehicle.handle_vehicle_action(self, player, payload.action, route)
+  end
   local method, seq = Actions[payload.action], payload.seq
-  if not method or type(seq) ~= "number" or seq ~= math.floor(seq) then return false end
+  if not method or not Number.is_finite_number(seq) or seq ~= math.floor(seq) then return false end
   local route = GameCfg.Ferry.route(payload.route_id)
   if not route then self:fail(player, payload.action, "route"); return false end
   local data, data_err = data_of(env, player)
@@ -228,12 +277,13 @@ end
 function FerryRoute.mount(world, opts)
   opts = type(opts) == "table" and opts or {}
   local handle = {
-    last_seq = {}, state_seq = 0, recoveries = {}, return_pending = {}, flights = {}, board_pending = {}, disposed = false,
+    last_seq = {}, state_seq = 0, recoveries = {}, return_pending = {}, flights = {}, board_pending = {},
+    voyages = {}, disposed = false,
   }
   handle.ferry_env = {
     world = world, opts = opts, game_cfg = GameCfg, remote = opts.remote, player_data = opts.player_data, save = opts.save,
     interact = opts.interact, players_service = opts.players_service, lookup_tree = opts.lookup_tree,
-    zone_snapshot = opts.zone_snapshot,
+    zone_snapshot = opts.zone_snapshot, vehicle_host = opts.vehicle_host, vehicles = {},
     route_states = {}, route_sailing = {}, left_players = setmetatable({}, { __mode = "v" }),
     recovery_watch_users = {}, recovery_watch_active = State.new("FerryRoute.recovery_watch", false),
   }
@@ -247,6 +297,7 @@ function FerryRoute.mount(world, opts)
         local state = State.new("FerryRoute." .. route.Id, { phase = "idle", route_id = route.Id })
         local sailing = State.new("FerryRoute.sailing." .. route.Id, false)
         env.route_states[route.Id], env.route_sailing[route.Id] = state, sailing
+        local vehicle = FerryRouteTravel.mount_vehicle(handle, scope, route)
         scope:call(Effect.new("FerryClock:" .. route.Id, function(es)
           if index == 1 then
             es:subscribe(world.clock.on_second, function() handle:update_recoveries() end)
@@ -254,17 +305,21 @@ function FerryRoute.mount(world, opts)
               ps:subscribe(world.clock.on_frame, function() handle:update_recoveries() end)
             end)
           end
+          if vehicle ~= nil then
+            es:subscribe(world.clock.on_frame, function() handle:step_vehicle(route) end)
+          end
           es:phase("FerrySailing:" .. route.Id, sailing, function(ps)
             ps:subscribe(world.clock.on_frame, function() handle:step_route(route) end)
           end)
         end))
         scope:on_cleanup(function()
-          env.route_states[route.Id], env.route_sailing[route.Id] = nil, nil
+          env.route_states[route.Id], env.route_sailing[route.Id], env.vehicles[route.Id] = nil, nil, nil
           if index == 1 then
             handle.disposed, handle.last_seq, env.recovery_watch_users = true, {}, {}
           end
           handle.flights[route.Id] = nil
           handle.board_pending[route.Id] = nil
+          handle.voyages[route.Id] = nil
         end)
       end))
     end

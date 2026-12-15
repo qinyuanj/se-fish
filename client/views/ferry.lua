@@ -44,12 +44,26 @@ local FAIL_REASONS = {
   ticket = "需要本区船票（本区首领信物喂钓鱼佬可换）",
   coin = "金币不够，船家不开船",
   range = "离船太远了",
-  sailing = "这条航线已经在倒计时了，等下一班",
+  sailing = "这条航线已经在航行或倒计时了，等下一班",
   pending = "上一趟摆渡还没结清，稍后再试",
   not_aboard = "没赶上船，船票已退",
   anchor = "航班取消，船票已退",
   interrupted = "上次航班已取消，船票已退",
+  mid_voyage = "中途下车（船），概不负责！已送回出发区",
+  downed_evac = "乘船途中倒地，已送回出发区",
+  cooldown = "操作太快了，稍后再试",
+  downed = "当前状态无法登船",
+  watchdog = "航行异常，船票已退",
 }
+
+local function next_ferry_seq(ctx)
+  if type(ctx) == "table" then
+    local coord = type(ctx.ui_coord) == "table" and ctx.ui_coord or ctx
+    coord._ferry_seq = (coord._ferry_seq or 0) + 1
+    return coord._ferry_seq
+  end
+  return 1
+end
 
 local function zone_name(route_id, action)
   local route = GameCfg.Ferry.route(route_id)
@@ -70,11 +84,16 @@ local function on_result(ctx, result)
         or ("船票已交，" .. tostring(result.seconds) .. " 秒后开船"))
     elseif result.action == "Return" then
       ViewUtil.notify(ctx, "已经回到" .. zone_name(result.route_id, "Return") .. "，金币 -" .. tostring(result.price))
+    elseif result.action == "Embark" then
+      ViewUtil.notify(ctx, "已登上摆渡船")
+    elseif result.action == "Dismount" then
+      ViewUtil.notify(ctx, "已下船")
     end
     return
   end
   local msg = result.reason == "teleport"
     and (result.action == "Board" and "传送失败，船票已退" or "传送失败，金币已退")
+    or (result.action == "Dismount" and result.reason == "not_aboard" and "你当前不在船上")
     or FAIL_REASONS[result.reason] or "摆渡暂时不可用"
   ViewUtil.notify(ctx, msg)
 end
@@ -107,7 +126,14 @@ local function render_label(view, ctx, label_state, label)
     return
   end
   local row = view.countdowns[soonest.route_id]
-  local format = row and row.phase == "waiting" and "等同船乘客载入%s %d 秒" or "前往%s %d 秒"
+  local format
+  if row and row.phase == "sailing" then
+    format = "前往%s航行中 %d 秒"
+  elseif row and row.phase == "waiting" then
+    format = "等同船乘客载入%s %d 秒"
+  else
+    format = "前往%s %d 秒"
+  end
   local text = string.format(format, zone_name(soonest.route_id), math.ceil(soonest.remaining))
   if text ~= label_state.last_text then
     label_state.last_text = text
@@ -144,7 +170,7 @@ local function report_preloaded(view, ctx)
   local arbiter = type(ctx.ui_coord) == "table" and ctx.ui_coord.interact_arbiter or nil
   local snap = services.zone_snapshot or (arbiter and arbiter:get_snapshot())
   for route_id, row in pairs(view.countdowns) do
-    local route = row.operation ~= nil and GameCfg.Ferry.route(route_id) or nil
+    local route = row.operation ~= nil and row.phase ~= "sailing" and GameCfg.Ferry.route(route_id) or nil
     local point = route and route.Outbound
     if route and point then
       local dist_sq = ViewUtil.distance_sq_xz(position, anchor_of(point.AnchorName, snap))
@@ -171,13 +197,13 @@ function FerryView.mount(scope, ctx)
       local snapshot = event.payload
       if type(snapshot) ~= "table" or type(snapshot.route_id) ~= "string" then return end
       local route_id = snapshot.route_id
-      if snapshot.phase == "countdown" or snapshot.phase == "waiting" then
+      if snapshot.phase == "countdown" or snapshot.phase == "waiting" or snapshot.phase == "sailing" then
         view.countdowns[route_id] = {
           ends_at = ctx.clock.now() + (tonumber(snapshot.seconds) or 5),
           operation = snapshot.operation, phase = snapshot.phase,
         }
         sync_phase(view, ctx)
-        report_preloaded(view, ctx)
+        if snapshot.phase ~= "sailing" then report_preloaded(view, ctx) end
       elseif snapshot.phase == "departed" or snapshot.phase == "cancelled" then
         local current = view.countdowns[route_id]
         if current and current.operation == snapshot.operation then
@@ -208,6 +234,20 @@ function FerryView.mount(scope, ctx)
       text = "中途下车（船），概不负责！", font_size = Tokens.FONT_SIZE.CAPTION, bold = true,
       color = Tokens.COLOR.WHITE, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1,
     })
+    Controls.button(ps, ctx, {
+      name = "BtnFerryDismount", parent = bg,
+      rect = Layout.rect(pill_rect.w / 2, pill_rect.h + 28, 128, 40),
+      text = "下船", variant = "danger", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
+      on_click = function()
+        local services = ctx.services or {}
+        local soonest = prune_and_select(view.countdowns, ctx.clock.now())
+        if soonest and type(services.send_ferry) == "function" then
+          services.send_ferry({
+            action = "Dismount", route_id = soonest.route_id, seq = next_ferry_seq(ctx),
+          })
+        end
+      end,
+    })
     local label_state = { last_text = nil }
     ps:effect("FerryCountdownText", function(es) es:d(view.version); render_label(view, ctx, label_state, label) end)
     ps:subscribe(ctx.clock.on_second, function() render_label(view, ctx, label_state, label) end)
@@ -229,7 +269,6 @@ end
 
 function FerryView.legs_spec(options)
   options = type(options) == "table" and options or {}
-  local seq = 0
   return {
     items = function(es, store, ctx)
       local arbiter = type(ctx) == "table" and type(ctx.ui_coord) == "table" and ctx.ui_coord.interact_arbiter or nil
@@ -274,12 +313,23 @@ function FerryView.legs_spec(options)
         rect = Layout.rect(BUBBLE_W / 2, BUBBLE_H / 2, BUBBLE_W, BUBBLE_H),
         text = item.text, variant = "gold", font_size = Tokens.FONT_SIZE.BUTTON, z_order = 1,
         on_click = function()
-          seq = seq + 1
           if type(services.send_ferry) == "function" then
-            services.send_ferry({ action = item.action, route_id = item.route_id, seq = seq })
+            services.send_ferry({ action = item.action, route_id = item.route_id, seq = next_ferry_seq(ctx) })
           end
         end,
       })
+      if item.action == "Board" then
+        Controls.button(scope, ctx, {
+          name = "BtnFerryEmbark" .. item.point.AnchorName, parent = parent,
+          rect = Layout.rect(BUBBLE_W / 2, -BUBBLE_H * 0.55, 132, 44),
+          text = "上船", variant = "secondary", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 1,
+          on_click = function()
+            if type(services.send_ferry) == "function" then
+              services.send_ferry({ action = "Embark", route_id = item.route_id, seq = next_ferry_seq(ctx) })
+            end
+          end,
+        })
+      end
     end,
   }
 end

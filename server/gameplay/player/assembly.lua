@@ -99,6 +99,7 @@ function PlayerAssembly.mount_alive_phase(env, ps)
     fish_units = wq.fish_units,
     fish_carrier = combat.fish_carrier,
     zone_snapshot = wq.zone_snapshot,
+    is_on_ferry = wq.is_on_ferry,
   })
   handle.fishing = FishingPhase.mount(ps, handle, {
     remote = net.remote,

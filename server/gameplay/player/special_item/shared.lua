@@ -24,6 +24,7 @@ SpecialItemShared.ANIM_READY_DELAY_SEC = 0.5
 ---@class SpecialItemEnv
 ---@field player any
 ---@field zone_snapshot? table
+---@field is_on_ferry? fun(player: any): boolean
 ---@field states table<string, any>
 ---@field memos table<string, any>
 ---@field clock table<string, any>

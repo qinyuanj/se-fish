@@ -100,6 +100,7 @@ function RuntimePorts.normalize(opts)
       bait_spots = opts.bait_spots,
       interact = opts.interact,
       zone_markers = opts.zone_markers,
+      ferry_vehicle_host = opts.ferry_vehicle_host,
     },
     combat = {
       ability = opts.ability,

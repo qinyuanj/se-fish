@@ -117,6 +117,7 @@ local function mount_shared_docks(world, opts)
     zone_snapshot = opts.zone_snapshot,
     players_service = opts.players_service,
     lookup_tree = opts.lookup_tree,
+    vehicle_host = opts.vehicle_host,
   })
   Squad.mount(world, {
     remote = opts.remote,

@@ -255,6 +255,7 @@ function HostWiring.spawn_world(self)
     save = storage.save,
     interact = wq.interact or InteractionPoints,
     players_service = wq.players_service,
+    vehicle_host = wq.ferry_vehicle_host,
     session_epoch = storage.delivery_epoch,
     lookup_tree = function(player)
       if not HostWiring.is_valid_player(player) then return nil end

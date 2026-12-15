@@ -205,6 +205,7 @@ end
 local function desired_effect(tree, env)
   if (tree.tree and tree.tree.is_detached == true) or tree.session_alive:now() == false then return nil end
   if env.memos.is_alive:now() ~= true then return nil end
+  if type(env.is_on_ferry) == "function" and env.is_on_ferry(env.player) == true then return nil end
   local selected = current_selection(tree, env)
   if env.suspended and selected ~= env.suspended_item then
     env.suspended, env.suspended_item = false, nil
@@ -262,7 +263,7 @@ local function make_env(player_tree, opts)
     player = player_tree.player, states = player_tree.states, memos = player_tree.memos,
     clock = player_tree.clock, remote = opts.remote, create_unit = opts.create_unit,
     fish_units = opts.fish_units, fish_carrier = opts.fish_carrier, online_players = opts.players,
-    zone_snapshot = opts.zone_snapshot,
+    zone_snapshot = opts.zone_snapshot, is_on_ferry = opts.is_on_ferry,
     effect = nil, holding = false, airborne = false, flight_y = nil, flight_ground_y = nil,
     gravity_off = false, gravity_character = nil, wing_bind_id = nil, skin_applied = false,
     appearance = nil, placeholder_mount = nil, placeholder_model = nil,
@@ -288,6 +289,10 @@ function SpecialItemPhase.mount(ps, player_tree, opts)
   function player_tree:handle_special_item_action(payload)
     if not env.mounted or (self.tree and self.tree.is_detached == true) or self.session_alive:now() == false or type(payload) ~= "table" then
       return
+    end
+    if type(env.is_on_ferry) == "function" and env.is_on_ferry(env.player) == true then
+      reconcile(self, env)
+      return false
     end
     reconcile(self, env)
     if payload.action == "fly" then
