@@ -1,0 +1,5 @@
+# 全图物理代理与静态视觉壳双根解耦及美术冻结边界
+
+在全 7 个钓鱼区（`Fishing zone`）完成物理底盘重构后，若直接为精细装饰或复杂拼装模型开启碰撞，会破坏 [ADR-0049](0049-zero-pathfinding-fish-ai-and-open-plot-collision.md) 依赖的开阔地块（`Plot`）通行与 3× 体型净空，并放大物理体开销；仅在基础几何上单换皮肤又无法表达阶梯、扶手、板缝与海岸层次。我们决定在场景层长期坚持物理与视觉双根解耦：站立、上岸坡道、低水位码头与承重底座由隐藏的物理代理（`Physics proxy`，归于 `Z<n>_PhysicsProxy`）承担碰撞；外观与氛围按容器分治——`Z<n>_VisualPolish` 承载贴合物理代理的静态视觉壳（`Visual shell`），`Z<n>_ThemePolish` 承载主题深化与空区补景（净增 ≤400 件，统一 `TP_` 前缀避开 `^Z%d+_` 区域标记扫描），`Z<n>_Atmosphere` 承载克制的局部氛围光源与微特效（全图 ≤15 单位、零碰撞、统一 `AT_` 前缀），既有 `装饰/` 保持存量装饰与既有视觉水体（`Water body`）的原归属边界、不与新增深化层混放。其中 `Z<n>_VisualPolish` 与 `Z<n>_ThemePolish` 的全部静态视觉件均须零碰撞（`PhysicsActive=CanCollide=CanQuery=false` 且碰撞体积为 `0`）并强制开启 `IsStaticOptimization=true` 交引擎静态合批；存量 `装饰/` 保证非水体全部零碰撞并按需静态化。
+
+美术深化阶段严格冻结以下资产与参数：全部设施、35 件物理代理（`Physics proxy`）的位姿与尺寸、28 面边界墙、12 个 `TerrainUnit`（含引擎伴生流体网格）、逻辑水域（`Water zone`）、62 个区域标记（`Zone marker`）点位及全局日光与海雾主色调，确保玩法判定与导出几何表 `common/cfg/scene_geometry.lua` 零变更。回归验证分三路：`tools/audit_scene_polish.lua` 守卫分层/碰撞/静态/命名/预算/氛围/残留，`tools/export_scene_geometry.lua --check` 守卫边界墙与区域标记，Z-fighting 通过专用 3D 共面审计与近景斜视复核。
