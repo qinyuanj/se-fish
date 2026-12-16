@@ -9,8 +9,8 @@ local seam = require('tools.seam')
 local M = {}
 
 M.ZONE_NAMES = { '01 鱼塘', '02 虾池', '03 蟹湖', '04 树林岛', '05 沙滩岛', '06 礁石岛', '07 火山岛' }
-M.EXPECTED_PROXY_COUNT = 35
-M.EXPECTED_TERRAIN_COUNT = 12
+M.EXPECTED_PROXY_COUNT = 18
+M.EXPECTED_TERRAIN_COUNT = 16
 M.MAX_THEME_POLISH_COUNT = 400
 M.MAX_ATMOSPHERE_NODES = 15
 M.ALLOWED_LIGHTING_CHILDREN = { ['海雾'] = true }
