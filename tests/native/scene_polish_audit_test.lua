@@ -6,7 +6,7 @@ local fs_fixture = require('tests.support.fs_fixture')
 -- Tier 1[01/05/07]=192，Tier 2[02/03/04/06]=98），装饰层 total=643 / non_static=79，
 -- 局部氛围 15 件（含 4 段 total/bad_col/bad_name/bad_type），满足全部门禁约束。
 local BASE_BY_ZONE = { [1] = 65, [2] = 26, [3] = 24, [4] = 22, [5] = 62, [6] = 26, [7] = 65 }
-local BASE_SUMMARY = 'proxy=35/0|terrain=12|vp=945/0/0|tp=290/0/0/0|decor=643/0/79|atmos=15/0/0/0|tmp=0'
+local BASE_SUMMARY = 'proxy=18/0|terrain=16|vp=945/0/0|tp=290/0/0/0|decor=643/0/79|atmos=15/0/0/0|tmp=0'
 local REMOVE = {}
 
 local function clone_by_zone(src)
@@ -19,8 +19,8 @@ end
 
 local function make_valid_report(mutate)
     local report = {
-        proxy = { total = 35, bad = 0 },
-        terrain = { total = 12 },
+        proxy = { total = 18, bad = 0 },
+        terrain = { total = 16 },
         visual_polish = { total = 945, bad_col = 0, bad_stat = 0 },
         theme_polish = {
             total = 290,
@@ -96,15 +96,16 @@ end
 
 local function make_clean_editor(extra)
     local world_children, zone_nodes = {}, {}
-    for i = 1, 12 do
+    for i = 1, 16 do
         world_children[#world_children + 1] = make_mock_node({ name = 'Terrain_' .. i, unit_type = 'TerrainUnit' })
     end
 
+    local proxy_budget = { 1, 0, 1, 2, 2, 11, 1 }
     local atmos_budget = { 3, 2, 2, 2, 2, 2, 2 }
     local atmos_types = { 'SimplePointLight', 'EffectUnit', 'PresetLink' }
     for idx, zone_name in ipairs(Audit.ZONE_NAMES) do
         local proxy_children, atmos_children = {}, {}
-        for p = 1, 5 do
+        for p = 1, proxy_budget[idx] do
             proxy_children[p] = make_mock_node({
                 name = string.format('Z%d_Proxy_%d', idx, p),
                 expose_name_field = false,
@@ -258,8 +259,8 @@ describe('scene_polish_audit (ADR-0049 / ADR-0051)', function()
             { '01 鱼塘', '02 虾池', '03 蟹湖', '04 树林岛', '05 沙滩岛', '06 礁石岛', '07 火山岛' },
             Audit.ZONE_NAMES
         )
-        assert.same(35, Audit.EXPECTED_PROXY_COUNT)
-        assert.same(12, Audit.EXPECTED_TERRAIN_COUNT)
+        assert.same(18, Audit.EXPECTED_PROXY_COUNT)
+        assert.same(16, Audit.EXPECTED_TERRAIN_COUNT)
         assert.same(400, Audit.MAX_THEME_POLISH_COUNT)
         assert.same(15, Audit.MAX_ATMOSPHERE_NODES)
         assert.same({ ['海雾'] = true }, Audit.ALLOWED_LIGHTING_CHILDREN)
@@ -317,13 +318,13 @@ describe('scene_polish_audit (ADR-0049 / ADR-0051)', function()
             '> 9: [info/editor] "' .. tag .. ' ZONE|6|26"',
             '> 10: [info/editor] "' .. tag .. ' ZONE|7|65"',
             '> 11: [info/editor] "' .. tag .. ' LIGHTING|海雾"',
-            '> 12: [info/editor] "' .. tag .. ' SUMMARY|proxy=35/0|terrain=12|vp=945/0/0|tp=290/0/0/0|decor=643/0/79|atmos=15/1/2/3|tmp=0"\r',
+            '> 12: [info/editor] "' .. tag .. ' SUMMARY|proxy=18/0|terrain=16|vp=945/0/0|tp=290/0/0/0|decor=643/0/79|atmos=15/1/2/3|tmp=0"\r',
             '> 13: [info/editor] "' .. tag .. ' AUDIT_DONE"',
         }
         local report, saw_done = Audit.parse_audit_lines(lines, tag)
         assert.is_true(saw_done)
-        assert.same({ total = 35, bad = 0 }, report.proxy)
-        assert.same({ total = 12 }, report.terrain)
+        assert.same({ total = 18, bad = 0 }, report.proxy)
+        assert.same({ total = 16 }, report.terrain)
         assert.same({ total = 945, bad_col = 0, bad_stat = 0 }, report.visual_polish)
         assert.same({
             total = 290, bad_col = 0, bad_stat = 0, bad_name = 0,
@@ -386,11 +387,11 @@ describe('scene_polish_audit (ADR-0049 / ADR-0051)', function()
 
     it('test_evaluate_rejects_each_violation_independently', function()
         local cases = {
-            { 'proxy_total_low', function(r) r.proxy.total = 34 end },
-            { 'proxy_total_high', function(r) r.proxy.total = 36 end },
+            { 'proxy_total_low', function(r) r.proxy.total = 17 end },
+            { 'proxy_total_high', function(r) r.proxy.total = 19 end },
             { 'proxy_bad', function(r) r.proxy.bad = 1 end },
-            { 'terrain_total_low', function(r) r.terrain.total = 11 end },
-            { 'terrain_total_high', function(r) r.terrain.total = 13 end },
+            { 'terrain_total_low', function(r) r.terrain.total = 15 end },
+            { 'terrain_total_high', function(r) r.terrain.total = 17 end },
             { 'vp_empty_scan', function(r) r.visual_polish.total = 0 end },
             { 'vp_bad_col', function(r) r.visual_polish.bad_col = 1 end },
             { 'vp_bad_stat', function(r) r.visual_polish.bad_stat = 1 end },
@@ -455,8 +456,8 @@ describe('scene_polish_audit (ADR-0049 / ADR-0051)', function()
         local tag = '[PROBE_CLEAN]'
         local clean_report, clean_done = probe_scene(tag)
         assert.is_true(clean_done)
-        assert.same({ total = 35, bad = 0 }, clean_report.proxy)
-        assert.same(12, clean_report.terrain.total)
+        assert.same({ total = 18, bad = 0 }, clean_report.proxy)
+        assert.same(16, clean_report.terrain.total)
         assert.same({ total = 7, bad_col = 0, bad_stat = 0 }, clean_report.visual_polish)
         assert.same({
             total = 7,
@@ -841,7 +842,7 @@ describe('scene_polish_audit (ADR-0049 / ADR-0051)', function()
             grep_responder = function(tag)
                 return build_grep_output(
                     tag,
-                    'proxy=34/0|terrain=12|vp=945/0/0|tp=290/0/0/0|decor=643/0/79|atmos=15/0/0/0|tmp=0'
+                    'proxy=17/0|terrain=16|vp=945/0/0|tp=290/0/0/0|decor=643/0/79|atmos=15/0/0/0|tmp=0'
                 )
             end
             assert.is_false(cli_audit.run({}, { tmp_dir = probe_dir }))
@@ -876,7 +877,7 @@ describe('scene_polish_audit (ADR-0049 / ADR-0051)', function()
             grep_responder = function(tag, _, call_idx)
                 local vp_total = call_idx == 1 and 945 or 946
                 local sum = string.format(
-                    'proxy=35/0|terrain=12|vp=%d/0/0|tp=290/0/0/0|decor=643/0/79|atmos=15/0/0/0|tmp=0',
+                    'proxy=18/0|terrain=16|vp=%d/0/0|tp=290/0/0/0|decor=643/0/79|atmos=15/0/0/0|tmp=0',
                     vp_total
                 )
                 return build_grep_output(tag, sum)
