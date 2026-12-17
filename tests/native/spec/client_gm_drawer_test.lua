@@ -158,6 +158,7 @@ describe("开发试玩左侧悬浮 GM 抽屉（GmDrawerView）", function()
       { "BtnGMDrawerSave", { action = "SaveState" } },
       { "BtnGMDrawerRead", { action = "ReadState" } },
       { "BtnGMDrawerResetSave", { action = "ResetSave" } },
+      { "BtnGMDrawerWipeSave", { action = "WipeSave" } },
       { "BtnGMSlot_qa1", { action = "SelectSaveSlot", slot = "qa1" } },
     }) do
       env:click(step[1])

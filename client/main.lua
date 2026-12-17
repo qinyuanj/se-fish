@@ -114,6 +114,7 @@ if studio_services ~= nil then
         kill = function(mode, target) host_services.send_gm({ action = "KillSelf", mode = mode, target = target }) end,
         clear_backpack = function(scope, target) host_services.send_gm({ action = "ClearInventory", scope = scope or "all", target = target }) end,
         reset_save = function(persist, target) host_services.send_gm({ action = "ResetSave", persist = persist == true, target = target }) end,
+        wipe_save = function(target) host_services.send_gm({ action = "WipeSave", target = target }) end,
         preset = function(id, target) host_services.send_gm({ action = "ApplySavePreset", preset = id, target = target }) end,
         autosave = function(paused, target) host_services.send_gm({ action = "SetAutosavePaused", paused = paused == true, target = target }) end,
         status = function(target) host_services.send_gm({ action = "GetState", target = target }) end,

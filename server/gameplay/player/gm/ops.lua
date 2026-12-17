@@ -283,4 +283,21 @@ function GmOps.apply_save_preset(mgr, active_trees, data, payload, target, sync_
   return true
 end
 
+--- 删档重开后的局内瞬态收尾：清属性锁与近战加成、同步树、满血满饱复活并刷新任务与剧情缓存。
+function GmOps.reset_runtime_for_wipe(mgr, active_trees, data, payload, target, sync_fn)
+  GmOps.reset_attr_locks(mgr, active_trees, data, payload, target)
+  if type(sync_fn) == "function" then sync_fn(mgr, target, data) end
+  GmOps.full_restore(mgr, active_trees, data, payload, target)
+  local tree = GmOps.resolve_tree(mgr, active_trees, target)
+  if tree then
+    if tree.quest and type(tree.quest.refresh_committed) == "function" then
+      tree.quest:refresh_committed(target, data)
+    end
+    if tree.story and type(tree.story.on_player_removing) == "function" then
+      tree.story:on_player_removing(target)
+    end
+  end
+  return true
+end
+
 return GmOps

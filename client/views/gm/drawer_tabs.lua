@@ -238,21 +238,21 @@ end
 function GmDrawerTabs.mount_save(scope, ctx, host)
   local panel = host.panel
   local info_label = Primitives.label(scope, ctx, {
-    name = "LabelGMSaveInfo", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD, 144, CONTENT_W, 56),
+    name = "LabelGMSaveInfo", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD, 144, CONTENT_W, 52),
     text = format_save_info(nil), font_size = FS_MICRO, bold = false,
     color = Tokens.COLOR.TEXT_SOFT_WHITE, align_x = 0, align_y = 1, z_order = 2,
   })
 
   section_titles(scope, ctx, panel, {
-    { name = "LabelGMPresetTitle", top = 208, text = "一键预设" },
-    { name = "LabelGMSaveOpsTitle", top = 336, text = "存档读写与重置" },
-    { name = "LabelGMSlotTitle", top = 464, text = "下局存档槽位" },
+    { name = "LabelGMPresetTitle", top = 200, text = "一键预设" },
+    { name = "LabelGMSaveOpsTitle", top = 316, text = "存档读写与重置" },
+    { name = "LabelGMSlotTitle", top = 484, text = "下局存档槽位" },
   })
 
   Widgets.button_grid(scope, ctx, {
     parent = panel, items = GmFramework.SAVE_PRESETS, variant = "card", font_size = FS_MICRO,
     name_of = function(p) return "BtnGMPreset_" .. p.id end,
-    rect_fn = function(i) return Layout.grid_cell(PANEL_H, PAD, 236, 2, i, 192, 40, 8, 8) end,
+    rect_fn = function(i) return Layout.grid_cell(PANEL_H, PAD, 228, 2, i, 192, 36, 8, 8) end,
     on_click = function(p) host.send_gm({ action = "ApplySavePreset", preset = p.id }) end,
   })
 
@@ -261,14 +261,20 @@ function GmDrawerTabs.mount_save(scope, ctx, host)
     items = {
       { key = "save", name = "BtnGMDrawerSave", text = "显式保存", variant = "surface", on_click = function() host.send_gm({ action = "SaveState" }) end },
       { key = "read", name = "BtnGMDrawerRead", text = "显式读档", variant = "surface", on_click = function() host.send_gm({ action = "ReadState" }) end },
-      { key = "reset", name = "BtnGMDrawerResetSave", text = "重置存档", variant = "danger", on_click = function() host.send_gm({ action = "ResetSave" }) end },
+      { key = "reset", name = "BtnGMDrawerResetSave", text = "重置存档", variant = "surface", on_click = function() host.send_gm({ action = "ResetSave" }) end },
       { key = "autosave", name = "BtnGMDrawerAutosave", text = "暂停自动存", variant = "surface", on_click = function()
         local status = host.gm_state:now().status
         host.send_gm({ action = "SetAutosavePaused", paused = not (type(status) == "table" and status.autosavePaused == true) })
       end },
     },
     key_of = function(it) return it.key end,
-    rect_fn = function(i) return Layout.grid_cell(PANEL_H, PAD, 364, 2, i, 192, 40, 8, 8) end,
+    rect_fn = function(i) return Layout.grid_cell(PANEL_H, PAD, 344, 2, i, 192, 36, 8, 8) end,
+  })
+
+  Controls.button(scope, ctx, {
+    name = "BtnGMDrawerWipeSave", parent = panel, rect = Layout.from_top_left(PANEL_H, PAD, 432, CONTENT_W, 40),
+    text = "删档重开", variant = "danger", font_size = FS_MICRO, z_order = 2,
+    on_click = function() host.send_gm({ action = "WipeSave" }) end,
   })
 
   local slot_items = {}
@@ -277,7 +283,7 @@ function GmDrawerTabs.mount_save(scope, ctx, host)
   end
   local slot_tabs = Widgets.tab_bar(scope, ctx, {
     parent = panel, items = slot_items, active_variant = "selected", inactive_variant = "card", font_size = FS_MICRO,
-    rect_fn = function(i) return col3_rect(i, 492, 40) end,
+    rect_fn = function(i) return col3_rect(i, 512, 36) end,
     on_select = function(slot) host.send_gm({ action = "SelectSaveSlot", slot = slot }) end,
   })
 
