@@ -2,6 +2,7 @@
 local ZoneMarkers = require('common.rules.zone_markers')
 local BodyScale = require('common.rules.body_scale')
 local GameCfg = require('common.rules.game_cfg')
+local FerryVehicleRules = require('common.rules.ferry_vehicle_rules')
 local GrillRules = require('server.gameplay.player.grill_rules')
 local InteractPromptArbiter = require('client.views.interact_prompt_arbiter')
 local ClientStore = require('client.store.client_store')
@@ -144,6 +145,12 @@ describe('interaction_anchor_source (#410)', function()
         assert.same('烧烤架 · 烧烤', InteractPromptArbiter.facility_prompt('grill'))
         assert.same('渡船 · 乘船', InteractPromptArbiter.facility_prompt('ferry'))
         assert.same('渡船 · 返程', InteractPromptArbiter.facility_prompt('ferry_return'))
+        assert.same('摆渡车 · 乘车', InteractPromptArbiter.facility_prompt('ferry_cart'))
+        assert.same('摆渡车 · 搭车', InteractPromptArbiter.facility_prompt('ferry_cart_hitch'))
+        assert.same('摆渡车 · 返程', InteractPromptArbiter.facility_prompt('ferry_cart_return'))
+        assert.same('摆渡船 · 乘船', InteractPromptArbiter.facility_prompt('ferry_boat'))
+        assert.same('摆渡船 · 搭船', InteractPromptArbiter.facility_prompt('ferry_boat_hitch'))
+        assert.same('摆渡船 · 返程', InteractPromptArbiter.facility_prompt('ferry_boat_return'))
         assert.same('抽奖机 · 抽奖', InteractPromptArbiter.facility_prompt('lottery'))
         assert.same('拾取 · 罗非鱼', InteractPromptArbiter.format_prompt('拾取', '罗非鱼'))
         assert.same('拾取', InteractPromptArbiter.format_prompt('拾取', ''))
@@ -284,5 +291,70 @@ describe('interaction_anchor_source (#410)', function()
         _G.Vector2 = saved_vec2
         _G.Color = saved_color
         if not ok then error(err, 0) end
+    end)
+
+    it('test_ferry_outbound_arbiter_covers_water_berth_deck_and_yields_when_hidden', function()
+        local full_snap = ZoneMarkers.resolve_baked(GameCfg)
+        local water_route = GameCfg.Ferry.Routes[3] -- crabLake>forestIsland (外推入海泊位)
+        local plan, plan_err = FerryVehicleRules.build_route_plan(water_route, full_snap)
+        assert.is_nil(plan_err)
+        assert.is_not_nil(plan)
+
+        local anchor_name = water_route.Outbound.AnchorName
+        local shore_pos = full_snap.AnchorPositions[anchor_name]
+        local deck_pos = FerryVehicleRules.compute_embark_pos(plan.dock_start, plan.vehicle_spec)
+        local char = { GetAttribute = function() return nil end }
+        local ferry_arbiter = InteractPromptArbiter.new(nil, { snapshot = full_snap })
+
+        -- 未开班（docked）：岸边锚点与外推入海泊位甲板均参与仲裁并胜出
+        assert.is_true(ferry_arbiter:is_exclusive(shore_pos, char, anchor_name))
+        assert.is_true(ferry_arbiter:is_exclusive(deck_pos, char, anchor_name))
+
+        -- 未开班甲板上出现同位更高优先级动态交互（抢救）时，去程摆渡让位
+        ferry_arbiter:set_source('rescue', {
+            { id = 'downed-deck', kind = 'rescue', position = deck_pos, radius = 3 },
+        })
+        assert.is_false(ferry_arbiter:is_exclusive(deck_pos, char, anchor_name))
+        assert.is_true(ferry_arbiter:is_winner('rescue', 'downed-deck', deck_pos, char))
+        ferry_arbiter:clear_source('rescue')
+        assert.is_true(ferry_arbiter:is_exclusive(deck_pos, char, anchor_name))
+
+        -- 倒计时/等待期：甲板上的玩家去程气泡退让隐藏，不阻挡同位低优先级掉落物；岸边未登乘玩家仍可搭船
+        ferry_arbiter:set_source('ground_loot', {
+            { id = 'deck-loot', kind = 'ground_loot', position = deck_pos, radius = 2, use_xyz = true },
+        })
+        ferry_arbiter:set_ferry_phase(water_route.Id, 'countdown')
+        assert.is_false(ferry_arbiter:is_exclusive(deck_pos, char, anchor_name))
+        assert.is_true(ferry_arbiter:is_winner('ground_loot', 'deck-loot', deck_pos, char))
+        assert.is_true(ferry_arbiter:is_exclusive(shore_pos, char, anchor_name))
+
+        ferry_arbiter:set_ferry_phase(water_route.Id, 'waiting')
+        assert.is_false(ferry_arbiter:is_exclusive(deck_pos, char, anchor_name))
+        assert.is_true(ferry_arbiter:is_exclusive(shore_pos, char, anchor_name))
+        ferry_arbiter:clear_source('ground_loot')
+
+        -- 航行、卸客与空载返航期间：岸边与甲板均退出仲裁
+        for _, busy_phase in ipairs({ 'sailing', 'unloading', 'returning_empty' }) do
+            ferry_arbiter:set_ferry_phase(water_route.Id, busy_phase)
+            assert.is_false(ferry_arbiter:is_exclusive(shore_pos, char, anchor_name))
+            assert.is_false(ferry_arbiter:is_exclusive(deck_pos, char, anchor_name))
+        end
+
+        -- 返航归位（docked）后恢复仲裁权
+        ferry_arbiter:set_ferry_phase(water_route.Id, 'docked')
+        assert.is_true(ferry_arbiter:is_exclusive(shore_pos, char, anchor_name))
+        assert.is_true(ferry_arbiter:is_exclusive(deck_pos, char, anchor_name))
+
+        -- 全 6 条真实烘焙航线：岸边下车站位（非甲板）与停泊甲板均稳定获得仲裁权
+        for _, route in ipairs(GameCfg.Ferry.Routes) do
+            local p = assert(FerryVehicleRules.build_route_plan(route, full_snap))
+            local r_deck = FerryVehicleRules.compute_embark_pos(p.dock_start, p.vehicle_spec)
+            assert.is_true(ferry_arbiter:is_exclusive(p.outbound_shore_spot, char, route.Outbound.AnchorName))
+            assert.is_true(ferry_arbiter:is_exclusive(r_deck, char, route.Outbound.AnchorName))
+            ferry_arbiter:set_ferry_phase(route.Id, 'countdown')
+            assert.is_false(ferry_arbiter:is_exclusive(r_deck, char, route.Outbound.AnchorName))
+            assert.is_true(ferry_arbiter:is_exclusive(p.outbound_shore_spot, char, route.Outbound.AnchorName))
+            ferry_arbiter:set_ferry_phase(route.Id, 'docked')
+        end
     end)
 end)

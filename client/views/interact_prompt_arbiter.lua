@@ -2,6 +2,7 @@
 -- 在全图 5 类静态设施（商店/渔民/抽奖/烧烤/摆渡）与动态世界交互（抢救/地面掉落物/组队邀请）中
 -- 按「距离优先 + 平距按优先级决胜 + 标识字典序兜底」选出唯一激活气泡，防止叠字误触。
 local ClientHostAdapter = require("client.host.host_adapter")
+local FerryVehicleRules = require("common.rules.ferry_vehicle_rules")
 local GameCfg = require("common.rules.game_cfg")
 local Spoke = require("common.packages.spoke.api")
 local ViewUtil = require("client.views.view_util")
@@ -29,6 +30,12 @@ InteractPromptArbiter.PROMPTS = {
   grill = { name = "烧烤架", verb = "烧烤" },
   ferry = { name = "渡船", verb = "乘船" },
   ferry_return = { name = "渡船", verb = "返程" },
+  ferry_cart = { name = "摆渡车", verb = "乘车" },
+  ferry_cart_hitch = { name = "摆渡车", verb = "搭车" },
+  ferry_cart_return = { name = "摆渡车", verb = "返程" },
+  ferry_boat = { name = "摆渡船", verb = "乘船" },
+  ferry_boat_hitch = { name = "摆渡船", verb = "搭船" },
+  ferry_boat_return = { name = "摆渡船", verb = "返程" },
   lottery = { name = "抽奖机", verb = "抽奖" },
   rescue = { name = "玩家", verb = "抢救" },
   squad_rescue = { name = "队友", verb = "抢救" },
@@ -144,7 +151,13 @@ end
 local function collect_ferry(list)
   for _, route in ipairs((GameCfg.Ferry and GameCfg.Ferry.Routes) or {}) do
     local outbound, inbound = route.Outbound, route.Return
-    if outbound then add_facility(list, outbound.AnchorName, outbound.Radius, "ferry", PRIORITY.ferry) end
+    if outbound and type(outbound.AnchorName) == "string" and outbound.AnchorName ~= ""
+      and type(outbound.Radius) == "number" then
+      list[#list + 1] = {
+        name = outbound.AnchorName, base_radius = outbound.Radius,
+        kind = "ferry", rank = PRIORITY.ferry, route = route, is_outbound = true,
+      }
+    end
     if inbound then add_facility(list, inbound.AnchorName, inbound.Radius, "ferry", PRIORITY.ferry) end
   end
 end
@@ -163,8 +176,11 @@ end
 
 ---@class InteractPromptArbiterInstance
 ---@field current_snapshot table|nil
----@field cached_facilities { name: string, base_radius: number, kind: string, rank: integer }[]|nil
+---@field cached_facilities { name: string, base_radius: number, kind: string, rank: integer, route?: table, is_outbound?: boolean }[]|nil
 ---@field cached_facilities_snapshot table|nil
+---@field cached_ferry_plans table<string, table|false>|nil
+---@field cached_ferry_plans_snapshot table|nil
+---@field ferry_phases table<string, string>
 ---@field dynamic_sources table<string, table[]>
 ---@field dynamic_revision table
 local ArbiterBehavior = {}
@@ -178,6 +194,8 @@ function ArbiterBehavior.set_snapshot(self, snapshot)
   self.current_snapshot = snapshot
   self.cached_facilities = nil
   self.cached_facilities_snapshot = nil
+  self.cached_ferry_plans = nil
+  self.cached_ferry_plans_snapshot = nil
 end
 
 ---@return table|nil
@@ -221,6 +239,41 @@ function ArbiterBehavior.clear_source(self, source_key)
     self.dynamic_sources[source_key] = nil
     self:bump_revision()
   end
+end
+
+--- 同步单条去程摆渡航线的客户端阶段（供外推停泊甲板仲裁与隐藏期退让）。
+---@param route_id string
+---@param phase string|nil
+function ArbiterBehavior.set_ferry_phase(self, route_id, phase)
+  if type(route_id) ~= "string" or route_id == "" then return end
+  local normalized = (type(phase) == "string" and phase ~= "" and phase ~= "docked") and phase or nil
+  if self.ferry_phases[route_id] == normalized then return end
+  self.ferry_phases[route_id] = normalized
+  self:bump_revision()
+end
+
+--- 清空所有摆渡航线阶段缓存（回落默认停泊态）。
+function ArbiterBehavior.clear_ferry_phases(self)
+  if next(self.ferry_phases) == nil then return end
+  self.ferry_phases = {}
+  self:bump_revision()
+end
+
+--- 按 snapshot 懒缓存单条去程航线的停泊甲板计划，避免移动热路径重复计算。
+---@param route table
+---@param snap table
+---@return table|nil
+function ArbiterBehavior.ferry_route_plan(self, route, snap)
+  if type(route) ~= "table" or type(route.Id) ~= "string" or type(snap) ~= "table" then return nil end
+  if self.cached_ferry_plans_snapshot ~= snap or self.cached_ferry_plans == nil then
+    self.cached_ferry_plans = {}
+    self.cached_ferry_plans_snapshot = snap
+  end
+  local cached = self.cached_ferry_plans[route.Id]
+  if cached ~= nil then return cached ~= false and cached or nil end
+  local plan = FerryVehicleRules.build_route_plan(route, snap)
+  self.cached_ferry_plans[route.Id] = plan or false
+  return plan
 end
 
 --- 清空所有动态气泡候选源。
@@ -270,12 +323,39 @@ function ArbiterBehavior.nearest_candidate(self, position, character, snapshot)
       local center = positions[entry.name]
       if center ~= nil then
         local dist_sq = ViewUtil.distance_sq_xz(position, center)
-        if dist_sq ~= nil then
-          local radius = entry.base_radius * scale_factor
-          if dist_sq <= radius * radius then
-            local cand = { source = "facility", id = entry.name, kind = entry.kind, dist_sq = dist_sq, rank = entry.rank }
-            if candidate_better(cand, best) then best = cand end
+        local radius = entry.base_radius * scale_factor
+        ---@type number|nil
+        local cand_dist_sq = nil
+        if entry.kind == "ferry" and entry.is_outbound == true and entry.route ~= nil then
+          local phase = self.ferry_phases[entry.route.Id] or "docked"
+          if phase ~= "sailing" and phase ~= "unloading" and phase ~= "returning_empty" then
+            local plan = self:ferry_route_plan(entry.route, snap)
+            local on_deck = plan ~= nil
+              and FerryVehicleRules.is_on_deck(plan.dock_start, position, nil, plan.vehicle_spec, plan.dock_yaw)
+            local in_anchor = dist_sq ~= nil and dist_sq <= radius * radius
+            if phase == "countdown" or phase == "waiting" then
+              -- 倒计时/等待期在甲板上隐藏去程气泡，同步退出仲裁避免遮挡同位其他交互
+              if not on_deck and in_anchor then cand_dist_sq = dist_sq end
+            else
+              -- 未开班时岸边交互圈或停泊甲板（含水路外推泊位）均参与仲裁
+              local deck_dist_sq = (on_deck and plan ~= nil) and ViewUtil.distance_sq_xz(position, plan.dock_start) or nil
+              if in_anchor and dist_sq ~= nil and deck_dist_sq ~= nil then
+                cand_dist_sq = math.min(dist_sq, deck_dist_sq)
+              elseif in_anchor and dist_sq ~= nil then
+                cand_dist_sq = dist_sq
+              elseif deck_dist_sq ~= nil then
+                cand_dist_sq = deck_dist_sq
+              end
+            end
           end
+        elseif dist_sq ~= nil and dist_sq <= radius * radius then
+          cand_dist_sq = dist_sq
+        end
+        if cand_dist_sq ~= nil then
+          local cand = {
+            source = "facility", id = entry.name, kind = entry.kind, dist_sq = cand_dist_sq, rank = entry.rank,
+          }
+          if candidate_better(cand, best) then best = cand end
         end
       end
     end
@@ -365,14 +445,20 @@ function InteractPromptArbiter.new(scope, opts)
     current_snapshot = opts.snapshot,
     cached_facilities = nil,
     cached_facilities_snapshot = nil,
+    cached_ferry_plans = nil,
+    cached_ferry_plans_snapshot = nil,
+    ferry_phases = {},
     dynamic_sources = {},
     dynamic_revision = State.new("InteractPromptArbiter.dynamic_revision", 0),
   }, ArbiterBehavior)
   if type(scope) == "table" and type(scope.on_cleanup) == "function" then
     scope:on_cleanup(function()
       self.dynamic_sources = {}
+      self.ferry_phases = {}
       self.cached_facilities = nil
       self.cached_facilities_snapshot = nil
+      self.cached_ferry_plans = nil
+      self.cached_ferry_plans_snapshot = nil
       self.current_snapshot = nil
       self.dynamic_revision:set(0)
     end)
