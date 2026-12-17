@@ -258,7 +258,9 @@ describe('条款 1-14 占位资源只替换显示', function()
     assert.are.equal(9, official_species_count, '未导入官方占位鱼种数量应为 9')
 
     assert_asset(FishCustomAssets.Ferry.cart, '摆渡车模型')
+    assert_asset(FishCustomAssets.Ferry.cart_skin, '摆渡车云端皮肤')
     assert_asset(FishCustomAssets.Ferry.boat, '摆渡船模型')
+    assert_asset(FishCustomAssets.Ferry.boat_skin, '摆渡船云端皮肤')
     assert_asset(FishCustomAssets.GodzillaMini, '迷你哥斯拉挂件模型')
     assert_asset(FishCustomAssets.PrimeVfx.EffectId, '极品鱼金色特效')
 

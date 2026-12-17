@@ -95,8 +95,8 @@
 | `fish_025` | `custom://0h575OitLdr632Bbr` | 海胆 | 树林岛 | 普通/极品 | `item49` / `item55` | 2644 | 无骨架 |
 | `fish_049` | `custom://0h576V4S1K1m3lT0x` | 章鱼 | 火山岛 | 普通/极品 | `item97` / `item103` | 3289 | **有骨架**（未挂动画） |
 | `fish_050` | `custom://0h576YjATSmoddZLy` | 海星 | 火山岛 | 普通/极品 | `item98` / `item104` | 4139 | **有骨架**（未挂动画） |
-| `ferry_boat` | `custom://0h573nzXec7leJ4jq` | 摆渡船 | 跨区摆渡 | 场景载具 | `GameCfg.Ferry.Routes` | 2905 | 无骨架 |
-| `ferry_cart` | `custom://0h573rCD5r3yi1Qqp` | 摆渡车 | 跨区摆渡 | 场景载具 | `GameCfg.Ferry.Routes` | 4100 | 无骨架 |
+| `ferry_boat` | `custom://0h573nzXec7leJ4jq` | 摆渡船 | 跨区摆渡 | 场景载具 | `GameCfg.Ferry.Routes` | 2905 | 无骨架；云端默认皮肤 `ferry_boat_Skin`（`custom://0h573oIByazd0OB0V`） |
+| `ferry_cart` | `custom://0h573rCD5r3yi1Qqp` | 摆渡车 | 跨区摆渡 | 场景载具 | `GameCfg.Ferry.Routes` | 4100 | 无骨架；云端默认皮肤 `ferry_cart_Skin`（`custom://0h573rePgPFo2rgq4`） |
 
 ---
 

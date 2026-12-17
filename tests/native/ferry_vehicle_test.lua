@@ -23,6 +23,8 @@ local function make_vehicle_host_double()
       plan = plan,
       callbacks = callbacks,
       pos = vec(plan.dock_start.x, plan.dock_start.y, plan.dock_start.z),
+      yaw = plan.dock_yaw or 0,
+      yaw_history = {},
       alive = true,
       moving = false,
       segments_started = {},
@@ -33,6 +35,13 @@ local function make_vehicle_host_double()
     function boat:set_position(p)
       if not self.alive then return false end
       self.pos = vec(p.x, p.y, p.z)
+      return true
+    end
+    function boat:get_yaw() return self.yaw end
+    function boat:set_yaw(y)
+      if not self.alive then return false end
+      self.yaw = y
+      self.yaw_history[#self.yaw_history + 1] = y
       return true
     end
     function boat:start_segment(velocity, duration)
@@ -401,5 +410,204 @@ describe("自动摆渡载具完整联动（FerryVehicle × FerryRoute × Special
     assert.are.equal(0, wall_a.pairs[boat.deck])
     assert.are.equal(0, wall_b.pairs[boat.deck])
     assert.is_true(boat.deck.destroyed)
+  end)
+
+  it("FerryVehicleRig 按水陆分型建体、显式绑定云端皮肤、保持零碰撞并同步纯 Y 轴偏航四元数", function()
+    local FerryVehicleRig = require("server.host.ferry_vehicle_rig")
+    local ZoneMarkers = require("common.rules.zone_markers")
+    local baked_snap = ZoneMarkers.resolve_baked(GameCfg)
+    local orig_quat = rawget(_G, "Quaternion")
+    _G.Quaternion = {
+      New = function(x, y, z, w) return { x = x, y = y, z = z, w = w } end,
+    }
+    local function near(a, b, eps)
+      return type(a) == "number" and type(b) == "number" and math.abs(a - b) <= (eps or 1e-4)
+    end
+    local ok_run, err_run = pcall(function()
+      local created_props = {}
+      local rig = FerryVehicleRig.new({
+        create_unit = function(unit_type, props)
+          created_props[props.Name] = { unit_type = unit_type, props = props }
+          local u = {
+            Name = props.Name,
+            Position = props.Position,
+            Rotation = props.Rotation,
+            SkinId = props.SkinId,
+          }
+          function u:SetPosition(p) self.Position = p end
+          function u:Start() end
+          function u:Stop() end
+          function u:Destroy() self.destroyed = true end
+          return u
+        end,
+      })
+
+      -- 1) 陆路摆渡车（R1 朝东 +X, dock_yaw = +pi/2）
+      local cart_plan = assert(FerryVehicleRules.build_route_plan(GameCfg.Ferry.Routes[1], baked_snap))
+      local cart_boat, cart_err = rig:spawn_boat(cart_plan.route_id, cart_plan)
+      assert.is_nil(cart_err)
+      assert.is_not_nil(cart_boat)
+
+      local cart_deck_p = created_props["AutoFerryDeck_" .. cart_plan.route_id].props
+      local cart_hull_p = created_props["AutoFerryHull_" .. cart_plan.route_id].props
+      local cart_trig_p = created_props["AutoFerryTrigger_" .. cart_plan.route_id].props
+      -- 创建期先以默认零旋转挂接子壳，建体完成后再统一写入 deck.Rotation
+      assert.is_nil(cart_deck_p.Rotation)
+      assert.is_nil(cart_hull_p.Rotation)
+      assert.same(cart_plan.vehicle_spec.deck_scale, cart_deck_p.Scale)
+      assert.same(cart_plan.vehicle_spec.trigger_scale, cart_trig_p.Scale)
+      assert.are.equal("custom://0h573rCD5r3yi1Qqp", cart_hull_p.RenderMeshId)
+      assert.are.equal("custom://0h573rePgPFo2rgq4", cart_hull_p.SkinId)
+      assert.same({ x = 0.75, y = 0.75, z = 0.75 }, cart_hull_p.Scale)
+      assert.is_false(cart_hull_p.PhysicsActive)
+      assert.is_false(cart_hull_p.CanCollide)
+      assert.is_false(cart_hull_p.CanQuery)
+      assert.is_true(cart_hull_p.ModelBindParent)
+
+      -- 建体完成后 deck.Rotation 对齐 +pi/2（q = (0, +0.7071, 0, +0.7071)）
+      assert.is_table(cart_boat.deck.Rotation)
+      assert.is_true(near(0, cart_boat.deck.Rotation.x))
+      assert.is_true(near(math.sin(math.pi * 0.25), cart_boat.deck.Rotation.y))
+      assert.is_true(near(0, cart_boat.deck.Rotation.z))
+      assert.is_true(near(math.cos(math.pi * 0.25), cart_boat.deck.Rotation.w))
+      assert.is_true(near(math.pi * 0.5, cart_boat:get_yaw()))
+
+      -- 2) 水路摆渡船（R4 朝西 -X, dock_yaw = -pi/2）
+      local water_plan = assert(FerryVehicleRules.build_route_plan(GameCfg.Ferry.Routes[4], baked_snap))
+      local water_boat, water_err = rig:spawn_boat(water_plan.route_id, water_plan)
+      assert.is_nil(water_err)
+      assert.is_not_nil(water_boat)
+
+      local water_hull_p = created_props["AutoFerryHull_" .. water_plan.route_id].props
+      local water_deck_p = created_props["AutoFerryDeck_" .. water_plan.route_id].props
+      assert.same(water_plan.vehicle_spec.deck_scale, water_deck_p.Scale)
+      assert.are.equal("custom://0h573nzXec7leJ4jq", water_hull_p.RenderMeshId)
+      assert.are.equal("custom://0h573oIByazd0OB0V", water_hull_p.SkinId)
+      assert.same({ x = 3.5, y = 3.5, z = 3.5 }, water_hull_p.Scale)
+      assert.is_false(water_hull_p.PhysicsActive)
+      assert.is_false(water_hull_p.CanCollide)
+      assert.is_false(water_hull_p.CanQuery)
+      assert.is_true(water_hull_p.ModelBindParent)
+      -- 摆渡船视觉壳在绑父前预旋转 pi（使 -Z 尖船头对齐父甲板 +Z 前向），同时视觉船壳中心位于 Y=0.35m
+      assert.is_nil(water_deck_p.Rotation)
+      assert.is_table(water_hull_p.Rotation)
+      assert.is_true(near(0, water_hull_p.Rotation.x))
+      assert.is_true(near(1, math.abs(water_hull_p.Rotation.y)))
+      assert.is_true(near(0, water_hull_p.Rotation.z))
+      assert.is_true(near(0, water_hull_p.Rotation.w))
+      assert.is_true(near(0.35, water_hull_p.Position.y))
+      assert.is_true(near(-math.sin(math.pi * 0.25), water_boat.deck.Rotation.y))
+      assert.is_true(near(math.cos(math.pi * 0.25), water_boat.deck.Rotation.w))
+
+      -- 3) 动态转向与非法角拦截
+      local turn_yaw = math.atan(44, 75)
+      assert.is_true(water_boat:set_yaw(turn_yaw))
+      assert.is_true(near(turn_yaw, water_boat:get_yaw()))
+      assert.is_true(near(math.sin(turn_yaw * 0.5), water_boat.deck.Rotation.y))
+      assert.is_true(near(math.cos(turn_yaw * 0.5), water_boat.deck.Rotation.w))
+      assert.is_false(water_boat:set_yaw(0 / 0))
+      assert.is_false(water_boat:set_yaw(math.huge))
+      assert.is_true(near(turn_yaw, water_boat:get_yaw()))
+
+      cart_boat:destroy()
+      water_boat:destroy()
+    end)
+    _G.Quaternion = orig_quat
+    if not ok_run then error(err_run) end
+  end)
+
+  it("全航程航向同步：停泊待命 -> 去程折线转弯 -> 空载返航各段 -> 归位与中止复位均对齐行进方向，OBB 判定匹配载具分型", function()
+    local FerryVehicle = require("server.gameplay.shared.ferry_vehicle")
+    local ZoneMarkers = require("common.rules.zone_markers")
+    local baked_snap = ZoneMarkers.resolve_baked(GameCfg)
+    local route2 = GameCfg.Ferry.Routes[2] -- shrimpPond>crabLake，去程 2 段（东向 + 蟹湖斜向岔道），返航 2 段
+    local host = make_vehicle_host_double()
+    local clock_now = 200
+    local vehicle, err = FerryVehicle.mount_route(nil, {
+      vehicle_host = host,
+      zone_snapshot = baked_snap,
+      world = { clock = { now = function() return clock_now end } },
+    }, route2, {})
+    assert.is_nil(err)
+    assert.is_not_nil(vehicle)
+
+    local function near(a, b, eps)
+      return type(a) == "number" and type(b) == "number" and math.abs(a - b) <= (eps or 1e-4)
+    end
+
+    local boat = host.boats[route2.Id]
+    assert.is_not_nil(boat)
+    -- 1) 停泊待命朝向对齐去程首段（+pi/2 朝东）
+    assert.is_true(near(math.pi * 0.5, boat:get_yaw()))
+
+    -- 2) 验证 OBB 在船判定按陆路车规格与当前偏航角生效：
+    --    车朝东（local +Z 沿世界 +X，半长 4.0+1.1=5.1；local +X 沿世界 -Z，半宽 2.2+1.1=3.3）
+    local p = SpecFixture.make_player(99, boat.plan.dock_start.x, boat.plan.dock_start.z)
+    p.Character.SetPosition = function(self, q) self.Position = vec(q.x, q.y, q.z) end
+    -- 沿车长方向（世界 +X 4.5m）应在甲板内
+    p.Character.Position = vec(boat.plan.dock_start.x + 4.5, boat.plan.dock_start.y + 1.0, boat.plan.dock_start.z)
+    assert.is_true(vehicle:is_player_on_deck(p))
+    -- 沿车侧方向（岸边下车点世界 +Z 4.5m）必须在甲板外
+    p.Character.Position = vec(boat.plan.outbound_shore_spot.x, boat.plan.outbound_shore_spot.y, boat.plan.outbound_shore_spot.z)
+    assert.is_false(vehicle:is_player_on_deck(p))
+
+    -- 3) 启航与去程两段折线转弯
+    p.Character.Position = FerryVehicleRules.compute_embark_pos(boat.plan.dock_start, boat.plan.vehicle_spec)
+    boat.yaw_history = {}
+    local started = vehicle:start_voyage("op_r2", { p }, p)
+    assert.is_true(started)
+    -- 去程第 1 段：朝东 +pi/2
+    assert.is_true(near(math.pi * 0.5, boat:get_yaw()))
+    assert.are.equal(1, #boat.yaw_history)
+
+    local seg1 = boat.plan.outbound_segments[1]
+    boat:set_position(seg1.to)
+    p.Character.Position = FerryVehicleRules.compute_embark_pos(seg1.to, boat.plan.vehicle_spec)
+    clock_now = clock_now + seg1.duration + 0.05
+    vehicle:step(clock_now, { p })
+    -- 去程第 2 段：转入蟹湖斜向岔道 atan(44, 75)
+    assert.is_true(near(math.atan(44, 75), boat:get_yaw()))
+    assert.are.equal(2, #boat.yaw_history)
+
+    local seg2 = boat.plan.outbound_segments[2]
+    boat:set_position(seg2.to)
+    p.Character.Position = FerryVehicleRules.compute_embark_pos(seg2.to, boat.plan.vehicle_spec)
+    clock_now = clock_now + seg2.duration + 0.05
+    vehicle:step(clock_now, { p })
+    assert.are.equal(FerryVehicleRules.Phase.Unloading, vehicle.phase)
+
+    -- 4) 卸客期满进入空载返航两段，每段反转对齐返航速度
+    clock_now = clock_now + FerryVehicleRules.Config.UnloadHoldSec + 0.05
+    vehicle:step(clock_now, { p })
+    assert.are.equal(FerryVehicleRules.Phase.ReturningEmpty, vehicle.phase)
+    assert.is_true(near(math.atan(-44, -75), boat:get_yaw()))
+
+    local rseg1 = boat.plan.return_segments[1]
+    boat:set_position(rseg1.to)
+    clock_now = clock_now + rseg1.duration + 0.05
+    vehicle:step(clock_now, { p })
+    assert.is_true(near(-math.pi * 0.5, boat:get_yaw()))
+
+    local rseg2 = boat.plan.return_segments[2]
+    boat:set_position(rseg2.to)
+    clock_now = clock_now + rseg2.duration + 0.05
+    vehicle:step(clock_now, { p })
+    -- 5) 返航归位 Docked 后恢复停泊待命朝向 dock_yaw (+pi/2)
+    assert.are.equal(FerryVehicleRules.Phase.Docked, vehicle.phase)
+    assert.is_true(near(math.pi * 0.5, boat:get_yaw()))
+
+    -- 6) 中途 abort_voyage 复位同样恢复停泊待命朝向 dock_yaw
+    p.Character.Position = FerryVehicleRules.compute_embark_pos(boat.plan.dock_start, boat.plan.vehicle_spec)
+    assert.is_true(vehicle:start_voyage("op_r2_abort", { p }, p))
+    boat:set_position(seg1.to)
+    p.Character.Position = FerryVehicleRules.compute_embark_pos(seg1.to, boat.plan.vehicle_spec)
+    clock_now = clock_now + seg1.duration + 0.05
+    vehicle:step(clock_now, { p })
+    assert.is_true(near(math.atan(44, 75), boat:get_yaw()))
+    vehicle:abort_voyage("op_r2_abort", "test_abort")
+    assert.are.equal(FerryVehicleRules.Phase.Docked, vehicle.phase)
+    assert.is_true(near(math.pi * 0.5, boat:get_yaw()))
+
+    vehicle:dispose()
   end)
 end)

@@ -151,6 +151,7 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     active_op = nil,
     payer = nil,
     boat = nil,
+    current_yaw = plan.dock_yaw or 0,
     boarded = {},
     wall_grants = {},
     recent_alighted = {},
@@ -175,11 +176,19 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     return self.plan.dock_start
   end
 
+  function v:get_yaw()
+    if self.boat and type(self.boat.get_yaw) == "function" then
+      local yaw = self.boat:get_yaw()
+      if Number.is_finite_number(yaw) then return yaw end
+    end
+    return self.current_yaw or self.plan.dock_yaw or 0
+  end
+
   function v:is_player_on_deck(player, deck_pos)
     local ch, pos = read_char_pos(player)
     if not ch or not pos then return false end
     if self.boat and self.boat:is_floor_deck(ch) then return true end
-    return FerryVehicleRules.is_on_deck(deck_pos or self:get_position(), pos)
+    return FerryVehicleRules.is_on_deck(deck_pos or self:get_position(), pos, nil, self.plan.vehicle_spec, self:get_yaw())
   end
 
   function v:on_trigger_enter(unit)
@@ -253,7 +262,7 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
         local on_deck = ch ~= nil and pos ~= nil and (
           (self.boat and self.boat:is_floor_deck(ch))
           or self.trigger_hits[ch] == true
-          or FerryVehicleRules.is_on_deck(deck_pos, pos)
+          or FerryVehicleRules.is_on_deck(deck_pos, pos, nil, self.plan.vehicle_spec, self:get_yaw())
         )
         local entry = self.boarded[uid]
 
@@ -326,7 +335,7 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     local deck_pos = self:get_position()
     if not ch or not pos or not deck_pos then return false, "character" end
     if FerryVehicleRules.distance_3d(pos, deck_pos) > Cfg.EmbarkRange then return false, "range" end
-    if not move_character(ch, FerryVehicleRules.compute_embark_pos(deck_pos)) then return false, "move" end
+    if not move_character(ch, FerryVehicleRules.compute_embark_pos(deck_pos, self.plan.vehicle_spec)) then return false, "move" end
     self.boarded[uid] = { player = player, boarded_at = now, exit_since = nil }
     if type(self.callbacks.on_passenger_boarded) == "function" then
       self.callbacks.on_passenger_boarded(self.route.Id, player)
