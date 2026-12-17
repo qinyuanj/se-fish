@@ -1,8 +1,14 @@
 -- 自动摆渡载具纯规则与航线几何推导（L5 common.rules，零引擎依赖）。
+local FerryRoutePlan = require("common.rules.ferry_route_plan")
+local FerryVehicleSpecs = require("common.cfg.ferry_vehicle_specs")
 local GameCfg = require("common.rules.game_cfg")
 local Number = require("common.rules.number")
 
 local FerryVehicleRules = {}
+
+FerryVehicleRules.VehicleKind = FerryVehicleSpecs.VehicleKind
+FerryVehicleRules.VehicleSpecs = FerryVehicleSpecs.Specs
+FerryVehicleRules.WaterBerthOffsets = FerryVehicleSpecs.WaterBerthOffsets
 
 FerryVehicleRules.Phase = {
   Docked = "docked",
@@ -17,13 +23,6 @@ FerryVehicleRules.Phase = {
 }
 
 FerryVehicleRules.Config = {
-  DeckMeshId = "official://mesh/50242",
-  HullMeshId = "official://mesh/56705",
-  DeckScale = { x = 2.6, y = 0.25, z = 2.2 }, -- 7.8m x 0.75m x 6.6m 甲板
-  HullScale = { x = 0.72, y = 0.55, z = 0.72 },
-  HullYOffset = -2.4,
-  TriggerScale = { x = 2.5, y = 1.2, z = 2.1 },
-  TriggerYOffset = 1.5,
   DeckHalfX = 3.9,
   DeckHalfZ = 3.3,
   DeckBoardMargin = 1.2,
@@ -33,6 +32,11 @@ FerryVehicleRules.Config = {
   EmbarkRange = 10.0,
   ActionCooldownSec = 0.3,
   AlightDebounceSec = 0.35,
+  TurnGraceSec = 0.6,
+  TurnGraceMargin = 3.5,
+  TurnInsetX = 0.6,
+  TurnInsetZ = 1.0,
+  TurnMinStandYOffset = 0.58,
   CruiseSpeed = 24.0,
   ReturnSpeed = 48.0,
   UnloadHoldSec = 3.0,
@@ -40,9 +44,39 @@ FerryVehicleRules.Config = {
   FallRecoverY = -4.0,
   WallClearance = 22.0,
   BoundaryInset = 18.0,
-  MinDeckY = 1.15,
   MinSegmentDist = 0.5,
 }
+
+---@param route_or_id table|string|nil
+---@return "cart"|"boat"
+function FerryVehicleRules.resolve_vehicle_kind(route_or_id)
+  if type(route_or_id) == "table" then
+    if route_or_id.VehicleKind == "cart" or route_or_id.VehicleKind == "boat" then
+      return route_or_id.VehicleKind
+    end
+    route_or_id = route_or_id.Id or route_or_id.route_id
+  end
+  if type(route_or_id) == "string" then
+    local route = GameCfg.Ferry and GameCfg.Ferry.route and GameCfg.Ferry.route(route_or_id)
+    if route and (route.VehicleKind == "cart" or route.VehicleKind == "boat") then
+      return route.VehicleKind
+    end
+    if FerryVehicleSpecs.LandRouteIds[route_or_id] then return "cart" end
+  end
+  return "boat"
+end
+
+---@param kind_or_route table|string|nil
+---@return table
+function FerryVehicleRules.get_vehicle_spec(kind_or_route)
+  local kind
+  if kind_or_route == "cart" or kind_or_route == "boat" then
+    kind = kind_or_route
+  else
+    kind = FerryVehicleRules.resolve_vehicle_kind(kind_or_route)
+  end
+  return FerryVehicleRules.VehicleSpecs[kind] or FerryVehicleRules.VehicleSpecs.boat
+end
 
 ---@param v any
 ---@return boolean
@@ -51,12 +85,6 @@ function FerryVehicleRules.is_valid_vec3(v)
     and Number.is_finite_number(v.x)
     and Number.is_finite_number(v.y)
     and Number.is_finite_number(v.z)
-end
-
----@param v { x: number, y: number, z: number }
----@return { x: number, y: number, z: number }
-local function copy_vec3(v)
-  return { x = v.x, y = v.y, z = v.z }
 end
 
 ---@param a { x: number, y: number, z: number }
@@ -81,35 +109,139 @@ function FerryVehicleRules.is_inside_bounds(bounds, pos, inset)
     and pos.z >= bounds.MinZ + m and pos.z <= bounds.MaxZ - m
 end
 
+--- 根据水平速度向量计算以本地 +Z 为车头/船头前向的绕 Y 轴偏航角（弧度）。
+---@param vx number?
+---@param vz number?
+---@return number?
+function FerryVehicleRules.compute_yaw(vx, vz)
+  if type(vx) ~= "number" or type(vz) ~= "number"
+      or not Number.is_finite_number(vx) or not Number.is_finite_number(vz) then
+    return nil
+  end
+  if (vx * vx + vz * vz) <= 1e-6 then return nil end
+  return math.atan(vx, vz)
+end
+
+--- 将偏航角（弧度）转为纯 Y 轴旋转四元数分量 (x, y, z, w)。
+---@param yaw number?
+---@return number? x, number? y, number? z, number? w
+function FerryVehicleRules.yaw_to_quat_parts(yaw)
+  if type(yaw) ~= "number" or not Number.is_finite_number(yaw) then return nil end
+  local half = yaw * 0.5
+  return 0, math.sin(half), 0, math.cos(half)
+end
+
 ---@param deck_pos table?
 ---@param char_pos table?
 ---@param margin number?
+---@param spec table?
+---@param yaw number?
 ---@return boolean
-function FerryVehicleRules.is_on_deck(deck_pos, char_pos, margin)
+function FerryVehicleRules.is_on_deck(deck_pos, char_pos, margin, spec, yaw)
   if deck_pos == nil or char_pos == nil
       or not FerryVehicleRules.is_valid_vec3(deck_pos)
       or not FerryVehicleRules.is_valid_vec3(char_pos) then
     return false
   end
   local cfg = FerryVehicleRules.Config
-  local m = Number.is_finite_number(margin) and margin or cfg.DeckBoardMargin
-  local dx = math.abs(char_pos.x - deck_pos.x)
-  local dz = math.abs(char_pos.z - deck_pos.z)
+  local has_spec = type(spec) == "table"
+  local half_x = (has_spec and Number.is_finite_number(spec.deck_half_x)) and spec.deck_half_x or cfg.DeckHalfX
+  local half_z = (has_spec and Number.is_finite_number(spec.deck_half_z)) and spec.deck_half_z or cfg.DeckHalfZ
+  local base_margin = (has_spec and Number.is_finite_number(spec.deck_board_margin)) and spec.deck_board_margin or cfg.DeckBoardMargin
+  local min_y = (has_spec and Number.is_finite_number(spec.deck_min_y_offset)) and spec.deck_min_y_offset or cfg.DeckMinYOffset
+  local max_y = (has_spec and Number.is_finite_number(spec.deck_max_y_offset)) and spec.deck_max_y_offset or cfg.DeckMaxYOffset
+  local m = Number.is_finite_number(margin) and margin or base_margin
+  local dx = char_pos.x - deck_pos.x
+  local dz = char_pos.z - deck_pos.z
+  local local_x, local_z = dx, dz
+  if type(yaw) == "number" and Number.is_finite_number(yaw) and yaw ~= 0 then
+    local c, s = math.cos(yaw), math.sin(yaw)
+    local_x = dx * c - dz * s
+    local_z = dx * s + dz * c
+  end
   local dy = char_pos.y - deck_pos.y
-  return dx <= (cfg.DeckHalfX + m)
-    and dz <= (cfg.DeckHalfZ + m)
-    and dy >= cfg.DeckMinYOffset
-    and dy <= cfg.DeckMaxYOffset
+  return math.abs(local_x) <= (half_x + m)
+    and math.abs(local_z) <= (half_z + m)
+    and dy >= min_y
+    and dy <= max_y
 end
 
 ---@param deck_pos { x: number, y: number, z: number }
+---@param spec table?
 ---@return { x: number, y: number, z: number }
-function FerryVehicleRules.compute_embark_pos(deck_pos)
+function FerryVehicleRules.compute_embark_pos(deck_pos, spec)
+  local stand_y = (type(spec) == "table" and Number.is_finite_number(spec.embark_stand_y_offset))
+    and spec.embark_stand_y_offset
+    or FerryVehicleRules.Config.EmbarkStandYOffset
   return {
     x = deck_pos.x,
-    y = deck_pos.y + FerryVehicleRules.Config.EmbarkStandYOffset,
+    y = deck_pos.y + stand_y,
     z = deck_pos.z,
   }
+end
+
+--- 航段折点转向时将乘客当前世界坐标按旧偏航转入甲板局部坐标、夹紧至安全内缩区，再按新偏航映射回世界坐标。
+--- 高度下限贴近甲板承重表面（约 deck_pos.y + 0.58m，实测站立高 +0.59m），绝不用高空登乘高度向上抛飞已站稳乘客。
+---@param deck_pos { x: number, y: number, z: number }
+---@param char_pos { x: number, y: number, z: number }|nil
+---@param old_yaw number|nil
+---@param new_yaw number|nil
+---@param spec table|nil
+---@return { x: number, y: number, z: number }
+function FerryVehicleRules.reanchor_on_turn(deck_pos, char_pos, old_yaw, new_yaw, spec)
+  local cfg = FerryVehicleRules.Config
+  local has_spec = type(spec) == "table"
+  -- 承重甲板为 official://mesh/50242（原高 3m），半厚 = 1.5 * deck_scale.y（默认 0.30m），叠加角色脚底质心偏移 0.28m 得贴地站立下限 0.58m。
+  local min_stand_offset = cfg.TurnMinStandYOffset
+  if has_spec and Number.is_finite_number(spec.turn_min_stand_y_offset) then
+    min_stand_offset = spec.turn_min_stand_y_offset
+  elseif has_spec and type(spec.deck_scale) == "table" and Number.is_finite_number(spec.deck_scale.y) then
+    min_stand_offset = spec.deck_scale.y * 1.5 + 0.28
+  end
+  local min_stand_y = deck_pos.y + min_stand_offset
+  if not FerryVehicleRules.is_valid_vec3(char_pos) then
+    return { x = deck_pos.x, y = min_stand_y, z = deck_pos.z }
+  end
+  ---@cast char_pos { x: number, y: number, z: number }
+  local half_x = (has_spec and Number.is_finite_number(spec.deck_half_x)) and spec.deck_half_x or cfg.DeckHalfX
+  local half_z = (has_spec and Number.is_finite_number(spec.deck_half_z)) and spec.deck_half_z or cfg.DeckHalfZ
+  local max_y = (has_spec and Number.is_finite_number(spec.deck_max_y_offset)) and spec.deck_max_y_offset or cfg.DeckMaxYOffset
+  local safe_x = math.max(0.5, half_x - cfg.TurnInsetX)
+  local safe_z = math.max(0.5, half_z - cfg.TurnInsetZ)
+
+  local dx = char_pos.x - deck_pos.x
+  local dz = char_pos.z - deck_pos.z
+  local oy = (type(old_yaw) == "number" and Number.is_finite_number(old_yaw)) and old_yaw or 0
+  local ny = (type(new_yaw) == "number" and Number.is_finite_number(new_yaw)) and new_yaw or oy
+  local oc, os = math.cos(oy), math.sin(oy)
+  local local_x = dx * oc - dz * os
+  local local_z = dx * os + dz * oc
+
+  if local_x < -safe_x then local_x = -safe_x elseif local_x > safe_x then local_x = safe_x end
+  -- 切段启动新直线运动器会再次引入约 1.6m 沿车尾（-local_z）起步滞后；
+  -- 将位于后半段的乘客纵向归中至 local_z >= 0，消除上一段累积滞后，避免短车身（如陆路车）或多段折线滑出车尾。
+  if local_z < 0 then local_z = 0 elseif local_z > safe_z then local_z = safe_z end
+
+  local nc, ns = math.cos(ny), math.sin(ny)
+  local world_x = deck_pos.x + local_x * nc + local_z * ns
+  local world_z = deck_pos.z - local_x * ns + local_z * nc
+  local world_y = (char_pos.y >= min_stand_y and char_pos.y <= deck_pos.y + max_y) and char_pos.y or min_stand_y
+  return { x = world_x, y = world_y, z = world_z }
+end
+
+---@param phase string|nil
+---@return boolean
+function FerryVehicleRules.is_outbound_prompt_hidden(phase)
+  local P = FerryVehicleRules.Phase
+  return phase == P.Departing or phase == P.Sailing or phase == P.Docking
+    or phase == P.Unloading or phase == P.ReturningEmpty
+end
+
+---@param phase string|nil
+---@return boolean
+function FerryVehicleRules.is_hitchhike_phase(phase)
+  local P = FerryVehicleRules.Phase
+  return phase == P.Countdown or phase == P.Waiting
 end
 
 ---@param phase string
@@ -140,101 +272,11 @@ function FerryVehicleRules.is_in_transit(phase)
   return phase == P.Departing or phase == P.Sailing or phase == P.Docking
 end
 
----@param val number
----@param lo number
----@param hi number
----@return number
-local function clamp(val, lo, hi)
-  if lo > hi then return (lo + hi) * 0.5 end
-  if val < lo then return lo end
-  if val > hi then return hi end
-  return val
-end
-
----@param zone_id string
----@return integer?
-local function find_zone_index(zone_id)
-  for index, z in ipairs(GameCfg.Zones) do
-    if z.Id == zone_id then return index end
-  end
-  return nil
-end
-
----@param scene table?
----@param anchor_name string
----@return { x: number, y: number, z: number }?
-local function find_entity_pos(scene, anchor_name)
-  if type(scene) ~= "table" or type(scene.Entities) ~= "table" then return nil end
-  for _, entity in ipairs(scene.Entities) do
-    if entity.Name == anchor_name and FerryVehicleRules.is_valid_vec3(entity.Position) then
-      return copy_vec3(entity.Position)
-    end
-  end
-  return nil
-end
-
---- 根据两个相邻钓鱼区的边界几何推导穿墙方向与两面必经空气墙名称。
----@param from_idx integer
----@param to_idx integer
----@param from_bounds table
----@param to_bounds table
----@return string axis, number sign, string from_wall, string to_wall
-local function resolve_crossing(from_idx, to_idx, from_bounds, to_bounds)
-  local fp, tp = "Z" .. from_idx .. "_Boundary", "Z" .. to_idx .. "_Boundary"
-  if to_bounds.MinX > from_bounds.MaxX then
-    return "x", 1, fp .. "East", tp .. "West"
-  elseif to_bounds.MaxX < from_bounds.MinX then
-    return "x", -1, fp .. "West", tp .. "East"
-  elseif to_bounds.MinZ > from_bounds.MaxZ then
-    return "z", 1, fp .. "North", tp .. "South"
-  elseif to_bounds.MaxZ < from_bounds.MinZ then
-    return "z", -1, fp .. "South", tp .. "North"
-  end
-  -- 兜底按中心主轴差推导
-  local fx = (from_bounds.MinX + from_bounds.MaxX) * 0.5
-  local fz = (from_bounds.MinZ + from_bounds.MaxZ) * 0.5
-  local tx = (to_bounds.MinX + to_bounds.MaxX) * 0.5
-  local tz = (to_bounds.MinZ + to_bounds.MaxZ) * 0.5
-  if math.abs(tx - fx) >= math.abs(tz - fz) then
-    if tx >= fx then return "x", 1, fp .. "East", tp .. "West" end
-    return "x", -1, fp .. "West", tp .. "East"
-  end
-  if tz >= fz then return "z", 1, fp .. "North", tp .. "South" end
-  return "z", -1, fp .. "South", tp .. "North"
-end
-
 ---@param waypoints { x: number, y: number, z: number }[]
 ---@param speed number
----@return { from: table, to: table, velocity: table, distance: number, duration: number }[] segments, number total_duration
+---@return { from: table, to: table, velocity: table, yaw: number, distance: number, duration: number }[] segments, number total_duration
 function FerryVehicleRules.build_segments(waypoints, speed)
-  local segments = {}
-  ---@type number
-  local total = 0.0
-  if type(waypoints) ~= "table" or #waypoints < 2 then return segments, 0 end
-  local v = (Number.is_finite_number(speed) and speed > 0) and speed or FerryVehicleRules.Config.CruiseSpeed
-  local min_dist = FerryVehicleRules.Config.MinSegmentDist
-  for i = 1, #waypoints - 1 do
-    local a, b = waypoints[i], waypoints[i + 1]
-    if a ~= nil and b ~= nil then
-      local dist = FerryVehicleRules.distance_3d(a, b)
-      if Number.is_finite_number(dist) and dist >= min_dist then
-        local dur = dist / v
-        segments[#segments + 1] = {
-          from = copy_vec3(a),
-          to = copy_vec3(b),
-          velocity = {
-            x = (b.x - a.x) / dur,
-            y = (b.y - a.y) / dur,
-            z = (b.z - a.z) / dur,
-          },
-          distance = dist,
-          duration = dur,
-        }
-        total = total + dur
-      end
-    end
-  end
-  return segments, total
+  return FerryRoutePlan.build_segments(FerryVehicleRules, waypoints, speed)
 end
 
 --- 从 route 配置与 zone_snapshot 推导单条去程航线的完整实体载具运行计划。
@@ -242,102 +284,7 @@ end
 ---@param zone_snapshot table?
 ---@return table? plan, string? err
 function FerryVehicleRules.build_route_plan(route, zone_snapshot)
-  if type(route) ~= "table" or type(zone_snapshot) ~= "table" or type(zone_snapshot.Zones) ~= "table" then
-    return nil, "invalid-args"
-  end
-  local from_scene = zone_snapshot.Zones[route.FromZoneId]
-  local to_scene = zone_snapshot.Zones[route.ToZoneId]
-  if type(from_scene) ~= "table" or type(to_scene) ~= "table" then return nil, "missing-zone" end
-  local from_bounds, to_bounds = from_scene.Boundary, to_scene.Boundary
-  if type(from_bounds) ~= "table" or type(to_bounds) ~= "table" then return nil, "missing-boundary" end
-
-  local from_idx = find_zone_index(route.FromZoneId)
-  local to_idx = find_zone_index(route.ToZoneId)
-  if not from_idx or not to_idx then return nil, "missing-zone-index" end
-
-  local cfg = FerryVehicleRules.Config
-  local out_anchor = find_entity_pos(from_scene, route.Outbound.AnchorName)
-    or (zone_snapshot.AnchorPositions and zone_snapshot.AnchorPositions[route.Outbound.AnchorName])
-  if not FerryVehicleRules.is_valid_vec3(out_anchor) then return nil, "missing-outbound-anchor" end
-
-  local from_safe = FerryVehicleRules.is_valid_vec3(from_scene.SafeSpot) and copy_vec3(from_scene.SafeSpot) or copy_vec3(out_anchor)
-  local to_safe = FerryVehicleRules.is_valid_vec3(to_scene.SafeSpot) and copy_vec3(to_scene.SafeSpot) or nil
-  if not to_safe then return nil, "missing-dest-safe" end
-
-  local axis, sign, from_wall, to_wall = resolve_crossing(from_idx, to_idx, from_bounds, to_bounds)
-  local dock_start = { x = out_anchor.x, y = math.max(out_anchor.y, cfg.MinDeckY), z = out_anchor.z }
-
-  -- 穿墙中继点：沿主航向穿过两面空气墙并深入目的区 WallClearance，侧向夹紧在目的区安全界内
-  local gate_x, gate_z
-  if axis == "x" then
-    gate_x = sign > 0 and (to_bounds.MinX + cfg.WallClearance) or (to_bounds.MaxX - cfg.WallClearance)
-    gate_z = clamp(dock_start.z, to_bounds.MinZ + cfg.BoundaryInset, to_bounds.MaxZ - cfg.BoundaryInset)
-  else
-    gate_x = clamp(dock_start.x, to_bounds.MinX + cfg.BoundaryInset, to_bounds.MaxX - cfg.BoundaryInset)
-    gate_z = sign > 0 and (to_bounds.MinZ + cfg.WallClearance) or (to_bounds.MaxZ - cfg.WallClearance)
-  end
-
-  local ret_anchor = route.Return and find_entity_pos(to_scene, route.Return.AnchorName) or nil
-  local dest_y = math.max(ret_anchor and ret_anchor.y or to_safe.y, cfg.MinDeckY)
-  local gate_pos = { x = gate_x, y = (dock_start.y + dest_y) * 0.5, z = gate_z }
-
-  -- 目的停泊点：优先选用位于入口侧 70% 跨度内的目的区返程锚点（偏离锚点 4m 防压住返程交互），
-  -- 否则停靠在入口安全中继点内侧，确保不穿核心建筑且完全在目的区边界内。
-  local dock_dest = { x = gate_pos.x, y = dest_y, z = gate_pos.z }
-  if ret_anchor then
-    local span = axis == "x" and (to_bounds.MaxX - to_bounds.MinX) or (to_bounds.MaxZ - to_bounds.MinZ)
-    local depth
-    if axis == "x" then
-      depth = sign > 0 and (ret_anchor.x - to_bounds.MinX) or (to_bounds.MaxX - ret_anchor.x)
-    else
-      depth = sign > 0 and (ret_anchor.z - to_bounds.MinZ) or (to_bounds.MaxZ - ret_anchor.z)
-    end
-    if span > 0 and depth >= cfg.BoundaryInset and depth <= span * 0.7 then
-      local offset_x = axis == "x" and (-sign * 4.0) or 0
-      local offset_z = axis == "z" and (-sign * 4.0) or 0
-      dock_dest = {
-        x = clamp(ret_anchor.x + offset_x, to_bounds.MinX + cfg.BoundaryInset, to_bounds.MaxX - cfg.BoundaryInset),
-        y = dest_y,
-        z = clamp(ret_anchor.z + offset_z, to_bounds.MinZ + cfg.BoundaryInset, to_bounds.MaxZ - cfg.BoundaryInset),
-      }
-    end
-  end
-
-  local outbound_waypoints = { copy_vec3(dock_start), copy_vec3(gate_pos) }
-  if FerryVehicleRules.distance_3d(gate_pos, dock_dest) >= 4.0 then
-    outbound_waypoints[#outbound_waypoints + 1] = copy_vec3(dock_dest)
-  else
-    outbound_waypoints[#outbound_waypoints] = copy_vec3(dock_dest)
-  end
-
-  local return_waypoints = {}
-  for i = #outbound_waypoints, 1, -1 do
-    return_waypoints[#return_waypoints + 1] = copy_vec3(outbound_waypoints[i])
-  end
-
-  local outbound_segments, outbound_duration = FerryVehicleRules.build_segments(outbound_waypoints, cfg.CruiseSpeed)
-  local return_segments, return_duration = FerryVehicleRules.build_segments(return_waypoints, cfg.ReturnSpeed)
-
-  return {
-    route_id = route.Id,
-    from_zone_id = route.FromZoneId,
-    to_zone_id = route.ToZoneId,
-    axis = axis,
-    sign = sign,
-    wall_names = { from_wall, to_wall },
-    dock_start = dock_start,
-    dock_dest = dock_dest,
-    outbound_waypoints = outbound_waypoints,
-    return_waypoints = return_waypoints,
-    outbound_segments = outbound_segments,
-    outbound_duration = outbound_duration,
-    return_segments = return_segments,
-    return_duration = return_duration,
-    from_safe_spot = from_safe,
-    to_safe_spot = to_safe,
-    from_bounds = from_bounds,
-    to_bounds = to_bounds,
-  }, nil
+  return FerryRoutePlan.build_route_plan(FerryVehicleRules, route, zone_snapshot)
 end
 
 return FerryVehicleRules

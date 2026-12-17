@@ -57,9 +57,9 @@ function FerryBehavior.broadcast(self, payload)
   return true
 end
 
-function FerryBehavior.fail(self, player, action, reason)
-  log("请求拒绝", player and player.UserId, action, tostring(reason))
-  self:reply(player, { ok = false, action = action, reason = reason })
+function FerryBehavior.fail(self, player, action, reason, route_id)
+  log("请求拒绝", player and player.UserId, action, tostring(reason), route_id)
+  self:reply(player, { ok = false, action = action, reason = reason, route_id = route_id })
   return false
 end
 
@@ -168,6 +168,22 @@ function FerryBehavior.on_player_added(self, player)
         operation = operation, seconds = ends_at - now,
       }, "FerryRoute.on_player_added")
       if not ok_send then log("入场同步航班倒计时失败", player.UserId, route.Id, tostring(reason_send)) end
+    else
+      local vehicle = env.vehicles[route.Id]
+      local busy_phase, busy_seconds
+      if vehicle and type(vehicle.get_busy_sync_state) == "function" then
+        busy_phase, busy_seconds = vehicle:get_busy_sync_state(now)
+      end
+      if busy_phase ~= nil then
+        local voyage = self.voyages[route.Id]
+        local busy_op = (busy_phase == "sailing" and voyage) and voyage.operation or nil
+        self.state_seq = (self.state_seq or 0) + 1
+        local ok_send, _, reason_send = RemoteSend.fire_client(env.remote, Protocol.S2C.FerryState, player, {
+          seq = self.state_seq, phase = busy_phase, route_id = route.Id,
+          operation = busy_op, seconds = busy_seconds,
+        }, "FerryRoute.on_player_added")
+        if not ok_send then log("入场同步载具忙态失败", player.UserId, route.Id, tostring(reason_send)) end
+      end
     end
   end
   local data, data_err = data_of(env, player)
@@ -226,9 +242,10 @@ function FerryBehavior.handle(self, player, payload)
   local env = self.ferry_env
   if self.disposed or not is_valid_player(player) or type(payload) ~= "table" then return false end
   if payload.action == PRELOADED then return self:mark_preloaded(player, payload) end
+  local raw_route_id = type(payload.route_id) == "string" and payload.route_id or nil
   if VehicleActions[payload.action] then
     local route = GameCfg.Ferry.route(payload.route_id)
-    if not route then self:fail(player, payload.action, "route"); return false end
+    if not route then self:fail(player, payload.action, "route", raw_route_id); return false end
     local seq = payload.seq
     if not Number.is_finite_number(seq) or seq ~= math.floor(seq) then return false end
     local last = self.last_seq[player.UserId]
@@ -239,17 +256,17 @@ function FerryBehavior.handle(self, player, payload)
   local method, seq = Actions[payload.action], payload.seq
   if not method or not Number.is_finite_number(seq) or seq ~= math.floor(seq) then return false end
   local route = GameCfg.Ferry.route(payload.route_id)
-  if not route then self:fail(player, payload.action, "route"); return false end
+  if not route then self:fail(player, payload.action, "route", raw_route_id); return false end
   local data, data_err = data_of(env, player)
-  if data_err then self:fail(player, payload.action, "data_error"); return false, data_err end
+  if data_err then self:fail(player, payload.action, "data_error", route.Id); return false, data_err end
   if not data then return false end
 
   local kind = payload.action == "Board" and "ferry:board" or "ferry:return"
   if not env.save or type(env.save.resolve_request) ~= "function" or not data.inited or is_paused(env, player.UserId) then
-    return self:fail(player, payload.action, "save")
+    return self:fail(player, payload.action, "save", route.Id)
   end
   local operation, status = env.save:resolve_request(player, data, kind, payload.requestId or seq)
-  if not operation then return self:fail(player, payload.action, status) end
+  if not operation then return self:fail(player, payload.action, status, route.Id) end
   if status == "replay" then
     if payload.requestId == nil then return false end
     local flight = self:pending_flight(route.Id)
@@ -257,10 +274,10 @@ function FerryBehavior.handle(self, player, payload)
       self:recover(player, data)
       local final = ferry_final(data, operation.id)
       if final then self:reply(player, final); return true end
-      return self:fail(player, payload.action, "pending")
+      return self:fail(player, payload.action, "pending", route.Id)
     end
     return self:settle(player, data, kind, function() return nil, "replay" end, function(ok, result)
-      if not ok then self:fail(player, payload.action, result); return end
+      if not ok then self:fail(player, payload.action, result, route.Id); return end
       self:reply(player, ferry_final(data, operation.id) or result)
     end, operation)
   end
@@ -269,7 +286,7 @@ function FerryBehavior.handle(self, player, payload)
   self.last_seq[player.UserId] = seq
   if data.extra.recovery.ferry then
     self:recover(player, data)
-    return self:fail(player, payload.action, "pending")
+    return self:fail(player, payload.action, "pending", route.Id)
   end
   return self[method](self, player, data, route, operation)
 end

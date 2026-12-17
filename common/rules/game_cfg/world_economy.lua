@@ -129,7 +129,9 @@ function M.build(zones, content_shop, content_lottery, content_blindbox)
       AnchorName = 'Z' .. (index + 1) .. '_FerryReturn', Price = return_prices[index], Zone = from.Id,
     })
     ferry.Routes[index] = {
-      Id = from.Id .. '>' .. to.Id, FromZoneId = from.Id, ToZoneId = to.Id, Outbound = outbound, Return = back,
+      Id = from.Id .. '>' .. to.Id, FromZoneId = from.Id, ToZoneId = to.Id,
+      VehicleKind = index <= 2 and 'cart' or 'boat',
+      Outbound = outbound, Return = back,
     }
   end
   ferry.HomeZone = assert(zones[1]).Id

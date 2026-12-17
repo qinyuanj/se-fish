@@ -1,12 +1,76 @@
 -- 自动摆渡载具航段运动与故障恢复子模块（L2 server.gameplay）：
 -- 封装载具重建、动态残余航段续跑、Sailing / Unloading / ReturningEmpty 步进与故障疏散。
 local FerryVehicleRules = require("common.rules.ferry_vehicle_rules")
+local Number = require("common.rules.number")
 
 local FerryVehicleMotion = {}
 local Phase = FerryVehicleRules.Phase
 local Cfg = FerryVehicleRules.Config
 
 local function log(...) print("[FerryVehicle]", ...) end
+
+---@param self table
+local function notify_docked(self)
+  if type(self.callbacks.on_docked) == "function" then
+    self.callbacks.on_docked(self.route.Id)
+  end
+end
+
+---@param self table
+---@param yaw number?
+local function apply_yaw(self, yaw)
+  if not Number.is_finite_number(yaw) then return end
+  self.current_yaw = yaw
+  if self.boat and type(self.boat.set_yaw) == "function" then
+    self.boat:set_yaw(yaw)
+  end
+end
+
+---@param self table
+---@param respawn boolean
+local function complete_return_to_dock(self, respawn)
+  if respawn then
+    FerryVehicleMotion.spawn_rig(self)
+  elseif self.boat then
+    self.boat:stop_motion()
+    self.boat:set_position(self.plan.dock_start)
+    apply_yaw(self, self.plan.dock_yaw or 0)
+  end
+  self.watchdog_at = nil
+  self.return_ends_at = nil
+  self.phase = Phase.Docked
+  notify_docked(self)
+end
+
+---@param self table
+---@param deck_pos { x: number, y: number, z: number }
+---@param old_yaw number|nil
+---@param new_yaw number|nil
+---@param new_velocity { x: number, y: number, z: number }|nil
+---@param now number
+---@param ops table
+local function reanchor_passengers_on_turn(self, deck_pos, old_yaw, new_yaw, new_velocity, now, ops)
+  if not FerryVehicleRules.is_valid_vec3(deck_pos) then return end
+  local grace_until = now + Cfg.TurnGraceSec
+  local sync_vel
+  if new_velocity ~= nil and FerryVehicleRules.is_valid_vec3(new_velocity) then
+    sync_vel = { x = new_velocity.x, y = 0, z = new_velocity.z }
+  end
+  for _, entry in pairs(self.boarded) do
+    if ops.is_valid_player(entry.player) and ops.is_player_alive(self.env, entry.player) then
+      local ch, cpos = ops.read_char_pos(entry.player)
+      if ch then
+        local target = FerryVehicleRules.reanchor_on_turn(deck_pos, cpos, old_yaw, new_yaw, self.plan.vehicle_spec)
+        ops.move_character(ch, target)
+        if sync_vel and type(ops.set_character_velocity) == "function" then
+          ops.set_character_velocity(ch, sync_vel)
+        end
+      end
+      entry.exit_since = nil
+      entry.turn_grace_until = grace_until
+    end
+  end
+end
 
 ---@param self table
 ---@return boolean
@@ -21,6 +85,7 @@ function FerryVehicleMotion.spawn_rig(self)
     return false
   end
   self.boat = boat
+  apply_yaw(self, self.plan.dock_yaw or 0)
   return true
 end
 
@@ -28,10 +93,12 @@ end
 ---@param seg_list table[]
 ---@param index integer
 ---@param now number
+---@param ops table?
 ---@return boolean
-function FerryVehicleMotion.start_segment_at(self, seg_list, index, now)
+function FerryVehicleMotion.start_segment_at(self, seg_list, index, now, ops)
   local seg = seg_list[index]
   if not seg or not self.boat then return false end
+  local old_yaw = type(self.get_yaw) == "function" and self:get_yaw() or self.current_yaw
   local cur = self.boat:get_position()
   local velocity, duration = seg.velocity, seg.duration
   if FerryVehicleRules.is_valid_vec3(cur) and FerryVehicleRules.is_valid_vec3(seg.to) then
@@ -51,6 +118,11 @@ function FerryVehicleMotion.start_segment_at(self, seg_list, index, now)
   self.segment_start_pos = cur and { x = cur.x, y = cur.y, z = cur.z } or nil
   self.segment_retries = 0
   self.segment_ends_at = now + duration
+  local new_yaw = FerryVehicleRules.compute_yaw(velocity.x, velocity.z) or seg.yaw
+  apply_yaw(self, new_yaw)
+  if index > 1 and ops ~= nil and FerryVehicleRules.is_in_transit(self.phase) then
+    reanchor_passengers_on_turn(self, cur or seg.from, old_yaw, new_yaw, velocity, now, ops)
+  end
   return self.boat:start_segment(velocity, duration)
 end
 
@@ -82,6 +154,7 @@ local function maybe_continue_segment(self, seg, now)
   self.segment_retries = (self.segment_retries or 0) + 1
   self.segment_start_pos = { x = cur.x, y = cur.y, z = cur.z }
   self.segment_ends_at = now + dur
+  apply_yaw(self, FerryVehicleRules.compute_yaw(vel.x, vel.z) or seg.yaw)
   return self.boat:start_segment(vel, dur) == true
 end
 
@@ -101,6 +174,8 @@ function FerryVehicleMotion.recover_fault(self, reason, ops)
   self.active_op = nil
   self.payer = nil
   self.watchdog_at = nil
+  self.unload_ends_at = nil
+  self.return_ends_at = nil
   FerryVehicleMotion.spawn_rig(self)
   self.phase = Phase.Docked
   if failed_op ~= nil and type(self.callbacks.on_voyage_failed) == "function" then
@@ -131,8 +206,10 @@ function FerryVehicleMotion.abort_voyage(self, flight_op_id, reason, ops)
   self.payer = nil
   self.watchdog_at = nil
   self.unload_ends_at = nil
+  self.return_ends_at = nil
   if self.boat and self.boat:is_alive() then
     self.boat:set_position(self.plan.dock_start)
+    apply_yaw(self, self.plan.dock_yaw or 0)
   else
     FerryVehicleMotion.spawn_rig(self)
   end
@@ -169,7 +246,7 @@ function FerryVehicleMotion.step_sailing(self, now, online_players, ops)
   end
   local next_idx = self.segment_index + 1
   if self.segment_list and next_idx <= #self.segment_list then
-    if not FerryVehicleMotion.start_segment_at(self, self.segment_list, next_idx, now) then
+    if not FerryVehicleMotion.start_segment_at(self, self.segment_list, next_idx, now, ops) then
       FerryVehicleMotion.recover_fault(self, "motor_next", ops)
     end
     return
@@ -180,12 +257,13 @@ function FerryVehicleMotion.step_sailing(self, now, online_players, ops)
   self.boat:set_position(self.plan.dock_dest)
   ops.revoke_all_wall_grants(self)
   local arrived, op = {}, self.active_op
-  local deck_stand = FerryVehicleRules.compute_embark_pos(self.plan.dock_dest)
+  local deck_stand = FerryVehicleRules.compute_embark_pos(self.plan.dock_dest, self.plan.vehicle_spec)
+  local cur_yaw = type(self.get_yaw) == "function" and self:get_yaw() or self.current_yaw
   for _, entry in pairs(self.boarded) do
     if ops.is_valid_player(entry.player) then
       arrived[#arrived + 1] = entry.player
       local ch, cpos = ops.read_char_pos(entry.player)
-      if ch and (not cpos or not FerryVehicleRules.is_on_deck(self.plan.dock_dest, cpos)) then
+      if ch and (not cpos or not FerryVehicleRules.is_on_deck(self.plan.dock_dest, cpos, nil, self.plan.vehicle_spec, cur_yaw)) then
         ops.move_character(ch, deck_stand)
       end
     end
@@ -217,10 +295,13 @@ function FerryVehicleMotion.step_unloading(self, now, online_players, ops)
   ops.revoke_all_wall_grants(self)
   if self.boat and self.boat:is_alive() and FerryVehicleMotion.start_segment_at(self, self.plan.return_segments, 1, now) then
     self.phase = Phase.ReturningEmpty
+    self.return_ends_at = now + self.plan.return_duration
     self.watchdog_at = now + self.plan.return_duration + Cfg.WatchdogSlackSec
+    if type(self.callbacks.on_returning_empty) == "function" then
+      self.callbacks.on_returning_empty(self.route.Id, self.plan.return_duration)
+    end
   else
-    FerryVehicleMotion.spawn_rig(self)
-    self.phase = Phase.Docked
+    complete_return_to_dock(self, true)
   end
 end
 
@@ -228,24 +309,17 @@ end
 ---@param now number
 function FerryVehicleMotion.step_returning_empty(self, now)
   if not self.boat or not self.boat:is_alive() or (self.watchdog_at and now >= self.watchdog_at) then
-    FerryVehicleMotion.spawn_rig(self)
-    self.watchdog_at = nil
-    self.phase = Phase.Docked
+    complete_return_to_dock(self, true)
     return
   end
   if not (self.segment_ends_at and now >= self.segment_ends_at) then return end
   local next_idx = self.segment_index + 1
   if self.segment_list and next_idx <= #self.segment_list then
     if not FerryVehicleMotion.start_segment_at(self, self.segment_list, next_idx, now) then
-      FerryVehicleMotion.spawn_rig(self)
-      self.watchdog_at = nil
-      self.phase = Phase.Docked
+      complete_return_to_dock(self, true)
     end
   else
-    self.boat:stop_motion()
-    self.boat:set_position(self.plan.dock_start)
-    self.watchdog_at = nil
-    self.phase = Phase.Docked
+    complete_return_to_dock(self, false)
   end
 end
 

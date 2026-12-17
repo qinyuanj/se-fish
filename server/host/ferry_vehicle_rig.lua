@@ -2,6 +2,7 @@
 -- 封装 WorldUnit(Kinematic) + LinearMotorUnit + TriggerUnit 生命周期与双向免碰撞对。
 local EngineRead = require("common.host.engine_read")
 local FerryVehicleRules = require("common.rules.ferry_vehicle_rules")
+local Number = require("common.rules.number")
 
 local FerryVehicleRig = {}
 
@@ -13,6 +14,28 @@ local function log(...) print("[FerryVehicleRig]", ...) end
 local function to_vec3(v, ctx)
   local ok, vec = EngineRead.new_vector3(v.x, v.y, v.z, ctx)
   return ok and vec or nil
+end
+
+---@param yaw number
+---@param ctx string
+---@return any
+local function to_yaw_quat(yaw, ctx)
+  local qx, qy, qz, qw = FerryVehicleRules.yaw_to_quat_parts(yaw)
+  if qx == nil then return nil end
+  local quat = rawget(_G, "Quaternion")
+  if type(quat) == "table" then
+    if type(quat.New) == "function" then
+      local ok, q = pcall(quat.New, qx, qy, qz, qw)
+      if ok and q ~= nil then return q end
+      if not ok then log("Quaternion.New 构造偏航四元数失败", ctx, tostring(q)) end
+    end
+    if type(quat.FromEulerAngles) == "function" then
+      local ok, q = pcall(quat.FromEulerAngles, 0, yaw, 0)
+      if ok and q ~= nil then return q end
+      if not ok then log("Quaternion.FromEulerAngles 构造偏航四元数失败", ctx, tostring(q)) end
+    end
+  end
+  return nil
 end
 
 ---@param name string
@@ -81,16 +104,18 @@ function FerryVehicleRig.new(opts)
       return nil, "missing-create-unit"
     end
     callbacks = type(callbacks) == "table" and callbacks or {}
-    local cfg = FerryVehicleRules.Config
+    local spec = type(plan.vehicle_spec) == "table"
+      and plan.vehicle_spec
+      or FerryVehicleRules.get_vehicle_spec(plan.vehicle_kind or route_id)
     local start = plan.dock_start
     local ctx = "FerryVehicleRig:" .. tostring(route_id)
 
     local ok_deck, deck = pcall(create_unit, "WorldUnit", {
       Name = "AutoFerryDeck_" .. route_id,
-      RenderMeshId = cfg.DeckMeshId,
-      PhysicsMeshId = cfg.DeckMeshId,
+      RenderMeshId = spec.deck_mesh_id,
+      PhysicsMeshId = spec.deck_mesh_id,
       Position = to_vec3(start, ctx),
-      Scale = to_vec3(cfg.DeckScale, ctx),
+      Scale = to_vec3(spec.deck_scale, ctx),
       BodyType = body_type("Kinematic"),
       PhysicsActive = true,
       CanCollide = true,
@@ -102,26 +127,46 @@ function FerryVehicleRig.new(opts)
       return nil, "spawn-deck"
     end
 
-    local ok_hull, err_hull = pcall(create_unit, "WorldUnit", {
+    local hull_props = {
       Name = "AutoFerryHull_" .. route_id,
       Parent = deck,
-      RenderMeshId = cfg.HullMeshId,
-      Position = to_vec3({ x = start.x, y = start.y + cfg.HullYOffset, z = start.z }, ctx),
-      Scale = to_vec3(cfg.HullScale, ctx),
+      RenderMeshId = spec.hull_mesh_id,
+      Position = to_vec3({ x = start.x, y = start.y + spec.hull_y_offset, z = start.z }, ctx),
+      Scale = to_vec3(spec.hull_scale, ctx),
       BodyType = body_type("None"),
       PhysicsActive = false,
       CanCollide = false,
+      CanQuery = false,
       ModelBindParent = true,
       ModelVisible = true,
-    })
-    if not ok_hull then log("创建摆渡船壳失败", route_id, tostring(err_hull)) end
+    }
+    if type(spec.hull_skin_id) == "string" and spec.hull_skin_id ~= "" then
+      hull_props.SkinId = spec.hull_skin_id
+    end
+    -- 仅对本地前向与甲板 +Z 存在固定夹角的模型（如摆渡船尖船头朝 -Z）在父甲板零旋转时预补偿 visual_yaw_offset
+    if type(spec.visual_yaw_offset) == "number"
+        and Number.is_finite_number(spec.visual_yaw_offset)
+        and spec.visual_yaw_offset ~= 0 then
+      local hull_rot = to_yaw_quat(spec.visual_yaw_offset, ctx)
+      if hull_rot ~= nil then hull_props.Rotation = hull_rot end
+    end
+    local ok_hull, hull = pcall(create_unit, "WorldUnit", hull_props)
+    if not ok_hull then
+      log("创建摆渡载具外观失败", route_id, tostring(hull))
+      hull = nil
+    elseif hull ~= nil and type(spec.hull_skin_id) == "string" and spec.hull_skin_id ~= "" then
+      local ok_skin, cur_skin = EngineRead.read_field(hull, "SkinId", ctx)
+      if not ok_skin or cur_skin ~= spec.hull_skin_id then
+        EngineRead.write_field(hull, "SkinId", spec.hull_skin_id, ctx)
+      end
+    end
 
     local ok_trig, trigger = pcall(create_unit, "TriggerUnit", {
       Name = "AutoFerryTrigger_" .. route_id,
       Parent = deck,
-      Position = to_vec3({ x = start.x, y = start.y + cfg.TriggerYOffset, z = start.z }, ctx),
-      PhysicsMeshId = cfg.DeckMeshId,
-      Scale = to_vec3(cfg.TriggerScale, ctx),
+      Position = to_vec3({ x = start.x, y = start.y + spec.trigger_y_offset, z = start.z }, ctx),
+      PhysicsMeshId = spec.deck_mesh_id,
+      Scale = to_vec3(spec.trigger_scale, ctx),
       PhysicsActive = true,
       ModelBindParent = true,
       CanTouch = true,
@@ -169,7 +214,8 @@ function FerryVehicleRig.new(opts)
     sync_walls(world_service, wall_names, resolved_by_name, walls, deck, ctx, false)
 
     local disposed = false
-    local boat = { deck = deck, motor = motor, trigger = trigger, walls = walls }
+    local current_yaw = 0
+    local boat = { deck = deck, hull = hull, motor = motor, trigger = trigger, walls = walls }
 
     local function ensure_walls(warn_missing)
       if disposed then return end
@@ -195,6 +241,21 @@ function FerryVehicleRig.new(opts)
         return EngineRead.call_method(deck, "SetPosition", ctx, vec) == true
       end
       return EngineRead.write_field(deck, "Position", vec, ctx) == true
+    end
+
+    function boat.get_yaw(_)
+      return current_yaw
+    end
+
+    function boat.set_yaw(_, yaw)
+      if disposed or not Number.is_finite_number(yaw) then return false end
+      current_yaw = yaw
+      local quat = to_yaw_quat(yaw, ctx)
+      if quat == nil then return true end
+      if type(deck.SetRotation) == "function" then
+        return EngineRead.call_method(deck, "SetRotation", ctx, quat) == true
+      end
+      return EngineRead.write_field(deck, "Rotation", quat, ctx) == true
     end
 
     function boat.start_segment(_, velocity, duration)
@@ -255,6 +316,11 @@ function FerryVehicleRig.new(opts)
       end
       EngineRead.call_method(motor, "Stop", ctx)
       EngineRead.destroy_unit(deck, ctx)
+    end
+
+    -- 子壳与触发器均挂接完成后再统一写入初始停泊朝向，保证 ModelBindParent 零相对旋转偏置。
+    if Number.is_finite_number(plan.dock_yaw) then
+      boat:set_yaw(plan.dock_yaw)
     end
 
     return boat, nil

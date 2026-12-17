@@ -29,7 +29,12 @@ local FishDisplayScale = require('common.cfg.fish_display_scale')
 
 local M = {
     GroupAAnims = { idle = 'Swim_1', move = 'Swim_2', attack = 'Attack_Bite' },
-    Ferry = { cart = 'custom://0h573rCD5r3yi1Qqp', boat = 'custom://0h573nzXec7leJ4jq' },
+    Ferry = {
+        cart = 'custom://0h573rCD5r3yi1Qqp',
+        cart_skin = 'custom://0h573rePgPFo2rgq4',
+        boat = 'custom://0h573nzXec7leJ4jq',
+        boat_skin = 'custom://0h573oIByazd0OB0V',
+    },
     -- 极品自定义鱼统一金色特效配置（#435 实机探针锁定唯一选型：OfficialAsset.effect["金光点点"]）
     PrimeVfx = {
         Name = '金光点点', EffectId = 'official://effect/432',

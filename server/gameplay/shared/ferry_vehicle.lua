@@ -4,6 +4,7 @@ local EngineRead = require("common.host.engine_read")
 local FerryVehicleRules = require("common.rules.ferry_vehicle_rules")
 local Number = require("common.rules.number")
 local FerryVehicleMotion = require("server.gameplay.shared.ferry_vehicle_motion")
+local WorldQuery = require("server.host.world_query")
 
 local FerryVehicle = {}
 local Phase = FerryVehicleRules.Phase
@@ -30,7 +31,7 @@ end
 ---@param env table
 ---@param player any
 ---@return boolean
-local function is_player_alive(env, player)
+function FerryVehicle.is_player_alive(env, player)
   if type(env.lookup_tree) == "function" then
     local ok, tree = pcall(env.lookup_tree, player)
     if not ok then
@@ -41,6 +42,8 @@ local function is_player_alive(env, player)
   end
   return true
 end
+
+local is_player_alive = FerryVehicle.is_player_alive
 
 ---@param env table
 ---@param player any
@@ -75,10 +78,9 @@ local function move_character(ch, dest)
     moved = EngineRead.write_field(ch, "Position", pos, "FerryVehicle.move") == true
   end
   if moved then
+    WorldQuery.set_character_velocity(ch, 0, 0, 0)
     local ok_z, zero = EngineRead.new_vector3(0, 0, 0, "FerryVehicle.stop_vel")
     if ok_z and zero ~= nil then
-      local ok_lv = EngineRead.read_field(ch, "LinearVelocity", "FerryVehicle.stop_vel")
-      if ok_lv then EngineRead.write_field(ch, "LinearVelocity", zero, "FerryVehicle.stop_vel") end
       local ok_c, ctrl = EngineRead.read_field(ch, "Controller", "FerryVehicle.stop_vel")
       if ok_c and EngineRead.is_object(ctrl) and type(ctrl.SetExtraVelocity) == "function" then
         EngineRead.call_method(ctrl, "SetExtraVelocity", "FerryVehicle.stop_vel", zero)
@@ -86,6 +88,14 @@ local function move_character(ch, dest)
     end
   end
   return moved
+end
+
+---@param ch any
+---@param vel { x: number, y: number, z: number }
+---@return boolean
+local function set_character_velocity(ch, vel)
+  if not FerryVehicleRules.is_valid_vec3(vel) then return false end
+  return WorldQuery.set_character_velocity(ch, vel.x, vel.y, vel.z) == true
 end
 
 ---@param self table
@@ -121,8 +131,10 @@ end
 
 local MOTION_OPS = {
   is_valid_player = is_valid_player,
+  is_player_alive = is_player_alive,
   read_char_pos = read_char_pos,
   move_character = move_character,
+  set_character_velocity = set_character_velocity,
   revoke_all_wall_grants = revoke_all_wall_grants,
 }
 
@@ -151,6 +163,7 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     active_op = nil,
     payer = nil,
     boat = nil,
+    current_yaw = plan.dock_yaw or 0,
     boarded = {},
     wall_grants = {},
     recent_alighted = {},
@@ -160,6 +173,7 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     segment_index = 0,
     segment_ends_at = nil,
     unload_ends_at = nil,
+    return_ends_at = nil,
     watchdog_at = nil,
     disposed = false,
   }
@@ -175,11 +189,19 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     return self.plan.dock_start
   end
 
+  function v:get_yaw()
+    if self.boat and type(self.boat.get_yaw) == "function" then
+      local yaw = self.boat:get_yaw()
+      if Number.is_finite_number(yaw) then return yaw end
+    end
+    return self.current_yaw or self.plan.dock_yaw or 0
+  end
+
   function v:is_player_on_deck(player, deck_pos)
     local ch, pos = read_char_pos(player)
     if not ch or not pos then return false end
     if self.boat and self.boat:is_floor_deck(ch) then return true end
-    return FerryVehicleRules.is_on_deck(deck_pos or self:get_position(), pos)
+    return FerryVehicleRules.is_on_deck(deck_pos or self:get_position(), pos, nil, self.plan.vehicle_spec, self:get_yaw())
   end
 
   function v:on_trigger_enter(unit)
@@ -214,6 +236,21 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     return self.phase ~= Phase.Docked
   end
 
+  function v:get_busy_sync_state(now)
+    now = Number.is_finite_number(now) and now or now_sec()
+    if FerryVehicleRules.is_in_transit(self.phase) then
+      local remain = self.segment_ends_at and math.max(0, self.segment_ends_at - now) or 0
+      return Phase.Sailing, remain
+    end
+    if self.phase == Phase.Unloading then
+      return Phase.Unloading, math.max(0, (self.unload_ends_at or now) - now)
+    end
+    if self.phase == Phase.ReturningEmpty then
+      return Phase.ReturningEmpty, math.max(0, (self.return_ends_at or now) - now)
+    end
+    return nil, nil
+  end
+
   function v:is_special_item_locked(player)
     if self.disposed or not is_valid_player(player) then return false end
     if not self.boarded[player.UserId] then return false end
@@ -226,10 +263,11 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     revoke_wall_grant(self, user_id)
     if not entry then return false end
     local player = entry.player
-    local now = now_sec()
-    self.recent_alighted[user_id] = { player = player, until_at = now + 5.0 }
+    local ch = read_char_pos(player)
+    if ch then self.trigger_hits[ch] = nil end
     if evacuate_to_start then
-      local ch = read_char_pos(player)
+      local now = now_sec()
+      self.recent_alighted[user_id] = { player = player, until_at = now + 5.0 }
       if ch then move_character(ch, self.plan.from_safe_spot) end
     end
     if type(self.callbacks.on_passenger_alighted) == "function" then
@@ -253,7 +291,7 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
         local on_deck = ch ~= nil and pos ~= nil and (
           (self.boat and self.boat:is_floor_deck(ch))
           or self.trigger_hits[ch] == true
-          or FerryVehicleRules.is_on_deck(deck_pos, pos)
+          or FerryVehicleRules.is_on_deck(deck_pos, pos, nil, self.plan.vehicle_spec, self:get_yaw())
         )
         local entry = self.boarded[uid]
 
@@ -274,7 +312,13 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
             entry.exit_since = nil
             ensure_wall_grant(self, player, ch)
           else
-            if entry.exit_since == nil then
+            local in_turn_grace = entry.turn_grace_until ~= nil and now < entry.turn_grace_until
+            local near_after_turn = in_turn_grace and pos ~= nil and pos.y >= Cfg.FallRecoverY
+              and FerryVehicleRules.is_on_deck(deck_pos, pos, Cfg.TurnGraceMargin, self.plan.vehicle_spec, self:get_yaw())
+            if near_after_turn then
+              entry.exit_since = nil
+              ensure_wall_grant(self, player, ch)
+            elseif entry.exit_since == nil then
               entry.exit_since = now
             elseif (now - entry.exit_since) >= Cfg.AlightDebounceSec
                 or (pos and pos.y < Cfg.FallRecoverY) then
@@ -315,6 +359,27 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     return list
   end
 
+  function v:embark_payer(player)
+    if self.disposed or not is_valid_player(player) then return false, "invalid" end
+    if not FerryVehicleRules.state_accepts_boarding(self.phase) then return false, "sailing" end
+    if not is_player_alive(self.env, player) then return false, "downed" end
+    local ch, pos = read_char_pos(player)
+    local deck_pos = self:get_position()
+    if not ch or not pos or not deck_pos then return false, "character" end
+    local uid, now = player.UserId, now_sec()
+    if not self:is_player_on_deck(player, deck_pos) then
+      if not move_character(ch, FerryVehicleRules.compute_embark_pos(deck_pos, self.plan.vehicle_spec)) then
+        return false, "move"
+      end
+    end
+    local was_boarded = self.boarded[uid] ~= nil
+    self.boarded[uid] = { player = player, boarded_at = now, exit_since = nil }
+    if not was_boarded and type(self.callbacks.on_passenger_boarded) == "function" then
+      self.callbacks.on_passenger_boarded(self.route.Id, player)
+    end
+    return true, nil
+  end
+
   function v:handle_embark(player)
     if self.disposed or not is_valid_player(player) then return false, "invalid" end
     local uid, now = player.UserId, now_sec()
@@ -325,10 +390,16 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     local ch, pos = read_char_pos(player)
     local deck_pos = self:get_position()
     if not ch or not pos or not deck_pos then return false, "character" end
-    if FerryVehicleRules.distance_3d(pos, deck_pos) > Cfg.EmbarkRange then return false, "range" end
-    if not move_character(ch, FerryVehicleRules.compute_embark_pos(deck_pos)) then return false, "move" end
+    local in_anchor = self.env.interact ~= nil
+      and self.route.Outbound ~= nil
+      and self.env.interact:in_range(player, self.route.Outbound) ~= nil
+    local near_deck = self:is_player_on_deck(player, deck_pos)
+      or FerryVehicleRules.distance_3d(pos, deck_pos) <= Cfg.EmbarkRange
+    if not in_anchor and not near_deck then return false, "range" end
+    if not move_character(ch, FerryVehicleRules.compute_embark_pos(deck_pos, self.plan.vehicle_spec)) then return false, "move" end
+    local was_boarded = self.boarded[uid] ~= nil
     self.boarded[uid] = { player = player, boarded_at = now, exit_since = nil }
-    if type(self.callbacks.on_passenger_boarded) == "function" then
+    if not was_boarded and type(self.callbacks.on_passenger_boarded) == "function" then
       self.callbacks.on_passenger_boarded(self.route.Id, player)
     end
     return true, nil
@@ -339,13 +410,20 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
     local uid, now = player.UserId, now_sec()
     if self.action_cd[uid] and now < self.action_cd[uid] then return false, "cooldown" end
     self.action_cd[uid] = now + Cfg.ActionCooldownSec
-    if not self.boarded[uid] then return false, "not_aboard" end
+    if not self.boarded[uid] then
+      if not (FerryVehicleRules.state_accepts_boarding(self.phase) and self:is_player_on_deck(player)) then
+        return false, "not_aboard"
+      end
+      self.boarded[uid] = { player = player, boarded_at = now, exit_since = nil }
+    end
     local in_transit = FerryVehicleRules.is_in_transit(self.phase)
     self:remove_passenger(uid, "dismount", in_transit)
     if not in_transit then
       local ch = read_char_pos(player)
       if ch then
-        local safe = self.phase == Phase.Unloading and self.plan.to_safe_spot or self.plan.from_safe_spot
+        self.trigger_hits[ch] = nil
+        local safe = self.phase == Phase.Unloading and self.plan.to_safe_spot
+          or (self.plan.outbound_shore_spot or self.plan.from_safe_spot)
         move_character(ch, safe)
       end
     end
@@ -437,6 +515,8 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
   function v:on_player_removing(player)
     if self.disposed or not is_valid_player(player) then return end
     local uid = player.UserId
+    local ch = read_char_pos(player)
+    if ch then self.trigger_hits[ch] = nil end
     self.boarded[uid] = nil
     self.recent_alighted[uid] = nil
     self.action_cd[uid] = nil

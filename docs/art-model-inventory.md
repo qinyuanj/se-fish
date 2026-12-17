@@ -95,8 +95,8 @@
 | `fish_025` | `custom://0h575OitLdr632Bbr` | 海胆 | 树林岛 | 普通/极品 | `item49` / `item55` | 2644 | 无骨架 |
 | `fish_049` | `custom://0h576V4S1K1m3lT0x` | 章鱼 | 火山岛 | 普通/极品 | `item97` / `item103` | 3289 | **有骨架**（未挂动画） |
 | `fish_050` | `custom://0h576YjATSmoddZLy` | 海星 | 火山岛 | 普通/极品 | `item98` / `item104` | 4139 | **有骨架**（未挂动画） |
-| `ferry_boat` | `custom://0h573nzXec7leJ4jq` | 摆渡船 | 跨区摆渡 | 场景载具 | `GameCfg.Ferry.Routes` | 2905 | 无骨架 |
-| `ferry_cart` | `custom://0h573rCD5r3yi1Qqp` | 摆渡车 | 跨区摆渡 | 场景载具 | `GameCfg.Ferry.Routes` | 4100 | 无骨架 |
+| `ferry_boat` | `custom://0h573nzXec7leJ4jq` | 摆渡船 | 跨区摆渡 | 场景载具 | `GameCfg.Ferry.Routes` | 2905 | 无骨架；云端默认皮肤 `ferry_boat_Skin`（`custom://0h573oIByazd0OB0V`） |
+| `ferry_cart` | `custom://0h573rCD5r3yi1Qqp` | 摆渡车 | 跨区摆渡 | 场景载具 | `GameCfg.Ferry.Routes` | 4100 | 无骨架；云端默认皮肤 `ferry_cart_Skin`（`custom://0h573rePgPFo2rgq4`） |
 
 ---
 
@@ -135,8 +135,9 @@
   - 已集中登记在 [common/cfg/fish_custom_assets.lua](../common/cfg/fish_custom_assets.lua)（`M.Entries` / `M.BySpeciesId`），在 [common/rules/game_cfg.lua](../common/rules/game_cfg.lua) 加载期经 `FishCustomAssets.apply(GameCfg)` 自动写入对应鱼种（含普通与极品）的 `Model` 字段；原始 [common/cfg/fish.lua](../common/cfg/fish.lua)（及其分区子模块）继续保留官方占位 `Model` 作为未覆盖回退。
   - 配套表现已全部落地：A/B 组骨骼语义动画（`server/host/fish_animation.lua`）、C 组无动画鱼与精英帝王蟹程序姿态兜底（`server/host/fish_procedural_pose.lua`）、地面整鱼/烧烤点/上钩预览自定义模型复用、极品鱼官方金色特效（`M.PrimeVfx` = `official://effect/432`）、统一 3D 展示缩放（`common/cfg/fish_display_scale.lua`），以及迷你哥斯拉道具复用 `fish_056` 模型与吐息动作（[common/cfg/placeholder_assets.lua](../common/cfg/placeholder_assets.lua) `ItemVisuals.item170` 与 `Special.godzilla`）。
   - 实机接缝 A 试玩核验已完成并归档（`evidence/2026-11-30-d8dc0c4/session.md`）。
-- **2 个摆渡载具模型（配置已登记，运行时未接入）**：
-  - `ferry_boat`（`custom://0h573nzXec7leJ4jq`）与 `ferry_cart`（`custom://0h573rCD5r3yi1Qqp`）已登记在 [common/cfg/fish_custom_assets.lua](../common/cfg/fish_custom_assets.lua) 的 `M.Ferry` 中，但运行期摆渡逻辑尚未消费 `M.Ferry` 替换场景载具网格。
+- **2 个摆渡载具模型（已按水陆航线接入运行时）**：
+  - `ferry_cart`（网格 `custom://0h573rCD5r3yi1Qqp`、云端皮肤 `custom://0h573rePgPFo2rgq4`）与 `ferry_boat`（网格 `custom://0h573nzXec7leJ4jq`、云端皮肤 `custom://0h573oIByazd0OB0V`）已登记在 [common/cfg/fish_custom_assets.lua](../common/cfg/fish_custom_assets.lua) 的 `M.Ferry` 中，并经 [common/cfg/ferry_vehicle_specs.lua](../common/cfg/ferry_vehicle_specs.lua) 与 [server/host/ferry_vehicle_rig.lua](../server/host/ferry_vehicle_rig.lua) 按水陆航线接入运行期载具与皮肤绑定。
+  - 模型前向约定：`ferry_cart` 实测车头朝本地 `+Z`（`visual_yaw_offset = 0`）；`ferry_boat` 实测尖船头朝本地 `-Z`、船尾朝 `+Z`，运行期在父甲板零旋转挂接前通过 `visual_yaw_offset = math.pi` 对齐甲板 `+Z` 前向。
 - **其余物品视觉与剩余缺口**：
   - PR #460 已在 [common/cfg/placeholder_assets.lua](../common/cfg/placeholder_assets.lua)（`ItemVisuals`）将武器、爆炸物、属性/自救道具、哥斯拉特殊道具及部分鱼饵升级为正式官方/自定义资产。
   - 尚未导入的 **9 种活体生物**（`fish_008`、`fish_016` 及礁石岛 7 种空中生物 `fish_041`、`fish_043`~`fish_048`）仍使用 [common/cfg/fish.lua](../common/cfg/fish.lua) 中的官方鱼占位 `Model`；3 种有骨架无动画模型与 13 种无骨架无动画活体鱼当前由程序姿态兜底。
