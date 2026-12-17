@@ -129,6 +129,7 @@ describe("自动摆渡载具完整联动（FerryVehicle × FerryRoute × Special
     }) do
       local p = SpecFixture.make_player(i, coord[1], coord[3])
       p.Character.Position = vec(coord[1], coord[2], coord[3])
+      p.Character.LinearVelocity = vec(0, 0, 0)
       p.Character.SetPosition = function(self, q) self.Position = vec(q.x, q.y, q.z) end
       players[i] = p
       datas[i] = PlayerData.new(p, function() end, { zone_snapshot = snap })
@@ -931,22 +932,34 @@ describe("自动摆渡载具完整联动（FerryVehicle × FerryRoute × Special
       env.step(5.05)
       assert.are.equal("sailing", env.bus:last_broadcast("FerryState").phase)
 
-      -- 航行第 1 段抵达折点，并刻意给玩家 2 挂上刚触发的离船防抖计时，模拟切段前边缘抖动
+      -- 航行第 1 段抵达折点，两名乘客处于实测贴地站立高度（deck.y + 0.59）并带旧段水平速度；
+      -- 刻意给玩家 2 挂上刚触发的离船防抖计时，模拟切段前边缘抖动
       local seg1 = boat.plan.outbound_segments[1]
       local seg2 = boat.plan.outbound_segments[2]
       boat:set_position(seg1.to)
-      local turn_center = FerryVehicleRules.compute_embark_pos(seg1.to, boat.plan.vehicle_spec)
-      env.players[1].Character.Position = vec(turn_center.x, turn_center.y, turn_center.z)
-      env.players[2].Character.Position = vec(turn_center.x - 4.5, turn_center.y, turn_center.z + 1.8)
+      local grounded_y = seg1.to.y + 0.59
+      env.players[1].Character.Position = vec(seg1.to.x, grounded_y, seg1.to.z)
+      env.players[2].Character.Position = vec(seg1.to.x - 4.5, grounded_y, seg1.to.z + 1.8)
+      env.players[1].Character.LinearVelocity = vec(seg1.velocity.x, 0, seg1.velocity.z)
+      env.players[2].Character.LinearVelocity = vec(seg1.velocity.x, 0, seg1.velocity.z)
       vehicle.boarded[2].exit_since = env.get_now() + seg1.duration - 0.1
       env.step(seg1.duration + 0.05)
 
-      -- 切段后：航向切入 seg2，两名乘客均贴合重锚至新偏航安全甲板内且 exit_since 被清零、不触发 forfeit
+      -- 切段后：航向切入 seg2，两名乘客贴合重锚保持贴地高度（绝不抛飞至 embark.y），
+      -- 水平速度同步为新航段速度 (seg2.vx, 0, seg2.vz)，且 exit_since 被清零、不触发 forfeit
+      local embark_y = FerryVehicleRules.compute_embark_pos(seg1.to, boat.plan.vehicle_spec).y
       assert.is_true(math.abs(boat:get_yaw() - seg2.yaw) < 1e-3)
-      assert.is_true(FerryVehicleRules.is_on_deck(seg1.to, env.players[1].Character.Position, 0, boat.plan.vehicle_spec, seg2.yaw))
-      assert.is_true(FerryVehicleRules.is_on_deck(seg1.to, env.players[2].Character.Position, 0, boat.plan.vehicle_spec, seg2.yaw))
-      assert.is_nil(vehicle.boarded[1].exit_since)
-      assert.is_nil(vehicle.boarded[2].exit_since)
+      for _, uid in ipairs({ 1, 2 }) do
+        local pos_after = env.players[uid].Character.Position
+        local vel_after = env.players[uid].Character.LinearVelocity
+        assert.is_true(FerryVehicleRules.is_on_deck(seg1.to, pos_after, 0, boat.plan.vehicle_spec, seg2.yaw))
+        assert.is_true(math.abs(pos_after.y - grounded_y) < 1e-4)
+        assert.is_true(pos_after.y < embark_y - 0.5)
+        assert.is_true(math.abs(vel_after.x - seg2.velocity.x) < 1e-3)
+        assert.is_true(math.abs(vel_after.y) < 1e-4)
+        assert.is_true(math.abs(vel_after.z - seg2.velocity.z) < 1e-3)
+        assert.is_nil(vehicle.boarded[uid].exit_since)
+      end
 
       -- 切段短窗口（0.6s）内模拟物理轻微滑移（仍处于扩展保护余量内），持续 0.45s > AlightDebounceSec 仍不误判 forfeit
       local slipped = FerryVehicleRules.compute_embark_pos(seg1.to, boat.plan.vehicle_spec)

@@ -36,6 +36,7 @@ FerryVehicleRules.Config = {
   TurnGraceMargin = 3.5,
   TurnInsetX = 0.6,
   TurnInsetZ = 1.0,
+  TurnMinStandYOffset = 0.58,
   CruiseSpeed = 24.0,
   ReturnSpeed = 48.0,
   UnloadHoldSec = 3.0,
@@ -180,6 +181,7 @@ function FerryVehicleRules.compute_embark_pos(deck_pos, spec)
 end
 
 --- 航段折点转向时将乘客当前世界坐标按旧偏航转入甲板局部坐标、夹紧至安全内缩区，再按新偏航映射回世界坐标。
+--- 高度下限贴近甲板承重表面（约 deck_pos.y + 0.58m，实测站立高 +0.59m），绝不用高空登乘高度向上抛飞已站稳乘客。
 ---@param deck_pos { x: number, y: number, z: number }
 ---@param char_pos { x: number, y: number, z: number }|nil
 ---@param old_yaw number|nil
@@ -187,13 +189,20 @@ end
 ---@param spec table|nil
 ---@return { x: number, y: number, z: number }
 function FerryVehicleRules.reanchor_on_turn(deck_pos, char_pos, old_yaw, new_yaw, spec)
-  local embark = FerryVehicleRules.compute_embark_pos(deck_pos, spec)
-  if not FerryVehicleRules.is_valid_vec3(char_pos) then
-    return embark
-  end
-  ---@cast char_pos { x: number, y: number, z: number }
   local cfg = FerryVehicleRules.Config
   local has_spec = type(spec) == "table"
+  -- 承重甲板为 official://mesh/50242（原高 3m），半厚 = 1.5 * deck_scale.y（默认 0.30m），叠加角色脚底质心偏移 0.28m 得贴地站立下限 0.58m。
+  local min_stand_offset = cfg.TurnMinStandYOffset
+  if has_spec and Number.is_finite_number(spec.turn_min_stand_y_offset) then
+    min_stand_offset = spec.turn_min_stand_y_offset
+  elseif has_spec and type(spec.deck_scale) == "table" and Number.is_finite_number(spec.deck_scale.y) then
+    min_stand_offset = spec.deck_scale.y * 1.5 + 0.28
+  end
+  local min_stand_y = deck_pos.y + min_stand_offset
+  if not FerryVehicleRules.is_valid_vec3(char_pos) then
+    return { x = deck_pos.x, y = min_stand_y, z = deck_pos.z }
+  end
+  ---@cast char_pos { x: number, y: number, z: number }
   local half_x = (has_spec and Number.is_finite_number(spec.deck_half_x)) and spec.deck_half_x or cfg.DeckHalfX
   local half_z = (has_spec and Number.is_finite_number(spec.deck_half_z)) and spec.deck_half_z or cfg.DeckHalfZ
   local max_y = (has_spec and Number.is_finite_number(spec.deck_max_y_offset)) and spec.deck_max_y_offset or cfg.DeckMaxYOffset
@@ -209,12 +218,14 @@ function FerryVehicleRules.reanchor_on_turn(deck_pos, char_pos, old_yaw, new_yaw
   local local_z = dx * os + dz * oc
 
   if local_x < -safe_x then local_x = -safe_x elseif local_x > safe_x then local_x = safe_x end
-  if local_z < -safe_z then local_z = -safe_z elseif local_z > safe_z then local_z = safe_z end
+  -- 切段启动新直线运动器会再次引入约 1.6m 沿车尾（-local_z）起步滞后；
+  -- 将位于后半段的乘客纵向归中至 local_z >= 0，消除上一段累积滞后，避免短车身（如陆路车）或多段折线滑出车尾。
+  if local_z < 0 then local_z = 0 elseif local_z > safe_z then local_z = safe_z end
 
   local nc, ns = math.cos(ny), math.sin(ny)
   local world_x = deck_pos.x + local_x * nc + local_z * ns
   local world_z = deck_pos.z - local_x * ns + local_z * nc
-  local world_y = (char_pos.y >= embark.y and char_pos.y <= deck_pos.y + max_y) and char_pos.y or embark.y
+  local world_y = (char_pos.y >= min_stand_y and char_pos.y <= deck_pos.y + max_y) and char_pos.y or min_stand_y
   return { x = world_x, y = world_y, z = world_z }
 end
 

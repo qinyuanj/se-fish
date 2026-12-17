@@ -46,17 +46,25 @@ end
 ---@param deck_pos { x: number, y: number, z: number }
 ---@param old_yaw number|nil
 ---@param new_yaw number|nil
+---@param new_velocity { x: number, y: number, z: number }|nil
 ---@param now number
 ---@param ops table
-local function reanchor_passengers_on_turn(self, deck_pos, old_yaw, new_yaw, now, ops)
+local function reanchor_passengers_on_turn(self, deck_pos, old_yaw, new_yaw, new_velocity, now, ops)
   if not FerryVehicleRules.is_valid_vec3(deck_pos) then return end
   local grace_until = now + Cfg.TurnGraceSec
+  local sync_vel
+  if new_velocity ~= nil and FerryVehicleRules.is_valid_vec3(new_velocity) then
+    sync_vel = { x = new_velocity.x, y = 0, z = new_velocity.z }
+  end
   for _, entry in pairs(self.boarded) do
     if ops.is_valid_player(entry.player) and ops.is_player_alive(self.env, entry.player) then
       local ch, cpos = ops.read_char_pos(entry.player)
       if ch then
         local target = FerryVehicleRules.reanchor_on_turn(deck_pos, cpos, old_yaw, new_yaw, self.plan.vehicle_spec)
         ops.move_character(ch, target)
+        if sync_vel and type(ops.set_character_velocity) == "function" then
+          ops.set_character_velocity(ch, sync_vel)
+        end
       end
       entry.exit_since = nil
       entry.turn_grace_until = grace_until
@@ -113,7 +121,7 @@ function FerryVehicleMotion.start_segment_at(self, seg_list, index, now, ops)
   local new_yaw = FerryVehicleRules.compute_yaw(velocity.x, velocity.z) or seg.yaw
   apply_yaw(self, new_yaw)
   if index > 1 and ops ~= nil and FerryVehicleRules.is_in_transit(self.phase) then
-    reanchor_passengers_on_turn(self, cur or seg.from, old_yaw, new_yaw, now, ops)
+    reanchor_passengers_on_turn(self, cur or seg.from, old_yaw, new_yaw, velocity, now, ops)
   end
   return self.boat:start_segment(velocity, duration)
 end

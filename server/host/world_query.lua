@@ -3,6 +3,7 @@
 -- 所有端口统一返回 `(ok, value_or_reason)` 或 `(ok, reason)`，消除 gameplay/ 层的引擎全局查找与静默 pcall。
 
 local EngineRead = require("common.host.engine_read")
+local Number = require("common.rules.number")
 
 local WorldQuery = {}
 
@@ -291,6 +292,34 @@ function WorldQuery.set_velocity(body, linear_vel, angular_vel)
     if not ok_ang then
       return false, reason_ang or "write_error"
     end
+  end
+  return true, nil
+end
+
+--- 安全设置角色刚体线速度（L4 窄端口：内部封装 Vector3 构造与字段判空，供玩法层零引擎全局依赖调用）。
+---@param character any
+---@param vx number
+---@param vy number
+---@param vz number
+---@return boolean ok, string? reason
+function WorldQuery.set_character_velocity(character, vx, vy, vz)
+  if not EngineRead.is_object(character) then
+    return false, "missing-character"
+  end
+  if not Number.is_finite_number(vx) or not Number.is_finite_number(vy) or not Number.is_finite_number(vz) then
+    return false, "invalid-velocity"
+  end
+  local ok_v, vel, reason_v = EngineRead.new_vector3(vx, vy, vz, "WorldQuery.set_character_velocity")
+  if not ok_v or vel == nil then
+    return false, reason_v or "vector3-unavailable"
+  end
+  local ok_lv = EngineRead.read_field(character, "LinearVelocity", "WorldQuery.set_character_velocity")
+  if not ok_lv then
+    return false, "missing-velocity"
+  end
+  local ok_w, _, reason_w = EngineRead.write_field(character, "LinearVelocity", vel, "WorldQuery.set_character_velocity")
+  if not ok_w then
+    return false, reason_w or "write_error"
   end
   return true, nil
 end

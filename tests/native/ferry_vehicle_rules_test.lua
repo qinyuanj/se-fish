@@ -247,12 +247,33 @@ describe("FerryVehicleRules（L5 纯规则与 6 条航线几何守卫）", funct
     assert.is_false(FerryVehicleRules.is_on_deck(cart_dock, { x = cart_dock.x + 4.6, y = 1.70, z = cart_dock.z }, nil, cart_spec, plan1.dock_yaw))
     assert.is_false(FerryVehicleRules.is_on_deck(cart_dock, { x = cart_dock.x, y = 1.70, z = cart_dock.z + 2.8 }, nil, cart_spec, plan1.dock_yaw))
 
-    -- 航段折点转向重锚：将偏心乘客按旧偏航转入局部并夹紧至安全内缩区，再按新偏航映射回世界坐标且保持安全高度
+    -- 航段折点转向重锚：将偏心乘客按旧偏航转入局部并夹紧至安全内缩区，再按新偏航映射回世界坐标；
+    -- 已站稳贴地乘客（deck_pos.y + 0.59）绝不被抛高到 embark.y（+1.40），仅低于贴地下限（+0.58）时钳位至贴地下限
     local old_yaw, new_yaw = -math.pi * 0.5, math.rad(-168.7)
-    local edge_pos = { x = origin.x - 5.5, y = origin.y + 0.5, z = origin.z + 2.3 }
-    local reanchored = FerryVehicleRules.reanchor_on_turn(origin, edge_pos, old_yaw, new_yaw, boat_spec)
-    assert.is_true(FerryVehicleRules.is_on_deck(origin, reanchored, 0, boat_spec, new_yaw))
-    assert.is_true(near(stand_boat.y, reanchored.y))
+    local grounded_y = origin.y + 0.59
+    local grounded_edge = { x = origin.x - 5.5, y = grounded_y, z = origin.z + 2.3 }
+    local reanchored_grounded = FerryVehicleRules.reanchor_on_turn(origin, grounded_edge, old_yaw, new_yaw, boat_spec)
+    assert.is_true(FerryVehicleRules.is_on_deck(origin, reanchored_grounded, 0, boat_spec, new_yaw))
+    assert.is_true(near(grounded_y, reanchored_grounded.y))
+    assert.is_true(reanchored_grounded.y < stand_boat.y - 0.5)
+
+    local cart_grounded_y = cart_dock.y + 0.59
+    local cart_old_yaw, cart_new_yaw = math.pi * 0.5, math.atan(44, 75)
+    -- 陆路车上一段行驶尾部滞后 1.6m（world -X 1.6m，即 old local_z = -1.6m），切段重锚后保持贴地高度并纵向归中至 new local_z >= 0
+    local reanchored_cart = FerryVehicleRules.reanchor_on_turn(
+      cart_dock, { x = cart_dock.x - 1.6, y = cart_grounded_y, z = cart_dock.z }, cart_old_yaw, cart_new_yaw, cart_spec
+    )
+    assert.is_true(near(cart_grounded_y, reanchored_cart.y))
+    local cdx, cdz = reanchored_cart.x - cart_dock.x, reanchored_cart.z - cart_dock.z
+    local cart_new_local_z = cdx * math.sin(cart_new_yaw) + cdz * math.cos(cart_new_yaw)
+    assert.is_true(cart_new_local_z >= -1e-4)
+    assert.is_true(FerryVehicleRules.is_on_deck(cart_dock, reanchored_cart, 0, cart_spec, cart_new_yaw))
+
+    local sunk_pos = { x = origin.x - 5.5, y = origin.y + 0.20, z = origin.z + 2.3 }
+    local reanchored_sunk = FerryVehicleRules.reanchor_on_turn(origin, sunk_pos, old_yaw, new_yaw, boat_spec)
+    assert.is_true(FerryVehicleRules.is_on_deck(origin, reanchored_sunk, 0, boat_spec, new_yaw))
+    assert.is_true(near(origin.y + FerryVehicleRules.Config.TurnMinStandYOffset, reanchored_sunk.y))
+
     local high_pos = { x = origin.x, y = stand_boat.y + 0.5, z = origin.z }
     local kept_high = FerryVehicleRules.reanchor_on_turn(origin, high_pos, old_yaw, new_yaw, boat_spec)
     assert.is_true(near(high_pos.y, kept_high.y))

@@ -4,6 +4,7 @@ local EngineRead = require("common.host.engine_read")
 local FerryVehicleRules = require("common.rules.ferry_vehicle_rules")
 local Number = require("common.rules.number")
 local FerryVehicleMotion = require("server.gameplay.shared.ferry_vehicle_motion")
+local WorldQuery = require("server.host.world_query")
 
 local FerryVehicle = {}
 local Phase = FerryVehicleRules.Phase
@@ -77,10 +78,9 @@ local function move_character(ch, dest)
     moved = EngineRead.write_field(ch, "Position", pos, "FerryVehicle.move") == true
   end
   if moved then
+    WorldQuery.set_character_velocity(ch, 0, 0, 0)
     local ok_z, zero = EngineRead.new_vector3(0, 0, 0, "FerryVehicle.stop_vel")
     if ok_z and zero ~= nil then
-      local ok_lv = EngineRead.read_field(ch, "LinearVelocity", "FerryVehicle.stop_vel")
-      if ok_lv then EngineRead.write_field(ch, "LinearVelocity", zero, "FerryVehicle.stop_vel") end
       local ok_c, ctrl = EngineRead.read_field(ch, "Controller", "FerryVehicle.stop_vel")
       if ok_c and EngineRead.is_object(ctrl) and type(ctrl.SetExtraVelocity) == "function" then
         EngineRead.call_method(ctrl, "SetExtraVelocity", "FerryVehicle.stop_vel", zero)
@@ -88,6 +88,14 @@ local function move_character(ch, dest)
     end
   end
   return moved
+end
+
+---@param ch any
+---@param vel { x: number, y: number, z: number }
+---@return boolean
+local function set_character_velocity(ch, vel)
+  if not FerryVehicleRules.is_valid_vec3(vel) then return false end
+  return WorldQuery.set_character_velocity(ch, vel.x, vel.y, vel.z) == true
 end
 
 ---@param self table
@@ -126,6 +134,7 @@ local MOTION_OPS = {
   is_player_alive = is_player_alive,
   read_char_pos = read_char_pos,
   move_character = move_character,
+  set_character_velocity = set_character_velocity,
   revoke_all_wall_grants = revoke_all_wall_grants,
 }
 
