@@ -8,6 +8,7 @@ local Spoke = require("common.packages.spoke.api")
 local ViewUtil = require("client.views.view_util")
 
 local State = Spoke.State
+local FerryPhase = FerryVehicleRules.Phase
 local InteractPromptArbiter = {}
 
 --- 统一仲裁优先级（数值越小平距优先级越高；保持 5 类设施既有相对顺序）。
@@ -246,7 +247,7 @@ end
 ---@param phase string|nil
 function ArbiterBehavior.set_ferry_phase(self, route_id, phase)
   if type(route_id) ~= "string" or route_id == "" then return end
-  local normalized = (type(phase) == "string" and phase ~= "" and phase ~= "docked") and phase or nil
+  local normalized = (type(phase) == "string" and phase ~= "" and phase ~= FerryPhase.Docked) and phase or nil
   if self.ferry_phases[route_id] == normalized then return end
   self.ferry_phases[route_id] = normalized
   self:bump_revision()
@@ -327,13 +328,13 @@ function ArbiterBehavior.nearest_candidate(self, position, character, snapshot)
         ---@type number|nil
         local cand_dist_sq = nil
         if entry.kind == "ferry" and entry.is_outbound == true and entry.route ~= nil then
-          local phase = self.ferry_phases[entry.route.Id] or "docked"
-          if phase ~= "sailing" and phase ~= "unloading" and phase ~= "returning_empty" then
+          local phase = self.ferry_phases[entry.route.Id] or FerryPhase.Docked
+          if not FerryVehicleRules.is_outbound_prompt_hidden(phase) then
             local plan = self:ferry_route_plan(entry.route, snap)
             local on_deck = plan ~= nil
               and FerryVehicleRules.is_on_deck(plan.dock_start, position, nil, plan.vehicle_spec, plan.dock_yaw)
             local in_anchor = dist_sq ~= nil and dist_sq <= radius * radius
-            if phase == "countdown" or phase == "waiting" then
+            if FerryVehicleRules.is_hitchhike_phase(phase) then
               -- 倒计时/等待期在甲板上隐藏去程气泡，同步退出仲裁避免遮挡同位其他交互
               if not on_deck and in_anchor then cand_dist_sq = dist_sq end
             else

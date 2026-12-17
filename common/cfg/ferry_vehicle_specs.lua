@@ -26,10 +26,12 @@ FerryVehicleSpecs.Specs = {
     trigger_y_offset = 1.40,
     deck_half_x = 2.20,
     deck_half_z = 4.00,
-    deck_board_margin = 1.10,
-    deck_min_y_offset = -0.80,
+    deck_board_margin = 0.45, -- 收紧陆路水平余量，避免车旁 5m 交互圈路面误判在车上
+    deck_min_y_offset = -0.05, -- 最低 Y=1.35m，严格高于沥青路面站立高度（1.0~1.15m）且充分覆盖 1.70m 车斗顶面
     deck_max_y_offset = 4.20,
     embark_stand_y_offset = 1.40,
+    -- 陆路车停于路面锚点处，发车前岸边下车站位设于车北侧路沿（在锚点 5m 交互圈内且严格位于车体甲板之外）
+    shore_spot_offset = { dx = 0, dy = 0.5, dz = 4.5, min_base_y = 1.10 },
   },
   boat = {
     kind = "boat",
@@ -49,6 +51,7 @@ FerryVehicleSpecs.Specs = {
     deck_min_y_offset = -0.80,
     deck_max_y_offset = 4.20,
     embark_stand_y_offset = 1.40,
+    shore_spot_offset = { dx = 0, dy = 0.5, dz = 0 },
   },
 }
 

@@ -2,6 +2,7 @@ local EngineRead = require("common.host.engine_read")
 local Number = require("common.rules.number")
 local Spoke = require("common.packages.spoke.api")
 local FerryRouteVehicle = require("server.gameplay.shared.ferry_route_vehicle")
+local FerryVehicle = require("server.gameplay.shared.ferry_vehicle")
 
 local FerryRouteTravel = {}
 
@@ -84,17 +85,7 @@ local function apply_tree_snapshot(env, player, data)
   end
 end
 
-local function is_player_alive(env, player)
-  if type(env.lookup_tree) == "function" then
-    local ok, tree = pcall(env.lookup_tree, player)
-    if not ok then
-      log("读取玩家树失败", player and player.UserId, tostring(tree))
-    elseif type(tree) == "table" and tree.memos and tree.memos.is_alive then
-      return tree.memos.is_alive:now() == true
-    end
-  end
-  return true
-end
+local is_player_alive = FerryVehicle.is_player_alive
 
 function FerryRouteTravel.sync_recovery_watch(env)
   local active = next(env.recovery_watch_users) ~= nil
@@ -157,14 +148,14 @@ function TravelBehavior.board(self, player, data, route, operation)
   local save, interact, point = env.save, env.interact, route.Outbound
   local vehicle = env.vehicles and env.vehicles[route.Id]
   if self:pending_flight(route.Id) or (vehicle and vehicle:is_busy_for_new_flight()) then
-    return self:fail(player, "Board", "sailing")
+    return self:fail(player, "Board", "sailing", route.Id)
   end
   if not is_player_alive(env, player) then
-    return self:fail(player, "Board", "downed")
+    return self:fail(player, "Board", "downed", route.Id)
   end
   local in_anchor = interact ~= nil and interact:in_range(player, point) ~= nil
   local on_deck = vehicle ~= nil and vehicle:is_player_on_deck(player)
-  if not in_anchor and not on_deck then return self:fail(player, "Board", "range") end
+  if not in_anchor and not on_deck then return self:fail(player, "Board", "range", route.Id) end
   local flight = { player = player, operation = operation.id, route_id = route.Id }
   local session = save.sessions[player.UserId]
   self.board_pending[route.Id] = flight
@@ -178,7 +169,7 @@ function TravelBehavior.board(self, player, data, route, operation)
   end, function(ok, result)
     if self.board_pending[route.Id] ~= flight or not save:is_current(player.UserId, session, data) then return end
     self.board_pending[route.Id] = nil
-    if not ok then self:fail(player, "Board", result); return end
+    if not ok then self:fail(player, "Board", result, route.Id); return end
     Spoke.batch(function()
       apply_tree_snapshot(env, player, data)
       local now = env.world.clock.now()
@@ -198,7 +189,7 @@ function TravelBehavior.board(self, player, data, route, operation)
   end, operation)
   if not accepted and self.board_pending[route.Id] == flight then
     self.board_pending[route.Id] = nil
-    return self:fail(player, "Board", reason or "save")
+    return self:fail(player, "Board", reason or "save", route.Id)
   end
   return accepted
 end
@@ -206,7 +197,7 @@ end
 function TravelBehavior.return_back(self, player, data, route, operation)
   local env = self.ferry_env
   local point = route.Return
-  if not env.interact or not env.interact:in_range(player, point) then return self:fail(player, "Return", "range") end
+  if not env.interact or not env.interact:in_range(player, point) then return self:fail(player, "Return", "range", route.Id) end
   local record = {
     operation = operation.id, identity = operation, action = "Return",
     route_id = route.Id, price = point.Price, state = "pending", zone = point.Zone,
@@ -222,7 +213,7 @@ function TravelBehavior.return_back(self, player, data, route, operation)
     if not ok then
       self.return_pending[player.UserId] = nil
       outcome = false
-      self:fail(player, "Return", result)
+      self:fail(player, "Return", result, route.Id)
       return
     end
     apply_tree_snapshot(env, player, data)
@@ -231,12 +222,12 @@ function TravelBehavior.return_back(self, player, data, route, operation)
     self:finish_travel(player, data, record, delivered, "teleport", function(written, final)
       if self.return_pending[player.UserId] ~= record then return end
       self.return_pending[player.UserId] = nil
-      if written then self:reply(player, final) else self:fail(player, "Return", final) end
+      if written then self:reply(player, final) else self:fail(player, "Return", final, route.Id) end
     end)
   end, operation)
   if not accepted and outcome == nil then
     self.return_pending[player.UserId] = nil
-    return self:fail(player, "Return", reason or "save")
+    return self:fail(player, "Return", reason or "save", route.Id)
   end
   return accepted and outcome ~= false
 end

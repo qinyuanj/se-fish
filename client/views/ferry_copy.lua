@@ -10,11 +10,11 @@ FerryCopy.WARNING_TEXT = "中途下车（船），概不负责！"
 
 local VEHICLE_COPY = {
   cart = {
-    board_paid = "车票已交，%s 秒后发车",
+    board_paid = "船票已交，%s 秒后发车",
     embarked = "已登上摆渡车",
     dismounted = "已下车",
     dismount_btn = "下车",
-    teleport_board = "传送失败，车票已退",
+    teleport_board = "传送失败，船票已退",
     not_aboard_dismount = "你当前不在车上",
     waiting_fmt = "等同车乘客载入%s %d 秒",
     sailing_fmt = "前往%s行驶中 %d 秒",
@@ -22,16 +22,16 @@ local VEHICLE_COPY = {
     prompt_hitch = "ferry_cart_hitch",
     prompt_return = "ferry_cart_return",
     fail = {
-      ticket = "需要本区车票（本区首领信物喂钓鱼佬可换）",
+      ticket = "需要本区船票（本区首领信物喂钓鱼佬可换）",
       coin = "金币不够，司机不发车",
       range = "离车太远了",
       sailing = "这条航线已经在行驶或倒计时了，等下一班",
-      not_aboard = "没赶上车，车票已退",
-      anchor = "航班取消，车票已退",
-      interrupted = "上次航班已取消，车票已退",
+      not_aboard = "没赶上车，船票已退",
+      anchor = "航班取消，船票已退",
+      interrupted = "上次航班已取消，船票已退",
       downed_evac = "乘车途中倒地，已送回出发区",
       downed = "当前状态无法上车",
-      watchdog = "行驶异常，车票已退",
+      watchdog = "行驶异常，船票已退",
     },
   },
   boat = {

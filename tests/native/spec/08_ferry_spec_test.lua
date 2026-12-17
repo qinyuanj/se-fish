@@ -44,7 +44,7 @@ local Eu,CS,RV,FV=ts'eui_double',R'client.store.client_store',R'client.views.roo
 local st,wr=CS.new({initial_now=100});local rt=Eu.node({Name='UIRoot'})
 local vw=RV.mount(rt,st,{hud={FV.spec()},services={get_device_resolution=function() return {x=1920,y=1080} end,send_ferry=np,notify=np},create_node=function(k,pr) return Eu.node({Kind=k,Name=pr and pr.Name,Parent=pr and pr.Parent,Text=pr and pr.Text or '',Position=pr and pr.Position,Size=pr and pr.Size}) end})
 wr:ingest_event(FS,{phase='countdown',route_id=RT.Id,seconds=5,operation='op1'})
-local wn=rt:FindFirstChild('FerryCountdownWarning',true);A(wn and wn.Text=='中途下车（船），概不负责！' and wn.Position.y<0)
+local wn=rt:FindFirstChild('FerryCountdownWarning',true);A(wn and wn.Text=='中途下车（船），概不负责！' and wn.Position.y>0)
 vw:dispose();_G.Vector2,_G.Color=sv2,sc
 end)
 end)

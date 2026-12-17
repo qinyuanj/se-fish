@@ -235,9 +235,30 @@ describe("FerryVehicleRules（L5 纯规则与 6 条航线几何守卫）", funct
     assert.is_true(near(origin.y + boat_spec.embark_stand_y_offset, stand_boat.y))
     local stand_default = FerryVehicleRules.compute_embark_pos(origin)
     assert.is_true(near(origin.y + FerryVehicleRules.Config.EmbarkStandYOffset, stand_default.y))
+
+    -- 陆路摆渡车 is_on_deck 收紧：路面高度（Y=1.0~1.15m）全交互圈均判 false，车斗站立高度与登乘点判 true，水平余量收紧为 0.45m
+    local cart_spec = FerryVehicleRules.VehicleSpecs.cart
+    local cart_dock = plan1.dock_start -- (-560, 1.40, -10), yaw = +pi/2（车长沿 X，车宽沿 Z）
+    assert.is_false(FerryVehicleRules.is_on_deck(cart_dock, { x = cart_dock.x, y = 1.08, z = cart_dock.z }, nil, cart_spec, plan1.dock_yaw))
+    assert.is_false(FerryVehicleRules.is_on_deck(cart_dock, { x = cart_dock.x + 2.0, y = 1.15, z = cart_dock.z + 1.5 }, nil, cart_spec, plan1.dock_yaw))
+    local cart_embark = FerryVehicleRules.compute_embark_pos(cart_dock, cart_spec)
+    assert.is_true(FerryVehicleRules.is_on_deck(cart_dock, cart_embark, nil, cart_spec, plan1.dock_yaw))
+    assert.is_true(FerryVehicleRules.is_on_deck(cart_dock, { x = cart_dock.x + 4.3, y = 1.70, z = cart_dock.z + 2.5 }, nil, cart_spec, plan1.dock_yaw))
+    assert.is_false(FerryVehicleRules.is_on_deck(cart_dock, { x = cart_dock.x + 4.6, y = 1.70, z = cart_dock.z }, nil, cart_spec, plan1.dock_yaw))
+    assert.is_false(FerryVehicleRules.is_on_deck(cart_dock, { x = cart_dock.x, y = 1.70, z = cart_dock.z + 2.8 }, nil, cart_spec, plan1.dock_yaw))
+
+    -- 航段折点转向重锚：将偏心乘客按旧偏航转入局部并夹紧至安全内缩区，再按新偏航映射回世界坐标且保持安全高度
+    local old_yaw, new_yaw = -math.pi * 0.5, math.rad(-168.7)
+    local edge_pos = { x = origin.x - 5.5, y = origin.y + 0.5, z = origin.z + 2.3 }
+    local reanchored = FerryVehicleRules.reanchor_on_turn(origin, edge_pos, old_yaw, new_yaw, boat_spec)
+    assert.is_true(FerryVehicleRules.is_on_deck(origin, reanchored, 0, boat_spec, new_yaw))
+    assert.is_true(near(stand_boat.y, reanchored.y))
+    local high_pos = { x = origin.x, y = stand_boat.y + 0.5, z = origin.z }
+    local kept_high = FerryVehicleRules.reanchor_on_turn(origin, high_pos, old_yaw, new_yaw, boat_spec)
+    assert.is_true(near(high_pos.y, kept_high.y))
   end)
 
-  it("状态语义查询：仅在离港/航行/靠岸阶段开放空气墙穿行与禁用特殊道具", function()
+  it("状态语义查询：仅在离港/航行/靠岸阶段开放空气墙穿行与禁用特殊道具，并共享去程气泡阶段谓词", function()
     local P = FerryVehicleRules.Phase
     assert.is_false(FerryVehicleRules.state_grants_wall_pass(P.Docked))
     assert.is_false(FerryVehicleRules.state_grants_wall_pass(P.Countdown))
@@ -253,5 +274,19 @@ describe("FerryVehicleRules（L5 纯规则与 6 条航线几何守卫）", funct
     assert.is_true(FerryVehicleRules.state_accepts_boarding(P.Waiting))
     assert.is_false(FerryVehicleRules.state_accepts_boarding(P.Sailing))
     assert.is_false(FerryVehicleRules.state_accepts_boarding(P.ReturningEmpty))
+
+    assert.is_false(FerryVehicleRules.is_outbound_prompt_hidden(P.Docked))
+    assert.is_false(FerryVehicleRules.is_outbound_prompt_hidden(P.Countdown))
+    assert.is_false(FerryVehicleRules.is_outbound_prompt_hidden(P.Waiting))
+    assert.is_true(FerryVehicleRules.is_outbound_prompt_hidden(P.Departing))
+    assert.is_true(FerryVehicleRules.is_outbound_prompt_hidden(P.Sailing))
+    assert.is_true(FerryVehicleRules.is_outbound_prompt_hidden(P.Docking))
+    assert.is_true(FerryVehicleRules.is_outbound_prompt_hidden(P.Unloading))
+    assert.is_true(FerryVehicleRules.is_outbound_prompt_hidden(P.ReturningEmpty))
+
+    assert.is_false(FerryVehicleRules.is_hitchhike_phase(P.Docked))
+    assert.is_true(FerryVehicleRules.is_hitchhike_phase(P.Countdown))
+    assert.is_true(FerryVehicleRules.is_hitchhike_phase(P.Waiting))
+    assert.is_false(FerryVehicleRules.is_hitchhike_phase(P.Sailing))
   end)
 end)

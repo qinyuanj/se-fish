@@ -136,7 +136,7 @@ end
 ---@return boolean
 function FerryRouteVehicle.handle_vehicle_action(self, player, action, route)
   local vehicle = self.ferry_env.vehicles[route.Id]
-  if not vehicle then return self:fail(player, action, "route") end
+  if not vehicle then return self:fail(player, action, "route", route.Id) end
 
   local ok, detail
   if action == "Embark" then
@@ -145,7 +145,7 @@ function FerryRouteVehicle.handle_vehicle_action(self, player, action, route)
     ok, detail = vehicle:handle_dismount(player)
   end
   if not ok then
-    return self:fail(player, action, detail or "route")
+    return self:fail(player, action, detail or "route", route.Id)
   end
   if action == "Embark" or detail ~= "mid_voyage" then
     self:reply(player, { ok = true, action = action, route_id = route.Id, reason = detail })

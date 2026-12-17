@@ -101,6 +101,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
         stand(leg.point)
         local button = child('BtnFerry' .. leg.point.AnchorName)
         assert.is_not_nil(button)
+        assert.are.equal(260, button.Size.x)
         assert.same(leg.text, button:FindFirstChild('LabelButtonText', false).Text)
         if leg.outbound then
           assert.is_nil(child('BtnFerryEmbark' .. leg.point.AnchorName))
@@ -172,8 +173,8 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     result({ ok = false, action = 'Board', route_id = water_route.Id, reason = 'not_aboard' })
     result({ ok = false, action = 'Board', route_id = water_route.Id, reason = 'teleport' })
     assert.same({
-      '已经到虾池了', '没赶上车，车票已退', '航班取消，车票已退',
-      '上次航班已取消，车票已退', '传送失败，车票已退', '传送失败，金币已退',
+      '已经到虾池了', '没赶上车，船票已退', '航班取消，船票已退',
+      '上次航班已取消，船票已退', '传送失败，船票已退', '传送失败，金币已退',
       '没赶上船，船票已退', '传送失败，船票已退',
     }, env.notices)
   end)
@@ -207,9 +208,9 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     result({ ok = false, action = 'Dismount', route_id = water_route.Id, reason = 'not_aboard' })
     result({ ok = false, action = 'Dismount', route_id = water_route.Id, reason = 'downed_evac' })
     assert.same({
-      '车票已交，5 秒后发车', '已经回到鱼塘，金币 -10', '已登上摆渡车', '已下车',
+      '船票已交，5 秒后发车', '已经回到鱼塘，金币 -10', '已登上摆渡车', '已下车',
       '当前航线暂不可用，请稍后再试', '金币不够，司机不发车',
-      '需要本区车票（本区首领信物喂钓鱼佬可换）', '离车太远了',
+      '需要本区船票（本区首领信物喂钓鱼佬可换）', '离车太远了',
       '这条航线已经在行驶或倒计时了，等下一班', '当前状态无法上车',
       '你当前不在车上', '乘车途中倒地，已送回出发区',
       '船票已交，5 秒后开船', '已登上摆渡船', '已下船', '金币不够，船家不开船',
@@ -231,6 +232,14 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     local layout = MainHudLayout.compute({ width = 1920, height = 1080 })
     assert.same(layout.rects.hint_secondary.y, bg.Position.y)
     assert.is_true(bg.Position.y < layout.rects.hint_primary.y)
+    -- EUI Y 轴向上：常驻警告位于倒计时胶囊上方，下车/下船按钮位于胶囊下方且避开顶部 hint_primary Toast
+    local warning = child('FerryCountdownWarning')
+    local dismount = child('BtnFerryDismount')
+    assert.is_not_nil(warning)
+    assert.is_not_nil(dismount)
+    assert.is_true(warning.Position.y > bg.Size.y)
+    assert.is_true(dismount.Position.y < 0)
+    assert.same('下车', dismount:FindFirstChild('LabelButtonText', false).Text)
     env.writer:advance_clock(5)
     assert.is_true(label.Destroyed)
     assert.is_nil(child('FerryCountdown'))
@@ -401,7 +410,7 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     assert.is_nil(child('BtnFerry' .. water_route.Outbound.AnchorName))
     state({ phase = 'cancelled', route_id = water_route.Id, operation = 'w:1', reason = 'empty' })
 
-    -- 陆路 R1：车甲板上进入 countdown 立即隐藏气泡；退回同交互圈内车侧路沿显示「摆渡车 · 搭车」并发 Embark
+    -- 陆路 R1：车甲板上进入 countdown 立即隐藏气泡；退回同交互圈内路面（Y=1.08）稳定显示「摆渡车 · 搭车」并发 Embark
     local land_deck = FerryVehicleRules.compute_embark_pos(land_plan.dock_start, land_plan.vehicle_spec)
     env.writer:update_spatial(land_deck)
     assert.same('摆渡车 · 乘车', child('BtnFerry' .. land_route.Outbound.AnchorName):FindFirstChild('LabelButtonText', false).Text)
@@ -409,7 +418,8 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     assert.is_nil(child('BtnFerry' .. land_route.Outbound.AnchorName))
     assert.same('下车', child('BtnFerryDismount'):FindFirstChild('LabelButtonText', false).Text)
 
-    stand(land_route.Outbound, 0, -4.5)
+    local land_anchor = env.anchor_positions[land_route.Outbound.AnchorName]
+    env.writer:update_spatial(vec(land_anchor.x + 1.5, 1.08, land_anchor.z + 1.0))
     local hitch_cart_btn = child('BtnFerry' .. land_route.Outbound.AnchorName)
     assert.is_not_nil(hitch_cart_btn)
     assert.same('摆渡车 · 搭车', hitch_cart_btn:FindFirstChild('LabelButtonText', false).Text)
@@ -516,5 +526,66 @@ describe('客户端摆渡统一视图树（RootView × ClientStore）', function
     state({ phase = 'returning_empty', route_id = water_route.Id, seconds = 6 })
     env.writer:advance_clock(2)
     assert.same(4, #preload_reports())
+  end)
+
+  it('test_sailing_overtime_keeps_outbound_hidden_until_server_terminal_and_expired_dismount_cleans_phase', function()
+    local land_route = env.routes[1]
+    local water_route = env.routes[3]
+
+    -- 1) sailing 估算倒计时归零时不把 route_phases 清回 docked，继续隐藏去程气泡直至服务端下发 departed / docked
+    stand(water_route.Outbound)
+    state({ phase = 'sailing', route_id = water_route.Id, operation = 'ov:1', seconds = 3 })
+    assert.is_nil(child('BtnFerry' .. water_route.Outbound.AnchorName))
+    env.writer:advance_clock(5)
+    assert.is_nil(child('FerryCountdownBg'))
+    assert.is_nil(child('BtnFerry' .. water_route.Outbound.AnchorName))
+    -- 收到中途入场 0 秒 sailing 同步同样保持隐藏且不弹 0 秒胶囊
+    state({ phase = 'sailing', route_id = water_route.Id, operation = 'ov:1', seconds = 0 })
+    assert.is_nil(child('FerryCountdownBg'))
+    assert.is_nil(child('BtnFerry' .. water_route.Outbound.AnchorName))
+    -- 服务端终结事件到达后恢复
+    state({ phase = 'departed', route_id = water_route.Id, operation = 'ov:1' })
+    assert.is_not_nil(child('BtnFerry' .. water_route.Outbound.AnchorName))
+
+    -- 2) countdown 过期瞬间（时钟已超 ends_at 但秒脉冲尚未触发）点击下车按钮：不发过期 Dismount 且清理倒计时与阶段恢复乘车气泡
+    local land_anchor = env.anchor_positions[land_route.Outbound.AnchorName]
+    env.writer:update_spatial(vec(land_anchor.x, 1.08, land_anchor.z))
+    state({ phase = 'countdown', route_id = land_route.Id, operation = 'cd:1', seconds = 0.5 })
+    local dismount = child('BtnFerryDismount')
+    assert.is_not_nil(dismount)
+    assert.same('摆渡车 · 搭车', child('BtnFerry' .. land_route.Outbound.AnchorName):FindFirstChild('LabelButtonText', false).Text)
+    env.writer:advance_clock(0.6) -- 小于 1s 不会触发 on_second，但已越过 ends_at
+    local sent_before = #env.sent
+    assert.is_true(Eui.click(dismount))
+    assert.are.equal(sent_before, #env.sent)
+    assert.is_nil(child('FerryCountdownBg'))
+    assert.same('摆渡车 · 乘车', child('BtnFerry' .. land_route.Outbound.AnchorName):FindFirstChild('LabelButtonText', false).Text)
+
+    -- 3) 重新挂载 FerryView 入口显式重置残留 ferry_route_phases
+    local RootView = require('client.views.root')
+    local FerryView = require('client.views.ferry')
+    env.view:dispose()
+    env.ui_coord.ferry_route_phases.phases[water_route.Id] = { phase = 'sailing', operation = 'stale:9' }
+    env.arbiter:set_ferry_phase(water_route.Id, 'sailing')
+    env.view = RootView.mount(env.root, env.store, {
+      ui_coord = env.ui_coord,
+      hud = { FerryView.spec() },
+      docks = { ferry = FerryView.legs_spec({ zone_snapshot = env.zone_snapshot }) },
+      services = {
+        get_device_resolution = function() return { x = 1920, y = 1080 } end,
+        send_ferry = function(payload) env.sent[#env.sent + 1] = payload end,
+        zone_loaded = function(zone_id) return env.loaded[zone_id] == true end,
+        notify = function(text) env.notices[#env.notices + 1] = text end,
+      },
+      create_node = function(kind, props)
+        return Eui.node({ Kind = kind, Name = props and props.Name,
+          Parent = props and props.Parent, Visible = props and props.Visible ~= false,
+          Text = props and (props.Text or props.ButtonText) or '',
+          Position = props and props.Position, Size = props and props.Size,
+          TouchEnabled = kind == 'EUIButton' })
+      end,
+    })
+    stand(water_route.Outbound)
+    assert.is_not_nil(child('BtnFerry' .. water_route.Outbound.AnchorName))
   end)
 end)

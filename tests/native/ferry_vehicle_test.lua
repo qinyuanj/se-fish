@@ -543,12 +543,17 @@ describe("自动摆渡载具完整联动（FerryVehicle × FerryRoute × Special
     assert.is_true(near(math.pi * 0.5, boat:get_yaw()))
 
     -- 2) 验证 OBB 在船判定按陆路车规格与当前偏航角生效：
-    --    车朝东（local +Z 沿世界 +X，半长 4.0+1.1=5.1；local +X 沿世界 -Z，半宽 2.2+1.1=3.3）
+    --    车朝东（local +Z 沿世界 +X，半长 4.0+0.45=4.45；local +X 沿世界 -Z，半宽 2.2+0.45=2.65；最低 Y=1.35）
     local p = SpecFixture.make_player(99, boat.plan.dock_start.x, boat.plan.dock_start.z)
     p.Character.SetPosition = function(self, q) self.Position = vec(q.x, q.y, q.z) end
-    -- 沿车长方向（世界 +X 4.5m）应在甲板内
-    p.Character.Position = vec(boat.plan.dock_start.x + 4.5, boat.plan.dock_start.y + 1.0, boat.plan.dock_start.z)
+    -- 路面高度（Y=1.08m）即使位于车旁/车底 5m 交互圈内也判为不在车上，避免误吸附
+    p.Character.Position = vec(boat.plan.dock_start.x, 1.08, boat.plan.dock_start.z)
+    assert.is_false(vehicle:is_player_on_deck(p))
+    -- 沿车长方向（世界 +X 4.2m，车斗站立高度）应在甲板内；+4.6m 超出收紧余量在甲板外
+    p.Character.Position = vec(boat.plan.dock_start.x + 4.2, boat.plan.dock_start.y + 1.0, boat.plan.dock_start.z)
     assert.is_true(vehicle:is_player_on_deck(p))
+    p.Character.Position = vec(boat.plan.dock_start.x + 4.6, boat.plan.dock_start.y + 1.0, boat.plan.dock_start.z)
+    assert.is_false(vehicle:is_player_on_deck(p))
     -- 沿车侧方向（岸边下车点世界 +Z 4.5m）必须在甲板外
     p.Character.Position = vec(boat.plan.outbound_shore_spot.x, boat.plan.outbound_shore_spot.y, boat.plan.outbound_shore_spot.z)
     assert.is_false(vehicle:is_player_on_deck(p))
@@ -904,5 +909,196 @@ describe("自动摆渡载具完整联动（FerryVehicle × FerryRoute × Special
 
     assert.is_true(env.send(2, { action = "Board", route_id = route.Id, seq = 2 }))
     assert.are.equal("countdown", env.bus:last_broadcast("FerryState").phase)
+  end)
+
+  it("大转角航段切换（Z5->Z6 78.7° 与 Z6->Z7 75.4°）：在船乘客旋转贴合重锚、清零防抖且安全抵达不误触 forfeit", function()
+    for route_idx, seq_base in pairs({ [5] = 10, [6] = 30 }) do
+      local route = env.cfg.Ferry.Routes[route_idx]
+      local boat = env.vehicle_host.boats[route.Id]
+      local vehicle = env.rt.world.ferry.ferry_env.vehicles[route.Id]
+      assert.is_true(#boat.plan.outbound_segments >= 2)
+
+      -- 玩家 1 站甲板中心交票，玩家 2 站甲板前端偏心位置搭便船
+      local center_stand = FerryVehicleRules.compute_embark_pos(boat.plan.dock_start, boat.plan.vehicle_spec)
+      env.players[1].Character.Position = vec(center_stand.x, center_stand.y, center_stand.z)
+      env.players[2].Character.Position = vec(center_stand.x - 4.0, center_stand.y, center_stand.z + 1.5)
+      env.step(0.1)
+      assert.is_true(env.datas[1]:add_item(route.Outbound.Ticket))
+      assert.is_true(env.send(1, { action = "Board", route_id = route.Id, seq = seq_base + 1 }))
+      local op = env.bus:last_broadcast("FerryState").operation
+      assert.is_true(env.send(1, { action = "Preloaded", route_id = route.Id, operation = op }))
+      assert.is_true(env.send(2, { action = "Preloaded", route_id = route.Id, operation = op }))
+      env.step(5.05)
+      assert.are.equal("sailing", env.bus:last_broadcast("FerryState").phase)
+
+      -- 航行第 1 段抵达折点，并刻意给玩家 2 挂上刚触发的离船防抖计时，模拟切段前边缘抖动
+      local seg1 = boat.plan.outbound_segments[1]
+      local seg2 = boat.plan.outbound_segments[2]
+      boat:set_position(seg1.to)
+      local turn_center = FerryVehicleRules.compute_embark_pos(seg1.to, boat.plan.vehicle_spec)
+      env.players[1].Character.Position = vec(turn_center.x, turn_center.y, turn_center.z)
+      env.players[2].Character.Position = vec(turn_center.x - 4.5, turn_center.y, turn_center.z + 1.8)
+      vehicle.boarded[2].exit_since = env.get_now() + seg1.duration - 0.1
+      env.step(seg1.duration + 0.05)
+
+      -- 切段后：航向切入 seg2，两名乘客均贴合重锚至新偏航安全甲板内且 exit_since 被清零、不触发 forfeit
+      assert.is_true(math.abs(boat:get_yaw() - seg2.yaw) < 1e-3)
+      assert.is_true(FerryVehicleRules.is_on_deck(seg1.to, env.players[1].Character.Position, 0, boat.plan.vehicle_spec, seg2.yaw))
+      assert.is_true(FerryVehicleRules.is_on_deck(seg1.to, env.players[2].Character.Position, 0, boat.plan.vehicle_spec, seg2.yaw))
+      assert.is_nil(vehicle.boarded[1].exit_since)
+      assert.is_nil(vehicle.boarded[2].exit_since)
+
+      -- 切段短窗口（0.6s）内模拟物理轻微滑移（仍处于扩展保护余量内），持续 0.45s > AlightDebounceSec 仍不误判 forfeit
+      local slipped = FerryVehicleRules.compute_embark_pos(seg1.to, boat.plan.vehicle_spec)
+      env.players[1].Character.Position = vec(slipped.x + 2.8, slipped.y, slipped.z + 2.8)
+      env.step(0.25)
+      env.step(0.20)
+      assert.is_not_nil(vehicle.boarded[1])
+      assert.is_nil(vehicle.boarded[1].exit_since)
+
+      -- 随后回到甲板完成第 2 段并安全抵达目的区，持久化写入 Zone 与 arrived
+      boat:set_position(seg2.to)
+      local dest_stand = FerryVehicleRules.compute_embark_pos(seg2.to, boat.plan.vehicle_spec)
+      env.players[1].Character.Position = vec(dest_stand.x, dest_stand.y, dest_stand.z)
+      env.players[2].Character.Position = vec(dest_stand.x, dest_stand.y, dest_stand.z)
+      env.step(seg2.duration + 0.05)
+      assert.are.equal(route.ToZoneId, env.datas[1].data.Zone)
+      assert.are.equal(route.ToZoneId, env.datas[2].data.Zone)
+      assert.are.equal(1, env.datas[1].extra.travel.arrived[route.ToZoneId])
+      assert.are.equal(1, env.datas[2].extra.travel.arrived[route.ToZoneId])
+      assert.is_nil(env.datas[1].extra.recovery.ferry)
+    end
+  end)
+
+  it("服务端 fail 携带 route_id：陆路全部拒绝响应经 FerryCopy.result_notice 输出陆路车文案且统一称船票", function()
+    local FerryCopy = require("client.views.ferry_copy")
+    local land_route = env.cfg.Ferry.Routes[1]
+    local land_boat = env.vehicle_host.boats[land_route.Id]
+    local land_anchor = land_boat.plan.outbound_anchor
+    local ret_anchor = env.snap.AnchorPositions[land_route.Return.AnchorName]
+
+    -- 1) Board(range)
+    env.players[3].Character.Position = vec(land_anchor.x - 50, land_anchor.y, land_anchor.z)
+    assert.is_false(env.send(3, { action = "Board", route_id = land_route.Id, seq = 1 }))
+    local r_board_range = env.bus:last_client("FerryResult", env.players[3])
+    assert.are.equal(land_route.Id, r_board_range.route_id)
+    assert.are.equal("离车太远了", FerryCopy.result_notice(r_board_range))
+
+    -- 2) Board(ticket)
+    env.players[3].Character.Position = vec(land_anchor.x, land_anchor.y, land_anchor.z)
+    assert.is_false(env.send(3, { action = "Board", route_id = land_route.Id, seq = 2 }))
+    local r_board_ticket = env.bus:last_client("FerryResult", env.players[3])
+    assert.are.equal(land_route.Id, r_board_ticket.route_id)
+    assert.are.equal("需要本区船票（本区首领信物喂钓鱼佬可换）", FerryCopy.result_notice(r_board_ticket))
+
+    -- 3) Board(downed)
+    local tree3 = env.rt:get_player_tree(3)
+    tree3.states.life_phase:set("downed")
+    assert.is_false(env.send(3, { action = "Board", route_id = land_route.Id, seq = 3 }))
+    local r_board_downed = env.bus:last_client("FerryResult", env.players[3])
+    assert.are.equal(land_route.Id, r_board_downed.route_id)
+    assert.are.equal("当前状态无法上车", FerryCopy.result_notice(r_board_downed))
+
+    -- 4) Embark(downed)
+    assert.is_false(env.send(3, { action = "Embark", route_id = land_route.Id, seq = 4 }))
+    local r_embark_downed = env.bus:last_client("FerryResult", env.players[3])
+    assert.are.equal(land_route.Id, r_embark_downed.route_id)
+    assert.are.equal("当前状态无法上车", FerryCopy.result_notice(r_embark_downed))
+    tree3.states.life_phase:set("alive")
+    env.step(0.4)
+
+    -- 5) Embark(range) & Dismount(not_aboard)
+    env.players[3].Character.Position = vec(land_anchor.x - 50, land_anchor.y, land_anchor.z)
+    assert.is_false(env.send(3, { action = "Embark", route_id = land_route.Id, seq = 5 }))
+    local r_embark_range = env.bus:last_client("FerryResult", env.players[3])
+    assert.are.equal(land_route.Id, r_embark_range.route_id)
+    assert.are.equal("离车太远了", FerryCopy.result_notice(r_embark_range))
+    env.step(0.4)
+    assert.is_false(env.send(3, { action = "Dismount", route_id = land_route.Id, seq = 6 }))
+    local r_dismount = env.bus:last_client("FerryResult", env.players[3])
+    assert.are.equal(land_route.Id, r_dismount.route_id)
+    assert.are.equal("你当前不在车上", FerryCopy.result_notice(r_dismount))
+
+    -- 6) Return(range) & Return(coin)
+    assert.is_false(env.send(3, { action = "Return", route_id = land_route.Id, seq = 7 }))
+    local r_ret_range = env.bus:last_client("FerryResult", env.players[3])
+    assert.are.equal(land_route.Id, r_ret_range.route_id)
+    assert.are.equal("离车太远了", FerryCopy.result_notice(r_ret_range))
+    env.players[3].Character.Position = vec(ret_anchor.x, ret_anchor.y, ret_anchor.z)
+    env.datas[3].data.coin = 0
+    assert.is_false(env.send(3, { action = "Return", route_id = land_route.Id, seq = 8 }))
+    local r_ret_coin = env.bus:last_client("FerryResult", env.players[3])
+    assert.are.equal(land_route.Id, r_ret_coin.route_id)
+    assert.are.equal("金币不够，司机不发车", FerryCopy.result_notice(r_ret_coin))
+
+    -- 7) Board(sailing) & Embark(sailing)
+    assert.is_true(env.datas[1]:add_item(land_route.Outbound.Ticket))
+    assert.is_true(env.send(1, { action = "Board", route_id = land_route.Id, seq = 1 }))
+    local op = env.bus:last_broadcast("FerryState").operation
+    assert.is_true(env.send(1, { action = "Preloaded", route_id = land_route.Id, operation = op }))
+    assert.is_true(env.send(2, { action = "Preloaded", route_id = land_route.Id, operation = op }))
+    env.step(5.05)
+    assert.is_false(env.send(3, { action = "Board", route_id = land_route.Id, seq = 9 }))
+    local r_board_sailing = env.bus:last_client("FerryResult", env.players[3])
+    assert.are.equal(land_route.Id, r_board_sailing.route_id)
+    assert.are.equal("这条航线已经在行驶或倒计时了，等下一班", FerryCopy.result_notice(r_board_sailing))
+    env.step(0.4)
+    assert.is_false(env.send(3, { action = "Embark", route_id = land_route.Id, seq = 10 }))
+    local r_embark_sailing = env.bus:last_client("FerryResult", env.players[3])
+    assert.are.equal(land_route.Id, r_embark_sailing.route_id)
+    assert.are.equal("这条航线已经在行驶或倒计时了，等下一班", FerryCopy.result_notice(r_embark_sailing))
+  end)
+
+  it("sailing 超时忙态兜底与 on_passenger_boarded 幂等回调", function()
+    local FerryVehicle = require("server.gameplay.shared.ferry_vehicle")
+    local route = env.cfg.Ferry.Routes[1]
+    local host = make_vehicle_host_double()
+    local clock_now, boarded_calls = 300, 0
+    local v, err = FerryVehicle.mount_route(nil, {
+      vehicle_host = host,
+      zone_snapshot = env.snap,
+      world = { clock = { now = function() return clock_now end } },
+    }, route, {
+      on_passenger_boarded = function() boarded_calls = boarded_calls + 1 end,
+    })
+    assert.is_nil(err)
+    local p = SpecFixture.make_player(77, v.plan.dock_start.x, v.plan.dock_start.z)
+    p.Character.Position = vec(v.plan.dock_start.x, v.plan.dock_start.y + 1.4, v.plan.dock_start.z)
+    p.Character.SetPosition = function(self, q) self.Position = vec(q.x, q.y, q.z) end
+
+    -- 重复调用 embark_payer / handle_embark 仅触发一次 on_passenger_boarded
+    assert.is_true(v:embark_payer(p))
+    assert.is_true(v:embark_payer(p))
+    assert.is_true(v:handle_embark(p))
+    assert.are.equal(1, boarded_calls)
+
+    -- 启航并模拟超时（超过 segment_ends_at），get_busy_sync_state 仍返回 sailing 忙态
+    assert.is_true(v:start_voyage("op_overtime", { p }, p))
+    local phase_now, remain_now = v:get_busy_sync_state(clock_now + 999)
+    assert.are.equal(FerryVehicleRules.Phase.Sailing, phase_now)
+    assert.are.equal(0, remain_now)
+    v:dispose()
+
+    -- 完整运行时：当航行超过 voyage.ends_at 但载具仍处于 Sailing 时，新入场玩家仍收到 sailing 忙态单播
+    local boat = env.vehicle_host.boats[route.Id]
+    assert.is_true(env.datas[1]:add_item(route.Outbound.Ticket))
+    assert.is_true(env.send(1, { action = "Board", route_id = route.Id, seq = 1 }))
+    local op = env.bus:last_broadcast("FerryState").operation
+    assert.is_true(env.send(1, { action = "Preloaded", route_id = route.Id, operation = op }))
+    assert.is_true(env.send(2, { action = "Preloaded", route_id = route.Id, operation = op }))
+    env.step(5.05)
+    local voyage = env.rt.world.ferry.voyages[route.Id]
+    assert.is_not_nil(voyage)
+    voyage.ends_at = env.get_now() - 1.0 -- 模拟实际航行超期但仍未到岸
+    env.rt:on_player_removing(env.players[3])
+    env.rt:on_player_added(env.players[3])
+    local sync_msg = env.bus:last_client("FerryState", env.players[3])
+    assert.is_not_nil(sync_msg)
+    assert.are.equal("sailing", sync_msg.phase)
+    assert.are.equal(route.Id, sync_msg.route_id)
+    assert.are.equal(op, sync_msg.operation)
+    assert.is_true(sync_msg.seconds >= 0)
+    -- 避免残留未完成航段影响其他用例
+    assert.is_not_nil(boat)
   end)
 end)

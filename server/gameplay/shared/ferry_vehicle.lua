@@ -30,7 +30,7 @@ end
 ---@param env table
 ---@param player any
 ---@return boolean
-local function is_player_alive(env, player)
+function FerryVehicle.is_player_alive(env, player)
   if type(env.lookup_tree) == "function" then
     local ok, tree = pcall(env.lookup_tree, player)
     if not ok then
@@ -41,6 +41,8 @@ local function is_player_alive(env, player)
   end
   return true
 end
+
+local is_player_alive = FerryVehicle.is_player_alive
 
 ---@param env table
 ---@param player any
@@ -121,6 +123,7 @@ end
 
 local MOTION_OPS = {
   is_valid_player = is_valid_player,
+  is_player_alive = is_player_alive,
   read_char_pos = read_char_pos,
   move_character = move_character,
   revoke_all_wall_grants = revoke_all_wall_grants,
@@ -226,6 +229,10 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
 
   function v:get_busy_sync_state(now)
     now = Number.is_finite_number(now) and now or now_sec()
+    if FerryVehicleRules.is_in_transit(self.phase) then
+      local remain = self.segment_ends_at and math.max(0, self.segment_ends_at - now) or 0
+      return Phase.Sailing, remain
+    end
     if self.phase == Phase.Unloading then
       return Phase.Unloading, math.max(0, (self.unload_ends_at or now) - now)
     end
@@ -296,7 +303,13 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
             entry.exit_since = nil
             ensure_wall_grant(self, player, ch)
           else
-            if entry.exit_since == nil then
+            local in_turn_grace = entry.turn_grace_until ~= nil and now < entry.turn_grace_until
+            local near_after_turn = in_turn_grace and pos ~= nil and pos.y >= Cfg.FallRecoverY
+              and FerryVehicleRules.is_on_deck(deck_pos, pos, Cfg.TurnGraceMargin, self.plan.vehicle_spec, self:get_yaw())
+            if near_after_turn then
+              entry.exit_since = nil
+              ensure_wall_grant(self, player, ch)
+            elseif entry.exit_since == nil then
               entry.exit_since = now
             elseif (now - entry.exit_since) >= Cfg.AlightDebounceSec
                 or (pos and pos.y < Cfg.FallRecoverY) then
@@ -350,8 +363,9 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
         return false, "move"
       end
     end
+    local was_boarded = self.boarded[uid] ~= nil
     self.boarded[uid] = { player = player, boarded_at = now, exit_since = nil }
-    if type(self.callbacks.on_passenger_boarded) == "function" then
+    if not was_boarded and type(self.callbacks.on_passenger_boarded) == "function" then
       self.callbacks.on_passenger_boarded(self.route.Id, player)
     end
     return true, nil
@@ -374,8 +388,9 @@ function FerryVehicle.mount_route(scope, env, route, callbacks)
       or FerryVehicleRules.distance_3d(pos, deck_pos) <= Cfg.EmbarkRange
     if not in_anchor and not near_deck then return false, "range" end
     if not move_character(ch, FerryVehicleRules.compute_embark_pos(deck_pos, self.plan.vehicle_spec)) then return false, "move" end
+    local was_boarded = self.boarded[uid] ~= nil
     self.boarded[uid] = { player = player, boarded_at = now, exit_since = nil }
-    if type(self.callbacks.on_passenger_boarded) == "function" then
+    if not was_boarded and type(self.callbacks.on_passenger_boarded) == "function" then
       self.callbacks.on_passenger_boarded(self.route.Id, player)
     end
     return true, nil

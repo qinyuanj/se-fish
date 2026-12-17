@@ -12,9 +12,10 @@ local FacilityAnchor = require("client.views.facility_anchor")
 local FerryCopy = require("client.views.ferry_copy")
 
 local State = Spoke.State
+local Phase = FerryVehicleRules.Phase
 local FerryView = {}
 
-local BUBBLE_W, BUBBLE_H = 200, 56
+local BUBBLE_W, BUBBLE_H = 260, 56
 
 -- 按 zone_snapshot 弱键缓存各去程航线的停泊甲板计划，避免移动热路径重复规划。
 local route_plans_by_snap = setmetatable({}, { __mode = "k" })
@@ -53,7 +54,7 @@ local function get_route_phases_store(ctx_or_coord, create_if_missing)
 end
 
 local function set_route_phase(view, ctx, route_id, phase, operation)
-  local normalized = (type(phase) == "string" and phase ~= "" and phase ~= "docked") and phase or nil
+  local normalized = (type(phase) == "string" and phase ~= "" and phase ~= Phase.Docked) and phase or nil
   local store = view.route_phases
   local prev = store.phases[route_id]
   local prev_phase = prev and prev.phase or nil
@@ -71,7 +72,7 @@ end
 local function route_phase_of(ctx, route_id)
   local store = get_route_phases_store(ctx, false)
   local entry = store and store.phases[route_id] or nil
-  return (entry and entry.phase) or "docked"
+  return (entry and entry.phase) or Phase.Docked
 end
 
 local function get_countdown_state(ctx_or_coord, create_if_missing)
@@ -113,14 +114,22 @@ local function on_result(ctx, result)
   if msg ~= nil then ViewUtil.notify(ctx, msg) end
 end
 
-local function prune_and_select(countdowns, now, on_expired)
+local function prune_countdowns(view, ctx)
+  local now = ctx.clock.now()
   ---@type { route_id: string, operation: any, remaining: number }|nil
   local soonest
-  for route_id, row in pairs(countdowns) do
+  for route_id, row in pairs(view.countdowns) do
     local remaining = row.ends_at - now
     if remaining <= 0 then
-      countdowns[route_id] = nil
-      if type(on_expired) == "function" then on_expired(route_id, row) end
+      view.countdowns[route_id] = nil
+      -- sailing 阶段本地估算倒计时归零时不把 route_phases 清回 docked，
+      -- 继续保持 sailing 隐藏去程气泡，等待服务端 departed / cancelled / docked 终结。
+      if row.phase ~= Phase.Sailing then
+        local entry = view.route_phases.phases[route_id]
+        if entry ~= nil and entry.phase == row.phase and entry.operation == row.operation then
+          set_route_phase(view, ctx, route_id, nil, nil)
+        end
+      end
     elseif soonest == nil or remaining < soonest.remaining
       or (remaining == soonest.remaining and route_id < soonest.route_id) then
       soonest = { route_id = route_id, operation = row.operation, remaining = remaining }
@@ -129,25 +138,14 @@ local function prune_and_select(countdowns, now, on_expired)
   return soonest
 end
 
-local function clear_expired_phase(view, ctx, route_id, row)
-  local entry = view.route_phases.phases[route_id]
-  if entry ~= nil and entry.phase == row.phase and entry.operation == row.operation then
-    set_route_phase(view, ctx, route_id, nil, nil)
-  end
-end
-
 local function sync_phase(view, ctx)
-  local active = prune_and_select(view.countdowns, ctx.clock.now(), function(route_id, row)
-    clear_expired_phase(view, ctx, route_id, row)
-  end) ~= nil
+  local active = prune_countdowns(view, ctx) ~= nil
   if view.has_countdown:now() ~= active then view.has_countdown:set(active) end
   if active then view.version:set(view.version:now() + 1) end
 end
 
 local function render_label(view, ctx, label_state, label, dismount_btn)
-  local soonest = prune_and_select(view.countdowns, ctx.clock.now(), function(route_id, row)
-    clear_expired_phase(view, ctx, route_id, row)
-  end)
+  local soonest = prune_countdowns(view, ctx)
   if soonest == nil then
     if view.has_countdown:now() then view.has_countdown:set(false) end
     return
@@ -193,7 +191,7 @@ local function report_preloaded(view, ctx)
   local arbiter = type(ctx.ui_coord) == "table" and ctx.ui_coord.interact_arbiter or nil
   local snap = services.zone_snapshot or (arbiter and arbiter:get_snapshot())
   for route_id, row in pairs(view.countdowns) do
-    local route = row.operation ~= nil and (row.phase == "countdown" or row.phase == "waiting")
+    local route = row.operation ~= nil and FerryVehicleRules.is_hitchhike_phase(row.phase)
       and GameCfg.Ferry.route(route_id) or nil
     local point = route and route.Outbound
     if route and point then
@@ -214,6 +212,14 @@ function FerryView.mount(scope, ctx)
     phases = {},
     revision = State.new("FerryView.route_phases_rev", 0),
   }
+  if next(route_phases.phases) ~= nil then
+    route_phases.phases = {}
+    route_phases.revision:set(route_phases.revision:now() + 1)
+  end
+  local mount_arbiter = type(ctx) == "table" and type(ctx.ui_coord) == "table" and ctx.ui_coord.interact_arbiter or nil
+  if mount_arbiter and type(mount_arbiter.clear_ferry_phases) == "function" then
+    mount_arbiter:clear_ferry_phases()
+  end
   ---@type { countdowns: table<string, table>, has_countdown: any, version: any, route_phases: table }
   local view = {
     countdowns = {},
@@ -229,33 +235,42 @@ function FerryView.mount(scope, ctx)
       if type(snapshot) ~= "table" or type(snapshot.route_id) ~= "string" then return end
       local route_id = snapshot.route_id
       local phase = snapshot.phase
-      if phase == "countdown" or phase == "waiting" or phase == "sailing" then
-        view.countdowns[route_id] = {
-          ends_at = ctx.clock.now() + (tonumber(snapshot.seconds) or 5),
-          operation = snapshot.operation, phase = phase,
-        }
-        set_route_phase(view, ctx, route_id, phase, snapshot.operation)
-        sync_phase(view, ctx)
-        if phase ~= "sailing" then report_preloaded(view, ctx) end
+      if phase == Phase.Countdown or phase == Phase.Waiting or phase == Phase.Sailing then
+        local sec = tonumber(snapshot.seconds)
+        if phase == Phase.Sailing and sec ~= nil and sec <= 0 then
+          view.countdowns[route_id] = nil
+          set_route_phase(view, ctx, route_id, phase, snapshot.operation)
+          sync_phase(view, ctx)
+        else
+          view.countdowns[route_id] = {
+            ends_at = ctx.clock.now() + (sec or 5),
+            operation = snapshot.operation, phase = phase,
+          }
+          set_route_phase(view, ctx, route_id, phase, snapshot.operation)
+          sync_phase(view, ctx)
+          if phase ~= Phase.Sailing then report_preloaded(view, ctx) end
+        end
       elseif phase == "departed" then
         local current = view.countdowns[route_id]
-        if current ~= nil and current.operation ~= snapshot.operation then return end
+        local entry = view.route_phases.phases[route_id]
+        local active_op = (current and current.operation) or (entry and entry.operation)
+        if active_op ~= nil and active_op ~= snapshot.operation then return end
         if current ~= nil then
           view.countdowns[route_id] = nil
           sync_phase(view, ctx)
         end
         local unload_sec = tonumber(snapshot.unloading_seconds)
         if unload_sec ~= nil and unload_sec > 0 then
-          set_route_phase(view, ctx, route_id, "unloading", nil)
+          set_route_phase(view, ctx, route_id, Phase.Unloading, nil)
         else
           set_route_phase(view, ctx, route_id, nil, nil)
         end
-      elseif phase == "unloading" or phase == "returning_empty" then
+      elseif phase == Phase.Unloading or phase == Phase.ReturningEmpty then
         -- 卸客与空载返航不激活顶栏乘客倒计时，仅隐藏去程 3D 气泡
         if view.countdowns[route_id] == nil then
           set_route_phase(view, ctx, route_id, phase, nil)
         end
-      elseif phase == "docked" then
+      elseif phase == Phase.Docked then
         if view.countdowns[route_id] == nil then
           set_route_phase(view, ctx, route_id, nil, nil)
         end
@@ -290,20 +305,25 @@ function FerryView.mount(scope, ctx)
       text = "", font_size = Tokens.FONT_SIZE.BUTTON, bold = true, color = Tokens.COLOR.WHITE,
       outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1,
     })
+    -- EUI 子节点 Y 向上为正：警告常驻于倒计时胶囊上方，下车/下船按钮位于胶囊下方以避开顶部 Toast
     Primitives.label(ps, ctx, {
       name = "FerryCountdownWarning", parent = bg,
-      rect = Layout.rect(pill_rect.w / 2, -16, pill_rect.w, 24),
+      rect = Layout.rect(pill_rect.w / 2, pill_rect.h + 18, pill_rect.w, 24),
       text = FerryCopy.WARNING_TEXT, font_size = Tokens.FONT_SIZE.CAPTION, bold = true,
       color = Tokens.COLOR.WHITE, outline = true, outline_color = Tokens.COLOR.OUTLINE_DARK, z_order = 1,
     })
     local dismount_btn = Controls.button(ps, ctx, {
       name = "BtnFerryDismount", parent = bg,
-      rect = Layout.rect(pill_rect.w / 2, pill_rect.h + 28, 128, 40),
-      text = "下船", variant = "danger", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
+      rect = Layout.rect(pill_rect.w / 2, -28, 128, 40),
+      text = "", variant = "danger", font_size = Tokens.FONT_SIZE.CAPTION, z_order = 2,
       on_click = function()
         local services = ctx.services or {}
-        local soonest = prune_and_select(view.countdowns, ctx.clock.now())
-        if soonest and type(services.send_ferry) == "function" then
+        local soonest = prune_countdowns(view, ctx)
+        if soonest == nil then
+          if view.has_countdown:now() then view.has_countdown:set(false) end
+          return
+        end
+        if type(services.send_ferry) == "function" then
           services.send_ferry({
             action = "Dismount", route_id = soonest.route_id, seq = next_ferry_seq(ctx),
           })
@@ -364,7 +384,7 @@ function FerryView.legs_spec(options)
         local out_center = outbound and anchor_of(outbound.AnchorName, snap) or nil
         if outbound ~= nil and out_center ~= nil then
           local phase = route_phase_of(ctx, route.Id)
-          if phase ~= "sailing" and phase ~= "unloading" and phase ~= "returning_empty" then
+          if not FerryVehicleRules.is_outbound_prompt_hidden(phase) then
             local plan = get_route_plan(route, snap)
             local on_deck = is_on_docked_deck(position, plan)
             local in_anchor = FacilityAnchor.in_range(position, character, out_center, outbound.Radius)
@@ -373,7 +393,7 @@ function FerryView.legs_spec(options)
             ---@type "outbound"|"hitchhike"|nil
             local prompt_role = nil
             local center = out_center
-            if phase == "countdown" or phase == "waiting" then
+            if FerryVehicleRules.is_hitchhike_phase(phase) then
               if not on_deck and in_anchor then
                 action = "Embark"
                 prompt_role = "hitchhike"
