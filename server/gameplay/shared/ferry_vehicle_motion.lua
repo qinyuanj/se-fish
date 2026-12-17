@@ -10,6 +10,13 @@ local Cfg = FerryVehicleRules.Config
 local function log(...) print("[FerryVehicle]", ...) end
 
 ---@param self table
+local function notify_docked(self)
+  if type(self.callbacks.on_docked) == "function" then
+    self.callbacks.on_docked(self.route.Id)
+  end
+end
+
+---@param self table
 ---@param yaw number?
 local function apply_yaw(self, yaw)
   if not Number.is_finite_number(yaw) then return end
@@ -115,6 +122,8 @@ function FerryVehicleMotion.recover_fault(self, reason, ops)
   self.active_op = nil
   self.payer = nil
   self.watchdog_at = nil
+  self.unload_ends_at = nil
+  self.return_ends_at = nil
   FerryVehicleMotion.spawn_rig(self)
   self.phase = Phase.Docked
   if failed_op ~= nil and type(self.callbacks.on_voyage_failed) == "function" then
@@ -145,6 +154,7 @@ function FerryVehicleMotion.abort_voyage(self, flight_op_id, reason, ops)
   self.payer = nil
   self.watchdog_at = nil
   self.unload_ends_at = nil
+  self.return_ends_at = nil
   if self.boat and self.boat:is_alive() then
     self.boat:set_position(self.plan.dock_start)
     apply_yaw(self, self.plan.dock_yaw or 0)
@@ -233,10 +243,16 @@ function FerryVehicleMotion.step_unloading(self, now, online_players, ops)
   ops.revoke_all_wall_grants(self)
   if self.boat and self.boat:is_alive() and FerryVehicleMotion.start_segment_at(self, self.plan.return_segments, 1, now) then
     self.phase = Phase.ReturningEmpty
+    self.return_ends_at = now + self.plan.return_duration
     self.watchdog_at = now + self.plan.return_duration + Cfg.WatchdogSlackSec
+    if type(self.callbacks.on_returning_empty) == "function" then
+      self.callbacks.on_returning_empty(self.route.Id, self.plan.return_duration)
+    end
   else
     FerryVehicleMotion.spawn_rig(self)
+    self.return_ends_at = nil
     self.phase = Phase.Docked
+    notify_docked(self)
   end
 end
 
@@ -246,7 +262,9 @@ function FerryVehicleMotion.step_returning_empty(self, now)
   if not self.boat or not self.boat:is_alive() or (self.watchdog_at and now >= self.watchdog_at) then
     FerryVehicleMotion.spawn_rig(self)
     self.watchdog_at = nil
+    self.return_ends_at = nil
     self.phase = Phase.Docked
+    notify_docked(self)
     return
   end
   if not (self.segment_ends_at and now >= self.segment_ends_at) then return end
@@ -255,14 +273,18 @@ function FerryVehicleMotion.step_returning_empty(self, now)
     if not FerryVehicleMotion.start_segment_at(self, self.segment_list, next_idx, now) then
       FerryVehicleMotion.spawn_rig(self)
       self.watchdog_at = nil
+      self.return_ends_at = nil
       self.phase = Phase.Docked
+      notify_docked(self)
     end
   else
     self.boat:stop_motion()
     self.boat:set_position(self.plan.dock_start)
     apply_yaw(self, self.plan.dock_yaw or 0)
     self.watchdog_at = nil
+    self.return_ends_at = nil
     self.phase = Phase.Docked
+    notify_docked(self)
   end
 end
 

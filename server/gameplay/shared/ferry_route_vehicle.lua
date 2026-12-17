@@ -1,4 +1,5 @@
 -- 摆渡票务层与自动载具层的桥接行为（L2 server.gameplay，由 FerryRoute.mount 装配）。
+local FerryVehicleRules = require("common.rules.ferry_vehicle_rules")
 local FerryVehicle = require("server.gameplay.shared.ferry_vehicle")
 
 local FerryRouteVehicle = {}
@@ -220,7 +221,20 @@ function FerryRouteVehicle.mount_route(self, scope, route, data_of_fn, travel_da
         end
       end
 
-      self:broadcast({ phase = "departed", route_id = route_id, operation = op_id })
+      self:broadcast({
+        phase = "departed",
+        route_id = route_id,
+        operation = op_id,
+        unloading_seconds = FerryVehicleRules.Config.UnloadHoldSec,
+      })
+    end,
+
+    on_returning_empty = function(route_id, duration)
+      self:broadcast({ phase = "returning_empty", route_id = route_id, seconds = duration })
+    end,
+
+    on_docked = function(route_id)
+      self:broadcast({ phase = "docked", route_id = route_id })
     end,
 
     on_voyage_failed = function(route_id, op_id, reason)

@@ -168,6 +168,19 @@ function FerryBehavior.on_player_added(self, player)
         operation = operation, seconds = ends_at - now,
       }, "FerryRoute.on_player_added")
       if not ok_send then log("入场同步航班倒计时失败", player.UserId, route.Id, tostring(reason_send)) end
+    else
+      local vehicle = env.vehicles[route.Id]
+      local busy_phase, busy_seconds
+      if vehicle and type(vehicle.get_busy_sync_state) == "function" then
+        busy_phase, busy_seconds = vehicle:get_busy_sync_state(now)
+      end
+      if busy_phase ~= nil then
+        self.state_seq = (self.state_seq or 0) + 1
+        local ok_send, _, reason_send = RemoteSend.fire_client(env.remote, Protocol.S2C.FerryState, player, {
+          seq = self.state_seq, phase = busy_phase, route_id = route.Id, seconds = busy_seconds,
+        }, "FerryRoute.on_player_added")
+        if not ok_send then log("入场同步载具忙态失败", player.UserId, route.Id, tostring(reason_send)) end
+      end
     end
   end
   local data, data_err = data_of(env, player)

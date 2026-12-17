@@ -84,6 +84,18 @@ local function apply_tree_snapshot(env, player, data)
   end
 end
 
+local function is_player_alive(env, player)
+  if type(env.lookup_tree) == "function" then
+    local ok, tree = pcall(env.lookup_tree, player)
+    if not ok then
+      log("读取玩家树失败", player and player.UserId, tostring(tree))
+    elseif type(tree) == "table" and tree.memos and tree.memos.is_alive then
+      return tree.memos.is_alive:now() == true
+    end
+  end
+  return true
+end
+
 function FerryRouteTravel.sync_recovery_watch(env)
   local active = next(env.recovery_watch_users) ~= nil
   if env.recovery_watch_active:now() ~= active then env.recovery_watch_active:set(active) end
@@ -147,7 +159,12 @@ function TravelBehavior.board(self, player, data, route, operation)
   if self:pending_flight(route.Id) or (vehicle and vehicle:is_busy_for_new_flight()) then
     return self:fail(player, "Board", "sailing")
   end
-  if not interact or not interact:in_range(player, point) then return self:fail(player, "Board", "range") end
+  if not is_player_alive(env, player) then
+    return self:fail(player, "Board", "downed")
+  end
+  local in_anchor = interact ~= nil and interact:in_range(player, point) ~= nil
+  local on_deck = vehicle ~= nil and vehicle:is_player_on_deck(player)
+  if not in_anchor and not on_deck then return self:fail(player, "Board", "range") end
   local flight = { player = player, operation = operation.id, route_id = route.Id }
   local session = save.sessions[player.UserId]
   self.board_pending[route.Id] = flight
@@ -171,7 +188,10 @@ function TravelBehavior.board(self, player, data, route, operation)
       }
       env.route_states[route.Id]:set({ phase = "countdown", route_id = route.Id, operation = operation.id, seconds = point.CountdownSec })
       if env.route_sailing[route.Id] then env.route_sailing[route.Id]:set(true) end
-      if vehicle then vehicle:set_countdown_phase("countdown", operation.id) end
+      if vehicle then
+        vehicle:set_countdown_phase("countdown", operation.id)
+        vehicle:embark_payer(player)
+      end
     end)
     self:broadcast({ phase = "countdown", route_id = route.Id, operation = operation.id, seconds = point.CountdownSec })
     self:reply(player, result)
