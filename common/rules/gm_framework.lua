@@ -278,6 +278,7 @@ local BUILTIN_COMMANDS_BY_DOMAIN = {
     { action = "GetState", label = "读取完整状态" }, { action = "ApplyState", label = "应用状态补丁" },
     { action = "SaveState", label = "显式保存" }, { action = "ReadState", label = "显式读档" },
     { action = "SelectSaveSlot", label = "切换下局存档槽" }, { action = "ResetSave", label = "重置存档" },
+    { action = "WipeSave", label = "删档重开" },
     { action = "ApplySavePreset", label = "套用存档预设" }, { action = "SetAutosavePaused", label = "切换自动存暂停" },
   },
   item = {

@@ -174,7 +174,7 @@ end
 ---@param player any
 ---@param data any
 ---@param session table
-function SaveStore.restore_landing(host, userId, player, data, session)
+function SaveStore.restore_landing(host, userId, player, data, session, force_teleport)
     if not host:is_current(userId, session, data) then return end
     local snap = host.zone_snapshot or data.zone_snapshot
     local point, corrected = data:resolve_safe_spot(snap)
@@ -186,7 +186,7 @@ function SaveStore.restore_landing(host, userId, player, data, session)
     local boundary = scene and scene.Boundary or nil
 
     local function needs_teleport(character)
-        if corrected then return true end
+        if force_teleport or corrected then return true end
         if zone == home_zone then return false end
         local cur = read_character_position(character)
         if boundary then return not inside_boundary(cur, boundary) end
@@ -196,7 +196,9 @@ function SaveStore.restore_landing(host, userId, player, data, session)
     local function teleport(character)
         if not needs_teleport(character) then return end
         local ok, err = pcall(function()
-            local pos = Vector3.New(point.x, point.y, point.z)
+            local pos = Vector3 ~= nil and type(Vector3.New) == 'function'
+                and Vector3.New(point.x, point.y, point.z)
+                or { x = point.x, y = point.y, z = point.z }
             if character.SetPosition then character:SetPosition(pos) else character.Position = pos end
         end)
         if not ok then print('[SaveHost] 安全落点恢复失败', userId, tostring(err)) end

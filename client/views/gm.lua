@@ -143,6 +143,7 @@ function GMBehavior.create_nodes(self)
   end
   action_items[#action_items + 1] = { name = "BtnGMApplyState", text = "应用状态补丁", variant = "gold", on_click = function() self:send(self:state_payload("ApplyState")) end }
   action_items[#action_items + 1] = { name = "BtnGMSelectNamedSlot", text = "应用下次进图槽", variant = "blue", on_click = function() self:send(self:state_payload("SelectSaveSlot")) end }
+  action_items[#action_items + 1] = { name = "BtnGMWipeSave", text = "删档重开", variant = "danger", on_click = function() self:send({ action = "WipeSave" }) end }
   Widgets.button_grid(scope, ctx, {
     parent = panel, items = action_items, font_size = Tokens.FONT_SIZE.CAPTION,
     rect_fn = function(i) return Layout.grid_cell(PANEL_H, PAD, 356, 5, i, 184, 56, 12, 16) end,

@@ -340,4 +340,83 @@ function SaveOps.reset_state(host, userId, data, persist, done)
     return true
 end
 
+local function remove_store_key(store, key)
+    if type(store.RemoveAsync) == 'function' then
+        store:RemoveAsync(key)
+    elseif type(store.SetAsync) == 'function' then
+        store:SetAsync(key, nil)
+    else
+        error('DataStore 不支持删除键')
+    end
+end
+
+--- 等待写队列排空后删除当前槽云端存档，并以全新会话 token 重新认领第 1 版开荒档且恢复自动存档。
+---@param host SaveHost
+---@param userId any
+---@param data any
+---@param done function?
+---@return boolean accepted, string? failure
+function SaveOps.wipe_and_restart(host, userId, data, done)
+    local s = host:session(userId)
+    if s.transition or s.slot_choosing or s.State ~= 'ready' or not host:is_current(userId, s, data) then
+        return false, '存档尚未就绪'
+    end
+    local store = SaveStore.get_store(host)
+    if not store then return false, '存档服务不可用' end
+    s.transition = true
+    host:after_idle(userId, function()
+        SaveStore.task_service():Spawn(function()
+            if not host:is_current(userId, s, data) then return end
+            local key = s.Key or host:key(userId)
+            local ok_rm = host:with_retry('删档 ' .. tostring(userId), function()
+                remove_store_key(store, key)
+                return true
+            end)
+            if not host:is_current(userId, s, data) then return end
+            if not ok_rm then
+                s.transition = false
+                SaveStore.callback('GM 删档重开', userId, done, false, '云端存档删除失败')
+                return
+            end
+            local fresh = player_data_cls(host).new({ UserId = userId, SetAttribute = function() end }, nil, {
+                zone_snapshot = host.zone_snapshot,
+            })
+            fresh:init()
+            local candidate = fresh:serialize()
+            host.counter = (host.counter or 0) + 1
+            local next_token = tostring(userId) .. ':' .. tostring(host.counter) .. ':'
+                .. tostring({}) .. ':' .. tostring(math.random())
+            local ok_claim, claimed = host:with_retry('删档认领 ' .. tostring(userId), function()
+                return store:UpdateAsync(key, function(current)
+                    if not host:is_current(userId, s, data) then return nil end
+                    if current and current.meta and current.meta.session == next_token then return current end
+                    if current ~= nil then return nil end
+                    local next_value = DeepCopy.copy(candidate)
+                    next_value.meta.epoch = 1
+                    next_value.meta.revision = 1
+                    next_value.meta.session = next_token
+                    return next_value
+                end)
+            end)
+            if not host:is_current(userId, s, data) then return end
+            if not ok_claim or not claimed or not claimed.meta or claimed.meta.session ~= next_token then
+                s.transition = false
+                host:fail(userId, s, '删档后新会话认领失败')
+                SaveStore.callback('GM 删档重开', userId, done, false, '新档认领失败')
+                return
+            end
+            s.Key, s.token = key, next_token
+            s.epoch, s.revision, s.write_sequence = claimed.meta.epoch, claimed.meta.revision, 0
+            s.paused, s.transition = false, false
+            data:apply_save(claimed)
+            data:sync()
+            data:publish_item_bar()
+            host:restore_landing(userId, s.Player or data.Player, data, s, true)
+            host:note_write(userId, claimed, 'wipe-restart')
+            SaveStore.callback('GM 删档重开', userId, done, true, nil)
+        end)
+    end)
+    return true
+end
+
 return SaveOps

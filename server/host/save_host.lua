@@ -135,6 +135,7 @@ SaveHost.read_explicit = forward(SaveOps, 'read_explicit')
 SaveHost.select_next_slot = forward(SaveOps, 'select_next_slot')
 SaveHost.set_autosave_paused = forward(SaveOps, 'set_autosave_paused')
 SaveHost.reset_state = forward(SaveOps, 'reset_state')
+SaveHost.wipe_and_restart = forward(SaveOps, 'wipe_and_restart')
 
 function SaveHost:release_session(userId, player)
     local s = self.sessions[userId]

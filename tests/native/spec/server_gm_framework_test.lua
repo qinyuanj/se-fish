@@ -52,6 +52,7 @@ describe("服务端开发 GM 框架（属性锁、战斗生存、清包、存档
       { action = "KillSelf" },
       { action = "ClearInventory", scope = "all" },
       { action = "ResetSave" },
+      { action = "WipeSave" },
       { action = "ApplySavePreset", presetId = "rich" },
       { action = "SetAutosavePaused", paused = true },
     }) do
@@ -379,6 +380,38 @@ describe("服务端开发 GM 框架（属性锁、战斗生存、清包、存档
     assert.is_true(rst_disk.ok)
     assert.is_false(rst_disk.status.autosavePaused)
     assert.same(0, world:saved(world.player.UserId).coin)
+
+    -- WipeSave：物理删云端档并以全新会话（revision=1, epoch=1, sequence=0）重开，清锁/清加成/恢复自动存/回初始区落点
+    local old_token = world.save:session(world.player.UserId).token
+    world:request("GMAction", { action = "ApplySavePreset", presetId = "combat" })
+    world:request("GMAction", { action = "SaveState" })
+    world:request("GMAction", { action = "SetAttrLock", key = "god_mode", value = true })
+    world:request("GMAction", { action = "SetAttack", value = 75 })
+    world.data:set_zone("shrimpPond")
+    world.player.Character.Position = { x = 999, y = 0, z = 999 }
+    assert.same(50000, world:saved(world.player.UserId).coin)
+
+    world:request("GMAction", { action = "WipeSave" })
+    local wipe_res = world:last_result("GMResult")
+    assert.is_true(wipe_res.ok)
+    assert.is_false(wipe_res.status.autosavePaused)
+    assert.same(1, wipe_res.status.revision)
+    assert.same(1, wipe_res.status.epoch)
+    assert.not_equals(old_token, world.save:session(world.player.UserId).token)
+    assert.same(GmFramework.default_locks(), wipe_res.locks)
+    assert.same(0, wipe_res.attackBonus)
+    assert.same(0, world.data.data.coin)
+    assert.same(0, tree.states.coin:now())
+    assert.same(GameCfg.Ferry.HomeZone, world.data.data.Zone)
+    assert.same(GameCfg.Ferry.HomeZone, tree.states.zone_id:now())
+    local fresh_saved = world:saved(world.player.UserId)
+    assert.same(0, fresh_saved.coin)
+    assert.same(0, fresh_saved.meta.sequence)
+    assert.same(0, #fresh_saved.meta.operations)
+    local home_spot = GameCfg.zone_scene(GameCfg.Ferry.HomeZone, world.save.zone_snapshot or world.data.zone_snapshot)
+    assert.is_table(home_spot and home_spot.SafeSpot)
+    assert.same(home_spot.SafeSpot.x, world.player.Character.Position.x)
+    assert.same(home_spot.SafeSpot.z, world.player.Character.Position.z)
   end)
 
   it("PlayerGM.register_action 支持外部模块扩展动作并同步注册到 GmFramework", function()

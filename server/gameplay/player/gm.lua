@@ -154,6 +154,12 @@ function Mgr:reset_save(data, payload, target)
     return true
 end
 
+function Mgr:wipe_save(data, payload, target)
+    local ok, reason = data:reset_to_initial(true)
+    if not ok then return false, reason end
+    return GmOps.reset_runtime_for_wipe(self, active_trees, data, payload, target, sync_target)
+end
+
 function Mgr.get_attack(_self)
     return true
 end
@@ -194,6 +200,7 @@ local Actions = {
     ClearInventory = 'clear_inventory',
     ApplySavePreset = 'apply_save_preset',
     ResetSave = 'reset_save',
+    WipeSave = 'wipe_save',
     ApplyState = 'ApplyState',
     SaveState = 'SaveState',
     ReadState = 'ReadState',
@@ -208,6 +215,7 @@ local SaveActions = {
     ReadState = true,
     SelectSaveSlot = true,
     ResetSave = true,
+    WipeSave = true,
     SetAutosavePaused = true,
 }
 
@@ -232,10 +240,14 @@ end
 
 -- 存档类动作的公共回包：Apply/Read/Reset 先同步树与生命状态，再回状态、物品栏快照与 GM 元数据。
 local function finish_save_action(self, player, payload, target, data, method, ok, reason)
-    if ok and (method == 'ApplyState' or method == 'ReadState' or method == 'ResetSave') then
-        sync_target(self, target, data)
-        if method == 'ResetSave' then
-            GmOps.full_restore(self, active_trees, data, payload, target)
+    if ok and (method == 'ApplyState' or method == 'ReadState' or method == 'ResetSave' or method == 'WipeSave') then
+        if method == 'WipeSave' then
+            GmOps.reset_runtime_for_wipe(self, active_trees, data, payload, target, sync_target)
+        else
+            sync_target(self, target, data)
+            if method == 'ResetSave' then
+                GmOps.full_restore(self, active_trees, data, payload, target)
+            end
         end
     end
     local reply_payload = {
@@ -274,6 +286,11 @@ local function run_save_action(self, player, payload, target, data, method)
         if not ok then finish(false, reason) end
         return ok
     end
+    if method == 'WipeSave' then
+        local ok, reason = self.Save:wipe_and_restart(target.UserId, data, finish)
+        if not ok then finish(false, reason) end
+        return ok
+    end
     if method == 'SetAutosavePaused' then
         local ok, reason = self.Save:set_autosave_paused(target.UserId, payload.paused)
         finish(ok, reason)
@@ -302,6 +319,7 @@ local NO_SYNC_METHODS = {
     kill_self = true,
     apply_save_preset = true,
     reset_save = true,
+    wipe_save = true,
 }
 
 -- 只有改玩家数据且未内部同步的动作才需要把数据推回玩家树。
@@ -343,7 +361,7 @@ local function action_reply(self, payload, target, data, method, ok, reason)
         damage = reply_damage(self, method, target, ok),
         reason = reply_reason(ok, reason),
     }
-    if method == 'apply_save_preset' or method == 'clear_inventory' or method == 'reset_save' then
+    if method == 'apply_save_preset' or method == 'clear_inventory' or method == 'reset_save' or method == 'wipe_save' then
         out.snapshot = safe_snapshot(data)
         if self.Save and target then out.status = self.Save:status(target.UserId) end
     end
