@@ -10,6 +10,7 @@ local EffectBuilder = {}
 ---@class Spoke.EffectBuilder
 ---@field package _add_dynamic fun(signal: Spoke.Subscribable<any>)
 ---@field package _s Spoke.EpochBuilderInternal
+---@field package _tracker Spoke.DependencyTracker?
 local methods = EffectBuilder --[[@as table]]
 methods.__index = methods
 
@@ -38,7 +39,7 @@ end
 
 local collect_triggers = Computation._collect_triggers
 
----@param add_dynamic fun(signal: Spoke.Subscribable<any>)
+---@param add_dynamic? fun(signal: Spoke.Subscribable<any>)
 ---@param epoch_builder Spoke.EpochBuilder
 ---@param tracker? Spoke.DependencyTracker
 ---@return Spoke.EffectBuilder
@@ -48,6 +49,25 @@ function EffectBuilder.new(add_dynamic, epoch_builder, tracker)
     _s = epoch_builder,
     _tracker = tracker,
   }, methods)
+end
+
+---@param owner Spoke.Computation
+---@param tick Spoke.EpochBuilder
+---@return Spoke.EffectBuilder
+function EffectBuilder.for_tick(owner, tick)
+  local epoch = owner --[[@as Spoke.EpochInternal]]
+  if epoch._tick_builder ~= tick then
+    return EffectBuilder.new(nil, tick, owner._tracker)
+  end
+  local builder = owner._effect_builder
+  if builder == nil then
+    builder = EffectBuilder.new(nil, tick, owner._tracker)
+    owner._effect_builder = builder
+  else
+    builder._s = tick --[[@as Spoke.EpochBuilderInternal]]
+    builder._tracker = owner._tracker
+  end
+  return builder
 end
 
 ---@generic T
@@ -164,7 +184,8 @@ end
 ---@return Spoke.Memo<any>
 function methods:memo(a, b, ...)
   assert_active(self)
-  local Memo = require("common.packages.spoke.reactive.memo")
+  local lazy_require = require
+  local Memo = lazy_require("common.packages.spoke.reactive.memo")
   return call_block_factory(self, Memo, a, b, ...) --[[@as Spoke.Memo<any>]]
 end
 
@@ -177,7 +198,8 @@ end
 ---@return Spoke.Effect<any>
 function methods:effect(a, b, ...)
   assert_active(self)
-  local Effect = require("common.packages.spoke.reactive.effect")
+  local lazy_require = require
+  local Effect = lazy_require("common.packages.spoke.reactive.effect")
   local name, block, triggers = Computation._parse_effect_args(a, b, ...)
   if name ~= nil then
     return self:call(Effect.new(name, block, triggers))
@@ -193,7 +215,8 @@ end
 ---@return Spoke.Reaction
 function methods:reaction(a, b, ...)
   assert_active(self)
-  local Reaction = require("common.packages.spoke.reactive.reaction")
+  local lazy_require = require
+  local Reaction = lazy_require("common.packages.spoke.reactive.reaction")
   return call_block_factory(self, Reaction, a, b, ...) --[[@as Spoke.Reaction]]
 end
 
@@ -206,7 +229,8 @@ end
 ---@return Spoke.Phase
 function methods:phase(a, b, c, ...)
   assert_active(self)
-  local Phase = require("common.packages.spoke.reactive.phase")
+  local lazy_require = require
+  local Phase = lazy_require("common.packages.spoke.reactive.phase")
   if type(a) == "string" then
     return self:call(Phase.new(a, b, c, collect_triggers(...)))
   end
@@ -235,8 +259,15 @@ end
 ---@param owner Spoke.EpochInternal
 ---@param frame Spoke.FrameHandle
 ---@param tracker Spoke.DependencyTracker
+---@param reuse? table
 ---@return Spoke.MemoBuilder
-function MemoBuilder.for_tick(owner, frame, tracker)
+function MemoBuilder.for_tick(owner, frame, tracker, reuse)
+  if reuse ~= nil then
+    reuse._frame_handle = frame
+    reuse._active = true
+    reuse._tracker = tracker
+    return reuse
+  end
   return setmetatable({
     _owner = owner,
     _frame_handle = frame,

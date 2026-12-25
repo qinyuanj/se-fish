@@ -26,7 +26,8 @@ function SpokeException.new(message, cause, epoch, phase, stack_snapshot)
       phase = phase,
     },
   }
-  local capture = type(debug) == "table" and debug.traceback or traceback
+  local debug_lib = _ENV["debug"]
+  local capture = type(debug_lib) == "table" and debug_lib.traceback or traceback
   local stack_trace = type(capture) == "function" and capture("", 3) or nil
   return setmetatable({
     message = message,
