@@ -88,8 +88,8 @@ M.BUCKETS = {
   {
     name = "dev-skills",
     tier = "dev",
-    label = "仓内受管技能 .agents/ .dsh/（分级上限）",
-    patterns = { "^%.agents/", "^%.dsh/" },
+    label = "仓内受管技能 .agents/（分级上限）",
+    patterns = { "^%.agents/" },
   },
   {
     name = "dev-engine-refs",
@@ -106,7 +106,6 @@ end
 
 local NON_GIT_TREES = {
   ".agents/skills/verify-se-fish",
-  ".dsh/skills/spoke",
   ".github",
   "client",
   "common",
@@ -119,7 +118,6 @@ local NON_GIT_TREES = {
 }
 
 local NON_GIT_FILES = {
-  ".agents/skills.json",
   ".vscode/launch.json",
 }
 

@@ -98,7 +98,6 @@ local function load_official_preset_ids()
   local lfs = require("lfs")
   local candidates = {
     ".agents/skills/eggy-se-ui-dev/references/game/presets/eui_img_presets",
-    ".dsh/skills/eggy-se-ui-dev/references/game/presets/eui_img_presets",
   }
   for _, dir in ipairs(candidates) do
     local attr = lfs.attributes(dir)

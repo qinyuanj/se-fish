@@ -9,7 +9,6 @@ local tracked_cache
 
 local NON_GIT_TREES = {
   '.agents/skills/verify-se-fish',
-  '.dsh/skills/spoke',
   '.github',
   '.metrics',
   'client',
@@ -24,7 +23,6 @@ local NON_GIT_TREES = {
 }
 
 local NON_GIT_FILES = {
-  '.agents/skills.json',
   '.vscode/launch.json',
 }
 
