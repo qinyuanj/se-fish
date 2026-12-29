@@ -96,6 +96,10 @@ function M.SpokeTree.spawn_eager(...) end
 ---@param ... any
 ---@return SpokeTreeInstance
 function M.SpokeTree.spawn_manual(...) end
+---@param config table
+---@return SpokeTreeInstance
+---@return any? fault
+function M.SpokeTree.create(config) end
 
 M.Dock = {}
 ---@param ... any
